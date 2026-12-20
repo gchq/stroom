@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -68,7 +69,6 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CreateProcessorFilterTool.class);
 
-    static final String NAME = "create_processor_filter";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String FEED_ARG = "feed";
@@ -144,6 +144,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                               final BuildRecords buildRecords,
                               final Consent consent,
                               final BuildPlan plan) {
+        super(ToolName.CREATE_PROCESSOR_FILTER);
         this.filterWrites = filterWrites;
         this.sources = sources;
         this.approvals = approvals;
@@ -208,9 +209,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CREATE_PROCESSOR_FILTER.id())
                              + "Create a processor filter for Stroom to process streams through the pipeline. Scope "
                              + "it to the sample stream ids, or to a feed's streams: for an events (or records) or "
                              + "indexing pipeline the user approves it in a form, then it is created enabled and "
@@ -457,17 +457,18 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             final Presence existing = indexingRuns.existingIndex(pipeline, destination);
             if (existing.holdsDocuments()) {
                 return plan.nextFor(context, ref, ExistingIndexes.stop(pipeline, destination, existing,
-                        ToolArgs.flag(call, INDEX_DROPPED_ARG), NAME));
+                        ToolArgs.flag(call, INDEX_DROPPED_ARG), ToolName.CREATE_PROCESSOR_FILTER.id()));
             }
             existingNote = ExistingIndexes.note(existing, destination).orElse(null);
         }
         if (destination != null) {
             final ProcessingApprovals.Committed committed = approvals.committed(call, context, pipeline, destination,
-                    NAME, ToolArgs.flag(call, TEMPLATE_COMMITTED_BY_USER_ARG));
+                    ToolName.CREATE_PROCESSOR_FILTER.id(), ToolArgs.flag(call, TEMPLATE_COMMITTED_BY_USER_ARG));
             details.put(ProcessingApprovals.INDEX_TEMPLATE, committed.text());
             pipeline = committed.pipeline();
             if (clusterTemplatesProvider != null) {
-                clusterTemplatesProvider.get().refuseWithoutTemplate(pipeline, destination, NAME);
+                clusterTemplatesProvider.get().refuseWithoutTemplate(pipeline, destination,
+                        ToolName.CREATE_PROCESSOR_FILTER.id());
             }
         }
         // After the template's condition, which the user must act on: a long note before it cut it from the form.
@@ -541,10 +542,10 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final Map<String, Object> details = run.details();
         if (details.containsKey(IndexingRuns.ALREADY_INDEXED) && !ToolArgs.flag(call, INDEX_DROPPED_ARG)) {
             return plan.nextFor(context, run.ref(), ProcessingApprovals.dropFirst(context.links(), run.pipeline(),
-                    run.destination(), run.lucene(), details, NAME));
+                    run.destination(), run.lucene(), details, ToolName.CREATE_PROCESSOR_FILTER.id()));
         }
         final Optional<Map<String, Object>> stillThere = stillHoldsDocuments(indexingRuns, call, run.pipeline(),
-                run.destination(), details, NAME);
+                run.destination(), details, ToolName.CREATE_PROCESSOR_FILTER.id());
         if (stillThere.isPresent()) {
             return plan.nextFor(context, run.ref(), stillThere.get());
         }
@@ -561,7 +562,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (details.containsKey(ProcessingApprovals.INDEX_TEMPLATE)) {
             summary += " Approve only once the agreed index template is committed to the cluster.";
         }
-        consent.require(call, context.formTitled("Start processing"), Consent.Request.approval(NAME, summary,
+        consent.require(call, context.formTitled("Start processing"),
+                Consent.Request.approval(ToolName.CREATE_PROCESSOR_FILTER.id(), summary,
                 details).withDocuments(run.ref()));
         if (run.clear()) {
             indexingRuns.deleteIndexShards(run.lucene().getUuid());

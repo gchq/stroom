@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -59,7 +60,6 @@ import java.util.Map;
 /// terminal, that posts the file to `/mcp/upload` as the user ([SampleUploads]), never through the model.
 class UploadSampleTool extends AbstractBuiltInTool {
 
-    static final String NAME = "upload_sample";
     static final String FEED_ARG = "feed";
     static final String SAMPLE_ARG = "sample";
     static final String FILES_ARG = "files";
@@ -93,6 +93,7 @@ class UploadSampleTool extends AbstractBuiltInTool {
                      final SecurityContext securityContext,
                      final Provider<AiConfig> aiConfigProvider,
                      final Provider<UriFactory> uriFactoryProvider) {
+        super(ToolName.UPLOAD_SAMPLE);
         this.buildFeeds = buildFeeds;
         this.guard = guard;
         this.records = records;
@@ -134,9 +135,8 @@ class UploadSampleTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.UPLOAD_SAMPLE.id())
                              + "Send sample data to a feed as the real source's data is received (Stroom's receipt "
                              + "checks, then stored as the user, as Stroom's Upload stores it), and return the "
                              + "receipt id and the raw stream it created. Upload each sample file as its own call, "

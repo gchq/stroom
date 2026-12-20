@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -68,7 +69,6 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RecordSourceNotesTool.class);
 
-    static final String NAME = "record_source_notes";
     static final String BUILD_ARG = "build";
     static final String SOURCE_ARG = "source";
     static final String SUMMARY_ARG = "summary";
@@ -120,6 +120,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                           final DocumentWrites documentWrites,
                           final EventVersions eventVersions,
                           final BuildPlan plan) {
+        super(ToolName.RECORD_SOURCE_NOTES);
         this.guard = guard;
         this.documentAccess = documentAccess;
         this.documentWrites = documentWrites;
@@ -164,9 +165,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.RECORD_SOURCE_NOTES.id())
                              + "Keep the user's vendor or event reference documentation in Stroom, and the notes "
                              + "condensed from it, as Documentation docs in the build: each document verbatim "
                              + "('<feed> - Reference - <title>'), and '<feed> - Source notes' with the field "
@@ -175,7 +175,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                              + "the dictionary puts them), and "
                              + "write_documentation lists the source fields with their meanings. Promotion puts them "
                              + "beside the feed. The event types the documentation describes are proposed through "
-                             + CatalogueEventTypesTool.NAME + " (basis documentation), which keeps the catalogue "
+                             + ToolName.CATALOGUE_EVENT_TYPES.id()
+                             + " (basis documentation), which keeps the catalogue "
                              + "in the same notes.\n\n"
                              + "For documentation the user gave (pasted, attached, or already in Stroom), and for "
                              + "what you know of a source yourself (a vendor's published fields), each such note "
@@ -217,7 +218,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
             // user; recorded here, they were never checked.
             throw new ToolRefusal("Nothing recorded: record_source_notes keeps fields and documents only. Propose "
                                   + "the event types the documentation describes through "
-                                  + CatalogueEventTypesTool.NAME + " build=" + build + " proposals=[{op: add, "
+                                  + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build + " proposals=[{op: add, "
                                   + "type_id, title, description, event_detail, recognised_by, basis: "
                                   + "documentation}], which checks them against the records; send the fields and "
                                   + "documents here without events.");
@@ -276,7 +277,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                   + "out (path_problems says what is allowed where each stops): call again with just those fields "
                   + "and corrected paths; the rest is kept. ")
                            + "draft_translation_mapping with build= drafts from these notes. The event types the "
-                           + "documentation describes go through " + CatalogueEventTypesTool.NAME + " (basis "
+                           + "documentation describes go through " + ToolName.CATALOGUE_EVENT_TYPES.id() + " (basis "
                            + "documentation): checked against the records and confirmed by the user.");
         return plan.withNext(context, build, result);
     }
@@ -285,8 +286,9 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     private static String noFeed(final String build) {
         return "Nothing recorded: build " + build + " has no feed yet, and its source notes and kept documents are "
                + "named for its feed ('<feed> - Source notes', '<feed> - Reference - <title>'). Make the feed "
-               + "first (" + CreateFeedTool.NAME + " build=" + build + "), or for a feed already in Stroom name it ("
-               + StartBuildTool.NAME + " build=" + build + " feeds=[<feed>]), then record the notes.";
+               + "first (" + ToolName.CREATE_FEED.id() + " build=" + build
+               + "), or for a feed already in Stroom name it ("
+               + ToolName.START_BUILD.id() + " build=" + build + " feeds=[<feed>]), then record the notes.";
     }
 
     // The notes beside the feeds the build works from carried in, where the build has none yet.

@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -66,7 +67,6 @@ import java.util.stream.Collectors;
 /// session's time limit for a long call, saying the fix isn't proven.
 class SummariseFixTool extends AbstractBuiltInTool {
 
-    static final String NAME = "summarise_fix";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String ELEMENT_ARG = "element";
     static final String DRAFT_ARG = "draft";
@@ -92,6 +92,7 @@ class SummariseFixTool extends AbstractBuiltInTool {
                      final StepSampleTool stepSample,
                      final StepRecordsTool stepRecords,
                      final DocumentAccess documentAccess) {
+        super(ToolName.SUMMARISE_FIX);
         this.stepping = stepping;
         this.eventLocations = eventLocations;
         this.compareOutputs = compareOutputs;
@@ -107,8 +108,7 @@ class SummariseFixTool extends AbstractBuiltInTool {
                 .addIntegerProperty("event_id", "The event within it (EventId), from 1.")
                 .required("stream_id", "event_id")
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Prove a fix and package it for the user. Steps every record of the streams with the "
                              + "fix (a draft, or the code saved on a copy: fixed_pipeline_uuid), diffs outputs "
                              + "against the pipeline's saved code (only expected_paths should change), and returns "

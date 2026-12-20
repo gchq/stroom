@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.SourceTypeFields;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -176,7 +177,7 @@ class TestSurveyFeedToolHeaders {
         });
 
         // Asked in the chat: what the agent gives next is the user's answer.
-        consent.askInChat(BuildToolCalls.context(), SurveyFeedTool.NAME, SurveyFeedTool.SOURCE_FIELD_QUESTION);
+        consent.askInChat(BuildToolCalls.context(), ToolName.SURVEY_FEED.id(), SurveyFeedTool.SOURCE_FIELD_QUESTION);
         final Map<String, Object> said = json(call(args, BuildToolCalls.context()));
         assertThat((Map<String, Object>) said.get("source_types")).containsEntry("field", "meta:LogType")
                 .containsEntry("by", "user");
@@ -242,7 +243,7 @@ class TestSurveyFeedToolHeaders {
     }
 
     private ToolResult callOnce(final String arguments, final ToolCallContext context) {
-        final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
+        final ToolCall call = BuildToolCalls.call(ToolName.SURVEY_FEED.id(), arguments);
         return ShownFirst.execute(tool, call, context);
     }
 

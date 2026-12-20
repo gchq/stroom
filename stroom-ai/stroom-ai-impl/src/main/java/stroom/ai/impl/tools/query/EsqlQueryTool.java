@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -89,7 +90,6 @@ import java.util.regex.Pattern;
 /// description says its counts and sums may differ from run_stroomql's and dashboards'.
 public class EsqlQueryTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "esql_query";
     static final String INDEX_ARG = "index";
     static final String PIPELINE_ARG = "pipeline";
     static final String WHERE_ARG = SearchEventsTool.WHERE_ARG;
@@ -155,7 +155,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
                   final DataSourceAccess dataSourceAccess,
                   final Provider<QueryService> queryServiceProvider,
                   final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.ESQL_QUERY, workspace);
         this.elasticEsqlProvider = elasticEsqlProvider;
         this.dataSourceAccess = dataSourceAccess;
         this.queryServiceProvider = queryServiceProvider;
@@ -184,8 +184,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Runs an ES|QL query on an Elastic Index, answered by Elasticsearch itself: for "
                                  + "totals, counts, top N and grouped or bucketed questions (e.g. events per hour "
@@ -326,7 +325,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
             throw new WorkspaceException(DataSourceAccess.NOT_FOUND);
         }
         auditLog.searched(context.session(), index, result.query() + searchedNote(terms, timeRange),
-                (long) result.rows().size(), "ES|QL query by the " + NAME + " tool");
+                (long) result.rows().size(), "ES|QL query by the " + ToolName.ESQL_QUERY.id() + " tool");
 
         final List<String> columns = result.columns().stream().map(ElasticEsql.Column::name).toList();
         final List<List<String>> cells = result.rows().stream()

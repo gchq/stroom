@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -105,7 +106,6 @@ import java.util.TreeMap;
 /// what the index holds; and an XSLT saved with a mapping that is gone says so ([DocumentAnalyses], where bound).
 public class ReadDocumentTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "read_document";
     static final String UUID_ARG = "uuid";
     static final String PART_ARG = "part";
     static final String TYPE_ARG = "type";
@@ -147,7 +147,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
                      final TabSnapshots tabSnapshots,
                      final Provider<HeldSchemas> heldSchemasProvider,
                      final Optional<DocumentAnalyses> analyses) {
-        super(workspace);
+        super(ToolName.READ_DOCUMENT, workspace);
         this.documentAccess = documentAccess;
         this.processorFilterAccess = processorFilterAccess;
         this.wordListProviderProvider = wordListProviderProvider;
@@ -191,8 +191,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Reads the content of a Stroom document given its UUID: the code of an XSLT, text "
                                  + "converter or script, the words of a dictionary (combined with the dictionaries "
@@ -283,7 +282,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
             return ToolResult.text("Error: " + docRef.getUuid() + " is a " + docRef.getType() + ", not a " + type
                                    + ".");
         }
-        documentAccess.logView(context.session(), docRef, "Read by the " + NAME + " tool");
+        documentAccess.logView(context.session(), docRef, "Read by the " + ToolName.READ_DOCUMENT.id() + " tool");
         if (element != null) {
             return readElement(docRef, element);
         }
@@ -557,7 +556,8 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
     // A processor filter the user may see: what it selects, the pipeline it runs and how it is getting on.
     private String readProcessorFilter(final ToolCallContext context, final ProcessorFilter filter) {
         final DocRef filterRef = new DocRef(ProcessorFilter.ENTITY_TYPE, filter.getUuid());
-        documentAccess.logView(context.session(), filterRef, "Processor filter read by the " + NAME + " tool");
+        documentAccess.logView(context.session(), filterRef, "Processor filter read by the "
+                + ToolName.READ_DOCUMENT.id() + " tool");
         final DocRef pipeline = ProcessorFilterAccess.pipelineOf(filter);
         final StringBuilder sb = new StringBuilder("Processor filter ").append(filter.getId())
                 .append(" (uuid ").append(filter.getUuid()).append(") of ").append(pipeline.getType()).append(' ')
@@ -908,7 +908,8 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
                 tree.append(indent).append(name).append(": not included: it couldn't be read\n");
                 continue;
             }
-            documentAccess.logView(context.session(), importRef, "Read by the " + NAME + " tool, as an import of "
+            documentAccess.logView(context.session(), importRef, "Read by the " + ToolName.READ_DOCUMENT.id()
+                    + " tool, as an import of "
                                                       + describe(dictionaryRef));
             tree.append(indent).append(name).append(" (uuid ").append(importRef.getUuid()).append("): ")
                     .append(words(imported.getData()).size()).append(" word(s) of its own\n");

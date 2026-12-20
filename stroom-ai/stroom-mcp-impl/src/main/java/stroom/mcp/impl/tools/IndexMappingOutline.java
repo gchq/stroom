@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.util.shared.NullSafe;
 
@@ -57,7 +58,7 @@ final class IndexMappingOutline {
                                   final String key,
                                   final Map<String, Object> result,
                                   final int limit) {
-        return LargeResults.of(DraftIndexMappingTool.NAME, key)
+        return LargeResults.of(ToolName.DRAFT_INDEX_MAPPING.id(), key)
                 .keep("status", "table", "drafted", "changed", "replaced", "populated_paths_not_mapped",
                         "fields_not_in_sample", "fields_rare", "data_sources", "convention_paths_not_in_sample",
                         "draft_notes", "feed_index", "timestamp_candidates")

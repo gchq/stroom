@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.instructions.AgentInstructions.InstructionDoc;
 import stroom.docref.DocRef;
@@ -244,7 +245,7 @@ class TestCompareFeedsTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> args, final ToolCallContext context) {
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CompareFeedsTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.COMPARE_FEEDS.id(),
                 JsonUtil.writeValueAsString(args)), context);
         return result.isError()
                 ? Map.of("error", result.text())

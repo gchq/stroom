@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -55,7 +56,6 @@ import java.util.Set;
 /// (the tools apply it). Nothing merges silently.
 class CompareFeedsTool extends AbstractBuiltInTool {
 
-    static final String NAME = "compare_feeds";
     static final String BUILD_ARG = "build";
     static final String CONFIRM_ARG = "confirm";
     static final String TIME_ZONES_ARG = "time_zones";
@@ -82,6 +82,7 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                      final FeedOverviews overviews,
                      final AgentsConflicts agents,
                      final Consent consent) {
+        super(ToolName.COMPARE_FEEDS);
         this.plan = plan;
         this.builds = builds;
         this.records = records;
@@ -123,9 +124,8 @@ class CompareFeedsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.COMPARE_FEEDS.id())
                              + "For a build of two or more feeds, once each is surveyed: how they differ (fields or "
                              + "kinds of event in some only, formats, time zones), each feed's streams and dates (a "
                              + "dormant feed is included like the others), and the AGENTS rules their folders give "
@@ -179,7 +179,7 @@ class CompareFeedsTool extends AbstractBuiltInTool {
         if (!unsurveyed.isEmpty()) {
             throw new ToolRefusal("Not every feed of build '" + build + "' is surveyed yet: " + String.join(", ",
                     unsurveyed) + ". survey_feed build=" + build + " feed=" + unsurveyed.getFirst() + " first, "
-                                  + "then each other, then call " + NAME + " again.");
+                                  + "then each other, then call " + ToolName.COMPARE_FEEDS.id() + " again.");
         }
         final FeedShapeComparison.Comparison comparison = FeedShapeComparison.compare(states);
         final List<AgentsConflicts.Conflict> conflicts = AgentsConflicts.conflicts(
@@ -223,7 +223,8 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                     : "; each feed's time zone for times with none (" + String.join(", ", comparison.zonesToAsk())
                       + ")") + (conflicts.isEmpty()
                     ? ""
-                    : "; which rule applies for each conflict") + ". Then call " + NAME + " build=" + build
+                    : "; which rule applies for each conflict") + ". Then call " + ToolName.COMPARE_FEEDS.id()
+                    + " build=" + build
                                + " confirm=true" + (comparison.zonesToAsk().isEmpty()
                     ? ""
                     : " time_zones={feed: zone}") + (conflicts.isEmpty()
@@ -351,7 +352,8 @@ class CompareFeedsTool extends AbstractBuiltInTool {
             options.put(conflict.key(), each);
             questions.put(conflict.key(), new Consent.Question(conflict.question(), List.copyOf(each.keySet())));
         }
-        final Optional<Map<String, String>> chosen = consent.chooseEach(call, context.formTitled("Compare feeds"), NAME,
+        final Optional<Map<String, String>> chosen = consent.chooseEach(call, context.formTitled("Compare feeds"),
+                ToolName.COMPARE_FEEDS.id(),
                 intro, questions);
         if (chosen.isEmpty()) {
             return null;
@@ -383,7 +385,7 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                         .withPlaceholder(TimeSources.ZONE_PLACEHOLDER));
             }
             final Optional<Map<String, String>> given = consent.chooseOrTypeEach(call,
-                    context.formTitled("Feed time zones"), NAME,
+                    context.formTitled("Feed time zones"), ToolName.COMPARE_FEEDS.id(),
                     "Build '" + build + "': some of its feeds' times have no zone or offset, and each feed may "
                     + "write them in its own. Each feed's zone is kept for its translation.", asked);
             if (given.isEmpty()) {

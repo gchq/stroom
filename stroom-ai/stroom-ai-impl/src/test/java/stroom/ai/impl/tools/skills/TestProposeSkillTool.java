@@ -25,6 +25,7 @@ import stroom.ai.impl.UserActionRecord;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -327,7 +328,7 @@ class TestProposeSkillTool {
                         null, 1, 1))
                 .build();
         Mockito.when(aiService.getMessages(CHAT)).thenReturn(List.of(message(AiMessageType.TOOL_RESULT,
-                JsonUtil.writeValueAsString(new ToolResultRecord("c", ProposeSkillTool.NAME, false, "Shown", null,
+                JsonUtil.writeValueAsString(new ToolResultRecord("c", ToolName.PROPOSE_SKILL.id(), false, "Shown", null,
                         0, 0, List.of(applied))))));
     }
 
@@ -367,7 +368,7 @@ class TestProposeSkillTool {
                     }
                 })
                 .build();
-        final ToolResult result = runContext.run(() -> tool.execute(new ToolCall("c1", ProposeSkillTool.NAME,
+        final ToolResult result = runContext.run(() -> tool.execute(new ToolCall("c1", ToolName.PROPOSE_SKILL.id(),
                 JsonUtil.writeValueAsString(arguments)), context));
         result.userActions().forEach(action -> offered.add(action.toMap()));
         return result.text();

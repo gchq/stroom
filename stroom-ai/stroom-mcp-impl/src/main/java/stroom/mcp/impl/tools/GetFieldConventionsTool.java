@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -64,7 +65,6 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(GetFieldConventionsTool.class);
 
-    static final String NAME = "get_field_conventions";
     static final String NAME_ARG = "name";
     static final String BACKEND_ARG = "backend";
     // The indexing choice of how fields are named, as recorded for the build.
@@ -109,6 +109,7 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
                             final BuildPlan plan,
                             final PendingDocumentation pendingDocs,
                             final BuildRecords records) {
+        super(ToolName.GET_FIELD_CONVENTIONS);
         this.knowledge = knowledge;
         this.pipelineTemplates = pipelineTemplates;
         this.pipelineIndex = pipelineIndex;
@@ -146,9 +147,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.GET_FIELD_CONVENTIONS.id())
                              + "Field naming conventions for indexes. Without a name this lists the profiles and "
                              + "returns needs_guidance: the agent must ask the user which convention to follow, point "
                              + "at reference index docs, or describe one. It never picks a convention itself. With a "
@@ -190,7 +190,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
             }
             if (backend != null && feedIndexes != null) {
                 final Optional<String> build = plan.currentBuild(context);
-                if (feedIndexes.get().checkBackend(call, context, build.orElse(null), backend, NAME)) {
+                if (feedIndexes.get().checkBackend(call, context, build.orElse(null), backend,
+                        ToolName.GET_FIELD_CONVENTIONS.id())) {
                     // The user changed the feed's backend: the naming follows from it, so it is asked again.
                     remember(context, BACKEND_ARG, backend);
                     remember(context, NAMING, null);
@@ -262,7 +263,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         // (otherwise an agent calling with backend=lucene unasked leaves the user never asked, and the reply says they
         // chose it).
         final boolean backendTheUsers = backend == null || recorded.get(BACKEND_ARG) != null
-                                        || consent.takesChatAnswer(context, NAME, BACKEND_QUESTION);
+                                        || consent.takesChatAnswer(context, ToolName.GET_FIELD_CONVENTIONS.id(),
+                                                BACKEND_QUESTION);
         if (name == null && (backend == null || !backendTheUsers)) {
             // An agent asking without the backend would otherwise get the profiles, then look the backend up and ask
             // again. When every indexing template has the same backend, that's the index's backend.
@@ -284,7 +286,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
                 final Map<String, String> labels = new LinkedHashMap<>();
                 labels.put("Elasticsearch", FieldPlan.ELASTICSEARCH);
                 labels.put("Lucene (kept inside Stroom, no cluster)", FieldPlan.LUCENE);
-                final Optional<String> picked = consent.choose(call, context.formTitled("Index backend"), NAME,
+                final Optional<String> picked = consent.choose(call, context.formTitled("Index backend"),
+                        ToolName.GET_FIELD_CONVENTIONS.id(),
                         BACKEND_QUESTION,
                         List.copyOf(labels.keySet()), null);
                 if (picked.isEmpty()) {
@@ -292,7 +295,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
                     result.put("status", "needs_guidance");
                     result.put("question", BACKEND_QUESTION);
                     result.put("options", List.copyOf(labels.keySet()));
-                    result.put("hint", consent.whyInChat(context, NAME, BACKEND_QUESTION) + ". Ask the user only "
+                    result.put("hint", consent.whyInChat(context, ToolName.GET_FIELD_CONVENTIONS.id(), BACKEND_QUESTION)
+                            + ". Ask the user only "
                                        + "which backend, Elasticsearch or Lucene, and call again with "
                                        + "backend= their answer. Don't ask how fields are named yet: the choices for "
                                        + "that follow from the backend (for Elasticsearch, the user's own index "
@@ -369,7 +373,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
             options.add(option);
         });
         final List<String> choices = options.stream().map(o -> String.valueOf(o.get("choice"))).toList();
-        final Optional<String> chosen = consent.choose(call, context.formTitled("Field naming"), NAME, NAMING_QUESTION,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Field naming"),
+                ToolName.GET_FIELD_CONVENTIONS.id(), NAMING_QUESTION,
                 choices, null);
         if (chosen.isPresent()) {
             return chosenNaming(call, context, options, existing, templates, chosen.get());
@@ -539,7 +544,7 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
             arguments.put("index_name", suggestedIndexName);
         }
         final Map<String, Object> next = new LinkedHashMap<>();
-        next.put("tool", DraftIndexMappingTool.NAME);
+        next.put("tool", ToolName.DRAFT_INDEX_MAPPING.id());
         next.put("arguments", arguments);
         return next;
     }
@@ -586,7 +591,7 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
             existing.forEach(e -> labels.put(e.get("name") + " (" + e.get("path") + ")", e));
             final Map<String, Object> pick = existing.size() == 1
                     ? existing.getFirst()
-                    : consent.choose(call, context.formTitled("Index to follow"), NAME,
+                    : consent.choose(call, context.formTitled("Index to follow"), ToolName.GET_FIELD_CONVENTIONS.id(),
                             "Which existing index should it follow?",
                             List.copyOf(labels.keySet()), null).map(labels::get).orElse(null);
             if (pick != null) {
@@ -632,7 +637,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         if (FieldPlan.LUCENE.equals(backend) && !profiles.isEmpty()) {
             final Map<String, String> labels = new LinkedHashMap<>();
             profiles.keySet().forEach(n -> labels.put(PROFILE_LABELS.getOrDefault(n, n) + " convention", n));
-            final Optional<String> chosen = consent.choose(call, context.formTitled("Field naming"), NAME,
+            final Optional<String> chosen = consent.choose(call, context.formTitled("Field naming"),
+                    ToolName.GET_FIELD_CONVENTIONS.id(),
                     NAMING_QUESTION,
                     List.copyOf(labels.keySet()), null);
             if (chosen.isPresent()) {

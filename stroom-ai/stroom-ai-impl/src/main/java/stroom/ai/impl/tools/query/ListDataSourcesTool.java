@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -51,7 +52,6 @@ import java.util.stream.Collectors;
 /// queries on, as the query editor's help lists them, each checked for Use. Logged as a View of each one listed.
 public class ListDataSourcesTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "list_data_sources";
     /// What the model is reminded of when more than one data source is listed.
     static final String CHOOSE_NOTE = "If more than one of these could hold what the user asked for, read each "
                                       + "one's documentation with describe_data_source (it says what their fields "
@@ -82,7 +82,7 @@ public class ListDataSourcesTool extends AbstractWorkspaceTool {
                         final AgentInstructions agentInstructions,
                         final AiAuditLog auditLog,
                         final IndexDataCheck indexDataCheck) {
-        super(workspace);
+        super(ToolName.LIST_DATA_SOURCES, workspace);
         this.dataSourceAccess = dataSourceAccess;
         this.agentInstructions = agentInstructions;
         this.auditLog = auditLog;
@@ -103,8 +103,7 @@ public class ListDataSourcesTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Lists the data sources the user can run StroomQL queries on (views, indexes, "
                                  + "Elastic and Solr indexes and so on): name, type and uuid, with a line of their "
@@ -135,7 +134,8 @@ public class ListDataSourcesTool extends AbstractWorkspaceTool {
                                   || NullSafe.string(docRef.getName()).toLowerCase(Locale.ROOT).contains(filter)
                                   || NullSafe.string(docRef.getType()).toLowerCase(Locale.ROOT).contains(filter))
                 .toList();
-        final Standing standing = agentInstructions.load(context.session(), "Standing instructions read by the " + NAME
+        final Standing standing = agentInstructions.load(context.session(), "Standing instructions read by the "
+                + ToolName.LIST_DATA_SOURCES.id()
                                                                  + " tool");
         final List<DocRef> matching = new ArrayList<>();
         final Set<String> ignoredBy = new LinkedHashSet<>();
@@ -177,7 +177,8 @@ public class ListDataSourcesTool extends AbstractWorkspaceTool {
                     : "\n" + emptyNote));
         }
         final List<DocRef> listed = matching.subList(0, Math.min(matching.size(), MAX_LISTED));
-        auditLog.documentsViewed(context.session(), listed, "Listed by the " + NAME + " tool");
+        auditLog.documentsViewed(context.session(), listed, "Listed by the " + ToolName.LIST_DATA_SOURCES.id()
+                + " tool");
         final boolean withDocumentation = listed.size() <= MAX_WITH_DOCUMENTATION;
         final StringBuilder sb = new StringBuilder("Data sources you can use (")
                 .append(matching.size()).append("):\n");

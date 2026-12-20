@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -65,7 +66,6 @@ import java.util.Set;
 /// processor_tasks' paged reading.
 class ProcessingStatusTool extends AbstractBuiltInTool {
 
-    static final String NAME = "processing_status";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     /// The most tasks of one filter read.
     static final int MAX_TASKS_PER_FILTER = 1_000;
@@ -84,6 +84,7 @@ class ProcessingStatusTool extends AbstractBuiltInTool {
                          final FeedAccess feedAccess,
                          final Provider<ProcessorTaskService> processorTaskServiceProvider,
                          final PipelineFeeds pipelineFeeds) {
+        super(ToolName.PROCESSING_STATUS);
         this.processorFilterAccess = processorFilterAccess;
         this.documentAccess = documentAccess;
         this.feedAccess = feedAccess;
@@ -93,8 +94,7 @@ class ProcessingStatusTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Processor filters for a pipeline and their progress: enabled, priority, what they "
                              + "select and the feeds that is (through dictionaries and stream ids too), tracker "
                              + "status and counts, and processor tasks by status. Use it to see whether processing "

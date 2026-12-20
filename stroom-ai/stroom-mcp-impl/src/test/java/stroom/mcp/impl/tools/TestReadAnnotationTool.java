@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.annotation.shared.Annotation;
@@ -138,7 +139,7 @@ class TestReadAnnotationTool {
     }
 
     private ToolResult call(final String arguments) {
-        return ShownFirst.execute(tool, new ToolCall("1", ReadAnnotationTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, new ToolCall("1", ToolName.READ_ANNOTATION.id(), arguments), context);
     }
 
     private String refusal(final String arguments) {

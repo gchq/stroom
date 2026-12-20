@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -78,7 +79,6 @@ import java.util.stream.Stream;
 /// starts its coverage again.
 class RecordSourceTypesTool extends AbstractBuiltInTool {
 
-    static final String NAME = "record_source_types";
     static final String BUILD_ARG = "build";
     static final String FEED_ARG = "feed";
     static final String REVIEWED_ARG = "reviewed";
@@ -135,6 +135,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                           final BuildRecords buildRecords,
                           final Consent consent,
                           final BuildPlan plan) {
+        super(ToolName.RECORD_SOURCE_TYPES);
         this.surveyDocuments = surveyDocuments;
         this.registries = registries;
         this.buildRecords = buildRecords;
@@ -176,8 +177,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("The source types step of an aggregated feed (one whose records come from several "
                              + "sources, told apart by one field the survey confirmed with the user). The first "
                              + "call lists every source type the survey's census of the sample found (rare ones "
@@ -266,7 +266,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
-            final String build = plan.resolveBuild(context, stringArg(call, BUILD_ARG), NAME);
+            final String build = plan.resolveBuild(context, stringArg(call, BUILD_ARG),
+                    ToolName.RECORD_SOURCE_TYPES.id());
             return JsonResults.of(record(call, context, build));
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
@@ -300,7 +301,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         if (field.isBlank()) {
             throw new ToolRefusal("No source type field is known for feed '" + feed + "' in build '" + build
                                   + "': survey_feed build='" + build + "' feed='" + feed + "' finds it and asks the "
-                                  + "user (or source_type_field= as they said), then call " + NAME + " again.");
+                                  + "user (or source_type_field= as they said), then call "
+                                  + ToolName.RECORD_SOURCE_TYPES.id() + " again.");
         }
         // The source type census of the build's sample: every value it found is listed, so the census is finished
         // first.
@@ -308,7 +310,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         if (!census.isEmpty() && !SourceTypeCensus.complete(census)) {
             throw new ToolRefusal("The source type census of feed '" + feed + "' hasn't read the build's sample yet ("
                                   + SourceTypeCensus.progressSaid(census) + "): call survey_feed build='" + build
-                                  + "' feed='" + feed + "' until it has, then " + NAME + " lists every source type "
+                                  + "' feed='" + feed + "' until it has, then " + ToolName.RECORD_SOURCE_TYPES.id()
+                                  + " lists every source type "
                                   + "it found. Nothing was written.");
         }
         final Map<String, Long> values = censusValues(census, SourceTypeProfiles.valueCounts(sources));
@@ -351,7 +354,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                + "this build is open on the feed, and no other build can start on it. Once "
                                + "promoted, offer to onboard the source types they pick, one source type group "
                                + "(any number of source types, one pipeline) a build (start_build feeds=['" + feed
-                               + "']: it surveys the feed afresh, and " + NAME + " offers the registry's parked "
+                               + "']: it surveys the feed afresh, and " + ToolName.RECORD_SOURCE_TYPES.id()
+                               + " offers the registry's parked "
                                + "source types for its group).");
             offerToFind(result, build, feed, unseen(registry, before, List.of()));
             return withReplaced(plan.withNext(context, build, result), replaced);
@@ -391,7 +395,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     ? "The chat shows the user this table itself, as it is: don't repeat or restyle it. "
                     : "Show the user this table in your reply, as it is, sorted by suggested category then size, "
                       + "with what each suggestion rests on. ")
-                               + "Then call " + NAME + " again with the same arguments, rows=<these rows>, "
+                               + "Then call " + ToolName.RECORD_SOURCE_TYPES.id()
+                               + " again with the same arguments, rows=<these rows>, "
                                + "reviewed=<review_id> and " + GROUP_ARG + "=<a name you suggest for the group>: "
                                + "the user chooses in a form which source types go in this build's one source type "
                                + "group (one pipeline; any number of them, e.g. those of one kind of system) and "
@@ -411,11 +416,13 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             result.put("feed", feed);
             result.put("offered", offered(registry).stream().map(row -> JsonValues.text(row.get("name"))).toList());
             result.put("groups", registryGroups(registry));
-            result.put("hint", consent.whyInChat(context, NAME, SCOPE_QUESTION) + ". Ask the user in the chat which "
+            result.put("hint", consent.whyInChat(context, ToolName.RECORD_SOURCE_TYPES.id(), SCOPE_QUESTION)
+                    + ". Ask the user in the chat which "
                                + "of the offered source types go in this build's source "
                                + "type group (a build makes one group, one pipeline; the table shown) and what the "
                                + "group is called (suggest a name; an existing group's name adds them to it); the "
-                               + "rest are parked for later builds. Then call " + NAME + " again with "
+                               + "rest are parked for later builds. Then call " + ToolName.RECORD_SOURCE_TYPES.id()
+                               + " again with "
                                + "reviewed=<review_id>, " + SCOPE_ARG + "=[their names], " + GROUP_ARG
                                + "=<the name> and, if they gave one, " + REASON_ARG + " (why the rest wait); "
                                + SCOPE_ARG + "=[] with an existing group's name changes that group alone.");
@@ -438,7 +445,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         if (groupTypes.isEmpty()) {
             throw new ToolRefusal("No source type was chosen for group '" + scope.get().group() + "': a build makes "
                                   + "one source type group, of one or more source types. Ask the user which go in it, "
-                                  + "and call " + NAME + " again. Nothing was written.");
+                                  + "and call " + ToolName.RECORD_SOURCE_TYPES.id() + " again. Nothing was written.");
         }
         confirm(call, context, feed, edits);
         final String now = SurveyDoc.at(Instant.now());
@@ -682,14 +689,16 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             if (placedRow(registry, was).isPresent()) {
                 throw new ToolRefusal("Group '" + was + "' is built or promoted already (its XSLT, pipeline and "
                                       + "where its Events go carry its name), so it keeps its name: it isn't renamed "
-                                      + "to '" + group + "'. Call " + NAME + " without " + GROUP_ARG + " (or with '"
+                                      + "to '" + group + "'. Call " + ToolName.RECORD_SOURCE_TYPES.id() + " without "
+                                      + GROUP_ARG + " (or with '"
                                       + was + "'). Nothing was written.");
             }
             if (context.userQuestions().canAsk()) {
                 final Map<String, Object> details = new LinkedHashMap<>();
                 details.put("feed", at.feed());
                 details.put("source_types", types);
-                consent.require(call, context.formTitled("Rename the group"), Consent.Request.confirmation(NAME,
+                consent.require(call, context.formTitled("Rename the group"),
+                        Consent.Request.confirmation(ToolName.RECORD_SOURCE_TYPES.id(),
                         "Rename group '" + was + "' to '"
                                                                                   + group + "'?", details));
             }
@@ -847,13 +856,15 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Optional<String> answer = given2 != null
                 ? Optional.of(given2)
                 : proposal.lists()
-                        ? consent.answer(call, context.formTitled("Source types"), NAME, rowsShownFirst(call, context,
+                        ? consent.answer(call, context.formTitled("Source types"), ToolName.RECORD_SOURCE_TYPES.id(),
+                        rowsShownFirst(call, context,
                                 feed, field, proposal, "The values of '" + field + "' in feed '" + feed + "' are "
                                                        + "lists: " + proposal.rows().size() + " source types are "
                                                        + "proposed (listed above), one an item, tried in order; a "
                                                        + "record holding several items is of the first row's."),
                                 ITEMS_QUESTION, List.of(USE_ITEMS, ONE_PER_VALUE))
-                        : consent.answer(call, context.formTitled("Source types"), NAME, rowsShownFirst(call, context,
+                        : consent.answer(call, context.formTitled("Source types"), ToolName.RECORD_SOURCE_TYPES.id(),
+                        rowsShownFirst(call, context,
                                 feed, field, proposal, "The values of '" + field + "' in feed '" + feed + "' are "
                                                        + "paths or names: " + proposal.rows().size() + " source "
                                                        + "types are proposed (listed above), tried in order, the "
@@ -867,7 +878,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     .map(row -> Entries.of("name", row.row().name(), "match", row.row().said(), "values",
                             row.values(), "records", row.records()))
                     .toList());
-            result.put("hint", consent.whyInChat(context, NAME, proposal.lists()
+            result.put("hint", consent.whyInChat(context, ToolName.RECORD_SOURCE_TYPES.id(), proposal.lists()
                     ? ITEMS_QUESTION
                     : PATTERNS_QUESTION) + ". " + (proposal.lists()
                     ? "The values of '" + field + "' are lists: a source type an item is proposed, rarest first "
@@ -875,7 +886,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     : "The values of '" + field + "' are many paths or names: these patterns are proposed, "
                       + "each covering the values shown, tried in order (narrower first). ")
                                + "Show the user proposed_rows as a table, and ask them in the chat whether to use "
-                               + "them, or have a source type per value; then call " + NAME + " again with "
+                               + "them, or have a source type per value; then call " + ToolName.RECORD_SOURCE_TYPES.id()
+                               + " again with "
                                + PATTERNS_ARG + "='use' or 'exact' (their answer), or " + ROWS_ARG + " as they "
                                + "say.");
             return new Rows(List.of(), result);
@@ -889,16 +901,18 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     ? "list items"
                     : "patterns";
             if (given2 == null) {
-                throw consent.wroteInstead(context, NAME, proposal.lists()
+                throw consent.wroteInstead(context, ToolName.RECORD_SOURCE_TYPES.id(), proposal.lists()
                         ? ITEMS_QUESTION
                         : PATTERNS_QUESTION, said, "ask them in the chat whether to use the proposed " + how
-                                                   + " or have one source type per value, and call " + NAME
+                                                   + " or have one source type per value, and call "
+                                                   + ToolName.RECORD_SOURCE_TYPES.id()
                                                    + " again with " + PATTERNS_ARG + "='use' or 'exact' as they "
                                                    + "say (or " + ROWS_ARG + " as they say).");
             }
             throw new ToolRefusal(PATTERNS_ARG + " '" + said + "' is neither 'use' (the proposed " + how + ") nor "
                                   + "'exact' (one source type per value): ask the user in the chat how to match the "
-                                  + "source types, and call " + NAME + " again with " + PATTERNS_ARG + " or "
+                                  + "source types, and call " + ToolName.RECORD_SOURCE_TYPES.id() + " again with "
+                                  + PATTERNS_ARG + " or "
                                   + ROWS_ARG + " as they say ('name = value', 'name ~ ^pattern' or 'name ∈ item', "
                                   + "in order).");
         }
@@ -1017,7 +1031,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("feed", feed);
         details.put("changes", edits.confirmations());
-        consent.require(call, context.formTitled("Source type registry"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Source type registry"),
+                Consent.Request.confirmation(ToolName.RECORD_SOURCE_TYPES.id(),
                 "Change the source type registry of '"
                                                                           + feed + "'", details));
     }
@@ -1291,7 +1306,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             return Optional.of(nothingOffered(call, registry, suggested, groups));
         }
         // The user's answer said in the chat: where no form can be shown, or the scope form couldn't be.
-        final boolean chatAnswer = consent.takesChatAnswer(context, NAME, SCOPE_QUESTION);
+        final boolean chatAnswer = consent.takesChatAnswer(context, ToolName.RECORD_SOURCE_TYPES.id(), SCOPE_QUESTION);
         if (given.isEmpty() && emptyScopeGiven(call) && chatAnswer) {
             // Without forms, scope=[] with an existing group's name is the user's "change that group alone", as no
             // source type ticked in the form is.
@@ -1342,7 +1357,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             options.put(name, "about " + JsonValues.text(profile.getOrDefault("share_percent", 0)) + "% of the "
                               + "records read; " + formatsSaid(profile));
         }
-        final Optional<Consent.Picked> answers = consent.pick(call, context.formTitled("Source type group"), NAME,
+        final Optional<Consent.Picked> answers = consent.pick(call, context.formTitled("Source type group"),
+                ToolName.RECORD_SOURCE_TYPES.id(),
                 scopeIntro(feed, groups),
                 SCOPE_QUESTION, options, GROUP_QUESTION, suggested, FormPlaceholders.of(suggested,
                         "the source type group's name"));
@@ -1416,7 +1432,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     // The group's name: an existing group's own where it names one (any case), else as given.
     private static String groupNamed(final List<String> groups, final String name) {
         if (NullSafe.isBlankString(name)) {
-            throw new ToolRefusal("The source type group has no name: ask the user what to call it, and call " + NAME
+            throw new ToolRefusal("The source type group has no name: ask the user what to call it, and call "
+                    + ToolName.RECORD_SOURCE_TYPES.id()
                                   + " again with " + GROUP_ARG + ". Nothing was written.");
         }
         SourceTypeGroups.refuseReservedGroup(name);
@@ -1724,7 +1741,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                            + String.join("; ", said) + "). Records a line of any format (delimited, text, syslog, "
                            + "key=value, one-line JSON or XML) share a group's Data Splitter; a JSON array, "
                            + "pretty-printed JSON or an XML document needs a parser of its own, and a pipeline's "
-                           + "parser is fixed. Make them separate groups (call " + NAME + " again with " + SCOPE_ARG
+                           + "parser is fixed. Make them separate groups (call " + ToolName.RECORD_SOURCE_TYPES.id()
+                           + " again with " + SCOPE_ARG
                            + " naming those of one kind); where a stream holds both kinds, the feed must be split "
                            + "first: by stream (a processor filter on stream metadata) or upstream into separate "
                            + "feeds.");

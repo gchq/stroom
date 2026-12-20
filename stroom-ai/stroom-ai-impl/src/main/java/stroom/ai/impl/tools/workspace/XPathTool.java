@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -53,7 +54,6 @@ import java.util.Map;
  */
 public class XPathTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "xpath";
     static final String EXPRESSION_ARG = "expression";
     static final String NAMESPACES_ARG = "namespaces";
     static final String AS_XML_ARG = "as_xml";
@@ -65,7 +65,7 @@ public class XPathTool extends AbstractWorkspaceTool {
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     @Inject
     public XPathTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.XPATH, workspace);
     }
 
     @Override
@@ -75,8 +75,7 @@ public class XPathTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Runs an XPath 3.1 expression on an XML file")
                         .chatOnly(" in the workspace")

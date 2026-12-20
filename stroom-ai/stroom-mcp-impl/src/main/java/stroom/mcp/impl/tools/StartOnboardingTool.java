@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -48,7 +49,6 @@ import java.util.Optional;
 /// folder, the first time), as the user, through [WriteGuard].
 class StartOnboardingTool extends AbstractBuiltInTool {
 
-    static final String NAME = "start_onboarding";
     static final String SOURCE_NAME_ARG = "source_name";
     static final String SAMPLES_ARG = "samples";
     static final String FILES_ARG = "files";
@@ -79,6 +79,7 @@ class StartOnboardingTool extends AbstractBuiltInTool {
                         final PipelineTemplates pipelineTemplates,
                         final AgentInstructions agentInstructions,
                         final BuildRecords buildRecords) {
+        super(ToolName.START_ONBOARDING);
         this.guard = guard;
         this.plan = plan;
         this.sampleProfiler = sampleProfiler;
@@ -126,9 +127,8 @@ class StartOnboardingTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.START_ONBOARDING.id())
                              + "Start onboarding a source: profiles every sample file (format, fields, timestamp "
                              + "patterns, what differs between files, which parser and template to use, whether a "
                              + "text converter is needed), creates the build, and returns the plan with its first "
@@ -469,7 +469,7 @@ class StartOnboardingTool extends AbstractBuiltInTool {
 
     private Map<String, Object> instructions(final ToolCallContext context, final List<String> folders) {
         return agentInstructions.applicableInstructions(context.session(), "Standing instructions read by the "
-                                                                            + NAME + " tool",
+                                                                            + ToolName.START_ONBOARDING.id() + " tool",
                 agentInstructions.targets(folders, List.of(), List.of(), List.of()));
     }
 

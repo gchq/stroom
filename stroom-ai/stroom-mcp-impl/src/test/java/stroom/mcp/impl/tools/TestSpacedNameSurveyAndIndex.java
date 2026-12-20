@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -120,7 +121,8 @@ class TestSpacedNameSurveyAndIndex {
         all.putAll(arguments);
         final Function<String, Map<String, Object>> yes = question -> Map.of("value", true);
         final ToolCallContext agreeing = world.forms(yes);
-        final ToolResult result = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(all)), agreeing);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());

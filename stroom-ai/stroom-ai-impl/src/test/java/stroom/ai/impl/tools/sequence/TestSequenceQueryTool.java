@@ -35,6 +35,7 @@ import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -1596,7 +1597,8 @@ class TestSequenceQueryTool {
     }
 
     private String run(final ToolCallContext context, final Map<String, Object> args) {
-        return tool.execute(new ToolCall("call-1", SequenceQueryTool.NAME, JsonUtil.writeValueAsString(args)), context)
+        return tool.execute(new ToolCall("call-1", ToolName.SEQUENCE_QUERY.id(), JsonUtil.writeValueAsString(args)),
+                context)
                 .text();
     }
 

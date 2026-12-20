@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -43,13 +44,12 @@ import java.nio.file.Files;
  */
 public class StrReplaceTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "str_replace";
     static final String OLD_TEXT_ARG = "old_text";
     static final String NEW_TEXT_ARG = "new_text";
 
     @Inject
     StrReplaceTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.STR_REPLACE, workspace);
     }
 
     @Override
@@ -59,8 +59,7 @@ public class StrReplaceTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Replaces some text in a file")
                         .chatOnly(" in /outputs/")

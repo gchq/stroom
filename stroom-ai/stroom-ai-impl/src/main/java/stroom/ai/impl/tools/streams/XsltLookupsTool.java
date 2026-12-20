@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -95,7 +96,6 @@ public class XsltLookupsTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(XsltLookupsTool.class);
 
-    static final String NAME = "xslt_lookups";
     static final String UUIDS_ARG = "uuids";
     static final String MAP_ARG = "map";
     static final String LOADERS_ARG = "loaders";
@@ -123,7 +123,7 @@ public class XsltLookupsTool extends AbstractWorkspaceTool {
                     final DocumentAccess access,
                     final AiAuditLog auditLog,
                     final TabSnapshots tabSnapshots) {
-        super(workspace);
+        super(ToolName.XSLT_LOOKUPS, workspace);
         this.docDependencyServiceProvider = docDependencyServiceProvider;
         this.docFinderProvider = docFinderProvider;
         this.access = access;
@@ -145,8 +145,7 @@ public class XsltLookupsTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Works out the reference data lookups (stroom:lookup and stroom:bitmap-lookup) XSLTs "
                              + "make, from the XSLT itself: each with its line, template, key expression and map "
                              + "name, resolved through variables, parameters and included XSLTs (a literal, one "
@@ -466,7 +465,8 @@ public class XsltLookupsTool extends AbstractWorkspaceTool {
     }
 
     private void logView(final ToolCallContext context, final Analysis analysis) {
-        auditLog.documentsViewed(context.session(), List.copyOf(analysis.read), "Read by the " + NAME + " tool to find "
+        auditLog.documentsViewed(context.session(), List.copyOf(analysis.read), "Read by the "
+                + ToolName.XSLT_LOOKUPS.id() + " tool to find "
                                                                      + "reference data lookups");
     }
 
@@ -531,7 +531,7 @@ public class XsltLookupsTool extends AbstractWorkspaceTool {
 
         // The chat, for the tab the user attached to it.
         private int chatId() {
-            return context.session().requireChatId(NAME);
+            return context.session().requireChatId(ToolName.XSLT_LOOKUPS.id());
         }
 
         private void addXslt(final DocRef xslt, final DocRef pipeline) {

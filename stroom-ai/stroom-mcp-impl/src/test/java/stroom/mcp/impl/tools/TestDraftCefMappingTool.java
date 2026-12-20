@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.cef.CefField;
 import stroom.ai.impl.tools.cef.CefOverride;
@@ -183,7 +184,7 @@ class TestDraftCefMappingTool {
     void theUsersAnswerIsKeptForTheBuildSoItIsAskedOnce() throws Exception {
         // Otherwise whether keys outside ArcSight's dictionary may be used is asked on every call of one CEF pipeline's
         // building.
-        Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
+        Mockito.when(consent.choose(any(), any(), eq(ToolName.DRAFT_CEF_MAPPING.id()),
                         startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(),
                                 eq(DraftCefMappingTool.CUSTOM_PROMPT)))
                 .thenReturn(Optional.of(DraftCefMappingTool.CUSTOM_OPTIONS.get(1)));
@@ -192,11 +193,11 @@ class TestDraftCefMappingTool {
                 .isEqualTo(true);
         assertThat(draft("{\"stream_ids\": [7], \"topic\": \"t\", \"build\": \"b\"}").get("custom_keys"))
                 .isEqualTo(true);
-        Mockito.verify(consent, Mockito.times(1)).choose(any(), any(), eq(DraftCefMappingTool.NAME),
+        Mockito.verify(consent, Mockito.times(1)).choose(any(), any(), eq(ToolName.DRAFT_CEF_MAPPING.id()),
                 startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT));
         // Another build's is its own.
         draft("{\"stream_ids\": [7], \"topic\": \"t\", \"build\": \"other\"}");
-        Mockito.verify(consent, Mockito.times(2)).choose(any(), any(), eq(DraftCefMappingTool.NAME),
+        Mockito.verify(consent, Mockito.times(2)).choose(any(), any(), eq(ToolName.DRAFT_CEF_MAPPING.id()),
                 startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT));
     }
 
@@ -238,7 +239,7 @@ class TestDraftCefMappingTool {
 
     @Test
     void theUsersAnswerInAFormIsTaken() throws Exception {
-        Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
+        Mockito.when(consent.choose(any(), any(), eq(ToolName.DRAFT_CEF_MAPPING.id()),
                         startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(),
                                 eq(DraftCefMappingTool.CUSTOM_PROMPT)))
                 .thenReturn(Optional.of(DraftCefMappingTool.CUSTOM_OPTIONS.get(1)));
@@ -485,7 +486,7 @@ class TestDraftCefMappingTool {
                 "'CEF Kafka' (one stage: the pipeline's own XSLT writes the records)"));
 
         // Answered in a form: the two stages.
-        Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
+        Mockito.when(consent.choose(any(), any(), eq(ToolName.DRAFT_CEF_MAPPING.id()),
                         startsWith(DraftCefMappingTool.TEMPLATE_PROMPT), anyList(),
                                 eq(DraftCefMappingTool.TEMPLATE_PROMPT)))
                 .thenAnswer(inv -> Optional.of(((List<String>) inv.getArgument(4)).getFirst()));
@@ -719,7 +720,7 @@ class TestDraftCefMappingTool {
     }
 
     private static ToolCall call(final String arguments) {
-        return new ToolCall("1", DraftCefMappingTool.NAME, arguments);
+        return new ToolCall("1", ToolName.DRAFT_CEF_MAPPING.id(), arguments);
     }
 
     private static SteppingResult step(final long stream, final long record, final String input, final String output) {

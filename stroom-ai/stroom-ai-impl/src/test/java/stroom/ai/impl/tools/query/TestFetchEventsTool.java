@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolTestFixture;
@@ -226,7 +227,7 @@ class TestFetchEventsTool {
         world.addSegmented(7, StreamTypeNames.EVENTS, 3L, null, List.of("<Events/>"));
         world.errors.put(7L, List.of("You cannot view locked streams."));
 
-        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"stream_id\":7}"),
+        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(ToolName.FETCH_EVENTS.id(), "{\"stream_id\":7}"),
                 ToolCalls.inChat(1, fixture.workspace)))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessageStartingWith("Stroom could not read stream 7: You cannot view locked streams. It is most "
@@ -300,7 +301,7 @@ class TestFetchEventsTool {
     void theRecordsComeBackAsJsonAndTheReadIsLogged() {
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of("<Events/>"));
 
-        final String text = tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"stream_id\":7,"
+        final String text = tool.run(ToolTestFixture.request(ToolName.FETCH_EVENTS.id(), "{\"stream_id\":7,"
                                                                                   + "\"record_count\":1}"),
                 ToolCalls.inChat(1, fixture.workspace)).text();
 
@@ -339,7 +340,7 @@ class TestFetchEventsTool {
     void withoutViewDataNoStreamIsRead() {
         Mockito.when(fixture.securityContext.hasAppPermission(AppPermission.VIEW_DATA_PERMISSION)).thenReturn(false);
 
-        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"stream_id\":7}"),
+        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(ToolName.FETCH_EVENTS.id(), "{\"stream_id\":7}"),
                 ToolCalls.inChat(1, fixture.workspace)))
                 .hasMessageContaining("don't have permission to view data");
         Mockito.verifyNoInteractions(world.dataService, world.store);
@@ -347,7 +348,7 @@ class TestFetchEventsTool {
 
     @Test
     void neitherATableNorAStreamIsRefused() {
-        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{}"),
+        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(ToolName.FETCH_EVENTS.id(), "{}"),
                 ToolCalls.inChat(1, fixture.workspace)))
                 .hasMessageContaining("Give path");
     }
@@ -441,7 +442,7 @@ class TestFetchEventsTool {
         assertThat(fixture.written).isEmpty();
         // Stroom AI's own chat keeps a large result in its workspace itself: given whole, with the outline of a copy
         // beside it for the stub its model is given (saved as for a client outside Stroom).
-        final ToolResult chatResult = tool.run(ToolTestFixture.request(FetchEventsTool.NAME, args),
+        final ToolResult chatResult = tool.run(ToolTestFixture.request(ToolName.FETCH_EVENTS.id(), args),
                 ToolCalls.inChat(1, fixture.workspace));
         final Map<String, Object> chat = JsonUtil.readValue(chatResult.text(), Map.class);
         assertThat(chat).doesNotContainKey(LargeResults.WHOLE_RESULT);
@@ -475,13 +476,14 @@ class TestFetchEventsTool {
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> runJson(final ToolCallContext context, final String arguments) {
-        return JsonUtil.readValue(tool.run(ToolTestFixture.request(FetchEventsTool.NAME, arguments), context).text(),
+        return JsonUtil.readValue(tool.run(ToolTestFixture.request(ToolName.FETCH_EVENTS.id(), arguments), context)
+                .text(),
                 Map.class);
     }
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> runJson(final String arguments) {
-        return JsonUtil.readValue(tool.run(ToolTestFixture.request(FetchEventsTool.NAME, arguments),
+        return JsonUtil.readValue(tool.run(ToolTestFixture.request(ToolName.FETCH_EVENTS.id(), arguments),
                 ToolCalls.inChat(1, fixture.workspace)).text(), Map.class);
     }
 

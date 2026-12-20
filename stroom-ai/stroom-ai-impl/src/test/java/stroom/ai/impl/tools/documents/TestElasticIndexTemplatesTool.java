@@ -27,6 +27,7 @@ import stroom.ai.api.ElasticIndexTemplates.Status;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
@@ -126,7 +127,7 @@ class TestElasticIndexTemplatesTool {
 
     @Test
     void aMissingUuidIsAnError() {
-        assertThat(tool.execute(new ToolCall(null, ElasticIndexTemplatesTool.NAME, "{}"), ToolCalls.inChat(1))
+        assertThat(tool.execute(new ToolCall(null, ToolName.ELASTIC_INDEX_TEMPLATES.id(), "{}"), ToolCalls.inChat(1))
                 .text()).startsWith("Error: give the Elastic Index document's uuid");
         Mockito.verifyNoInteractions(elasticIndexTemplates, auditLog);
     }
@@ -411,7 +412,7 @@ class TestElasticIndexTemplatesTool {
     }
 
     private String run(final String uuid) {
-        return tool.execute(new ToolCall(null, ElasticIndexTemplatesTool.NAME, "{\"uuid\":\"" + uuid + "\"}"),
+        return tool.execute(new ToolCall(null, ToolName.ELASTIC_INDEX_TEMPLATES.id(), "{\"uuid\":\"" + uuid + "\"}"),
                 ToolCalls.inChat(1)).text();
     }
 }

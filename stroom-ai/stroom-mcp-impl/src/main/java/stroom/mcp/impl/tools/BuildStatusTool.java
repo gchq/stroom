@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -45,7 +46,6 @@ import java.util.Set;
 /// holds, with the sample's format and what is next.
 class BuildStatusTool extends AbstractBuiltInTool {
 
-    static final String NAME = "build_status";
     static final String BUILD_ARG = "build";
     static final String FULL_ARG = "full";
     /// The argument naming a stage the user said the build is not to do.
@@ -75,6 +75,7 @@ class BuildStatusTool extends AbstractBuiltInTool {
 
     @Inject
     BuildStatusTool(final BuildPlan plan, final PendingDocumentation pendingDocs) {
+        super(ToolName.BUILD_STATUS);
         this.plan = plan;
         this.pendingDocs = pendingDocs;
     }
@@ -134,9 +135,8 @@ class BuildStatusTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.BUILD_STATUS.id())
                              + "Where an onboarding stands: every step of the plan (feed, sample streams, converter, "
                              + "translation with its mapping, pipeline, clean step, Events, validation, "
                              + "documentation, index, indexing pipeline, promotion) as done or to do, read from what "

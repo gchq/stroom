@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -41,7 +42,6 @@ import java.util.Optional;
 /// XSLTs import, with each named template they call, where, and what it writes.
 class DescribeTemplateTool extends AbstractBuiltInTool {
 
-    static final String NAME = "describe_template";
     static final String TEMPLATE_UUID_ARG = "template_uuid";
 
     private final PipelineTemplates pipelineTemplates;
@@ -49,6 +49,7 @@ class DescribeTemplateTool extends AbstractBuiltInTool {
 
     @Inject
     DescribeTemplateTool(final PipelineTemplates pipelineTemplates, final DocumentAccess documentAccess) {
+        super(ToolName.DESCRIBE_TEMPLATE);
         this.pipelineTemplates = pipelineTemplates;
         this.documentAccess = documentAccess;
     }
@@ -70,9 +71,8 @@ class DescribeTemplateTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.DESCRIBE_TEMPLATE.id())
                              + "How this environment uses a Stroom pipeline template (not an Elasticsearch index "
                              + "template), before making a child of it: the pipelines that inherit from it, each "
                              + "with what it overrides (properties set, elements removed or re-linked, reference "
@@ -107,7 +107,8 @@ class DescribeTemplateTool extends AbstractBuiltInTool {
         }
         try {
             final ToolResult result = JsonResults.of(pipelineTemplates.describe(found.get().getUuid()));
-            documentAccess.logView(context.session(), found.get(), "Pipeline template read by the " + NAME
+            documentAccess.logView(context.session(), found.get(), "Pipeline template read by the "
+                    + ToolName.DESCRIBE_TEMPLATE.id()
                                                                    + " tool");
             return result;
         } catch (final ToolRefusal e) {

@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -73,7 +74,6 @@ import java.util.TreeSet;
 /// where it is now and then; stepping stops before the session's time limit for a long call, as step_sample does.
 class EvaluatePipelineTool extends AbstractBuiltInTool {
 
-    static final String NAME = "evaluate_pipeline";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String MAX_RECORDS_ARG = "max_records";
@@ -143,6 +143,7 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
                          final CefEvaluation cefEvaluation,
                          final ReferenceEvaluation referenceEvaluation,
                          final AiAuditLog auditLog) {
+        super(ToolName.EVALUATE_PIPELINE);
         this.documentAccess = documentAccess;
         this.pipelineShapes = pipelineShapes;
         this.coverageReads = coverageReads;
@@ -163,8 +164,7 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Evaluate an existing pipeline: the facts for a consistent evaluation, the same "
                              + "sections every time for its stage, in order: pipeline (what it is made of, its "
                              + "stage), processing (its newest Error streams' errors triaged as blocking / review / "
@@ -420,7 +420,8 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
         }
         processing.putAll(written.errorSummary());
         auditLog.streamsViewed(context.session(), newest.stream().map(Meta::getId).toList(),
-                "Summarised the errors of " + newest.size() + " stream(s) with the " + NAME + " tool");
+                "Summarised the errors of " + newest.size() + " stream(s) with the " + ToolName.EVALUATE_PIPELINE.id()
+                        + " tool");
         return processing;
     }
 
@@ -636,7 +637,7 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
             events.put("reason", e.getMessage());
         } finally {
             auditLog.streamsViewed(context.session(), List.of(newest), "Checked the events of a stream with the "
-                                                                       + NAME + " tool");
+                                                                       + ToolName.EVALUATE_PIPELINE.id() + " tool");
         }
         return events;
     }

@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -62,7 +63,6 @@ import java.util.regex.Pattern;
 /// agent offers a dashboard.
 public class GanttChartTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "gantt_chart";
     /// What a title given ends with where what it charts is incomplete (as activity_timeline gives it): kept whole
     /// after the title is cut short, and drawn by the chat below the title with the time zone, apart from it.
     public static final String INCOMPLETE_NOTE = " (incomplete)";
@@ -138,7 +138,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     @Inject
     public GanttChartTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.GANTT_CHART, workspace);
     }
 
     @Override
@@ -154,8 +154,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Draws a table of times as a timeline in the chat: gives a [chart:<id>] line "
                                  + "to put in your reply, where the chat draws the chart (a bar from each "

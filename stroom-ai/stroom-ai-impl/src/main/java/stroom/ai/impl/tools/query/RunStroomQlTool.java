@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -96,7 +97,6 @@ import java.util.function.Function;
  */
 public class RunStroomQlTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "run_stroomql";
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RunStroomQlTool.class);
 
     static final String QUERY_ARG = "query";
@@ -124,7 +124,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                            final Provider<StroomQlSources> stroomQlSourcesProvider,
                            final Provider<ResourceStore> resourceStoreProvider,
                            final AgentSearches agentSearches) {
-        super(workspace);
+        super(ToolName.RUN_STROOMQL, workspace);
         this.queryServiceProvider = queryServiceProvider;
         this.stroomQlSourcesProvider = stroomQlSourcesProvider;
         this.agentSearches = agentSearches;
@@ -193,8 +193,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Runs a StroomQL query as the user (e.g. 'from \"My View\" where EventTime > "
                                  + "day() - 1d group by Host select Host, count() as N') and writes the results to a "

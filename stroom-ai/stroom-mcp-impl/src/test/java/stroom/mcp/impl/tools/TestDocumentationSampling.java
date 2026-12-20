@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,8 @@ import static org.mockito.ArgumentMatchers.eq;
 class TestDocumentationSampling {
 
     private static final String BUILD = "acme-v1";
-    private static final ToolCall CALL = BuildToolCalls.call(WriteDocumentationTool.NAME, "{\"build\": \"acme-v1\"}");
+    private static final ToolCall CALL = BuildToolCalls.call(ToolName.WRITE_DOCUMENTATION.id(),
+            "{\"build\": \"acme-v1\"}");
     // 1,000 records; 2 event types and 40 kinds of record short; 300 more records from 4 streams.
     private static final SurveySteps.Shortfall SHORT = new SurveySteps.Shortfall(1_000, 10, 2_000, 2, 40, 0,
             List.of(), 300, 4, 60_000_000L, true, true, 1_300);
@@ -74,7 +76,7 @@ class TestDocumentationSampling {
                 .isEqualTo(DocumentationSampling.Extent.EVERY_ONE);
 
         final ArgumentCaptor<String> intro = ArgumentCaptor.forClass(String.class);
-        Mockito.verify(consent, Mockito.times(1)).chooseOrTypeEach(any(), any(), eq(WriteDocumentationTool.NAME),
+        Mockito.verify(consent, Mockito.times(1)).chooseOrTypeEach(any(), any(), eq(ToolName.WRITE_DOCUMENTATION.id()),
                 intro.capture(), anyMap());
         assertThat(intro.getValue()).isEqualTo("The documentation's sample is 1,000 records: every event type and "
                                                + "kind of record has at least one; 2 event types and 40 kinds of "
@@ -154,7 +156,7 @@ class TestDocumentationSampling {
 
     @Test
     void theArgumentIsTheAnswerWhereNoFormCanBeShown() {
-        final ToolCall given = BuildToolCalls.call(WriteDocumentationTool.NAME, "{\"build\": \"acme-v1\", "
+        final ToolCall given = BuildToolCalls.call(ToolName.WRITE_DOCUMENTATION.id(), "{\"build\": \"acme-v1\", "
                                                                                + "\"sampling\": \"3000\"}");
 
         assertThat(sampling.asker(given, context, BUILD).extent(SHORT))
@@ -166,9 +168,9 @@ class TestDocumentationSampling {
         assertThat(sampling.asker(CALL, context, BUILD).extent(SHORT))
                 .isEqualTo(DocumentationSampling.Extent.upTo(3_000));
 
-        assertThat(DocumentationSampling.given(BuildToolCalls.call(WriteDocumentationTool.NAME,
+        assertThat(DocumentationSampling.given(BuildToolCalls.call(ToolName.WRITE_DOCUMENTATION.id(),
                 "{\"sampling\": \"all\"}"))).contains(DocumentationSampling.Extent.EVERY_ONE);
-        assertThatThrownBy(() -> sampling.asker(BuildToolCalls.call(WriteDocumentationTool.NAME,
+        assertThatThrownBy(() -> sampling.asker(BuildToolCalls.call(ToolName.WRITE_DOCUMENTATION.id(),
                 "{\"sampling\": \"lots\"}"), context, BUILD))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("stop, all, or a number of records");

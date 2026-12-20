@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSession;
@@ -416,7 +417,7 @@ class TestActivityTimelineAnySource {
         // One aggregate of their events at any time found it.
         assertThat(asked).filteredOn(request -> request.timeRange() == null).hasSize(1);
         // A chat's result says it after what was read.
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
         assertThat(text).startsWith("Activity timeline of pat, 2026-11-04 00:00 to 2026-11-11 00:00: ")
                 .contains("minutes.\nNo events of pat in the last 7 days; their latest are on 10 Nov 2026, so the 7 "
@@ -537,7 +538,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> result = json(mcp(), arguments);
 
         assertThat(result).doesNotContainKey("periods").containsEntry("period_roles_replaced", said);
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
         // Apart from the Sources list, so it isn't read as part of its last bullet.
         assertThat(text).contains("\n\n" + said + "\n");
@@ -620,7 +621,7 @@ class TestActivityTimelineAnySource {
             assertThat(request.limit()).isEqualTo(PeriodKeyHints.MAX_ROWS);
         });
         // In the chat, the line after the periods' kinds.
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of(unkeyed))), false)), chat(new Questions(Map.of()),
                 model(new ArrayList<>(), "[]"))).text();
         assertThat(text).containsPattern("\nPeriods \\([^\n]*: on_site 3; in [^\n]*\\.\non_site periods are "
@@ -663,7 +664,7 @@ class TestActivityTimelineAnySource {
         // In the chat, the user confirming the classification in its form: the key kept with it (otherwise it is
         // dropped on confirming, the periods unkeyed).
         final Questions questions = new Questions(Map.of("use", ActivityTimelineTool.USE_CODES));
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of(Map.of("index", "Codes", "user", "user", "event_type_field",
                         "code")))), false)), chat(questions, model(new ArrayList<>(), "{\"badge.enter\": {\"role\": "
                                                                                    + "\"period_start on_site by Site, "
@@ -1027,7 +1028,7 @@ class TestActivityTimelineAnySource {
         asked.clear();
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.EXCLUDE, List.of("noise-1"),
                 ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.LEVEL_STANDARD));
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "levels")), false)), chat(questions, model)).text();
         final Map<String, Object> noiseForm = questions.forms.stream()
                 .filter(form -> ((Map<String, Object>) form.get("properties"))
@@ -1062,7 +1063,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_STANDARD));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "levels")), false)), chat(questions, model(new ArrayList<>(), "[]")))
                 .text();
 
@@ -1096,7 +1097,7 @@ class TestActivityTimelineAnySource {
                                                   + "/Indexes, last edited by jdoe on 2026-11-20)")
                         .containsEntry("events", 240L)
                         .containsEntry("distinct_objects", 3L));
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of()), false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
         assertThat(text).contains("(the AGENTS doc in /Indexes, last edited by jdoe on 2026-11-20) 240 (3 distinct "
                                   + "objects)");
@@ -1121,7 +1122,7 @@ class TestActivityTimelineAnySource {
                         .endsWith(" (incomplete)"));
         assertThat(JsonUtil.readValue(files.content(FOLDER + TimelineSnapshot.FILE).orElseThrow(),
                 TimelineSnapshot.class).incomplete()).singleElement().asString().startsWith("6 of 17 events");
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of()), false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
         assertThat(text).startsWith("Incomplete: 6 of 17 events");
     }
@@ -1270,7 +1271,7 @@ class TestActivityTimelineAnySource {
     void aCallsKeepFieldNoSourceHasIsRefusedBeforeTheEventsAreRead() {
         week();
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("keep_fields", List.of("url", "bytes_out"))), false)), mcp()).text();
 
         assertThat(text).contains("keep_fields names bytes_out, which no source has");
@@ -1336,7 +1337,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of("index_1_event_type", "EventTypeName",
                 ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.LEVEL_STANDARD));
         final Map<String, Object> given = Map.of("sources", List.of(Map.of("index", "Flat", "user", "UserName")));
-        final String first = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String first = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(given), false)), chat(questions, model(new ArrayList<>(), "{}"))).text();
         assertThat(first).contains("Flat: not mapped: event type (maybe EventTypeName), host (maybe Host), object "
                                    + "(maybe Object); give them in the call's sources ({index, event_type_field, host, "
@@ -1345,7 +1346,7 @@ class TestActivityTimelineAnySource {
                 .containsKey("index_1_event_type"));
 
         // A later call still leaving the event type unmapped: the likely field put to the user, used, and offered.
-        final String second = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String second = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(given), false)), chat(questions, model(new ArrayList<>(), "{}"))).text();
         final Map<String, Object> asked = questions.forms.stream()
                 .filter(form -> ((Map<String, Object>) form.get("properties")).containsKey("index_1_event_type"))
@@ -1356,7 +1357,7 @@ class TestActivityTimelineAnySource {
 
         // Kept for the chat: the next call uses it and asks nothing.
         final int forms = questions.forms.size();
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments(given),
+        tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments(given),
                 false)), chat(questions, model(new ArrayList<>(), "{}")));
         assertThat(questions.forms.stream().filter(form -> ((Map<String, Object>) form.get("properties"))
                 .containsKey("index_1_event_type"))).hasSize(1);
@@ -1364,7 +1365,7 @@ class TestActivityTimelineAnySource {
 
         // Over MCP, no user field: refused, naming the likely one and the other things not mapped, so one more call
         // can give them all.
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(sources), false)), mcp()).text()).contains("no field holding the user was found (maybe "
                                                                       + "UserName); also not mapped: host (maybe "
                                                                       + "Host), object (maybe Object)",
@@ -1390,7 +1391,7 @@ class TestActivityTimelineAnySource {
                 + "Zone", "badge.leave", "period_end on_site by Site, Zone")), Map.of("index", "Flat")), "user_field",
                 "nobody"));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), mcp()).text();
 
         // The guesses not used: Flat left out, with the source to add once its roles are right.
@@ -1415,7 +1416,7 @@ class TestActivityTimelineAnySource {
             flat.add(doc);
         }
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of(Map.of("index", "Flat", "user", "UserName", "host", "Host",
                         "object", "Object")))), false)), mcp()).text();
 
@@ -1443,14 +1444,14 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> withObject = new LinkedHashMap<>(userOnly);
         withObject.put("object", "Object");
 
-        final String characterised = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+        final String characterised = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
                 JsonUtil.writeValueAsString(arguments(Map.of("sources", List.of(userOnly), "characterise", true)),
                         false)), mcp()).text();
-        final String detail = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String detail = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of(userOnly))), false)), mcp()).text();
-        final String given = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String given = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of(withObject), "characterise", true)), false)), mcp()).text();
-        final String inChat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String inChat = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of(userOnly), "characterise", true)), false)), chat(new Questions(
                 Map.of(ActivityTimelineTool.BEYOND_FORM, ActivityTimelineTool.LEVEL_STANDARD)),
                 model(new ArrayList<>(), "{}"))).text();
@@ -1478,7 +1479,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_STANDARD), ActivityTimelineTool.EXCLUDE);
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "levels")), false)), chat(questions, model(new ArrayList<>(), "[]")))
                 .text();
 
@@ -1764,7 +1765,7 @@ class TestActivityTimelineAnySource {
         oneHostTwoZones();
         final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("keep_fields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
                 .text();
 
@@ -1787,7 +1788,7 @@ class TestActivityTimelineAnySource {
         oneHostTwoZones();
         final Questions questions = new Questions(Map.of(), LANES);
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("keep_fields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
                 .text();
 
@@ -1816,7 +1817,7 @@ class TestActivityTimelineAnySource {
         oneHostTwoZones();
         final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("keep_fields", List.of("url"), "lanes", "host")), false)),
                 chat(questions, ModelSideCalls.NONE)).text();
 
@@ -1840,7 +1841,7 @@ class TestActivityTimelineAnySource {
         }
         final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("keep_fields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
                 .text();
 
@@ -1855,7 +1856,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_QUICK, LANES, URL_RECOMMENDED));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("keep_fields", List.of("url"), "view", "both")), false)), chat(questions,
                 model(new ArrayList<>(), "[]"))).text();
 
@@ -1870,12 +1871,12 @@ class TestActivityTimelineAnySource {
     void lanesByAFieldNoSourceHasAreRefusedBeforeAnythingIsRead() {
         week();
         // The levels view keeps day, theme and host only.
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "account", "view", "levels")), false)), mcp()).text())
                 .startsWith("Error: lanes account is the spans view's: the levels view's lanes are day, theme, host "
                             + "or combined");
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "no.such.field")), false)), mcp()).text();
 
         assertThat(text).startsWith("Error: lanes names no.such.field, which no source has");
@@ -1891,7 +1892,7 @@ class TestActivityTimelineAnySource {
         week();
         final Map<String, Object> lanes = Map.of("lanes", "Event/EventSource/Device/HostName");
 
-        final String asked = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String asked = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(lanes), false)), mcp()).text();
         assertThat(asked).startsWith("Lanes by EventSource/Device/HostName mean reading each event's Events XML")
                 .contains("call again with run_anyway: true");
@@ -1916,7 +1917,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(ActivityTimelineTool.XML_LANES_FORM,
                 ActivityTimelineTool.XML_LANES_HOST));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "EventSource/Device/HostName")), false)), chat(questions,
                 ModelSideCalls.NONE)).text();
 
@@ -1931,7 +1932,7 @@ class TestActivityTimelineAnySource {
     void lanesByAnEventsXmlValueAreRefusedToAUserWhoMayNotViewData() {
         week();
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("lanes", "EventSource/Device/HostName", "run_anyway", true)), false)), mcp())
                 .text();
 
@@ -2135,20 +2136,20 @@ class TestActivityTimelineAnySource {
 
         // A message sent instead of confirming the codes ends the call, nothing kept (as for the timeline's classify
         // form).
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments,
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments,
                 false)), chat(FormAnswers.sendingInstead("A-102 is a logoff"), model)).text())
                 .contains("The user sent a message instead of answering 'Use this classification of the event "
                           + "codes?': \"A-102 is a logoff\". Nothing was done.");
         assertThat(files.content(EventCodes.FOLDER + "codes-uuid.json")).isEmpty();
         // Nor is a user field taken from a form put aside: the source names none here.
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of(Map.of("index", "Codes")))), false)),
                 chat(FormAnswers.sendingInstead("It's the user column"), model)).text())
                 .contains("The user sent a message instead of answering 'Which field holds the user': \"It's the "
                           + "user column\"");
         asked.clear();
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), chat(questions, model)).text();
 
         assertThat(asked).singleElement().asString().contains("A-101").contains("Z-900");
@@ -2161,7 +2162,7 @@ class TestActivityTimelineAnySource {
         // Kept for the index, so a re-run asks nothing.
         assertThat(files.content(EventCodes.FOLDER + "codes-uuid.json")).isPresent();
         asked.clear();
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)),
+        tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments, false)),
                 chat(questions, model));
         assertThat(asked).isEmpty();
     }
@@ -2203,7 +2204,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Codes", "user",
                 "user", "process", "client"))));
 
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)),
+        tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments, false)),
                 chat(questions, model));
         final Map<String, Object> result = json(mcp(), arguments);
 
@@ -2252,7 +2253,7 @@ class TestActivityTimelineAnySource {
         assertThat(source).containsEntry("classified_by", Map.of("not classified", 2L));
         assertThat(scripted()).isNotEmpty();
         // Only the transforms of logon forms.
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments(
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments(
                 Map.of("logon_forms", List.of("file_name"), "sources", List.of(Map.of("index", "Codes", "user",
                         "user")))), false)), mcp()).text())
                 .isEqualTo("Error: logon_forms takes strip_domain, lowercase: 'file_name' isn't one.");
@@ -2300,7 +2301,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Events", "host",
                 "HostName"), Map.of("index", "Codes", "user", "user"))));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), chat(new Questions(Map.of()), ModelSideCalls.NONE)).text();
 
         assertThat(text).contains("- left out: Codes (no events of pat in the period. If logons are written with a "
@@ -2437,7 +2438,7 @@ class TestActivityTimelineAnySource {
         assertThat((Map<String, Object>) result.get("time")).containsEntry("around", "Previous period: time_from "
                 + "2026-10-28, time_to 2026-11-03; next period: time_from 2026-11-11, time_to 2026-11-17 (the same "
                 + "length; for \"previous period\" or \"next period\").");
-        final String chat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String chat = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("time_from", "2026-11-04", "time_to", "2026-11-10", "time_zone", "UTC")), false)),
                 chat(new Questions(Map.of()), ModelSideCalls.NONE)).text();
         assertThat(chat).contains("Previous period: time_from 2026-10-28, time_to 2026-11-03; next period");
@@ -2451,7 +2452,7 @@ class TestActivityTimelineAnySource {
         final String call = JsonUtil.writeValueAsString(arguments, false);
 
         final Questions build = new Questions(Map.of(TimelineWindow.FORM, "All 41 days (1 Oct – 10 Nov)"));
-        final String built = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call),
+        final String built = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), call),
                 chat(build, ModelSideCalls.NONE)).text();
         assertThat(build.intros).first().isEqualTo("This timeline would cover 41 days, more than the 30 a timeline "
                                                    + "covers unless you ask for more. Which period?");
@@ -2462,14 +2463,14 @@ class TestActivityTimelineAnySource {
         assertThat(field).containsEntry("title", "Period").containsEntry("default", "All 41 days (1 Oct – 10 Nov)");
         assertThat(built).startsWith("Activity timeline of pat, 2026-10-01 00:00 to 2026-11-11 00:00:");
 
-        final String shorter = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call), chat(new Questions(
+        final String shorter = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), call), chat(new Questions(
                 Map.of(TimelineWindow.FORM, "The 30 days ending Tue 10 Nov")), ModelSideCalls.NONE)).text();
         assertThat(shorter).startsWith("Activity timeline of pat, 2026-10-12 00:00 to 2026-11-11 00:00:");
 
-        final String cancelled = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call), chat(new Questions(
+        final String cancelled = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), call), chat(new Questions(
                 Map.of(TimelineWindow.FORM, TimelineWindow.CANCEL)), ModelSideCalls.NONE)).text();
         assertThat(cancelled).isEqualTo(TimelineWindow.CANCELLED);
-        final String declined = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, call), chat(new Questions(
+        final String declined = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), call), chat(new Questions(
                 Map.of(), TimelineWindow.FORM), ModelSideCalls.NONE)).text();
         assertThat(declined).isEqualTo(TimelineWindow.CANCELLED);
     }
@@ -2478,7 +2479,7 @@ class TestActivityTimelineAnySource {
     void aPeriodPast30DaysIsRefusedWhereNoFormCanBeShownAndPast90Always() {
         week();
 
-        final String overMcp = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String overMcp = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("time_from", "2026-10-01", "time_to", "2026-11-10", "time_zone", "UTC")), false)),
                 mcp()).text();
         assertThat(overMcp).isEqualTo("Error: The period covers 41 days; past 30 the user is asked in a chat's "
@@ -2487,7 +2488,7 @@ class TestActivityTimelineAnySource {
         Mockito.verifyNoInteractions(elasticEsql);
 
         final Questions questions = new Questions(Map.of(TimelineWindow.FORM, "All 133 days (1 Jul – 9 Nov)"));
-        final String tooLong = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String tooLong = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("time_from", "2026-07-01", "time_to", "2026-11-10", "time_zone", "UTC")), false)),
                 chat(questions, ModelSideCalls.NONE)).text();
         assertThat(tooLong).isEqualTo("Error: The period covers 133 days; a timeline covers at most 90 at a time. "
@@ -2522,7 +2523,7 @@ class TestActivityTimelineAnySource {
         assertThat(actions.get("view")).isEqualTo(spanView.get("view"));
         assertThat(detail.get("view")).isEqualTo(spanView.get("view"));
         assertThat((Map<String, Object>) spanView.get("view")).containsEntry("view", "spans");
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "summary")), false)), mcp()).text())
                 .startsWith("Error: view is one of levels, spans or both.");
     }
@@ -2557,7 +2558,7 @@ class TestActivityTimelineAnySource {
                 .containsEntry("lane", GanttChartTool.ONE_LANE)
                 .containsEntry("title", "pat: themes"));
         // The levels view alone takes it too.
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("view", "levels", "lanes", "combined")), false)), mcp()).text())
                 .doesNotStartWith("Error:");
     }
@@ -2613,7 +2614,7 @@ class TestActivityTimelineAnySource {
         assertThat(levels).extracting(row -> row.get("level")).containsOnly("1", "3").contains("1", "3");
         final Map<String, Object> chart = ((List<Map<String, Object>>) ((Map<String, Object>) result.get("view"))
                 .get("gantt_charts")).getFirst();
-        final ToolResult drawn = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
+        final ToolResult drawn = new GanttChartTool(files.workspace()).execute(ToolCalls.call(ToolName.GANTT_CHART.id(),
                 JsonUtil.writeValueAsString(chart, false)), ToolCalls.inChat(CHAT, files.workspace()));
         assertThat(drawn.charts()).as(drawn.text()).hasSize(1);
         final MermaidGantt gantt = MermaidGanttParser.parse(drawn.charts().values().iterator().next());
@@ -2681,7 +2682,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> arguments = arguments(Map.of());
         arguments.remove("sources");
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), chat(questions, ModelSideCalls.NONE)).text();
 
         assertThat(questions.forms).extracting(form -> ((Map<String, Object>) form.get("properties")).keySet())
@@ -2816,7 +2817,8 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> arguments = arguments(Map.of());
         arguments.remove("sources");
 
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)), mcp());
+        tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments, false)),
+                mcp());
 
         assertThat(checkedPeriods).hasSize(2).allSatisfy(period -> assertThat(period).containsExactly(
                 Instant.parse("2026-11-10T00:00:00Z"), Instant.parse("2026-11-10T18:00:00Z")));
@@ -2832,7 +2834,8 @@ class TestActivityTimelineAnySource {
         arguments.remove("time_from");
         arguments.remove("time_to");
 
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)), mcp());
+        tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments, false)),
+                mcp());
 
         assertThat(checkedPeriods).hasSize(2).allSatisfy(period -> assertThat(period).containsOnlyNulls());
     }
@@ -2907,7 +2910,7 @@ class TestActivityTimelineAnySource {
         arguments.put("sources", List.of(Map.of("index", "Events", "host", "HostName"), Map.of("index", "Codes",
                 "user", "user")));
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), mcp()).text();
 
         assertThat(text).startsWith("Error: No source could be read:")
@@ -2916,7 +2919,7 @@ class TestActivityTimelineAnySource {
                 .contains("- Codes: it can't be read: The cluster refused to give its version: connection refused");
         // One source alone fails as it did.
         arguments.put("sources", List.of(Map.of("index", "Codes", "user", "user")));
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments,
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments,
                 false)), mcp()).text()).isEqualTo("Error: Source 1: The cluster refused to give its version: "
                                                   + "connection refused.");
     }
@@ -2956,7 +2959,7 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> arguments = arguments(Map.of("user_field", "user"));
         arguments.remove("sources");
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), mcp()).text();
 
         assertThat(text).contains("11 Elastic Indexes hold pat's events in the period, more than the 10 a timeline "
@@ -3189,7 +3192,8 @@ class TestActivityTimelineAnySource {
         two.put("sources", List.of("Events", "Codes"));
         Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.eq(CODES))).thenReturn(Map.of(
                 InstructionRules.USER_FIELD, new FieldRule(List.of("user"), "/")));
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(two, false)),
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(two,
+                false)),
                 mcp()).text()).contains("None in the period. Their events at any time, per source:\n- Events: 11 "
                                         + "event(s), first 2026-11-10T08:55:00.000Z, last "
                                         + "2026-11-10T10:30:00.000Z")
@@ -3393,7 +3397,7 @@ class TestActivityTimelineAnySource {
     void anInvalidEventsXmlIsRefused() {
         settledCodeOfMixedTypes(2);
 
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of(ActivityTimelineTool.READ_EVENTS_XML_ARG, "all")), false)), mcp()).text();
 
         assertThat(text).startsWith("Error: ").contains(ActivityTimelineTool.READ_EVENTS_XML_ARG, "as_needed", "each");
@@ -3522,7 +3526,7 @@ class TestActivityTimelineAnySource {
         Mockito.verify(eventXml, Mockito.times(1)).read(Mockito.any(), Mockito.eq(Map.of(
                         31L, List.of((long) eventId - 1), 32L, List.of((long) eventId))), Mockito.anyInt(),
                 Mockito.any(), Mockito.any());
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of("Events"))), false)), chat(UserQuestions.NONE, null)).text();
         assertThat(text).contains("its feeding pipelines' plans differ, so each event's own was read: host by "
                                   + "EventSource/Device/HostName (the Events XML) 1, not read 1");
@@ -3848,7 +3852,7 @@ class TestActivityTimelineAnySource {
 
     // A call of the tool with an id of its own, as each of a chat's calls has.
     private ToolCall nextCall(final Map<String, Object> arguments) {
-        return new ToolCall("call-" + ++callIds, ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments,
+        return new ToolCall("call-" + ++callIds, ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments,
                 false));
     }
 
@@ -3869,7 +3873,7 @@ class TestActivityTimelineAnySource {
     }
 
     private Map<String, Object> json(final ToolCallContext context, final Map<String, Object> arguments) {
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), context).text();
         assertThat(text).as(text).startsWith("{");
         return (Map<String, Object>) longs(JsonUtil.readValue(text, Map.class));

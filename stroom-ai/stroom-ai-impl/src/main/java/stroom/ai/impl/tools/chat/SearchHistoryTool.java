@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -44,7 +45,6 @@ import java.util.OptionalInt;
  */
 public class SearchHistoryTool extends AbstractBuiltInTool {
 
-    static final String NAME = "search_history";
     static final String TEXT_ARG = "text";
     static final String LIMIT_ARG = "limit";
     static final int DEFAULT_MAX_RESULTS = 10;
@@ -56,6 +56,7 @@ public class SearchHistoryTool extends AbstractBuiltInTool {
 
     @Inject
     SearchHistoryTool(final AiService aiService) {
+        super(ToolName.SEARCH_HISTORY);
         this.aiService = aiService;
     }
 
@@ -72,8 +73,7 @@ public class SearchHistoryTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Searches this conversation (questions, answers, tool calls and tool results) for "
                                  + "some text, ignoring case, and lists where it appears with the turn id.")
@@ -93,7 +93,7 @@ public class SearchHistoryTool extends AbstractBuiltInTool {
     public ToolResult execute(final ToolCall request, final ToolCallContext context) {
         final OptionalInt chatId = context.session().chatId();
         if (chatId.isEmpty()) {
-            return ToolResult.text(onlyInAChat(NAME));
+            return ToolResult.text(onlyInAChat(ToolName.SEARCH_HISTORY.id()));
         }
         final String text = stringArg(request, TEXT_ARG);
         if (text == null) {

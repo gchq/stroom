@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.skills;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 
@@ -122,7 +123,7 @@ public final class SkillInvocations {
                    + (text == null
                            ? ""
                            : ", saying: " + text)
-                   + ". Read it with " + FindSkillsTool.NAME + " " + JsonUtil.writeValueAsString(call, false)
+                   + ". Read it with " + ToolName.FIND_SKILLS.id() + " " + JsonUtil.writeValueAsString(call, false)
                    + (text == null
                            ? ""
                            : " (the values their words give put in arguments)")

@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -69,7 +70,6 @@ class CheckXsltTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CheckXsltTool.class);
 
-    static final String NAME = "check_xslt";
     static final String XSLT_ARG = "xslt";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String INPUT_NAMESPACE_ARG = "input_namespace";
@@ -93,6 +93,7 @@ class CheckXsltTool extends AbstractBuiltInTool {
                   final DocumentAccess documentAccess,
                   final XsltCompileCheck compileCheck,
                   final Provider<EventVersions> eventVersionsProvider) {
+        super(ToolName.CHECK_XSLT);
         this.heldSchemas = heldSchemas;
         this.docFinderProvider = docFinderProvider;
         this.documentAccess = documentAccess;
@@ -102,9 +103,8 @@ class CheckXsltTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CHECK_XSLT.id())
                              + "Check an XSLT before saving or stepping it: well-formed, an xsl:stylesheet with a "
                              + "version, the stroom namespace declared and only real stroom: functions used (an "
                              + "unknown one comes back with the nearest real name), match and select expressions "

@@ -20,6 +20,7 @@ import stroom.ai.impl.memory.AiMemoryService;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.chat.ReadTurnTool;
 import stroom.ai.impl.tools.time.GetCurrentDateTool;
 
@@ -71,10 +72,10 @@ class TestMemoryTool {
         final BuiltInTools tools = new BuiltInTools(Set.of(tool, new GetCurrentDateTool(),
                 new ReadTurnTool(null)), ToolCalls.chatContexts());
 
-        assertThat(tools.readsUntrustedContent(MemoryTool.NAME)).isFalse();
+        assertThat(tools.readsUntrustedContent(ToolName.MEMORY.id())).isFalse();
         assertThat(tools.readsUntrustedContent("get_current_date")).isFalse();
         // Earlier turns hold tool output.
-        assertThat(tools.readsUntrustedContent(ReadTurnTool.NAME)).isTrue();
+        assertThat(tools.readsUntrustedContent(ToolName.READ_TURN.id())).isTrue();
         // Anything else, e.g. an MCP tool.
         assertThat(tools.readsUntrustedContent("stroom__find_documents")).isTrue();
     }
@@ -95,6 +96,6 @@ class TestMemoryTool {
     }
 
     private static ToolCall request(final String arguments) {
-        return new ToolCall("x", MemoryTool.NAME, arguments);
+        return new ToolCall("x", ToolName.MEMORY.id(), arguments);
     }
 }

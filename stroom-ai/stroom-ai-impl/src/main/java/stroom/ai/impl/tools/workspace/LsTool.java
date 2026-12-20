@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -39,13 +40,12 @@ import java.util.List;
  */
 public class LsTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "ls";
     static final int MAX_ENTRIES = 200;
 
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     @Inject
     public LsTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.LS, workspace);
     }
 
     @Override
@@ -55,8 +55,7 @@ public class LsTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Lists the files")
                         .chatOnly(" in this chat's workspace: /attachments/ (tables the user attached, each with a "

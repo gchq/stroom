@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.chat;
 
+import stroom.ai.impl.tools.ToolName;
+
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 
 import java.util.List;
@@ -34,7 +36,7 @@ public final class TaskListReminder {
     /// What the model is told.
     public static final String REMINDER = "Reminder: your task list hasn't changed for a few steps. If you have "
                                           + "finished a step or started another, update it with "
-                                          + TaskListTool.NAME + " now, so the user can follow along.";
+                                          + ToolName.TASK_LIST.id() + " now, so the user can follow along.";
 
     private boolean unfinished;
     private int stepsSinceUpdate;
@@ -60,7 +62,7 @@ public final class TaskListReminder {
     /// @return True if the model is to be reminded about its task list after this step.
     public boolean afterStep(final List<ToolExecutionRequest> requests) {
         final ToolExecutionRequest update = requests.stream()
-                .filter(request -> TaskListTool.NAME.equals(request.name()))
+                .filter(request -> ToolName.TASK_LIST.id().equals(request.name()))
                 .reduce((first, second) -> second)
                 .orElse(null);
         if (update != null) {

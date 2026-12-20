@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -36,11 +37,10 @@ import jakarta.inject.Inject;
  */
 public class WcTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "wc";
 
     @Inject
     WcTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.WC, workspace);
     }
 
     @Override
@@ -50,8 +50,7 @@ public class WcTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Says how many lines and bytes a ")
                         .chatOnly("workspace ")

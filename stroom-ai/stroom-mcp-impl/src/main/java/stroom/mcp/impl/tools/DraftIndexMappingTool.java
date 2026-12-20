@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -92,7 +93,6 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DraftIndexMappingTool.class);
 
-    static final String NAME = "draft_index_mapping";
     static final String BACKEND_ARG = "backend";
     static final String INDEX_NAME_ARG = "index_name";
     static final String CONVENTION_ARG = "convention";
@@ -167,6 +167,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                           final PipelineShapes pipelineShapes,
                           final DocumentAccess documentAccess,
                           final SiblingSharedCalls siblingSharedCalls) {
+        super(ToolName.DRAFT_INDEX_MAPPING);
         this.knowledge = knowledge;
         this.conventions = conventions;
         this.inputs = inputs;
@@ -221,9 +222,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.DRAFT_INDEX_MAPPING.id())
                              + "Draft the index for the build: a field plan (name, type and source path per field) "
                              + "from the chosen convention, limited to paths the sample events actually populate, "
                              + "plus StreamId and EventId. With the user's example Elasticsearch index template, "
@@ -361,7 +361,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
             // and gives its model the outline in the result's stub.
             final String key = LargeResults.keyOf(stringArg(call, INDEX_NAME_ARG), stringArg(call, PIPELINE_UUID_ARG),
-                    NAME);
+                    ToolName.DRAFT_INDEX_MAPPING.id());
             final Map<String, Object> chatOutline = LargeResults.forCaller(context.caller(), result,
                     (caller, said, limit) -> IndexMappingOutline.outlineIfLarge(caller, context.workspace(), key,
                             said, limit));
@@ -418,7 +418,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         if (feedIndexes != null && IndexingArgs.discovery(call, DISCOVERY_ARG) == null) {
             // An aggregated feed's builds share one backend, kept in its registry.
-            feedIndexes.get().checkBackend(call, context, buildOf(context, streamIds), backend, NAME);
+            feedIndexes.get().checkBackend(call, context, buildOf(context, streamIds), backend,
+                    ToolName.DRAFT_INDEX_MAPPING.id());
         }
         final Discovery discovery = IndexingArgs.discovery(call, DISCOVERY_ARG);
         if (discovery != null) {
@@ -501,22 +502,25 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         final String accept = "Accept the " + plan.leafFields().size() + " fields as they are";
         final String table = IndexPlans.fieldTable(plan);
-        if (consent.takesChatAnswer(context, NAME, CONFIRM_QUESTION)) {
+        if (consent.takesChatAnswer(context, ToolName.DRAFT_INDEX_MAPPING.id(), CONFIRM_QUESTION)) {
             final String given = NullSafe.trim(stringArg(call, USER_ANSWER_ARG));
             if (NullSafe.isBlankString(given)
-                || ("true".equalsIgnoreCase(given) && !consent.wasAskedInChat(context, NAME, CONFIRM_QUESTION))) {
+                || ("true".equalsIgnoreCase(given) && !consent.wasAskedInChat(context,
+                        ToolName.DRAFT_INDEX_MAPPING.id(), CONFIRM_QUESTION))) {
                 // 'true' before the agent was told to ask is its own wish to go on, not the user's yes.
-                consent.askInChat(context, NAME, CONFIRM_QUESTION);
+                consent.askInChat(context, ToolName.DRAFT_INDEX_MAPPING.id(), CONFIRM_QUESTION);
                 final Map<String, Object> result = new LinkedHashMap<>();
                 result.put(STATUS, "needs_user");
                 if (!plans.inViewForForm(plan, null)) {
                     result.put("table", plans.showWhole(plan));
                 }
-                result.put("hint", consent.whyInChat(context, NAME, CONFIRM_QUESTION) + ". Ask the user in the chat "
+                result.put("hint", consent.whyInChat(context, ToolName.DRAFT_INDEX_MAPPING.id(), CONFIRM_QUESTION)
+                        + ". Ask the user in the chat "
                                    + "whether to accept the index plan for '" + indexName + "' as it is"
                                    + (result.containsKey("table")
                         ? " (show them the table first, as it is)"
-                        : " (the table shown)") + ", or what to change; then call " + NAME + " index_name="
+                        : " (the table shown)") + ", or what to change; then call " + ToolName.DRAFT_INDEX_MAPPING.id()
+                        + " index_name="
                                    + indexName + " " + CONFIRM_ARG + "=true " + USER_ANSWER_ARG
                                    + "=<their answer as they gave it, 'true' for accepting it as it is>.");
                 return result;
@@ -532,7 +536,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                     planRequest(indexName, plan, context, table, accept)));
         } else if (!plans.inViewForForm(plan, call.id())) {
             // Shown long ago, or changed since: shown whole again, right before its form.
-            final String confirm = NAME + " index_name=" + indexName + " " + CONFIRM_ARG + "=true";
+            final String confirm = ToolName.DRAFT_INDEX_MAPPING.id() + " index_name=" + indexName + " " + CONFIRM_ARG
+                    + "=true";
             final String why = plans.shownAgo(plan)
                     .map(elapsed -> ShownAgain.why(elapsed, IndexPlans.SHOWN_FRESH_MS, confirm))
                     .orElse("");
@@ -564,7 +569,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("index", indexName);
         details.put("fields", CreateIndexDocTool.planShown(plan, context));
-        return Consent.Request.confirmation(NAME, "Index plan for '" + indexName + "'", details)
+        return Consent.Request.confirmation(ToolName.DRAFT_INDEX_MAPPING.id(), "Index plan for '" + indexName + "'",
+                details)
                 // The acceptance a button, the user's amendments typed under it, as the catalogue's set form.
                 .withSuggested(AMENDMENTS, "Your answer", accept)
                 .withPlaceholder(AMENDMENTS, changesPlaceholder(plan))
@@ -595,7 +601,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         result.put(STATUS, "amended");
         result.put(AMENDMENTS, answer);
         result.put("hint", "The user answered the index plan's form: \"" + answer + "\". Nothing is confirmed. If it "
-                           + "asks for changes, make them with " + NAME + " index_name=" + plan.indexName() + " "
+                           + "asks for changes, make them with " + ToolName.DRAFT_INDEX_MAPPING.id() + " index_name="
+                           + plan.indexName() + " "
                            + CHANGES_ARG + "= (only what changes: the chat shows the rows it changes), then "
                            + CONFIRM_ARG + "=true puts the plan to them again. If it is a question, answer it in "
                            + "the chat, then " + CONFIRM_ARG + "=true again.");
@@ -613,7 +620,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         arguments.put("time_field", plan.timeField());
         final Map<String, Object> next = new LinkedHashMap<>();
-        next.put("tool", CreateIndexDocTool.NAME);
+        next.put("tool", ToolName.CREATE_INDEX_DOC.id());
         next.put("arguments", arguments);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, "confirmed");
@@ -661,7 +668,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         Map<String, Object> feedIndex = Map.of();
         if (feedIndexes != null) {
             final FeedIndexDecisions.ForPlan forFeed = feedIndexes.get().forPlan(call, context, build, streamIds,
-                    plan, NAME);
+                    plan, ToolName.DRAFT_INDEX_MAPPING.id());
             plan = forFeed.plan();
             feedIndex = forFeed.said();
         }
@@ -681,7 +688,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         if (confirmed) {
             result.put("hint", "The user confirmed this plan's fields for '" + before + "': it stands confirmed "
                                + "under this name, as only the name changed. Don't put it to them again: "
-                               + CreateIndexDocTool.NAME + " (next) takes it from here.");
+                               + ToolName.CREATE_INDEX_DOC.id() + " (next) takes it from here.");
             result.put("next", confirmed(plan, build, "").get("next"));
         }
         if (!feedIndex.isEmpty()) {
@@ -752,7 +759,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 : "no convention given");
         details.put("index template", "built from Elasticsearch defaults, not from an index you already have");
         details.put("instead", "paste an example index template, or name an existing index in Stroom to follow");
-        consent.require(call, context.formTitled("No example template"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("No example template"),
+                Consent.Request.confirmation(ToolName.DRAFT_INDEX_MAPPING.id(),
                 "Index '" + indexName
                                                                           + "' into Elasticsearch without an "
                                                                           + "example index template", details));
@@ -821,7 +829,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         // said in the result, for the agent to tell them).
         if (!draft.likeIndex.equals(draft.chosen.get("like_index"))) {
             consent.require(call, context.formTitled("Field names"),
-                    Consent.Request.confirmation(NAME, "Name the fields of index '" + indexName + "' after an "
+                    Consent.Request.confirmation(ToolName.DRAFT_INDEX_MAPPING.id(), "Name the fields of index '"
+                            + indexName + "' after an "
                                                        + "existing index in Stroom", details));
         }
         if (draft.followed != null) {
@@ -998,7 +1007,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final Map<String, Object> feedIndex;
         if (feedIndexes != null) {
             final FeedIndexDecisions.ForPlan forFeed = feedIndexes.get().forPlan(call, context, build, streamIds,
-                    plan, NAME, true);
+                    plan, ToolName.DRAFT_INDEX_MAPPING.id(), true);
             plan = forFeed.plan();
             feedIndex = forFeed.said();
         } else {
@@ -1115,7 +1124,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             return plan.withStandIns(remembered);
         }
         final Optional<Map<String, String>> answers = consent.chooseEach(call, context.formTitled("Stand-in values"),
-                NAME,
+                ToolName.DRAFT_INDEX_MAPPING.id(),
                 PlaceholderChoices.EVENTS_INTRO,
                 PlaceholderChoices.questions(found, List.copyOf(PlaceholderChoices.EVENTS_OPTIONS.keySet())));
         if (answers.isEmpty()) {
@@ -1485,7 +1494,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         ordered.forEach(c -> labels.put(c.equals(proposed)
                 ? c + " (proposed)"
                 : c, c));
-        final Optional<String> chosen = consent.choose(call, context.formTitled("Record time"), NAME,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Record time"),
+                ToolName.DRAFT_INDEX_MAPPING.id(),
                 "Which field holds each record's time? It "
                                                                             + "is indexed as @timestamp.",
                 List.copyOf(labels.keySet()), null);
@@ -1559,7 +1569,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             return discovery.withStandIns(remembered);
         }
         final Optional<Map<String, String>> answers = consent.chooseEach(call, context.formTitled("Stand-in values"),
-                NAME,
+                ToolName.DRAFT_INDEX_MAPPING.id(),
                 PlaceholderChoices.JSON_INTRO,
                 PlaceholderChoices.questions(found, List.copyOf(PlaceholderChoices.JSON_OPTIONS.keySet())));
         if (answers.isEmpty()) {
@@ -1729,7 +1739,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         Map<String, Object> feedIndex = Map.of();
         if (feedIndexes != null) {
             final FeedIndexDecisions.ForPlan forFeed = feedIndexes.get().forPlan(call, context,
-                    buildOf(context, planStreams), planStreams, plan, NAME);
+                    buildOf(context, planStreams), planStreams, plan, ToolName.DRAFT_INDEX_MAPPING.id());
             plan = forFeed.plan();
             feedIndex = forFeed.said();
         }

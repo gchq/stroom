@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -64,7 +65,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 /// window.
 public class ProposeDashboardTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "propose_dashboard";
     static final String NAME_ARG = "name";
     static final String QUERY_ARG = "query";
     static final String QUERY_TYPE_ARG = "query_type";
@@ -87,7 +87,7 @@ public class ProposeDashboardTool extends AbstractWorkspaceTool {
                          final DashboardBuilder dashboardBuilder,
                          final AiAuditLog auditLog,
                          final Optional<BuildProgress> buildProgress) {
-        super(workspace);
+        super(ToolName.PROPOSE_DASHBOARD, workspace);
         this.useCheck = useCheck;
         this.auditLog = auditLog;
         this.queryServiceProvider = queryServiceProvider;
@@ -115,8 +115,7 @@ public class ProposeDashboardTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Offers the user a 'Create dashboard…' button for a new Dashboard built from your "
                                  + "StroomQL: a query, a table of the columns your select gives (with any grouping, "
@@ -191,14 +190,14 @@ public class ProposeDashboardTool extends AbstractWorkspaceTool {
         // Every data source the query names, joined ones too, must be one the user can use.
         final StroomQlUseCheck.Checked checked = useCheck.check(query);
         if (!checked.usable()) {
-            auditLog.processedDocuments(context.session(), checked.audited(), NAME, query,
+            auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_DASHBOARD.id(), query,
                     "Not offered: " + checked.refusal(), false);
             return ToolResult.text(checked.refusal());
         }
         final DocRef dataSource = checked.first();
         final ValidateExpressionResult validation = queryService.validateQuery(query);
         if (validation == null || !validation.isOk()) {
-            auditLog.processedDocuments(context.session(), checked.audited(), NAME, query,
+            auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_DASHBOARD.id(), query,
                     "Not offered: invalid: " + NullSafe.get(validation, ValidateExpressionResult::getString), true);
             return ToolResult.text(
                     "The query is not valid, so no button was offered: "
@@ -209,7 +208,7 @@ public class ProposeDashboardTool extends AbstractWorkspaceTool {
         try {
             built = dashboardBuilder.build(name, query, queryType, preview);
         } catch (final IllegalArgumentException e) {
-            auditLog.processedDocuments(context.session(), checked.audited(), NAME, query,
+            auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_DASHBOARD.id(), query,
                     "Not offered: " + e.getMessage(), true);
             return ToolResult.text("No button was offered: " + e.getMessage());
         }
@@ -225,7 +224,8 @@ public class ProposeDashboardTool extends AbstractWorkspaceTool {
         NullSafe.consume(stringArg(request, DESCRIPTION_ARG), description -> arguments.put("description", description));
         final ToolUserAction action = new ToolUserAction("create-dashboard-" + SEQUENCE.incrementAndGet(),
                 UserActions.CREATE_DASHBOARD, arguments);
-        auditLog.processedDocuments(context.session(), checked.audited(), NAME, query, "Offered", true);
+        auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_DASHBOARD.id(), query,
+                "Offered", true);
         return ToolResult.text(
                 "The user has been offered a 'Create dashboard…' button for '" + name + "', reading "
                 + DataSourceAccess.describe(dataSource) + ": " + built.describe() + ". Nothing is created until "

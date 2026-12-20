@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -282,7 +283,7 @@ class TestSurveyFeedToolWorkers {
     }
 
     private String survey(final int workers, final List<Long> ids) {
-        final ToolResult result = ShownFirst.execute(tool(workers), BuildToolCalls.call(SurveyFeedTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool(workers), BuildToolCalls.call(ToolName.SURVEY_FEED.id(),
                 "{\"stream_ids\": " + ids + "}"), BuildToolCalls.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return result.text();
@@ -302,7 +303,7 @@ class TestSurveyFeedToolWorkers {
         for (long id = 1; id <= STREAMS; id++) {
             ids.add(id);
         }
-        return BuildToolCalls.call(SurveyFeedTool.NAME, "{\"stream_ids\": " + ids + "}");
+        return BuildToolCalls.call(ToolName.SURVEY_FEED.id(), "{\"stream_ids\": " + ids + "}");
     }
 
     // A stream of log text and JSON lines, its kinds of event (the loggers' names, the log's words) varying from

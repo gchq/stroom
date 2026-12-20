@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -66,7 +67,6 @@ import java.util.regex.Pattern;
 /// (create_pipeline), never copied.
 class CopyPipelineTool extends AbstractBuiltInTool {
 
-    static final String NAME = "copy_pipeline";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CopyPipelineTool.class);
 
@@ -121,6 +121,7 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                      final BuildPlan plan,
                      final IndexTemplateAgreements agreements,
                      final ProductionIndexes productionIndexes) {
+        super(ToolName.COPY_PIPELINE);
         this.writes = writes;
         this.pipelineDocs = pipelineDocs;
         this.pipelineShapes = pipelineShapes;
@@ -210,8 +211,7 @@ class CopyPipelineTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Copy an existing source's pipeline (not a template: those are inherited with "
                              + "create_pipeline) into the build with exactly the original's structure and "
                              + "settings: same parent template, same element changes (removed or re-linked steps, "
@@ -326,9 +326,11 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             version.addTo(details);
         }
         final Consent.Request request = version == null
-                ? Consent.Request.confirmation(NAME, "Copy pipeline '" + source.getName() + "' as '" + proposedName
+                ? Consent.Request.confirmation(ToolName.COPY_PIPELINE.id(), "Copy pipeline '" + source.getName()
+                + "' as '" + proposedName
                                                      + "'", details)
-                : version.editable(Consent.Request.confirmation(NAME, "Copy pipeline '" + source.getName() + "' as "
+                : version.editable(Consent.Request.confirmation(ToolName.COPY_PIPELINE.id(), "Copy pipeline '"
+                + source.getName() + "' as "
                                                                       + "a new version, '" + proposedName + "'",
                         details));
         consent.require(call, context.formTitled("Copy the pipeline"), request);
@@ -459,7 +461,7 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         named.put("uuid", source.getUuid());
         startFrom.put("pipeline", named);
         startFrom.put("at", System.currentTimeMillis());
-        startFrom.put("by", NAME);
+        startFrom.put("by", ToolName.COPY_PIPELINE.id());
         if (inPlaceProvider != null) {
             try {
                 inPlaceProvider.get().scope(source.getUuid()).ifPresent(scope -> {

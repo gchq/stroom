@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -46,7 +47,6 @@ import java.util.OptionalInt;
 /// longest but to try to work it out from a sample.
 class MeasureRecordsTool extends AbstractBuiltInTool {
 
-    static final String NAME = "measure_records";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String QUOTE_ARG = "quote";
 
@@ -56,6 +56,7 @@ class MeasureRecordsTool extends AbstractBuiltInTool {
 
     @Inject
     MeasureRecordsTool(final StreamReader streamReader) {
+        super(ToolName.MEASURE_RECORDS);
         this.streamReader = streamReader;
     }
 
@@ -79,8 +80,7 @@ class MeasureRecordsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Measure the longest record of whole raw streams (every part, read through on the "
                              + "server, not a sample of their start), and give the Data Splitter bufferSize that "
                              + "holds it: only a record up to half the buffer is sure to fit, and a longer one is "

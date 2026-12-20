@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.validation.XsltSafety;
@@ -184,7 +185,7 @@ class TestStepPipelineTool {
     @Test
     void noRecordFoundIsRefused() {
         final ToolResult result = ShownFirst.execute(new StepPipelineTool(world.stepping()), BuildToolCalls.call(
-                StepPipelineTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"record\": 3}"),
+                ToolName.STEP_PIPELINE.id(), "{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"record\": 3}"),
                 world.context());
 
         assertThat(result.isError()).isTrue();
@@ -194,7 +195,7 @@ class TestStepPipelineTool {
     @Test
     void anUnreadablePipelineIsRefused() {
         final ToolResult result = ShownFirst.execute(new StepPipelineTool(world.stepping()), BuildToolCalls.call(
-                StepPipelineTool.NAME, "{\"pipeline_uuid\": \"nope\", \"stream_id\": 7}"), world.context());
+                ToolName.STEP_PIPELINE.id(), "{\"pipeline_uuid\": \"nope\", \"stream_id\": 7}"), world.context());
 
         assertThat(result.text()).startsWith("Pipeline nope can't be read");
     }
@@ -271,7 +272,7 @@ class TestStepPipelineTool {
         }).build();
 
         assertThatThrownBy(() -> ShownFirst.execute(new StepPipelineTool(world.stepping()), BuildToolCalls.call(
-                StepPipelineTool.NAME, LOOKUP_STEP), chat))
+                ToolName.STEP_PIPELINE.id(), LOOKUP_STEP), chat))
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
         assertThat(world.opened).isEmpty();
     }
@@ -310,14 +311,14 @@ class TestStepPipelineTool {
 
     private Map<String, Object> step(final String arguments, final ToolCallContext context) {
         final ToolResult result = ShownFirst.execute(new StepPipelineTool(world.stepping()), BuildToolCalls.call(
-                StepPipelineTool.NAME, arguments), context);
+                ToolName.STEP_PIPELINE.id(), arguments), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final String arguments, final ToolCallContext context) {
         final ToolResult result = ShownFirst.execute(new StepPipelineTool(world.stepping()), BuildToolCalls.call(
-                StepPipelineTool.NAME, arguments), context);
+                ToolName.STEP_PIPELINE.id(), arguments), context);
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();
     }

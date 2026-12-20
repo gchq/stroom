@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.documents;
 
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.dictionary.shared.DictionaryDoc;
@@ -244,7 +245,7 @@ class TestDocumentLinksTool {
         final DocumentLinksTool tool = new DocumentLinksTool(fixture.workspace, () -> fixture.dependencyService,
                 fixture.documentAccess(), fixture.processorFilterAccess(processorFilterService),
                 fixture.auditLog());
-        return tool.run(ToolTestFixture.request(DocumentLinksTool.NAME, arguments), ToolCalls.inChat(1,
+        return tool.run(ToolTestFixture.request(ToolName.DOCUMENT_LINKS.id(), arguments), ToolCalls.inChat(1,
                 fixture.workspace)).text();
     }
 }

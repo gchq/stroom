@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.query.IndexSearches;
 import stroom.ai.impl.tools.query.IndexSearches.Found;
@@ -101,7 +102,7 @@ class TestVerifyIndexTool {
     }
 
     private Map<String, Object> call(final String arguments, final ToolCallContext context) {
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(), arguments),
                 context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -122,7 +123,7 @@ class TestVerifyIndexTool {
                 "Events stream(s) [6] of pipeline 'ACME-Events' were made before its code last changed"));
         tool.setFreshness(() -> freshness);
 
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, args("")),
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(), args("")),
                 IndexingWorld.noForms());
 
         assertThat(result.isError()).isTrue();
@@ -179,7 +180,7 @@ class TestVerifyIndexTool {
         index(true);
 
         // Without a form the user can't confirm it: nothing is made.
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, args("")),
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(), args("")),
                 IndexingWorld.noForms());
         assertThat(refused.text()).startsWith("Not done: Create the verification dashboard 'ACME-ES-VERIFY' on "
                                               + "index 'ACME-ES'.");
@@ -246,7 +247,7 @@ class TestVerifyIndexTool {
             return Presence.absent();
         });
 
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(),
                 args(", \"pipeline_uuid\": \"p1\"")), IndexingWorld.noForms());
 
         assertThat(result.isError()).isTrue();
@@ -296,7 +297,7 @@ class TestVerifyIndexTool {
         world.world.docs.remove("i");
         final TestVerifyIndexTool other = new TestVerifyIndexTool();
         other.index(false);
-        final ToolResult refused = ShownFirst.execute(other.tool, BuildToolCalls.call(VerifyIndexTool.NAME,
+        final ToolResult refused = ShownFirst.execute(other.tool, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(),
                 args(", \"checks\": false")), IndexingWorld.noForms());
         assertThat(refused.isError()).isTrue();
         assertThat(refused.text()).contains("so no dashboard is saved for it");
@@ -306,7 +307,8 @@ class TestVerifyIndexTool {
     void columnsNotInTheIndexAreRefused() {
         index(true);
 
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, args("").replace(
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(), args("")
+                .replace(
                 "\"user.name\"]", "\"EventSource.User.Id\"]")), IndexingWorld.noForms());
 
         assertThat(refused.isError()).isTrue();
@@ -318,7 +320,7 @@ class TestVerifyIndexTool {
     void aSearchThatWouldMisleadIsRefusedBeforeAnythingIsMade() {
         index(true);
 
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, args(
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(), args(
                 ", \"searches\": [{\"field\": \"user.name\", \"condition\": \"STARTS_WITH\", \"value\": \"al\"}]")),
                 IndexingWorld.noForms());
 

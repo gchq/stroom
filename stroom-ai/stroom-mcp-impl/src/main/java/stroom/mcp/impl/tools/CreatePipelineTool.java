@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -68,7 +69,6 @@ import java.util.Set;
 /// first.
 class CreatePipelineTool extends AbstractBuiltInTool {
 
-    static final String NAME = "create_pipeline";
     static final String NAME_ARG = "name";
     static final String TEMPLATE_UUID_ARG = "template_uuid";
     static final String SET_PROPERTIES_ARG = "set_properties";
@@ -127,6 +127,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
                        final BuildRecords records,
                        final PipelineTemplates templates,
                        final EventVersions eventVersions) {
+        super(ToolName.CREATE_PIPELINE);
         this.writes = writes;
         this.pipelineDocs = pipelineDocs;
         this.pipelineShapes = pipelineShapes;
@@ -194,9 +195,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CREATE_PIPELINE.id())
                              + "Create a new pipeline as a child of a template, setting only what the child "
                              + "supplies. It keeps the template's structure and defaults (including any optional "
                              + "steps such as an empty decoration XSLT), unless replace_parser swaps the parser, "
@@ -307,7 +307,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
     }
 
     private Map<String, Object> create(final ToolCall call, final ToolCallContext context) {
-        final String build = plan.resolveBuild(context, stringArg(call, BUILD_ARG), NAME);
+        final String build = plan.resolveBuild(context, stringArg(call, BUILD_ARG), ToolName.CREATE_PIPELINE.id());
         final List<PropertyValue> given = new ArrayList<>(PropertyValue.listOf(argsMap(call).get(SET_PROPERTIES_ARG),
                 SET_PROPERTIES_ARG));
         // A source type group's pipeline: its XSLT the group's, named for it unless a name is given.
@@ -556,7 +556,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         if (!references.isEmpty()) {
             details.put("reference data", references.stream().map(PipelineWrites::describe).toList());
         }
-        consent.require(call, context.formTitled("Create the pipeline"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Create the pipeline"),
+                Consent.Request.confirmation(ToolName.CREATE_PIPELINE.id(),
                         "Create pipeline '" + proposed + "' from template '" + template.getName() + "'", details)
                 .withEditable(NAME_ARG, "Pipeline name", proposed));
         // The user may have corrected it in the form.
@@ -759,7 +760,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         details.put("sets", sets);
         details.put("sends", "each Event, once processed, as a Kafka record through the KafkaConfig set here "
                              + "(stepping sends nothing)");
-        consent.require(call, context.formTitled("Create the pipeline"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Create the pipeline"),
+                Consent.Request.confirmation(ToolName.CREATE_PIPELINE.id(),
                         "Create pipeline '" + proposed + "' with no template: " + chain, details)
                 .withEditable(NAME_ARG, "Pipeline name", proposed));
         final String name = consent.edited(context, NAME_ARG, proposed);
@@ -906,7 +908,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         details.put("template", own.template());
         details.put("chain", chain);
         details.put("sets", sets);
-        consent.require(call, context.formTitled("Create the pipeline"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Create the pipeline"),
+                Consent.Request.confirmation(ToolName.CREATE_PIPELINE.id(),
                         "Create pipeline '" + proposed + "' with no template: " + chain, details)
                 .withEditable(NAME_ARG, "Pipeline name", proposed));
         final String name = consent.edited(context, NAME_ARG, proposed);
@@ -969,7 +972,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
                                         final String named,
                                         final String given) {
         return "Proposed as '" + named + "', the pipeline name of source type group '" + group.group() + "' (as "
-               + BuildTranslationXsltTool.NAME + " named it), not '" + given + "': a group's pipeline is named for "
+               + ToolName.BUILD_TRANSLATION_XSLT.id() + " named it), not '" + given
+               + "': a group's pipeline is named for "
                + "the group, whatever name is passed (the user can change it in the form). Use the name this "
                + "result gives from now on.";
     }

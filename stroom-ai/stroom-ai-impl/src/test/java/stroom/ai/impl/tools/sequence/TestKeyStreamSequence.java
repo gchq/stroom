@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -657,7 +658,7 @@ class TestKeyStreamSequence {
     }
 
     private Map<String, Object> structured(final ToolCallContext context, final Map<String, Object> args) {
-        final ToolResult result = tool.execute(new ToolCall("call-1", SequenceQueryTool.NAME,
+        final ToolResult result = tool.execute(new ToolCall("call-1", ToolName.SEQUENCE_QUERY.id(),
                 JsonUtil.writeValueAsString(args)), context);
         assertThat(result.structuredContent()).as(result.text()).isNotNull();
         return (Map<String, Object>) longs(JsonUtil.readValue(JsonUtil.writeValueAsString(result.structuredContent()),
@@ -665,7 +666,7 @@ class TestKeyStreamSequence {
     }
 
     private String text(final ToolCallContext context, final Map<String, Object> args) {
-        return tool.execute(new ToolCall("call-1", SequenceQueryTool.NAME, JsonUtil.writeValueAsString(args)),
+        return tool.execute(new ToolCall("call-1", ToolName.SEQUENCE_QUERY.id(), JsonUtil.writeValueAsString(args)),
                 context).text();
     }
 

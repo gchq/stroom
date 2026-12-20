@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -44,7 +45,6 @@ import java.util.Optional;
 /// or no longer are. The user confirms the change ([Consent]) before the doc is written.
 class SetShapeHandlingTool extends AbstractBuiltInTool {
 
-    static final String NAME = "set_shape_handling";
     static final String BUILD_ARG = "build";
     static final String FEED_ARG = "feed";
     static final String KINDS_ARG = "kinds";
@@ -62,6 +62,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
 
     @Inject
     SetShapeHandlingTool(final SurveyDocuments surveyDocuments, final Consent consent, final BuildPlan plan) {
+        super(ToolName.SET_SHAPE_HANDLING);
         this.surveyDocuments = surveyDocuments;
         this.consent = consent;
         this.plan = plan;
@@ -94,8 +95,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Record, in the build's survey doc, that some kinds of event are left untranslated on "
                              + "purpose (or no longer are). Called first, it gives back a table of those kinds for "
                              + "the user; called again with confirm=true, the user confirms in a short form (Stroom "
@@ -171,7 +171,8 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         details.put("build", build);
         details.put("reason", reason);
         details.put("kinds", signatures.size() + ", in the table shown");
-        final Consent.Request request = Consent.Request.confirmation(NAME, verb + ": " + signatures.size()
+        final Consent.Request request = Consent.Request.confirmation(ToolName.SET_SHAPE_HANDLING.id(), verb + ": "
+                + signatures.size()
                                                                            + " kind(s) of event in feed '" + feed
                                                                            + "'", details)
                 .boundTo(table);
@@ -214,10 +215,12 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         // the mapping, the agent otherwise does, and the catalogue leaves the records uncatalogued); the mapping only
         // where the build has no catalogue.
         result.put("hint", DROP.equals(handling)
-                ? "Add a drop rule for these kinds to the catalogue (" + CatalogueEventTypesTool.NAME + " proposals="
+                ? "Add a drop rule for these kinds to the catalogue (" + ToolName.CATALOGUE_EVENT_TYPES.id()
+                + " proposals="
                   + "[{op: add, type_id: <a short label>, drop: true, recognised_by: [{when: conditions that match "
                   + "them}]}], on the user's word): the translation drafted from it ("
-                  + DraftTranslationMappingTool.NAME + ") drops them. Where the build has no catalogue, add it to "
+                  + ToolName.DRAFT_TRANSLATION_MAPPING.id()
+                  + ") drops them. Where the build has no catalogue, add it to "
                   + "the mapping (EventRule with drop=true and those conditions). Regenerate, and step_records over "
                   + "the survey's locations: those records should produce no Event."
                 : "Add rules to translate these kinds, regenerate and step_records over their locations.");

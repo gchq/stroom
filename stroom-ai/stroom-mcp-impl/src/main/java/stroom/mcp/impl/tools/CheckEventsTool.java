@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -65,7 +66,6 @@ import java.util.function.Supplier;
 /// view their feeds and has View Data.
 class CheckEventsTool extends AbstractBuiltInTool {
 
-    static final String NAME = "check_events";
     static final String EVENTS_XML_ARG = "events_xml";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String STREAM_IDS_ARG = "stream_ids";
@@ -110,6 +110,7 @@ class CheckEventsTool extends AbstractBuiltInTool {
                     final BuildRecords buildRecords,
                     final BuildPlan plan,
                     final EventVersions eventVersions) {
+        super(ToolName.CHECK_EVENTS);
         this.eventChecks = eventChecks;
         this.eventStreams = eventStreams;
         this.streamReader = streamReader;
@@ -166,9 +167,8 @@ class CheckEventsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CHECK_EVENTS.id())
                              + "Check event XML both ways: against the event-logging XSD held in this Stroom "
                              + "instance (each error with its line, element path and message), and against the "
                              + "quality rules beyond the schema (TimeCreated a full UTC timestamp; System Name, "
@@ -522,7 +522,8 @@ class CheckEventsTool extends AbstractBuiltInTool {
         details.put("note", "Accepted for the pipeline's current code only: a change of the code asks again. "
                             + "Schema errors and other findings still fail the check.");
         try {
-            consent.require(call, context.formTitled("Accept findings"), Consent.Request.confirmation(NAME,
+            consent.require(call, context.formTitled("Accept findings"),
+                    Consent.Request.confirmation(ToolName.CHECK_EVENTS.id(),
                     "Accept " + matched.size()
                     + " check_events finding(s) as expected for the Events of " + names(codes.keySet())
                     + ", so check_events passes with them", details));

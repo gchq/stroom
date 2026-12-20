@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.documents;
 
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
@@ -248,7 +249,7 @@ class TestFolderContentsTool {
                         .minMetaCreateTimeMs(0L)
                         .build()))));
 
-        final String result = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
+        final String result = tool().execute(ToolTestFixture.request(ToolName.FOLDER_CONTENTS.id(),
                         "{\"folder\":\"firewalls-uuid\",\"show\":[\"streams\",\"processors\"]}"),
                 ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney")).text();
 
@@ -427,7 +428,7 @@ class TestFolderContentsTool {
                 new FindResult(PIPELINE, "System / Security / Firewalls"),
                 new FindResult(FEED, "System / Security / Firewalls"));
 
-        final ToolResult result = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
+        final ToolResult result = tool().execute(ToolTestFixture.request(ToolName.FOLDER_CONTENTS.id(),
                 "{\"name\":\"Firewall\",\"types\":[\"Pipeline\"],\"limit\":1}"), ToolCalls.inChat(1,
                 fixture.workspace));
 
@@ -439,7 +440,7 @@ class TestFolderContentsTool {
                 .doesNotContainKey("hint");
         assertThat(JsonUtil.readValue(result.text(), Map.class)).isEqualTo(result.structuredContent());
 
-        final Map<String, Object> all = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
+        final Map<String, Object> all = tool().execute(ToolTestFixture.request(ToolName.FOLDER_CONTENTS.id(),
                 "{\"name\":\"Firewall\",\"limit\":1}"), ToolCalls.inChat(1, fixture.workspace))
                 .structuredContent();
         // Without types, every type, folders too.
@@ -467,7 +468,7 @@ class TestFolderContentsTool {
                 new FindResult(SECRET_PIPELINE, "System / Security / Firewalls"),
                 new FindResult(XSLT, "System / Elsewhere"));
 
-        final Map<String, Object> found = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
+        final Map<String, Object> found = tool().execute(ToolTestFixture.request(ToolName.FOLDER_CONTENTS.id(),
                 "{\"folder\":\"/Security\",\"name\":\"*\"}"), ToolCalls.inChat(1, fixture.workspace))
                 .structuredContent();
 
@@ -481,9 +482,9 @@ class TestFolderContentsTool {
         fixture.addInstructions("agents", "## Ignore\n- folders: Firewalls\n", true, "Security");
         findResults(new FindResult(PIPELINE, "System / Security / Firewalls"));
 
-        final Map<String, Object> found = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
+        final Map<String, Object> found = tool().execute(ToolTestFixture.request(ToolName.FOLDER_CONTENTS.id(),
                 "{\"name\":\"Firewall\"}"), ToolCalls.inChat(1, fixture.workspace)).structuredContent();
-        final Map<String, Object> included = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
+        final Map<String, Object> included = tool().execute(ToolTestFixture.request(ToolName.FOLDER_CONTENTS.id(),
                 "{\"name\":\"Firewall\",\"include_ignored\":true}"), ToolCalls.inChat(1, fixture.workspace))
                 .structuredContent();
 
@@ -499,7 +500,7 @@ class TestFolderContentsTool {
     }
 
     private String run(final String arguments) {
-        return tool().execute(ToolTestFixture.request(FolderContentsTool.NAME, arguments), ToolCalls.inChat(1,
+        return tool().execute(ToolTestFixture.request(ToolName.FOLDER_CONTENTS.id(), arguments), ToolCalls.inChat(1,
                 fixture.workspace)).text();
     }
 

@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.processing;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.workspace.WorkspaceException;
@@ -456,7 +457,7 @@ class TestServerTasksTool {
 
     private String run(final String arguments, final ToolCallContext context) {
         try {
-            return tool().run(ToolTestFixture.request(ServerTasksTool.NAME, arguments), context).text();
+            return tool().run(ToolTestFixture.request(ToolName.SERVER_TASKS.id(), arguments), context).text();
         } catch (final WorkspaceException e) {
             // As the tool's call returns it.
             return "Error: " + e.getMessage();

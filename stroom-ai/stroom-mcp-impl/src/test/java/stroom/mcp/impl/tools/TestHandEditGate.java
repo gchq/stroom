@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
@@ -483,7 +484,8 @@ class TestHandEditGate {
                                        final TranslationMapping mapping,
                                        final boolean discard,
                                        final Map<String, String> choices) {
-        return world.docs.updateXslt(new ToolCall("1", BuildTranslationXsltTool.NAME, "{}"), world.context(), uuid,
+        return world.docs.updateXslt(new ToolCall("1", ToolName.BUILD_TRANSLATION_XSLT.id(), "{}"), world.context(),
+                uuid,
                 code, null, TranslationDocs.Source.of(mapping), null, discard, choices);
     }
 

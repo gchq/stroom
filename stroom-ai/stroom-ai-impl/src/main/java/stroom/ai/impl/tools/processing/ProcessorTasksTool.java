@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -126,7 +127,6 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ProcessorTasksTool.class);
 
-    public static final String NAME = "processor_tasks";
     static final String MODE_ARG = "mode";
     static final String PIPELINES_ARG = "pipelines";
     static final String FILTERS_ARG = "filters";
@@ -233,7 +233,7 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                               final Provider<Store> storeProvider,
                               final Provider<NodeService> nodeServiceProvider,
                               final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.PROCESSOR_TASKS, workspace);
         this.processorFilterAccess = processorFilterAccess;
         this.documentAccess = documentAccess;
         this.feedAccess = feedAccess;
@@ -259,8 +259,7 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("The tool for processing across the cluster: what is failing and why, backlogs and "
                                  + "throughput, and individual processing tasks. mode 'failures' (the default) is "
@@ -1466,7 +1465,8 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
             coverage.read++;
             auditLog.streamsViewed(context.session(), List.of(meta.getId()),
                     "Read the markers of Error stream " + meta.getId()
-                                                                  + " with the " + NAME + " tool");
+                                                                  + " with the " + ToolName.PROCESSOR_TASKS.id()
+                                                                  + " tool");
             visibility.read.add(meta.getId());
             if (text.truncated()) {
                 coverage.truncated++;
@@ -1628,14 +1628,14 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
         auditLog.documentsSearched(context.session(), "processing tasks" + (scope.description().isEmpty()
                         ? ""
                         : " where " + scope.description()), List.copyOf(visibility.pipelines.values()), data,
-                "Processing tasks read by the " + NAME + " tool (" + mode + ")");
+                "Processing tasks read by the " + ToolName.PROCESSOR_TASKS.id() + " tool (" + mode + ")");
         if (!visibility.streams.isEmpty() || !visibility.errorStreams.isEmpty()) {
             final List<Long> streams = new ArrayList<>(visibility.streams);
             streams.addAll(visibility.errorStreams);
             auditLog.streamsSearched(context.session(),
                     "streams of processing tasks, and Error streams written in processing",
                     streams, Map.of("ErrorStreamsRead", String.valueOf(visibility.read.size())),
-                    "Streams found by the " + NAME + " tool (" + mode + ")");
+                    "Streams found by the " + ToolName.PROCESSOR_TASKS.id() + " tool (" + mode + ")");
         }
     }
 

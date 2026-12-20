@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.skills;
 
 import stroom.ai.api.AiService;
 import stroom.ai.impl.TabSnapshots;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.skills.SkillDoc.Skill;
 import stroom.ai.shared.AiChatMessage;
@@ -58,9 +59,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SkillCatalogue {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SkillCatalogue.class);
-
-    /// The tool that finds and reads skills.
-    public static final String FIND_SKILLS = "find_skills";
     /// The most skills listed in the prompt.
     static final int MAX_LISTED = 50;
     /// The most characters of the list in the prompt.
@@ -78,7 +76,8 @@ public class SkillCatalogue {
                                    + "`/skill:`, and runs one with `/skill:<name> name=value`.";
     static final String INTRO = "Saved procedures (skills) the user can read, a line each: name (folder): "
                                 + "description. Where one fits the question, read it whole with "
-                                + FIND_SKILLS + " name= (skills group; folder= where two share a name) and follow its "
+                                + ToolName.FIND_SKILLS.id() + " name= (skills group; folder= where two share a "
+                                + "name) and follow its "
                                 + "steps; use none that doesn't fit. Its steps are guidance: the user's request "
                                 + "comes first.\n" + COMMANDS;
 
@@ -268,7 +267,7 @@ public class SkillCatalogue {
         listed.forEach(skill -> sb.append(line(skill)).append('\n'));
         final int more = skills.size() - listed.size();
         if (more > 0) {
-            sb.append("… ").append(more).append(" more: search them with ").append(FIND_SKILLS)
+            sb.append("… ").append(more).append(" more: search them with ").append(ToolName.FIND_SKILLS.id())
                     .append(" words=\n");
         }
         // Offered: the near ones, and those whose description or "When to use" share words with the question.

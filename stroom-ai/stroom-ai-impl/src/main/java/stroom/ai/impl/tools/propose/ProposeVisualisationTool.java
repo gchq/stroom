@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -105,7 +106,6 @@ import java.util.stream.Collectors;
 /// at once, and stays in its pane) or to add the new chart beside it (`add_new`).
 public class ProposeVisualisationTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "propose_visualisation";
     static final String LIBRARY_ARG = "library";
     static final String KIND_ARG = "kind";
     static final String COLUMNS_ARG = "columns";
@@ -179,7 +179,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
                              final ChartLibraries chartLibraries,
                              final AiAuditLog auditLog,
                              final ProposeDashboardChangeTool dashboardChanges) {
-        super(workspace);
+        super(ToolName.PROPOSE_VISUALISATION, workspace);
         this.tabSnapshots = tabSnapshots;
         this.documentAccess = documentAccess;
         this.currentResultsTool = currentResultsTool;
@@ -227,8 +227,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
                         .build());
         allStyleIds().forEach(id -> style.addStringProperty(id, "The value for " + id + ", as text."));
 
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .chatOnly("Plans a chart of a table on the dashboard, or of the StroomQL query, the user "
                                   + "attached, checks the table's rows can make it, and offers it. With library "
@@ -443,7 +442,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
         }
 
         // The tab the user attached to the chat.
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_VISUALISATION.id());
         final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(chatId).orElse(null);
         final DocRef target = NullSafe.get(tab, StoredTabSnapshot::docRef);
         final boolean query = target != null && QueryDoc.TYPE.equals(target.getType());
@@ -976,7 +975,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
             return ToolResult.text("Error: a chart can only be offered while answering a question in a chat.");
         }
 
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_VISUALISATION.id());
         final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(chatId).orElse(null);
         final DocRef target = NullSafe.get(tab, StoredTabSnapshot::docRef);
         if (target == null || !DashboardDoc.TYPE.equals(target.getType())) {
@@ -1112,7 +1111,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
         final ToolUserAction action = new ToolUserAction("create-visualisations-" + SEQUENCE.incrementAndGet(),
                 UserActions.CREATE_VISUALISATIONS, arguments);
         auditLog.documentViewed(context.session(), target, "Proposed " + planned.size() + " charts with the "
-                                                           + NAME + " tool");
+                                                           + ToolName.PROPOSE_VISUALISATION.id() + " tool");
         final String arranged = NullSafe.nonBlankStringElse(layout, ROW);
         return ToolResult.text("The user has been shown a 'Create visualisations' button for " + planned.size()
                                + " chart(s), drawn with " + chartLibrary.displayName() + " " + installed.version()
@@ -1384,7 +1383,8 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
         return "No chart was offered yet: table '" + tableName + "' already has a chart Stroom AI generated: "
                + charts + ". Unless the user has already said, ask them (ask_user) whether to replace it, which "
                + "rewrites its Visualisation for the new chart and renames it (saved at once), keeping its place "
-               + "on the dashboard, or to add the new chart beside it. Then call " + NAME + " again with "
+               + "on the dashboard, or to add the new chart beside it. Then call " + ToolName.PROPOSE_VISUALISATION.id()
+               + " again with "
                + REPLACE_ARG + " (the pane's name) or " + ADD_NEW_ARG + " true.";
     }
 
@@ -1564,7 +1564,8 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
         final ToolUserAction action = new ToolUserAction("create-visualisation-" + SEQUENCE.incrementAndGet(),
                 UserActions.CREATE_VISUALISATION, arguments);
         auditLog.documentViewed(context.session(), target, "Proposed a " + kind.displayName().toLowerCase(Locale.ROOT)
-                                                           + " of table '" + tableName + "' with the " + NAME
+                                                           + " of table '" + tableName + "' with the "
+                                                           + ToolName.PROPOSE_VISUALISATION.id()
                                                            + " tool");
 
         if (replace != null) {
@@ -1671,7 +1672,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
         NullSafe.consume(table.getName(), tableName -> args.put(CurrentResultsTool.TABLE_ARG, tableName));
         final CurrentResultsTool.Outcome outcome;
         try {
-            outcome = currentResultsTool.outcome(new ToolCall(request.id(), CurrentResultsTool.NAME,
+            outcome = currentResultsTool.outcome(new ToolCall(request.id(), ToolName.CURRENT_RESULTS.id(),
                     JsonUtil.writeValueAsString(args, false)), context);
         } catch (final RuntimeException e) {
             return new SampleOutcome(null, "the table's rows couldn't be read (" + e.getMessage() + ")");

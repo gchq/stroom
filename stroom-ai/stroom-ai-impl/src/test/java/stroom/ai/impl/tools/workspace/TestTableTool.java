@@ -20,6 +20,7 @@ import stroom.ai.api.TableSummariser;
 import stroom.ai.impl.FakeTabWorkspace;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
@@ -435,7 +436,7 @@ class TestTableTool {
     }
 
     private String run(final String arguments) {
-        return tool.execute(new ToolCall("c1", TableTool.NAME, arguments),
+        return tool.execute(new ToolCall("c1", ToolName.TABLE.id(), arguments),
                 ToolCalls.inChat(CHAT, files.workspace())).text();
     }
 }

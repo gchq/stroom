@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -55,7 +56,6 @@ class BuildReferenceXsltTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(BuildReferenceXsltTool.class);
 
-    static final String NAME = "build_reference_xslt";
     static final String MAPPING_ARG = "mapping";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String BUILD_ARG = "build";
@@ -65,6 +65,7 @@ class BuildReferenceXsltTool extends AbstractBuiltInTool {
 
     @Inject
     BuildReferenceXsltTool(final HeldSchemas heldSchemas, final RequiredImports requiredImports) {
+        super(ToolName.BUILD_REFERENCE_XSLT);
         this.heldSchemas = heldSchemas;
         this.requiredImports = requiredImports;
     }
@@ -84,9 +85,8 @@ class BuildReferenceXsltTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.BUILD_REFERENCE_XSLT.id())
                              + "Write the XSLT of a reference-data pipeline (a child of the reference-data "
                              + "template) from a mapping: for each record and map, a <reference> with the map name, "
                              + "key and value in reference-data:2. The events pipeline then names the feed as a "

@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.skills;
 
 import stroom.ai.api.AiService;
 import stroom.ai.impl.TabSnapshots;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.skills.SkillCatalogue.Listed;
 import stroom.ai.impl.tools.skills.SkillCatalogue.Prompt;
@@ -117,7 +118,7 @@ class TestSkillCatalogue {
     @Test
     void theIntroNamesTheGroupFindSkillsIsIn() {
         // As the joins bullet names sequence_query's group, so the model knows which group to turn on.
-        assertThat(SkillCatalogue.INTRO).contains(SkillCatalogue.FIND_SKILLS + " name= (skills group; folder= "
+        assertThat(SkillCatalogue.INTRO).contains(ToolName.FIND_SKILLS.id() + " name= (skills group; folder= "
                                                   + "where two share a name)");
     }
 

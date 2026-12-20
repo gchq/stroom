@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -352,7 +353,8 @@ class TestSteppedSamples {
                 BuildRecords.class));
 
         final SteppedSamples.Sample stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
-                200, BUILD, sampling.asker(BuildToolCalls.call(WriteDocumentationTool.NAME, "{}"), context, BUILD));
+                200, BUILD, sampling.asker(BuildToolCalls.call(ToolName.WRITE_DOCUMENTATION.id(), "{}"), context,
+                        BUILD));
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
         Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
@@ -373,7 +375,8 @@ class TestSteppedSamples {
 
         final SteppedSamples.Sample more = samples.stepped(context, pipeline, List.of(7L), "translation", null, 200,
                 BUILD, new DocumentationSampling(Mockito.mock(Consent.class), () -> Mockito.mock(BuildRecords.class))
-                        .asker(BuildToolCalls.call(WriteDocumentationTool.NAME, "{\"sampling\": \"all\"}"), context,
+                        .asker(BuildToolCalls.call(ToolName.WRITE_DOCUMENTATION.id(), "{\"sampling\": \"all\"}"),
+                        context,
                                 BUILD));
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);

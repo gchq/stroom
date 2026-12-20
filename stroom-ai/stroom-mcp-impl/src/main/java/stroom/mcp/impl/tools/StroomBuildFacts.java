@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.EventType;
@@ -232,7 +233,7 @@ class StroomBuildFacts implements BuildFacts {
                 ? Optional.empty()
                 : inputsProvider.get().catalogueReopened(build)
                         .map(changed -> "The catalogue was confirmed before " + changed.said() + ": "
-                                        + CatalogueEventTypesTool.NAME + " build=" + build + " confirm=true "
+                                        + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build + " confirm=true "
                                         + "re-checks it over the survey as it is now, and only the kinds nothing "
                                         + "recognises go back to the user (the catch-all's form); propose event types "
                                         + "for those that are events of their own first");

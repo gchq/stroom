@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiConfig;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -202,7 +203,7 @@ class TestProfileSampleTool {
                 new SampleStreamTexts(streamReader, documentAccess, AiConfig::new), memory, builds::records);
 
         final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(withStreams, BuildToolCalls.call(
-                ProfileSampleTool.NAME, "{\"stream_ids\": [7]}"), BuildToolCalls.context()).text());
+                ToolName.PROFILE_SAMPLE.id(), "{\"stream_ids\": [7]}"), BuildToolCalls.context()).text());
 
         assertThat(result).containsEntry("format", SampleProfiler.JSON_ARRAY).containsEntry("records", 2);
         assertThat(String.valueOf(result.get(JsonStringValues.LONG_STRINGS))).contains("message")
@@ -297,7 +298,7 @@ class TestProfileSampleTool {
     }
 
     private ToolResult call(final Map<String, Object> arguments) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(ProfileSampleTool.NAME,
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.PROFILE_SAMPLE.id(),
                 JsonUtil.writeValueAsString(arguments,
                 false)), BuildToolCalls.context());
     }

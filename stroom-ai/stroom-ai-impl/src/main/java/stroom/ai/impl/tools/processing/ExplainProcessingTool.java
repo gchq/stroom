@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -52,7 +53,6 @@ import java.util.Optional;
 /// feeds they can view.
 public class ExplainProcessingTool extends AbstractBuiltInTool {
 
-    static final String NAME = "explain_processing";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String FEED_ARG = "feed";
     static final String STREAM_ID_ARG = "stream_id";
@@ -70,6 +70,7 @@ public class ExplainProcessingTool extends AbstractBuiltInTool {
                           final ProcessorFilterAccess processorFilterAccess,
                           final DocumentAccess documentAccess,
                           final AiAuditLog auditLog) {
+        super(ToolName.EXPLAIN_PROCESSING);
         this.factsProvider = factsProvider;
         this.processorFilterAccess = processorFilterAccess;
         this.documentAccess = documentAccess;
@@ -93,8 +94,7 @@ public class ExplainProcessingTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Explains why processing isn't happening, or is slow, and in what order filters get "
                              + "work: e.g. 'why is this pipeline (or feed, or stream) not processing?', 'why is "
                              + "this filter starved?', 'is processing healthy?'. Give one of pipeline_uuid, feed or "
@@ -150,19 +150,20 @@ public class ExplainProcessingTool extends AbstractBuiltInTool {
             }
             result = explainer.explainPipeline(pipeline.get());
             auditLog.documentsSearched(context.session(), "processing of " + pipeline.get().getName(),
-                    List.of(pipeline.get()), Map.of(), "Processing explained by the " + NAME + " tool");
+                    List.of(pipeline.get()), Map.of(), "Processing explained by the " + ToolName.EXPLAIN_PROCESSING.id()
+                            + " tool");
         } else if (feed != null) {
             result = explainer.explainFeed(feed);
             auditLog.streamsSearched(context.session(), "processing of feed " + feed, streamsOf(result), Map.of(),
-                    "Processing explained by the " + NAME + " tool");
+                    "Processing explained by the " + ToolName.EXPLAIN_PROCESSING.id() + " tool");
         } else if (streamId != null) {
             result = explainer.explainStream(streamId);
             auditLog.streamsSearched(context.session(), "processing of stream " + streamId, streamsOf(result),
-                    Map.of(), "Processing explained by the " + NAME + " tool");
+                    Map.of(), "Processing explained by the " + ToolName.EXPLAIN_PROCESSING.id() + " tool");
         } else {
             result = explainer.explainCluster();
             auditLog.documentsSearched(context.session(), "processing across the cluster", List.of(), Map.of(),
-                    "Processing explained by the " + NAME + " tool");
+                    "Processing explained by the " + ToolName.EXPLAIN_PROCESSING.id() + " tool");
         }
         return ToolResult.text(JsonUtil.writeValueAsString(result, true));
     }

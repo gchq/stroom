@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
@@ -365,7 +366,7 @@ class TestCreateIndexingPipelineTool {
 
     @Test
     void withNoTemplateItSaysWhereToFindOneNotTheFallback() {
-        final String refused = ShownFirst.execute(tool, BuildToolCalls.call(CreateIndexingPipelineTool.NAME,
+        final String refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_INDEXING_PIPELINE.id(),
                 "{\"build\": \"b\", "
                                                                                                   + "\"name\": \"n\", "
                                                                                                   + "\"xslt_uuid\": "
@@ -507,7 +508,7 @@ class TestCreateIndexingPipelineTool {
                                  + "\"events_stream_ids\": [7]}";
 
         // Without a form the user can't confirm it: nothing is made.
-        final ToolResult refused = ShownFirst.execute(made, BuildToolCalls.call(CreateIndexingPipelineTool.NAME,
+        final ToolResult refused = ShownFirst.execute(made, BuildToolCalls.call(ToolName.CREATE_INDEXING_PIPELINE.id(),
                 arguments),
                 BuildToolCalls.context());
 
@@ -518,7 +519,7 @@ class TestCreateIndexingPipelineTool {
 
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
         final Map<String, Object> result = PipelineWorld.json(ShownFirst.execute(made, BuildToolCalls.call(
-                CreateIndexingPipelineTool.NAME, arguments), user.context()));
+                ToolName.CREATE_INDEXING_PIPELINE.id(), arguments), user.context()));
 
         assertThat(user.shown()).singleElement().asString()
                 .startsWith("Create pipeline 'ACME-INDEX - Indexing' from template 'Indexing'");
@@ -631,7 +632,7 @@ class TestCreateIndexingPipelineTool {
                     ? "\"build\": \"b\""
                     : "\"build\": \"b\", " + arguments;
         }
-        final ToolCall call = BuildToolCalls.call(CreateIndexingPipelineTool.NAME, "{" + given + ", \"name\": "
+        final ToolCall call = BuildToolCalls.call(ToolName.CREATE_INDEXING_PIPELINE.id(), "{" + given + ", \"name\": "
                                                                                    + "\"n\", \"template_uuid\": \"t\", "
                                                                                    + "\"xslt_uuid\": \"" + xsltUuid
                                                                                    + "\"}");
@@ -640,7 +641,7 @@ class TestCreateIndexingPipelineTool {
 
     // A call for a discovery pipeline of its own, with the arguments, on build b.
     private ToolResult standalone(final String arguments) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(CreateIndexingPipelineTool.NAME,
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_INDEXING_PIPELINE.id(),
                 "{\"build\": \"b\", \"name\": "
                                                                                   + "\"n\", \"standalone\": "
                                                                                   + "\"discovery\", \"xslt_uuid\": "

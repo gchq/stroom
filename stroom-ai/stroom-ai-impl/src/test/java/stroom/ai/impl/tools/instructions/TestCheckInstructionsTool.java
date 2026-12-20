@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.instructions;
 
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.indexing.FieldPlan;
@@ -135,7 +136,7 @@ class TestCheckInstructionsTool {
     }
 
     private String run(final Map<String, Object> arguments) {
-        return tool.execute(ToolTestFixture.request(CheckInstructionsTool.NAME, JsonUtil.writeValueAsString(
+        return tool.execute(ToolTestFixture.request(ToolName.CHECK_INSTRUCTIONS.id(), JsonUtil.writeValueAsString(
                 arguments, false)), ToolCalls.inChat(1)).text();
     }
 

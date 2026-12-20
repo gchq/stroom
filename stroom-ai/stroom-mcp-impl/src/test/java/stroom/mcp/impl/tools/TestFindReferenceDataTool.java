@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -112,7 +113,7 @@ class TestFindReferenceDataTool {
     @Test
     @SuppressWarnings("unchecked")
     void testTheMapsTheirLoadersAndWhoUsesThemAreFound() {
-        final ToolResult result = ShownFirst.execute(tool, new ToolCall("1", FindReferenceDataTool.NAME, "{}"),
+        final ToolResult result = ShownFirst.execute(tool, new ToolCall("1", ToolName.FIND_REFERENCE_DATA.id(), "{}"),
                 ToolCallContext.builder(ToolSession.chat(1)).build());
         final Map<String, Object> out = result.structuredContent();
 

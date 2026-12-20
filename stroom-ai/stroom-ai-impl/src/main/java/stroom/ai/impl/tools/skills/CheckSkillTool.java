@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -48,7 +49,6 @@ import java.util.List;
 /// chats, a skill often offered and never chosen or asked for by name and not offered.
 public class CheckSkillTool extends AbstractBuiltInTool {
 
-    static final String NAME = "check_skill";
     static final String NAME_ARG = "name";
     static final String FOLDER_ARG = "folder";
     static final String MARKDOWN_ARG = "markdown";
@@ -60,6 +60,7 @@ public class CheckSkillTool extends AbstractBuiltInTool {
 
     @Inject
     CheckSkillTool(final SkillCatalogue catalogue, final SkillFacts facts, final DocumentAccess documentAccess) {
+        super(ToolName.CHECK_SKILL);
         this.catalogue = catalogue;
         this.facts = facts;
         this.documentAccess = documentAccess;
@@ -80,8 +81,7 @@ public class CheckSkillTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Checks a skill, saved (by name) or a draft (its markdown), and gives its problems "
                              + "and suggestions, each with a proposed fix: structure (description, steps, "
                              + "parameters used and listed), example calls against the tools' parameters and "
@@ -123,7 +123,8 @@ public class CheckSkillTool extends AbstractBuiltInTool {
         if (read == null) {
             return ToolResult.text("Error: the skills doc '" + docArg + "' can't be read.");
         }
-        documentAccess.logView(context.session(), read.doc(), "Skills checked by the " + NAME + " tool");
+        documentAccess.logView(context.session(), read.doc(), "Skills checked by the " + ToolName.CHECK_SKILL.id()
+                + " tool");
         final StringBuilder sb = new StringBuilder("Skills doc in folder ").append(read.folderPath()).append(":\n");
         for (final Skill skill : read.parsed().skills()) {
             sb.append("\nSkill '").append(skill.name()).append("':\n").append(SkillChecks.describe(
@@ -187,10 +188,11 @@ public class CheckSkillTool extends AbstractBuiltInTool {
         final Listed listed = named(request, context, name).stream().findFirst().orElse(null);
         if (listed == null) {
             return ToolResult.text("No skill named '" + name + "' that you can read. Find it with "
-                                   + FindSkillsTool.NAME + ".");
+                                   + ToolName.FIND_SKILLS.id() + ".");
         }
         documentAccess.logView(context.session(), listed.doc(), "Skill '" + listed.skill().name()
-                                                                + "' checked by the " + NAME + " tool");
+                                                                + "' checked by the " + ToolName.CHECK_SKILL.id()
+                                                                + " tool");
         final SkillDoc doc = catalogue.readDoc(listed.doc()).map(SkillCatalogue.SkillsDoc::parsed).orElse(null);
         final List<Finding> findings = new ArrayList<>();
         if (doc != null && doc.frontMatterProblem() != null) {

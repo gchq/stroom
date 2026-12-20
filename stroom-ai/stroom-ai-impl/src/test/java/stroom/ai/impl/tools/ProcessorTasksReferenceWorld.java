@@ -140,7 +140,7 @@ final class ProcessorTasksReferenceWorld {
                 fixture.processorFilterAccess(processorFilterService), fixture.documentAccess(),
                 fixture.feedAccess(), () -> taskService, () -> metaService, () -> store, () -> nodeService,
                 fixture.auditLog());
-        return tool.execute(ToolTestFixture.request(ProcessorTasksTool.NAME, arguments), ToolCalls.inChat(1,
+        return tool.execute(ToolTestFixture.request(ToolName.PROCESSOR_TASKS.id(), arguments), ToolCalls.inChat(1,
                 fixture.workspace)).text();
     }
 

@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -93,7 +94,6 @@ public class ProposeCodeChangeTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ProposeCodeChangeTool.class);
 
-    static final String NAME = "propose_code_change";
     static final String ELEMENT_ARG = "element";
     static final String CODE_ARG = "code";
     static final String EDITS_ARG = "edits";
@@ -127,7 +127,7 @@ public class ProposeCodeChangeTool extends AbstractWorkspaceTool {
                           final DocumentAccess documentAccess,
                           final AgentInstructions agentInstructions,
                           final Provider<CodeChangeStepper> codeChangeStepperProvider) {
-        super(workspace);
+        super(ToolName.PROPOSE_CODE_CHANGE, workspace);
         this.tabSnapshots = tabSnapshots;
         this.documentAccess = documentAccess;
         this.agentInstructions = agentInstructions;
@@ -166,8 +166,7 @@ public class ProposeCodeChangeTool extends AbstractWorkspaceTool {
                 .addStringProperty(NEW_TEXT_ARG, "The text to replace it with.")
                 .required(OLD_TEXT_ARG, NEW_TEXT_ARG)
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("While the user is stepping a pipeline, proposes a change to the code (XSLT or "
                              + "text converter) of the element selected in their stepping screen. The user is "
                              + "shown a diff with a 'Review and apply' button; nothing changes until they apply it "
@@ -292,7 +291,7 @@ public class ProposeCodeChangeTool extends AbstractWorkspaceTool {
         }
 
         // The tab the user attached to the chat.
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_CODE_CHANGE.id());
         final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(chatId).orElse(null);
         final AiSteppingContext stepping = NullSafe.get(tab, StoredTabSnapshot::stepping);
         if (tab == null || stepping == null || tab.docRef() == null) {
@@ -372,7 +371,8 @@ public class ProposeCodeChangeTool extends AbstractWorkspaceTool {
         final ToolUserAction action = new ToolUserAction("apply-code-change-" + SEQUENCE.incrementAndGet(),
                 UserActions.APPLY_CODE_CHANGE, arguments);
         documentAccess.logView(context.session(), docRef, "Proposed a change to its code, in element '" + elementId
-                                               + "' while stepping, with the " + NAME + " tool");
+                                               + "' while stepping, with the " + ToolName.PROPOSE_CODE_CHANGE.id()
+                                               + " tool");
 
         final String lines = "+" + diff.getAddedLineCount() + " −" + diff.getRemovedLineCount() + " lines";
         return ToolResult.text(
@@ -468,7 +468,7 @@ public class ProposeCodeChangeTool extends AbstractWorkspaceTool {
     // for the agent to check the change follows them.
     private String instructionsNote(final ToolCallContext context, final DocRef code, final DocRef pipeline) {
         final String note = agentInstructions.load(context.session(),
-                "Standing instructions read by the " + NAME + " tool")
+                "Standing instructions read by the " + ToolName.PROPOSE_CODE_CHANGE.id() + " tool")
                 .note(context.links(), List.of(agentInstructions.folderOf(code), agentInstructions.folderOf(pipeline)));
         return note.isEmpty()
                 ? ""

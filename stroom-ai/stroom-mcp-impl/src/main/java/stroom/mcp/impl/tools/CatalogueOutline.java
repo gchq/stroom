@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.workspace.SessionWorkspace;
@@ -69,7 +70,7 @@ final class CatalogueOutline {
                                   final String build,
                                   final Map<String, Object> result,
                                   final int limit) {
-        return LargeResults.of(CatalogueEventTypesTool.NAME, build)
+        return LargeResults.of(ToolName.CATALOGUE_EVENT_TYPES.id(), build)
                 .keep(TABLE, "recorded", "not_recorded", "refused", "source_notes", "listing", "proposed_listing",
                         "survey", "carried", "since_promoted", "amendments", "amended", "check.problems",
                         "check.overlaps", "check.several", "check.not_checked", "check.uncatalogued", "check.unparsed",

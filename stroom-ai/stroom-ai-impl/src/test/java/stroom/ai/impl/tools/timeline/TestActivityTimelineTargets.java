@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -199,7 +200,7 @@ class TestActivityTimelineTargets {
 
     @Test
     void theChatSaysWhatWasDoneToThemApart() {
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of("include_targets", true)), false)), chat()).text();
 
         assertThat(text).contains("Done to them: 2 event(s). " + TimelineTargets.KEPT_APART)
@@ -265,7 +266,7 @@ class TestActivityTimelineTargets {
     }
 
     private Map<String, Object> json(final Map<String, Object> arguments) {
-        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String text = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments, false)), mcp()).text();
         assertThat(text).as(text).startsWith("{");
         return (Map<String, Object>) longs(JsonUtil.readValue(text, Map.class));

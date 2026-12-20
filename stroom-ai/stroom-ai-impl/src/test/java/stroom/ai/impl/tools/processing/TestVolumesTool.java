@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.processing;
 
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.data.store.api.FsVolumeStates;
@@ -127,7 +128,7 @@ class TestVolumesTool {
 
     @Test
     void anUnknownKindIsRefused() {
-        final ToolResult result = tool().execute(ToolTestFixture.request(VolumesTool.NAME, "{\"kind\":\"disk\"}"),
+        final ToolResult result = tool().execute(ToolTestFixture.request(ToolName.VOLUMES.id(), "{\"kind\":\"disk\"}"),
                 ToolCalls.inChat(1, fixture.workspace));
 
         assertThat(result.text()).contains("kind must be one of data, index or both");
@@ -141,7 +142,7 @@ class TestVolumesTool {
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> run(final String arguments) {
-        final String text = tool().execute(ToolTestFixture.request(VolumesTool.NAME, arguments),
+        final String text = tool().execute(ToolTestFixture.request(ToolName.VOLUMES.id(), arguments),
                 ToolCalls.inChat(1, fixture.workspace)).text();
         return JsonUtil.readValue(text, Map.class);
     }

@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.cef.CefEvents;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -644,7 +645,7 @@ class TestReviewCoverageTool {
     }
 
     static ToolCall call(final String arguments) {
-        return new ToolCall("1", ReviewCoverageTool.NAME, arguments);
+        return new ToolCall("1", ToolName.REVIEW_COVERAGE.id(), arguments);
     }
 
     static String text(final stroom.ai.impl.tools.ToolResult result) {

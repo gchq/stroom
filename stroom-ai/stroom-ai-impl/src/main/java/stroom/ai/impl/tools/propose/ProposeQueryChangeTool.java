@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -62,7 +63,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 /// latest snapshot, unsaved edits included), and applying needs Edit on the Query, checked when the user clicks.
 public class ProposeQueryChangeTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "propose_query_change";
     static final String QUERY_ARG = "query";
     static final String SUMMARY_ARG = "summary";
     static final int MAX_SUMMARY_CHARS = 500;
@@ -85,7 +85,7 @@ public class ProposeQueryChangeTool extends AbstractWorkspaceTool {
                            final DocumentAccess documentAccess,
                            final Provider<QueryService> queryServiceProvider,
                            final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.PROPOSE_QUERY_CHANGE, workspace);
         this.tabSnapshots = tabSnapshots;
         this.useCheck = useCheck;
         this.auditLog = auditLog;
@@ -113,8 +113,7 @@ public class ProposeQueryChangeTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .chatOnly("While the tab the user attached is a StroomQL Query, offers them an 'Apply to "
                                   + "query' button that puts a revised query in that tab's editor, unsaved; they can "
@@ -156,7 +155,7 @@ public class ProposeQueryChangeTool extends AbstractWorkspaceTool {
         }
 
         // The tab the user attached to the chat.
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_QUERY_CHANGE.id());
         final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(chatId).orElse(null);
         final DocRef queryDoc = NullSafe.get(tab, StoredTabSnapshot::docRef);
         if (queryDoc == null || !QueryDoc.TYPE.equals(queryDoc.getType())) {
@@ -178,14 +177,14 @@ public class ProposeQueryChangeTool extends AbstractWorkspaceTool {
         // Every data source the query names, joined ones too, must be one the user can use.
         final StroomQlUseCheck.Checked checked = useCheck.check(query);
         if (!checked.usable()) {
-            auditLog.processedDocuments(context.session(), checked.audited(), NAME, query,
+            auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_QUERY_CHANGE.id(), query,
                     "Not offered: " + checked.refusal(), false);
             return ToolResult.text(checked.refusal());
         }
         final DocRef dataSource = checked.first();
         final ValidateExpressionResult validation = queryService.validateQuery(query);
         if (validation == null || !validation.isOk()) {
-            auditLog.processedDocuments(context.session(), checked.audited(), NAME, query,
+            auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_QUERY_CHANGE.id(), query,
                     "Not offered: invalid: " + NullSafe.get(validation, ValidateExpressionResult::getString), true);
             return ToolResult.text(
                     "The query is not valid, so no button was offered: "
@@ -209,8 +208,9 @@ public class ProposeQueryChangeTool extends AbstractWorkspaceTool {
         final ToolUserAction action = new ToolUserAction("apply-query-change-" + SEQUENCE.incrementAndGet(),
                 UserActions.APPLY_QUERY_CHANGE, arguments);
         documentAccess.logView(context.session(), queryDoc,
-                "Proposed a change to its query with the " + NAME + " tool");
-        auditLog.processedDocuments(context.session(), checked.audited(), NAME, query, "Offered", true);
+                "Proposed a change to its query with the " + ToolName.PROPOSE_QUERY_CHANGE.id() + " tool");
+        auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_QUERY_CHANGE.id(), query,
+                "Offered", true);
 
         return ToolResult.text(
                 "The user has been shown the revised query for Query '" + queryDoc.getName() + "', reading "

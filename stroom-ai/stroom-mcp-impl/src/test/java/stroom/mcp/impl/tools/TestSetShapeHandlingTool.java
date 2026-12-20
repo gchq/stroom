@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.Shapes;
@@ -112,7 +113,7 @@ class TestSetShapeHandlingTool {
         final String uuid = survey();
         final ChatTableUser user = ChatTableUser.answering(Map.of("value", true));
 
-        final Map<String, Object> done = json(user.run(BuildToolCalls.call(SetShapeHandlingTool.NAME,
+        final Map<String, Object> done = json(user.run(BuildToolCalls.call(ToolName.SET_SHAPE_HANDLING.id(),
                 "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], \"handling\": "
                 + "\"drop\", \"reason\": \"cluster housekeeping\"}"), tool::execute, user::context));
 
@@ -192,9 +193,9 @@ class TestSetShapeHandlingTool {
         final String arguments = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], "
                                  + "\"handling\": \"drop\", \"reason\": \"cluster housekeeping\", \"confirm\": true}";
 
-        final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(SetShapeHandlingTool.NAME,
+        final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(ToolName.SET_SHAPE_HANDLING.id(),
                 arguments), context);
-        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(SetShapeHandlingTool.NAME,
+        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(ToolName.SET_SHAPE_HANDLING.id(),
                 arguments), context);
 
         assertThat(first).containsEntry("status", "needs_showing");
@@ -215,7 +216,7 @@ class TestSetShapeHandlingTool {
         survey();
         final ChatTableUser user = ChatTableUser.answering(Map.of("value", true));
 
-        final Map<String, Object> done = json(user.run(BuildToolCalls.call(SetShapeHandlingTool.NAME,
+        final Map<String, Object> done = json(user.run(BuildToolCalls.call(ToolName.SET_SHAPE_HANDLING.id(),
                 "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], \"handling\": "
                 + "\"drop\", \"reason\": \"cluster housekeeping\", \"confirm\": true}"), tool::execute,
                 user::context));
@@ -255,7 +256,7 @@ class TestSetShapeHandlingTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(SetShapeHandlingTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.SET_SHAPE_HANDLING.id(), arguments), context);
     }
 
     private static Map<String, Object> json(final ToolResult result) {

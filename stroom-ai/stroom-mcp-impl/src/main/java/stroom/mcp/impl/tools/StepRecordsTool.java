@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -75,7 +76,6 @@ import java.util.TreeSet;
 /// ([PipelineStepping#CARRIES_ON]).
 class StepRecordsTool extends AbstractBuiltInTool {
 
-    static final String NAME = "step_records";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String LOCATIONS_ARG = "locations";
     /// The argument naming a saved survey_feed result whose locations are stepped.
@@ -96,6 +96,7 @@ class StepRecordsTool extends AbstractBuiltInTool {
 
     /// As the injected constructor, with the most records stepped given, for tests.
     StepRecordsTool(final PipelineStepping stepping, final int maxSampleRecords) {
+        super(ToolName.STEP_RECORDS);
         this.stepping = stepping;
         this.maxSampleRecords = maxSampleRecords;
     }
@@ -114,9 +115,8 @@ class StepRecordsTool extends AbstractBuiltInTool {
                                                                                + "Event is right.")
                 .required("stream", "record")
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.STEP_RECORDS.id())
                              + "Step chosen records of existing streams, in place, and return one verdict for them "
                              + "all, like step_sample: error groups triaged, and per record the events it produced "
                              + "and its errors. Use it with survey_feed's locations to check a translation against "
@@ -280,7 +280,8 @@ class StepRecordsTool extends AbstractBuiltInTool {
             walked = PipelineStepping.withinTimeLimit(context, () -> walk(context, pipeline, stepped, draftCode,
                     childType));
         } finally {
-            stepping.audit(context, streams, "Stepped records through " + pipeline.name() + " with the " + NAME
+            stepping.audit(context, streams, "Stepped records through " + pipeline.name() + " with the "
+                    + ToolName.STEP_RECORDS.id()
                                              + " tool");
         }
         return stepping.noteLowTempSpace(verdict(context, pipeline, stepped, draftCode, walked));

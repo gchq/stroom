@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.streams.StreamSummaries;
@@ -120,7 +121,8 @@ class TestSummariseStreamsTool {
     }
 
     private String text(final String arguments) {
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(SummariseStreamsTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.SUMMARISE_STREAMS.id(),
+                arguments),
                 BuildToolCalls.context());
         return result.text();
     }

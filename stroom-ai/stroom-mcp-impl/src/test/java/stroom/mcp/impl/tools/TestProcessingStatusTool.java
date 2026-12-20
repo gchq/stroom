@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.streams.FeedAccess;
@@ -92,7 +93,7 @@ class TestProcessingStatusTool {
     @Test
     void eachFiltersProgressSaysWhetherItHasFinished() {
         final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(tool,
-                BuildToolCalls.call(ProcessingStatusTool.NAME, "{\"pipeline_uuid\": \"p\"}"),
+                BuildToolCalls.call(ToolName.PROCESSING_STATUS.id(), "{\"pipeline_uuid\": \"p\"}"),
                 BuildToolCalls.context()).text());
 
         final List<?> filters = (List<?>) result.get("filters");
@@ -163,7 +164,7 @@ class TestProcessingStatusTool {
                                                                      + "permission to list them"))
                 .when(processorFilterAccess).filtersOf(Mockito.any());
 
-        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(ProcessingStatusTool.NAME,
+        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.PROCESSING_STATUS.id(),
                 "{\"pipeline_uuid\": \"p\"}"),
                 BuildToolCalls.context()).text())
                 .startsWith("Error: Stroom refused to list this pipeline's processor filters: You need the Manage "

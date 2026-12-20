@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -49,7 +50,6 @@ import java.util.Objects;
 /// many streams, so a call takes one of the user's run slots.
 class SummariseStreamsTool extends AbstractBuiltInTool {
 
-    static final String NAME = "summarise_streams";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String KIND_ARG = "kind";
     static final String MAX_EVENTS_ARG = "max_events";
@@ -76,6 +76,7 @@ class SummariseStreamsTool extends AbstractBuiltInTool {
     SummariseStreamsTool(final StreamSummaries streamSummaries,
                          final DocumentAccess documentAccess,
                          final AiAuditLog auditLog) {
+        super(ToolName.SUMMARISE_STREAMS);
         this.streamSummaries = streamSummaries;
         this.documentAccess = documentAccess;
         this.auditLog = auditLog;
@@ -83,8 +84,7 @@ class SummariseStreamsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Summarise streams: their errors (grouped by severity, element and message, each "
                              + "group triaged, the pipeline's own elements told from inherited ones) or their "
                              + "events (counts per EventDetail type, TypeId and Action, and how often each "
@@ -151,7 +151,7 @@ class SummariseStreamsTool extends AbstractBuiltInTool {
         } finally {
             auditLog.streamsViewed(context.session(), streamIds, "Summarised the " + kind + " of "
                                                                  + streamIds.size() + " stream(s) with the "
-                                                                 + NAME + " tool");
+                                                                 + ToolName.SUMMARISE_STREAMS.id() + " tool");
         }
         // The by-action shares are for documenting fields, too much to read here.
         final Map<String, Object> shown = new LinkedHashMap<>(result);

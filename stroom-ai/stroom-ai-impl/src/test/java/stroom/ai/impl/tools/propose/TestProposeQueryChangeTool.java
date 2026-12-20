@@ -25,6 +25,7 @@ import stroom.ai.impl.TabSnapshots.UnsavedPart;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -154,7 +155,7 @@ class TestProposeQueryChangeTool {
                        + "select user.name")).isEqualTo(StroomQlUseCheck.NO_JOINED_DATA_SOURCE);
         assertThat(takeUserActions()).isEmpty();
         Mockito.verify(auditLog).processedDocuments(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq(List.of(INDEX)),
-                Mockito.eq(ProposeQueryChangeTool.NAME), Mockito.anyString(), Mockito.anyString(),
+                Mockito.eq(ToolName.PROPOSE_QUERY_CHANGE.id()), Mockito.anyString(), Mockito.anyString(),
                 Mockito.eq(false));
     }
 
@@ -175,7 +176,7 @@ class TestProposeQueryChangeTool {
     // Runs a call as part of the agent run, keeping the user actions its result offers for takeUserActions.
     private String call(final String arguments) {
         final ToolResult result = context.run(() -> tool.execute(
-                new ToolCall("c1", ProposeQueryChangeTool.NAME, arguments), ToolCalls.inChat(CHAT, workspace)));
+                new ToolCall("c1", ToolName.PROPOSE_QUERY_CHANGE.id(), arguments), ToolCalls.inChat(CHAT, workspace)));
         result.userActions().forEach(action -> offered.add(action.toMap()));
         return result.text();
     }

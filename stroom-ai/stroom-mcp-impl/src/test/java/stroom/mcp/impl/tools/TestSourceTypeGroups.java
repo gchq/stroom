@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -2087,7 +2088,7 @@ class TestSourceTypeGroups {
         stepping.records(1, "<Events xmlns=\"event-logging:3\"><Event/></Events>");
         final String draft = securityDraft();
 
-        ShownFirst.execute(new StepSampleTool(stepping.stepping()), BuildToolCalls.call(StepSampleTool.NAME,
+        ShownFirst.execute(new StepSampleTool(stepping.stepping()), BuildToolCalls.call(ToolName.STEP_SAMPLE.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p-1", "stream_ids", List.of(7),
                         "draft_code", Map.of("translationFilter", draft)), false)), stepping.context());
 
@@ -2102,7 +2103,7 @@ class TestSourceTypeGroups {
         final String draft = securityDraft();
 
         ShownFirst.execute(new CompareOutputsTool(stepping.stepping(), Mockito.mock(EventLocations.class)),
-                BuildToolCalls.call(CompareOutputsTool.NAME, JsonUtil.writeValueAsString(Map.of("pipeline_uuid",
+                BuildToolCalls.call(ToolName.COMPARE_OUTPUTS.id(), JsonUtil.writeValueAsString(Map.of("pipeline_uuid",
                         "p-1", "stream_ids", List.of(7), "draft_code", Map.of("translationFilter", draft)),
                         false)), stepping.context());
 
@@ -2129,7 +2130,7 @@ class TestSourceTypeGroups {
                 compare, stepSample, Mockito.mock(StepRecordsTool.class), stepping.documentAccess);
         final String draft = securityDraft();
 
-        final ToolResult result = ShownFirst.execute(fix, BuildToolCalls.call(SummariseFixTool.NAME,
+        final ToolResult result = ShownFirst.execute(fix, BuildToolCalls.call(ToolName.SUMMARISE_FIX.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p-1", "element", "translationFilter", "draft",
                         draft, "stream_ids", List.of(7), "expected_paths", List.of("Event/X")), false)),
                 stepping.context());

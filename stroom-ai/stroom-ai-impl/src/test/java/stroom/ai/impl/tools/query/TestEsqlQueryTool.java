@@ -24,6 +24,7 @@ import stroom.ai.api.ElasticEsql.Request;
 import stroom.ai.api.ElasticEsql.Result;
 import stroom.ai.impl.BuiltInToolWorld;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.workspace.ColumnSummariser;
@@ -69,7 +70,7 @@ class TestEsqlQueryTool {
     @Test
     void aGroupedQueryCutShortSaysHowManyGroupsThereAre() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)));
 
             assertThat(output)
@@ -93,7 +94,7 @@ class TestEsqlQueryTool {
     @Test
     void conditionsAndTimesAreTheFilter() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED, "limit", 20,
                     "where", List.of(Map.of("field", "UserId", "value", "alice*")),
                     "time_from", "day() - 7d", "time_to", "now()")));
@@ -118,7 +119,7 @@ class TestEsqlQueryTool {
         // timeFrom P30D, which Elasticsearch refuses.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             final long before = System.currentTimeMillis();
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED, "time_from", "P30D")));
 
             final Instant from = Instant.parse(request(world).timeRange().getFrom());
@@ -151,7 +152,7 @@ class TestEsqlQueryTool {
     @Test
     void aConditionsTimeOnADateFieldIsInTheZoneGiven() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED, "time_zone", "+11:00",
                     "where", List.of(Map.of("field", "EventTime", "condition", "GREATER_THAN_OR_EQUAL_TO",
                                     "value", "2026-11-21T02:00:00"),
@@ -168,7 +169,7 @@ class TestEsqlQueryTool {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(result(
                     List.of(List.of("2026-01-01T01:00:00.000Z")), 10, false, false, null));
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| KEEP t", "time_from", "2026-01-01T12:00:00",
                     "time_to", "2026-01-01T13:00:00Z", "time_zone", "+11:00")));
 
@@ -195,7 +196,7 @@ class TestEsqlQueryTool {
                     .version("9.5.3")
                     .timeZone("Australia/Canberra")
                     .build());
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| STATS BY d = DATE_TRUNC(1 day, t)",
                     "time_zone", "Australia/Canberra")));
 
@@ -210,7 +211,7 @@ class TestEsqlQueryTool {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(result(List.of(), 10, false, false,
                     null));
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of("index", "elastic-index-uuid",
+            world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of("index", "elastic-index-uuid",
                     "pipeline", "| KEEP t", "time_zone", "UTC")));
 
             assertThat(request(world).timeZone()).isNull();
@@ -220,7 +221,7 @@ class TestEsqlQueryTool {
     @Test
     void anUnknownZoneIsRefused() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED, "time_zone", "Mars")));
 
             assertThat(output).isEqualTo("Error: " + UserTimeZones.unknown("Mars"));
@@ -231,7 +232,7 @@ class TestEsqlQueryTool {
     @Test
     void aConditionOnAFieldTheIndexHasntIsRefusedWithItsFields() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED,
                     "where", List.of(Map.of("field", "UserID", "value", "alice")))));
 
@@ -249,7 +250,7 @@ class TestEsqlQueryTool {
             Mockito.when(world.queryService().findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
                     QueryField.createDate("EventTime"), QueryField.createText("UserId"),
                     QueryField.builder().fldName("message").fldType(FieldType.DENSE_VECTOR).build())));
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED,
                     "where", List.of(Map.of("field", "message", "value", "door left open")))));
 
@@ -277,7 +278,7 @@ class TestEsqlQueryTool {
     @Test
     void aLuceneIndexIsRefusedForRunStroomQl() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "index-uuid", "pipeline", GROUPED)));
 
             assertThat(output).contains("isn't an Elastic Index").contains("Use run_stroomql for a Lucene index");
@@ -289,7 +290,7 @@ class TestEsqlQueryTool {
     void anIndexTheUserCantUseIsntFound() {
         try (BuiltInToolWorld world = new BuiltInToolWorld(tempDir, Set.of(), Set.of(),
                 false)) {
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)));
 
             assertThat(output).contains("No Elastic Index doc with uuid or name 'elastic-index-uuid' that you "
@@ -304,7 +305,7 @@ class TestEsqlQueryTool {
             Mockito.when(world.elasticEsql().query(Mockito.any()))
                     .thenThrow(new Refusal(Reason.COMMAND_NOT_ALLOWED, "The ES|QL command FROM isn't allowed here"));
 
-            assertThat(world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            assertThat(world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| FROM other"))))
                     .contains("Error: The ES|QL command FROM isn't allowed here.");
         }
@@ -316,7 +317,7 @@ class TestEsqlQueryTool {
             Mockito.when(world.elasticEsql().query(Mockito.any()))
                     .thenThrow(new PermissionException(null, "You are not authorised"));
 
-            assertThat(world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            assertThat(world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED))))
                     .contains(DataSourceAccess.NOT_FOUND);
         }
@@ -325,7 +326,7 @@ class TestEsqlQueryTool {
     @Test
     void theQueryIsAudited() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED,
                     "where", List.of(Map.of("field", "UserId", "value", "alice")))));
 
@@ -443,7 +444,7 @@ class TestEsqlQueryTool {
                     .version("9.5.3")
                     .build());
 
-            assertThat(world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            assertThat(world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| WHERE email RLIKE \".*@x\\\\.com\""))))
                     .contains(EsqlQueryTool.RLIKE_AT_NOTE);
         }
@@ -457,7 +458,7 @@ class TestEsqlQueryTool {
     @Test
     void theDefaultLimitIsTheMostRowsAndACutAtItSaysToSplitByTime() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| KEEP UserId")));
 
             assertThat(request(world).limit()).isEqualTo(ElasticEsql.MAX_ROWS);
@@ -478,7 +479,7 @@ class TestEsqlQueryTool {
                             "Line 2:9: java.lang.IllegalArgumentException: single-value function encountered "
                             + "multi-value")));
 
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| WHERE t == \"a@x\"")));
 
             assertThat(output)
@@ -503,7 +504,7 @@ class TestEsqlQueryTool {
         // As a Stroom search reads them: Stroom's Elasticsearch module keeps the query to them, and a field outside
         // them is refused, the names suggested being Stroom's. The description says so; each result doesn't.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)));
             final ToolResult json = execute(world);
 
@@ -532,7 +533,7 @@ class TestEsqlQueryTool {
         // The documents' streams aren't looked up (for speed): the description says so, and the result carries no note
         // of it.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)));
 
             assertThat(output).doesNotContain("streams the user can't see");
@@ -551,7 +552,7 @@ class TestEsqlQueryTool {
             Mockito.when(world.elasticEsql().query(Mockito.any())).thenThrow(new Refusal(Reason.STOPPED,
                     "The query was stopped, so it was cancelled in Elasticsearch"));
 
-            assertThatThrownBy(() -> world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            assertThatThrownBy(() -> world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)), () -> true))
                     .isInstanceOf(TaskTerminatedException.class);
             assertThat(request(world).stopped().getAsBoolean()).isTrue();
@@ -561,7 +562,7 @@ class TestEsqlQueryTool {
     @Test
     void aQueryOutsideAStoppedRunIsNeverStopped() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)));
 
             assertThat(request(world).stopped().getAsBoolean()).isFalse();
@@ -587,7 +588,7 @@ class TestEsqlQueryTool {
         // by hand.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             assertThat(world.builtInTools().toolMap().keySet().stream()
-                    .filter(specification -> EsqlQueryTool.NAME.equals(specification.name()))
+                    .filter(specification -> ToolName.ESQL_QUERY.id().equals(specification.name()))
                     .findFirst()
                     .orElseThrow()
                     .description())
@@ -663,7 +664,7 @@ class TestEsqlQueryTool {
             final String said = "Elastic Index 'Test elastic index' lists fields ES|QL can't find in its index, "
                                 + "left out: Gone, Old.Name.";
 
-            final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
+            final String output = world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| LIMIT 2")));
             final ToolResult json = execute(world);
 
@@ -716,7 +717,8 @@ class TestEsqlQueryTool {
 
     // Runs the tool in a chat, for the result's data (MCP clients are given it as their text).
     private static ToolResult execute(final BuiltInToolWorld world) {
-        return world.builtInTools().tool(EsqlQueryTool.NAME).orElseThrow().execute(ToolCalls.call(EsqlQueryTool.NAME,
+        return world.builtInTools().tool(ToolName.ESQL_QUERY.id()).orElseThrow()
+                .execute(ToolCalls.call(ToolName.ESQL_QUERY.id(),
                 BuiltInToolWorld.json(Map.of("index", "elastic-index-uuid", "pipeline", GROUPED))),
                 ToolCalls.inChat(1, world.workspace()));
     }
@@ -734,7 +736,7 @@ class TestEsqlQueryTool {
             if (to != null) {
                 arguments.put(EsqlQueryTool.TIME_TO_ARG, to);
             }
-            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(arguments));
+            world.run(ToolName.ESQL_QUERY.id(), BuiltInToolWorld.json(arguments));
             final Request request = request(world);
             return Arrays.asList(request.timeRange().getFrom(), request.timeRange().getTo());
         }

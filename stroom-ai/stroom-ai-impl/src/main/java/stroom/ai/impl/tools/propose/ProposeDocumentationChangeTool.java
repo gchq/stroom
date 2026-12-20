@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -68,7 +69,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 /// Documentation document (whose text is its content) and a type without the field are refused.
 public class ProposeDocumentationChangeTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "propose_documentation_change";
     static final String UUID_ARG = "uuid";
     static final String MARKDOWN_ARG = "markdown";
     static final String EDITS_ARG = ProposeCodeChangeTool.EDITS_ARG;
@@ -89,7 +89,7 @@ public class ProposeDocumentationChangeTool extends AbstractWorkspaceTool {
     ProposeDocumentationChangeTool(final ChatWorkspace workspace,
                                    final TabSnapshots tabSnapshots,
                                    final DocumentAccess documentAccess) {
-        super(workspace);
+        super(ToolName.PROPOSE_DOCUMENTATION_CHANGE, workspace);
         this.tabSnapshots = tabSnapshots;
         this.documentAccess = documentAccess;
     }
@@ -121,8 +121,7 @@ public class ProposeDocumentationChangeTool extends AbstractWorkspaceTool {
                 .addStringProperty(ProposeCodeChangeTool.NEW_TEXT_ARG, "The text to replace it with.")
                 .required(ProposeCodeChangeTool.OLD_TEXT_ARG, ProposeCodeChangeTool.NEW_TEXT_ARG)
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Proposes a change to the documentation of a Stroom document given its UUID: the "
                                  + "Markdown on its Documentation tab.")
@@ -196,7 +195,7 @@ public class ProposeDocumentationChangeTool extends AbstractWorkspaceTool {
             return ToolResult.text(refusal(described));
         }
 
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_DOCUMENTATION_CHANGE.id());
         final Base base = base(chatId, docRef, doc).orElse(null);
         if (base == null) {
             return ToolResult.text("The documentation of " + described + " is too large to have been shared in "
@@ -229,7 +228,8 @@ public class ProposeDocumentationChangeTool extends AbstractWorkspaceTool {
         final ToolUserAction action = new ToolUserAction("apply-documentation-change-" + SEQUENCE.incrementAndGet(),
                 UserActions.APPLY_DOCUMENTATION_CHANGE, arguments);
         documentAccess.logView(context.session(), docRef,
-                "Proposed a change to its documentation with the " + NAME + " tool");
+                "Proposed a change to its documentation with the " + ToolName.PROPOSE_DOCUMENTATION_CHANGE.id()
+                        + " tool");
 
         final String lines = "+" + diff.getAddedLineCount() + " −" + diff.getRemovedLineCount() + " lines";
         return ToolResult.text(

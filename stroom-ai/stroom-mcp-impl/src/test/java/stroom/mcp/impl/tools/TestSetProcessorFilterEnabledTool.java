@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -90,7 +91,7 @@ class TestSetProcessorFilterEnabledTool {
     }
 
     private ToolResult call(final String arguments) {
-        return ShownFirst.execute(w.setEnabledTool(), BuildToolCalls.call(SetProcessorFilterEnabledTool.NAME,
+        return ShownFirst.execute(w.setEnabledTool(), BuildToolCalls.call(ToolName.SET_PROCESSOR_FILTER_ENABLED.id(),
                 arguments),
                 ProcessingWorld.context());
     }

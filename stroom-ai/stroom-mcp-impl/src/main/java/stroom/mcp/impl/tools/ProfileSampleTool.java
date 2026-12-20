@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -47,7 +48,6 @@ import java.util.Optional;
 /// ([SeparatorSentinels]).
 class ProfileSampleTool extends AbstractBuiltInTool {
 
-    static final String NAME = "profile_sample";
     static final String SAMPLE_ARG = "sample";
     static final String SAMPLES_ARG = "samples";
     static final String STREAM_IDS_ARG = "stream_ids";
@@ -62,6 +62,7 @@ class ProfileSampleTool extends AbstractBuiltInTool {
                       final SampleStreamTexts sampleStreamTexts,
                       final BuildMemory memory,
                       final Provider<BuildRecords> buildRecords) {
+        super(ToolName.PROFILE_SAMPLE);
         this.sampleProfiler = sampleProfiler;
         this.sampleStreamTexts = sampleStreamTexts;
         this.memory = memory;
@@ -85,9 +86,8 @@ class ProfileSampleTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.PROFILE_SAMPLE.id())
                              + "Profile raw data (nothing is saved in Stroom): its format (XML document or "
                              + "fragments, JSON array or lines, delimited with or without a header, RFC 3164/5424 "
                              + "syslog, key=value), record structure, and each field's fill rate, inferred type and "

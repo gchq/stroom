@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -151,7 +152,8 @@ class IndexDocumentation {
                 ? ""
                 : beside.getUuid());
         agreements.require(call, context.formTitled("Document the index"), target, Consent.Request.confirmation(
-                WriteDocumentationTool.NAME, "Document the existing " + (ElasticIndexDoc.TYPE.equals(ref.getType())
+                ToolName.WRITE_DOCUMENTATION.id(), "Document the existing "
+                        + (ElasticIndexDoc.TYPE.equals(ref.getType())
                         ? "Elastic Index"
                         : "Lucene Index") + " doc '" + ref.getName() + "' (" + folder + ")", asked));
         Map<String, Object> survey = indexSurveys.surveyIndex(context, ref, 100, true);

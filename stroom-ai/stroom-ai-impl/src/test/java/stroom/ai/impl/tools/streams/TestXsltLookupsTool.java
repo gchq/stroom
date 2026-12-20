@@ -22,6 +22,7 @@ import stroom.ai.impl.TabSnapshots.UnsavedPart;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.tools.UserQuestions;
@@ -205,7 +206,8 @@ class TestXsltLookupsTool {
                 .userQuestions(UserQuestions.NONE)
                 .build();
 
-        final String result = tool.run(ToolTestFixture.request(XsltLookupsTool.NAME, "{\"uuids\":[\"main-xslt\"]}"),
+        final String result = tool.run(ToolTestFixture.request(ToolName.XSLT_LOOKUPS.id(),
+                "{\"uuids\":[\"main-xslt\"]}"),
                 overMcp).text();
 
         assertThat(result).contains("used by pipeline(s) 'Parent pipeline' (parent), 'Child pipeline' (child)");
@@ -318,7 +320,7 @@ class TestXsltLookupsTool {
     private String run(final String arguments) {
         final XsltLookupsTool tool = new XsltLookupsTool(fixture.workspace, () -> fixture.dependencyService,
                 () -> docFinder, fixture.documentAccess(), fixture.auditLog(), tabSnapshots);
-        return tool.run(ToolTestFixture.request(XsltLookupsTool.NAME, arguments), ToolCalls.inChat(1,
+        return tool.run(ToolTestFixture.request(ToolName.XSLT_LOOKUPS.id(), arguments), ToolCalls.inChat(1,
                 fixture.workspace)).text();
     }
 

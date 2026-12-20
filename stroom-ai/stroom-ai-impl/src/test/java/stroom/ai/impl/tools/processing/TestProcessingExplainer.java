@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.processing;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.processing.ProcessingFacts.Cluster;
 import stroom.ai.impl.tools.processing.ProcessingFacts.Node;
 import stroom.ai.impl.tools.processing.ProcessingFacts.VolumeGroup;
@@ -82,7 +83,7 @@ class TestProcessingExplainer {
         assertThat(String.valueOf(blocker.get("finding"))).contains("'Default Volume Group'")
                 .contains("2 volume(s) are full, inactive or closed");
         assertThat(String.valueOf(blocker.get("fix"))).contains("deletes nothing to make room")
-                .contains(VolumesTool.NAME);
+                .contains(ToolName.VOLUMES.id());
         assertThat(String.valueOf(blocker.get("evidence"))).contains("Default Volume Group=0 of 2 writable (default)")
                 .contains("Archive=1 of 1 writable");
     }

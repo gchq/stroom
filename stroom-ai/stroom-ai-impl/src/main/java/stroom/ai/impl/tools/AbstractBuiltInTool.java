@@ -29,11 +29,24 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Convenience base for {@link StroomTool}s that need to read their call arguments.
  */
 public abstract class AbstractBuiltInTool implements StroomTool {
+
+    private final ToolName toolName;
+
+    /// @param toolName The tool's name: the one its definition takes ([ToolDefinition#builder(ToolName)]).
+    protected AbstractBuiltInTool(final ToolName toolName) {
+        this.toolName = Objects.requireNonNull(toolName, "toolName");
+    }
+
+    /// @return The tool's name, as the agent calls it.
+    public final ToolName toolName() {
+        return toolName;
+    }
 
     /// The time zone of a call that has times in it: its `time_zone` argument ([UserTimeZones#ARG]), else the
     /// user's Stroom time zone preference, or UTC where that zone isn't known.

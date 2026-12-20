@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -64,7 +65,6 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CreateIndexDocTool.class);
 
-    static final String NAME = "create_index_doc";
     static final String BUILD_ARG = "build";
     static final String BACKEND_ARG = "backend";
     static final String NAME_ARG = "name";
@@ -96,6 +96,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                        final Consent consent,
                        final BuildPlan plan,
                        final Provider<ElasticClusterTests> elasticClusterTestsProvider) {
+        super(ToolName.CREATE_INDEX_DOC);
         this.plans = plans;
         this.buildIndexes = buildIndexes;
         this.indexFields = indexFields;
@@ -136,9 +137,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CREATE_INDEX_DOC.id())
                              + "Create the build's index doc: a Lucene Index in a volume group with the plan's fields, "
                              + "or an Elastic Index doc on an existing Elastic Cluster doc pointing at the index or "
                              + "data stream, tested against the cluster. The user confirms the backend, name and "
@@ -298,7 +298,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             // Otherwise the user is asked to approve an index of fields the agent has never shown them.
             details.put("fields", planShown(fieldPlan, context));
         }
-        Consent.Request request = Consent.Request.confirmation(NAME, "Create " + backend + " index doc '"
+        Consent.Request request = Consent.Request.confirmation(ToolName.CREATE_INDEX_DOC.id(), "Create " + backend
+                + " index doc '"
                                                                      + proposedName + "'", details)
                 .withEditable(NAME_ARG, "Index doc name", proposedName);
         if (elastic) {
@@ -381,7 +382,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         arguments.put("index_name", fieldPlan.indexName());
         arguments.put(DraftIndexMappingTool.CONFIRM_ARG, true);
         final Map<String, Object> next = new LinkedHashMap<>();
-        next.put("tool", DraftIndexMappingTool.NAME);
+        next.put("tool", ToolName.DRAFT_INDEX_MAPPING.id());
         next.put("arguments", arguments);
         throw new ToolRefusal("Not created: the user hasn't confirmed the index plan for '" + fieldPlan.indexName()
                               + "' as it is now. It is put to them in its own form: next "
@@ -419,7 +420,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         details.put("fields in the plan", ToolText.list(fieldPlan.fields().stream().map(PlannedField::name)
                 .toList()));
         details.put("fields", planShown(fieldPlan, context));
-        consent.require(call, context.formTitled("Add index fields"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Add index fields"),
+                Consent.Request.confirmation(ToolName.CREATE_INDEX_DOC.id(),
                 "Add the plan's fields to Lucene index "
                                                                           + "doc '" + index.getName() + "'", details));
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -448,7 +450,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         details.put("index name", existing.getIndexName());
         details.put("cluster now", from);
         details.put("cluster after", cluster.getName());
-        consent.require(call, context.formTitled("Change the cluster"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Change the cluster"),
+                Consent.Request.confirmation(ToolName.CREATE_INDEX_DOC.id(),
                 "Change the cluster of Elastic Index doc '"
                                                                           + existing.getName() + "' from '" + from
                                                                           + "' to '" + cluster.getName() + "'",

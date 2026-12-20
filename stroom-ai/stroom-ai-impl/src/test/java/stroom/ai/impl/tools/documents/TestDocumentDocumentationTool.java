@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -161,7 +162,7 @@ class TestDocumentDocumentationTool {
                 .documentation("| Code | Meaning |\n| H20 | Password changed |").build())
                 .when(documentation).readDocument(reference);
 
-        assertThat(tool.execute(new ToolCall(null, DocumentDocumentationTool.NAME, "{\"uuid\":\"ref-uuid\"}"),
+        assertThat(tool.execute(new ToolCall(null, ToolName.DOCUMENT_DOCUMENTATION.id(), "{\"uuid\":\"ref-uuid\"}"),
                 ToolCalls.inChat(1, workspace)).text())
                 .isEqualTo("Documentation of Documentation 'ACME - Reference - Event codes':\n\n"
                            + "| Code | Meaning |\n| H20 | Password changed |");
@@ -184,7 +185,7 @@ class TestDocumentDocumentationTool {
     }
 
     private String run() {
-        return tool.execute(new ToolCall(null, DocumentDocumentationTool.NAME, "{\"uuid\":\"dict-uuid\"}"),
+        return tool.execute(new ToolCall(null, ToolName.DOCUMENT_DOCUMENTATION.id(), "{\"uuid\":\"dict-uuid\"}"),
                 ToolCalls.inChat(1, workspace)).text();
     }
 }

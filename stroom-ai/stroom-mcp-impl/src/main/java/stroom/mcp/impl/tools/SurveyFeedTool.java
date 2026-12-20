@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -136,7 +137,6 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SurveyFeedTool.class);
 
-    static final String NAME = "survey_feed";
     /// The result's key saying the source type field changed and the survey started afresh under it.
     static final String FIELD_CHANGED_KEY = "source_type_field_changed";
     /// The result's key for the text fields whose values list items written `word:value` that no pairs reading
@@ -331,6 +331,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                    final Provider<BuildPlan> plan,
                    final Provider<AiConfig> aiConfigProvider,
                    final SecurityContext securityContext) {
+        super(ToolName.SURVEY_FEED);
         this.streamReader = streamReader;
         this.feedNames = feedNames;
         this.guard = guard;
@@ -431,8 +432,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Sample a feed's streams spread over its lifetime (newest, oldest, then the middle, "
                              + "then the quarters...) and group their records into kinds of event: by the values of "
                              + "the fields that name the event for structured data (else by their fields), by masked "
@@ -679,7 +679,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             }
             return chosen.getFirst().getFeedName();
         }
-        return feedNames.resolve(request.feed(), NAME, call.id(), context);
+        return feedNames.resolve(request.feed(), ToolName.SURVEY_FEED.id(), call.id(), context);
     }
 
     // A survey call reading fewer than SURVEY_STREAMS streams is the user's to ask for, confirmed in a form (otherwise
@@ -722,7 +722,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         details.put("default", FeedSampling.SURVEY_STREAMS);
         details.put("fewer streams", "rarer kinds of event are less likely to be found in a call; the survey still "
                                      + "goes on until it is covered");
-        consent.require(call, context.formTitled("Survey size"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Survey size"), Consent.Request.confirmation(ToolName.SURVEY_FEED.id(),
                 "Survey feed '" + feed + "' only " + count + " stream(s) a call (the default is "
                 + FeedSampling.SURVEY_STREAMS + ")", details));
         fewerStreams.agree(feed, count);
@@ -832,7 +832,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (request.find() != null) {
             if (givenKinds != null || request.sourceTypeField() != null) {
                 throw new ToolRefusal(FIND_ARG + " reads with the build's survey's own kind field and source type "
-                                      + "field: call " + NAME + " without " + KIND_FIELD_ARG + " and "
+                                      + "field: call " + ToolName.SURVEY_FEED.id() + " without " + KIND_FIELD_ARG
+                                      + " and "
                                       + SOURCE_TYPE_FIELD_ARG + ".");
             }
             return findSourceType(context, request, feed, chosen, new Surveyed(record, surveyed, keptSources,
@@ -956,7 +957,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 result.put("saturated", false);
                 result.put("coverage", "NOT COVERED: stream(s) " + inPart + " read only in part");
                 result.put("hint", "Every stream in the feed has been read, but " + inPart + " only in part: call "
-                                   + NAME + " with stream_ids " + inPart + " to read them further (the user is "
+                                   + ToolName.SURVEY_FEED.id() + " with stream_ids " + inPart
+                                   + " to read them further (the user is "
                                    + "asked how far).");
             }
             noteGone(result, gone, dropped);
@@ -1279,10 +1281,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         result.put("hint", complete
                 ? "The source type census has read the build's sample: call record_source_types build='" + build
                   + "' feed='" + census.feed() + "' to show the user every source type it found (rare ones "
-                  + "flagged) and ask which go in this build's group; then " + NAME + " reads the sample for that "
+                  + "flagged) and ask which go in this build's group; then " + ToolName.SURVEY_FEED.id()
+                  + " reads the sample for that "
                   + "group."
                 : "The source type census (only the field " + field + " of each record) has read "
-                  + SourceTypeCensus.progressSaid(next) + ": call " + NAME + " build='" + build + "' feed='"
+                  + SourceTypeCensus.progressSaid(next) + ": call " + ToolName.SURVEY_FEED.id() + " build='" + build
+                  + "' feed='"
                   + census.feed() + "' again to read on. record_source_types waits for it.");
         final Map<String, Object> keptResult = keep(context, census.records(), result, Map.of());
         if (census.sources().decision() != null) {
@@ -1944,7 +1948,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         throw new ToolRefusal("Stream(s) " + SampleGate.named(outside) + " are outside build '" + build + "''s "
                               + "sample of feed '" + feed + "' (" + sample.said() + "): within a build the survey "
                               + "reads only its sample. To read other streams, the user changes the sample: call "
-                              + NAME + " build=" + build + " feed=" + feed + " with " + MAX_STREAMS_ARG + "=<streams>, "
+                              + ToolName.SURVEY_FEED.id() + " build=" + build + " feed=" + feed + " with "
+                              + MAX_STREAMS_ARG + "=<streams>, "
                               + SurveyWindow.LATEST_HOURS_ARG + "=<hours>, or both, which replaces it (the reply "
                               + "says so). Nothing was read.");
     }
@@ -2000,7 +2005,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             throw new ToolRefusal(SurveySamples.ALL.equals(sample.kind())
                     ? "No " + sample.streamType() + " streams in feed '" + feed + "'"
                     : "None of the " + sample.ids().size() + " streams of the build's sample of feed '" + feed
-                      + "' is there any more: call " + NAME + " with " + MAX_STREAMS_ARG + " (a number of "
+                      + "' is there any more: call " + ToolName.SURVEY_FEED.id() + " with " + MAX_STREAMS_ARG
+                      + " (a number of "
                       + "streams) or " + SurveyWindow.LATEST_HOURS_ARG + " to choose another sample.");
         }
         final List<Meta> in = found.stream()
@@ -2144,7 +2150,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     : in.size());
             details.put("calls", "as many streams a call as its time allows, up to "
                                  + String.format(Locale.ROOT, "%,d", SurveyWindow.STREAMS_A_CALL));
-            consent.require(call, context.formTitled("Survey streams"), Consent.Request.confirmation(NAME, (spread
+            consent.require(call, context.formTitled("Survey streams"),
+                    Consent.Request.confirmation(ToolName.SURVEY_FEED.id(), (spread
                     ? "Survey " + in.size() + " streams spread over the " + inScope + " streams of feed '" + feed
                       + "' created in " + window.said()
                     : "Survey every one of the " + in.size() + " streams of feed '" + feed + "' created in "
@@ -2347,7 +2354,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                    + (unreadable.isEmpty()
                     ? ""
                     : ", " + unreadable.size() + " unreadable") + "; " + leftAfter + " left");
-            result.put("hint", "Call " + NAME + " again " + (windowRead.sample() != null
+            result.put("hint", "Call " + ToolName.SURVEY_FEED.id() + " again " + (windowRead.sample() != null
                     ? "with the build (no window or max_streams needed: the build keeps its sample)"
                     : "with the same window") + ": it reads on through the " + leftAfter + " left, as many as its "
                                + "time allows." + unreadableHint);
@@ -2504,7 +2511,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                         ? ""
                         : "The survey doesn't read stream(s) " + SampleGate.named(progress.shortOf()) + " again: "
                           + "say so to the user. If they want to go on without them, they stop the sample early: "
-                          + NAME + " with the build and " + ACCEPT_ARG + "=true (they confirm it).") + still);
+                          + ToolName.SURVEY_FEED.id() + " with the build and " + ACCEPT_ARG
+                          + "=true (they confirm it).") + still);
             }
         }
     }
@@ -2664,7 +2672,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (Boolean.FALSE.equals(sources.get("aggregated"))) {
             throw new ToolRefusal("The build's survey has feed '" + feed + "' as one source (no source type field), "
                                   + "so there is no source type to find. If the user says it aggregates several, "
-                                  + "call " + NAME + " with " + SOURCE_TYPE_FIELD_ARG + " as they say first.");
+                                  + "call " + ToolName.SURVEY_FEED.id() + " with " + SOURCE_TYPE_FIELD_ARG
+                                  + " as they say first.");
         }
         return registryField(build, feed).orElseThrow(() -> new ToolRefusal(
                 "No source type field is known for feed '" + feed + "': survey it with build='" + build + "' first "
@@ -2798,7 +2807,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             return "The stream(s) given hold no record of source type '" + name + "' (" + search.row().said() + ") in "
                    + "the " + others + " record(s) read; the source type values they hold are in "
                    + "find.values_held. Tell the user, and ask for a stream that holds it, or offer to search the "
-                   + "feed for it: " + NAME + " feed='" + feed + "' build='" + build + "' " + FIND_ARG + "='" + name
+                   + "feed for it: " + ToolName.SURVEY_FEED.id() + " feed='" + feed + "' build='" + build + "' "
+                   + FIND_ARG + "='" + name
                    + "'.";
         }
         if (reading.stopped() || search.older()) {
@@ -2806,7 +2816,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     ? "this session's time limit for a call stopped the search"
                     : "the feed has older streams still to read";
             return "No record of source type '" + name + "' yet in the " + read + " stream(s) read, newest first ("
-                   + others + " record(s) of other source types); " + why + ". Call " + NAME + " feed='" + feed
+                   + others + " record(s) of other source types); " + why + ". Call " + ToolName.SURVEY_FEED.id()
+                   + " feed='" + feed
                    + "' build='" + build + "' " + FIND_ARG + "='" + name + "' again to carry on: the streams read "
                    + "are skipped.";
         }
@@ -2891,7 +2902,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             if (request.aggregated()) {
                 throw new ToolRefusal("The user says feed '" + feed + "' aggregates several sources, but no field "
                                       + "of its records tells them apart by its values. Ask them which field says "
-                                      + "each record's source, and call " + NAME + " again with "
+                                      + "each record's source, and call " + ToolName.SURVEY_FEED.id() + " again with "
                                       + SOURCE_TYPE_FIELD_ARG + " as they say.");
             }
             return new SourceDecision(null, null, null, false);
@@ -2930,20 +2941,21 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         if (heads.read().widened()) {
             // Read wider than by default, as the user asked: the form they put aside to ask for it is shown again.
-            consent.showAgain(context, NAME, SOURCE_FIELD_QUESTION);
+            consent.showAgain(context, ToolName.SURVEY_FEED.id(), SOURCE_FIELD_QUESTION);
         }
         if (context.userQuestions().canAsk()) {
             SourceFieldForm.shownBeforeForm(call, context.formTitled(SourceFieldForm.TITLE), buildRecords.get(),
                     request.build(), feed, table,
                     keyedBy);
         }
-        final Optional<String> answer = consent.answer(call, context.formTitled(SourceFieldForm.TITLE), NAME,
+        final Optional<String> answer = consent.answer(call, context.formTitled(SourceFieldForm.TITLE),
+                ToolName.SURVEY_FEED.id(),
                 SourceFieldForm.message(feed), SOURCE_FIELD_QUESTION, options, heads.readMore(), offered,
                 new Consent.Another("Another field", "Another field"));
         if (answer.isEmpty()) {
-            final String why = consent.whyInChat(context, NAME, SOURCE_FIELD_QUESTION);
+            final String why = consent.whyInChat(context, ToolName.SURVEY_FEED.id(), SOURCE_FIELD_QUESTION);
             // Told to ask in the chat: the field the agent gives next is the user's answer.
-            consent.askInChat(context, NAME, SOURCE_FIELD_QUESTION);
+            consent.askInChat(context, ToolName.SURVEY_FEED.id(), SOURCE_FIELD_QUESTION);
             return new SourceDecision(null, null, needsSourceTypeField(why, feed, candidates, heads, given, headers),
                     false);
         }
@@ -2963,10 +2975,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                         ? Optional.of(metaField(said, asked))
                         : fieldSaid(said, heads.get()));
         if (field.isEmpty()) {
-            throw consent.wroteInstead(context, NAME, SOURCE_FIELD_QUESTION, said, "ask them in the chat which field "
+            throw consent.wroteInstead(context, ToolName.SURVEY_FEED.id(), SOURCE_FIELD_QUESTION, said,
+                    "ask them in the chat which field "
                                                                                + "says each record's source (or "
                                                                                + "whether the feed is one source), "
-                                                                               + "and call " + NAME + " again with "
+                                                                               + "and call " + ToolName.SURVEY_FEED.id()
+                                                                               + " again with "
                                                                                + SOURCE_TYPE_FIELD_ARG + " as they "
                                                                                + "say ('none' for one source). "
                                                                                + heads.readMore());
@@ -3027,8 +3041,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             return true;
         }
         return context.userQuestions().canAsk()
-                ? consent.takesChatAnswer(context, NAME, SOURCE_FIELD_QUESTION)
-                : consent.wasAskedInChat(context, NAME, SOURCE_FIELD_QUESTION);
+                ? consent.takesChatAnswer(context, ToolName.SURVEY_FEED.id(), SOURCE_FIELD_QUESTION)
+                : consent.wasAskedInChat(context, ToolName.SURVEY_FEED.id(), SOURCE_FIELD_QUESTION);
     }
 
     // The source type field given (source_type_field) taken: one source, a part's meta attribute, or a field or
@@ -3389,7 +3403,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                            + "sources: the records of each value of these fields differ in their fields or "
                            + "messages. Ask the user in the chat which field says each record's source (show them "
                            + "the candidates, their values and what tells them apart, told_apart_by), or whether "
-                           + "the feed is one source, then call " + NAME + " again with "
+                           + "the feed is one source, then call " + ToolName.SURVEY_FEED.id() + " again with "
                            + SOURCE_TYPE_FIELD_ARG + " as they said ('none' for one source). Don't choose for "
                            + "them. " + heads.readMore());
         return result;
@@ -3647,14 +3661,15 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         // Where no form can be shown, or this one couldn't be, accept_as_is is what the user said in the chat; 'true'
         // is their yes once the agent was told to ask them (otherwise 'true' is taken for "ask them" every time, so
         // the user's yes is asked for again for ever), and before that, the agent's wish to go ahead, put to them.
-        final boolean inChat = consent.takesChatAnswer(context, NAME, ACCEPT_QUESTION);
+        final boolean inChat = consent.takesChatAnswer(context, ToolName.SURVEY_FEED.id(), ACCEPT_QUESTION);
         final Optional<String> answer;
-        if (inChat && (!"true".equalsIgnoreCase(given) || consent.wasAskedInChat(context, NAME, ACCEPT_QUESTION))) {
+        if (inChat && (!"true".equalsIgnoreCase(given) || consent.wasAskedInChat(context, ToolName.SURVEY_FEED.id(),
+                ACCEPT_QUESTION))) {
             answer = Optional.of(given);
         } else if (inChat) {
             answer = Optional.empty();
         } else {
-            answer = consent.answer(call, context.formTitled("Survey coverage"), NAME,
+            answer = consent.answer(call, context.formTitled("Survey coverage"), ToolName.SURVEY_FEED.id(),
                     said + ". Going ahead with the survey as it is, kinds of "
                                                          + "event only in streams not read go to the mapping's "
                                                          + "catch-all rules, until the coverage review finds them "
@@ -3664,13 +3679,15 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", feed);
         if (answer.isEmpty()) {
-            consent.askInChat(context, NAME, ACCEPT_QUESTION);
+            consent.askInChat(context, ToolName.SURVEY_FEED.id(), ACCEPT_QUESTION);
             result.put("status", "needs_user");
             if (inPart.size() > Consent.LINES_SHOWN) {
                 result.put("read_in_part", inPart);
             }
-            result.put("hint", consent.whyInChat(context, NAME, ACCEPT_QUESTION) + ". Ask the user in the chat "
-                               + "whether to go ahead with the survey as it is (" + said + "), then call " + NAME
+            result.put("hint", consent.whyInChat(context, ToolName.SURVEY_FEED.id(), ACCEPT_QUESTION)
+                    + ". Ask the user in the chat "
+                               + "whether to go ahead with the survey as it is (" + said + "), then call "
+                               + ToolName.SURVEY_FEED.id()
                                + " again with " + ACCEPT_ARG + " as they said ('true' for their yes).");
             return result;
         }
@@ -3679,15 +3696,18 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             && Consent.exactly(answered, KEEP_SURVEYING_ANSWERS).isEmpty()) {
             // Words in the form that are neither answer, whole (e.g. a question for the agent): put to the agent, not
             // taken for keeping on surveying.
-            throw consent.wroteInstead(context, NAME, ACCEPT_QUESTION, answered, "ask them in the chat whether to go "
+            throw consent.wroteInstead(context, ToolName.SURVEY_FEED.id(), ACCEPT_QUESTION, answered,
+                    "ask them in the chat whether to go "
                                                                          + "ahead with the survey as it is ("
-                                                                         + said + "), and call " + NAME + " again "
+                                                                         + said + "), and call "
+                                                                         + ToolName.SURVEY_FEED.id() + " again "
                                                                          + "with " + ACCEPT_ARG + " as they say "
                                                                          + "('true' for their yes).");
         }
         if (!agreesToGoAhead(answered)) {
             result.put("user_says", answered);
-            result.put("hint", "The user wants the survey to go on: call " + NAME + " build=" + request.build()
+            result.put("hint", "The user wants the survey to go on: call " + ToolName.SURVEY_FEED.id() + " build="
+                    + request.build()
                                + " until it is covered.");
             return result;
         }
@@ -3763,7 +3783,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                     || given.toLowerCase(Locale.ROOT).contains("step");
         final Optional<String> answer = answersThis
                 ? Optional.of(given)
-                : consent.answer(call, context.formTitled("Survey depth"), NAME, ShownAgain.message(call, context,
+                : consent.answer(call, context.formTitled("Survey depth"), ToolName.SURVEY_FEED.id(),
+                ShownAgain.message(call, context,
                                 consent, "The survey read only part of these streams, too big to read whole in one "
                                          + "go:\n\n- " + String.join("\n- ", inPartEach(reading, other)),
                                 "a short form asks the user whether to stop there or step further in.",
@@ -3774,9 +3795,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (answer.isEmpty()) {
             result.put("coverage", "NOT COVERED: " + said + " The user decides whether to stop and accept them as "
                                    + "read, or step records further in first.");
-            result.put("hint", consent.whyInChat(context, NAME, STOP_QUESTION) + ". Ask the user in the chat whether "
+            result.put("hint", consent.whyInChat(context, ToolName.SURVEY_FEED.id(), STOP_QUESTION)
+                    + ". Ask the user in the chat whether "
                                + "to stop and accept stream(s) " + other + " as read, "
-                               + "or step records further in first, then call " + NAME + " again with stream_ids "
+                               + "or step records further in first, then call " + ToolName.SURVEY_FEED.id()
+                               + " again with stream_ids "
                                + other + " and " + READ_DEEPER_ARG + " as they said. Don't raise "
                                + MAX_CHARS_ARG + ": a call reads no more of them.");
             return;
@@ -3793,7 +3816,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         result.put("coverage", "NOT COVERED: " + said + " The user chose to step records further in first.");
         result.put("hint", "Step records further in these streams with step_records (their windows in per_stream), "
-                           + "then ask the user again whether to stop there, and call " + NAME + " with stream_ids "
+                           + "then ask the user again whether to stop there, and call " + ToolName.SURVEY_FEED.id()
+                           + " with stream_ids "
                            + other + " and " + READ_DEEPER_ARG + " as they say. Don't raise " + MAX_CHARS_ARG
                            + ": a call reads no more of them.");
     }
@@ -3889,7 +3913,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (!fresh.isEmpty()) {
             final Optional<String> answer = NullSafe.isNonBlankString(request.readDeeper())
                     ? Optional.of(request.readDeeper())
-                    : consent.answer(call, context.formTitled("Survey depth"), NAME, ShownAgain.message(call, context,
+                    : consent.answer(call, context.formTitled("Survey depth"), ToolName.SURVEY_FEED.id(),
+                    ShownAgain.message(call, context,
                             consent, SurveyDepth.detail(feed, fresh), "a short form asks the user how deep the "
                                                                       + "survey reads the streams it read in part.",
                             SurveyDepth.shortIntro(feed, fresh)),
@@ -4120,7 +4145,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         } finally {
             auditLog.streamsViewed(context.session(), reading.streamsRead(), "Surveyed the kinds of event in "
                                                                 + reading.streamsRead().size() + " stream(s) of "
-                                                                + feed + " with the " + NAME + " tool");
+                                                                + feed + " with the " + ToolName.SURVEY_FEED.id()
+                                                                + " tool");
         }
         return reading;
     }
@@ -5748,7 +5774,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             } else {
                 how = records + ", every stream being read already";
             }
-            return "To read more before they answer, call " + NAME + " again with " + how + ": the form is shown "
+            return "To read more before they answer, call " + ToolName.SURVEY_FEED.id() + " again with " + how
+                    + ": the form is shown "
                    + "again over the wider reading.";
         }
 

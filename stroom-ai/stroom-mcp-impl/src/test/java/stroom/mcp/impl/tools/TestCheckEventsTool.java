@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
@@ -171,7 +172,7 @@ class TestCheckEventsTool {
     void eventsXmlOrStreamIdsNotBoth() {
         for (final Map<String, Object> arguments : List.<Map<String, Object>>of(
                 Map.of("events_xml", EVENT, "stream_ids", List.of(42)), Map.of())) {
-            final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
+            final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CHECK_EVENTS.id(),
                     JsonUtil.writeValueAsString(arguments, false)), BuildToolCalls.context());
             assertThat(result.isError()).isTrue();
             assertThat(result.text()).isEqualTo("Give events_xml (an <Events> document) or stream_ids (Events "
@@ -209,7 +210,7 @@ class TestCheckEventsTool {
         tool.setFreshness(() -> new EventsFreshness(world.pipelineShapes, world.documentAccess, null, world::guard,
                 () -> streamReader, world::records));
 
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CHECK_EVENTS.id(),
                 JsonUtil.writeValueAsString(Map.of("stream_ids", List.of(42)), false)), BuildToolCalls.context());
 
         assertThat(result.isError()).isTrue();
@@ -313,7 +314,7 @@ class TestCheckEventsTool {
         Mockito.when(eventChecks.validateEvents(anyString(), any(), anyMap()))
                 .thenThrow(new ToolRefusal("Events XML is not well-formed XML: oops"));
 
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CHECK_EVENTS.id(),
                 JsonUtil.writeValueAsString(Map.of("events_xml", "<Events"), false)), BuildToolCalls.context());
 
         assertThat(result.isError()).isTrue();
@@ -452,13 +453,13 @@ class TestCheckEventsTool {
         assertThat(result.get("ok")).isEqualTo(false);
         assertThat(String.valueOf(result.get("not_accepted"))).contains("none of accept_findings is among");
         assertThat(user.shown()).isEmpty();
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CHECK_EVENTS.id(),
                 JsonUtil.writeValueAsString(Map.of("stream_ids", List.of(42), "accept_findings",
                         List.of("empty_element")), false)), BuildToolCalls.context());
         assertThat(refused.isError()).isTrue();
         assertThat(refused.text()).contains("accept_findings[0] must be an object with a rule and a path");
-        assertThat(tool.isReadOnly(BuildToolCalls.call(CheckEventsTool.NAME, "{\"stream_ids\": [42]}"))).isTrue();
-        assertThat(tool.isReadOnly(BuildToolCalls.call(CheckEventsTool.NAME,
+        assertThat(tool.isReadOnly(BuildToolCalls.call(ToolName.CHECK_EVENTS.id(), "{\"stream_ids\": [42]}"))).isTrue();
+        assertThat(tool.isReadOnly(BuildToolCalls.call(ToolName.CHECK_EVENTS.id(),
                 "{\"stream_ids\": [42], \"accept_findings\": []}"))).isFalse();
     }
 
@@ -509,7 +510,7 @@ class TestCheckEventsTool {
 
     private Map<String, Object> call(final Map<String, Object> arguments,
                                      final ToolCallContext context) {
-        return BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
+        return BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CHECK_EVENTS.id(),
                 JsonUtil.writeValueAsString(arguments, false)), context).text());
     }
 
@@ -548,7 +549,7 @@ class TestCheckEventsTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> arguments) {
-        return BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
+        return BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CHECK_EVENTS.id(),
                 JsonUtil.writeValueAsString(arguments, false)), BuildToolCalls.context()).text());
     }
 }

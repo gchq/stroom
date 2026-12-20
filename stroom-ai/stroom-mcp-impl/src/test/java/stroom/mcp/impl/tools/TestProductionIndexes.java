@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.docref.DocRef;
@@ -120,13 +121,15 @@ class TestProductionIndexes {
         w.idFilter("p1", 3, 6);
 
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
-        final ToolResult result = ShownFirst.execute(w.reprocessTool(), BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        final ToolResult result = ShownFirst.execute(w.reprocessTool(),
+                BuildToolCalls.call(ToolName.REPROCESS_STREAMS.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
                         "source_pipeline_uuid", "ev"))), user.context());
 
         refusedAsProduction(result, user);
         // Said dropped (the agent's word): still refused, and nothing asked.
-        final ToolResult again = ShownFirst.execute(w.reprocessTool(), BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        final ToolResult again = ShownFirst.execute(w.reprocessTool(),
+                BuildToolCalls.call(ToolName.REPROCESS_STREAMS.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
                         "source_pipeline_uuid", "ev", "index_dropped", true))), user.context());
         refusedAsProduction(again, user);
@@ -174,7 +177,8 @@ class TestProductionIndexes {
         // filter of the pipeline's left).
         w.presences.put("acme-events-v2", Presence.unknown("unauthorized"));
         w.output(6, 99, "Error", "p1", 3);
-        final ToolResult unknown = ShownFirst.execute(w.reprocessTool(), BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        final ToolResult unknown = ShownFirst.execute(w.reprocessTool(),
+                BuildToolCalls.call(ToolName.REPROCESS_STREAMS.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
                         "source_pipeline_uuid", "ev"))), user.context());
         assertThat(unknown.isError()).isTrue();
@@ -517,7 +521,7 @@ class TestProductionIndexes {
     private ToolResult create(final Map<String, Object> arguments, final BuildToolCalls.FormUser user) {
         final Map<String, Object> all = new LinkedHashMap<>(arguments);
         all.put("pipeline_uuid", "p1");
-        return ShownFirst.execute(w.createTool(), BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        return ShownFirst.execute(w.createTool(), BuildToolCalls.call(ToolName.CREATE_PROCESSOR_FILTER.id(),
                 JsonUtil.writeValueAsString(all)), user.context());
     }
 }

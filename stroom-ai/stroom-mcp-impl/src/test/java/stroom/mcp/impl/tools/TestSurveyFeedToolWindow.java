@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -762,7 +763,7 @@ class TestSurveyFeedToolWindow {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
+        final ToolCall call = BuildToolCalls.call(ToolName.SURVEY_FEED.id(), arguments);
         return ShownFirst.execute(tool, call, context);
     }
 

@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -102,7 +103,6 @@ public class FolderContentsTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FolderContentsTool.class);
 
-    public static final String NAME = "folder_contents";
     static final String FOLDER_ARG = "folder";
     static final String SHOW_ARG = "show";
     static final String DEPTH_ARG = "depth";
@@ -165,6 +165,7 @@ public class FolderContentsTool extends AbstractBuiltInTool {
                               final AgentInstructions agentInstructions,
                               final AiAuditLog auditLog,
                               final Provider<ExplorerService> explorerServiceProvider) {
+        super(ToolName.FOLDER_CONTENTS);
         this.documentAccess = documentAccess;
         this.processorFilterAccess = processorFilterAccess;
         this.metaServiceProvider = metaServiceProvider;
@@ -191,8 +192,7 @@ public class FolderContentsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Lists what is in an Explorer folder, as its tabs show it, e.g. for 'what's in this "
                                  + "folder?'. Give show with any of: 'documents' (the default: the documents and "
@@ -264,7 +264,8 @@ public class FolderContentsTool extends AbstractBuiltInTool {
                 ? "/"
                 : joinPath(documentAccess.path(folder), folder.getName());
         final Listing listing = new Listing(UserTimeZones.preference(context));
-        final Standing standing = agentInstructions.load(context.session(), "Standing instructions read by the " + NAME
+        final Standing standing = agentInstructions.load(context.session(), "Standing instructions read by the "
+                + ToolName.FOLDER_CONTENTS.id()
                                                                  + " tool");
         final String name = stringArg(request, NAME_ARG);
         if (name != null) {
@@ -305,7 +306,7 @@ public class FolderContentsTool extends AbstractBuiltInTool {
                                           + (show.contains(DOCUMENTS)
                         ? ", depth " + depth
                         : ""),
-                listing.documents, data, "Folder contents listed by the " + NAME + " tool");
+                listing.documents, data, "Folder contents listed by the " + ToolName.FOLDER_CONTENTS.id() + " tool");
         if (listing.times) {
             sb.append(listing.zone.stated()).append('\n');
         }
@@ -313,7 +314,7 @@ public class FolderContentsTool extends AbstractBuiltInTool {
         if (!listing.streams.isEmpty()) {
             auditLog.streamsSearched(context.session(), "streams of the feeds and pipelines in " + path,
                     listing.streams,
-                    Map.of(), "Folder streams listed by the " + NAME + " tool");
+                    Map.of(), "Folder streams listed by the " + ToolName.FOLDER_CONTENTS.id() + " tool");
         }
         return ToolResult.text(sb.toString().stripTrailing());
     }
@@ -398,7 +399,7 @@ public class FolderContentsTool extends AbstractBuiltInTool {
         auditLog.documentsSearched(context.session(), "documents named '" + name + "'" + (types.isEmpty()
                         ? ""
                         : " of type " + String.join(", ", types.stream().sorted().toList())) + " in " + folderPath,
-                docRefs, data, "Documents found by name by the " + NAME + " tool");
+                docRefs, data, "Documents found by name by the " + ToolName.FOLDER_CONTENTS.id() + " tool");
         return ToolResult.text(JsonUtil.writeValueAsString(json, false)).withStructuredContent(json);
     }
 

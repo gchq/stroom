@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 
@@ -46,7 +47,7 @@ class TestStartBuildTool {
         feeds.feedAt("System/Feeds/ACME", "ACME", "prod");
         feeds.buildFeed("bb", "ACME-COPY");
 
-        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"bb\", \"feeds\": [\"ACME\", \"ACME-COPY\", \"NEW\"], \"carry_on\": true}"),
                 BuildToolCalls.context()));
 
@@ -75,7 +76,7 @@ class TestStartBuildTool {
         feeds.facts.sources = List.of("ACME");
         feeds.facts.translating = List.of(Map.of("name", "ACME-Events", "uuid", "prod-ev"));
 
-        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"bb\", \"feeds\": [\"ACME\"], \"carry_on\": true}"), BuildToolCalls.context()));
 
         final Map<String, Object> next = (Map<String, Object>) started.get("next");
@@ -95,19 +96,19 @@ class TestStartBuildTool {
                 .thenReturn(Map.of("instructions", List.of()));
         final ToolCallContext context = BuildToolCalls.context();
 
-        ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME, "{\"build\": \"bb\"}"), context);
+        ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(), "{\"build\": \"bb\"}"), context);
 
         assertThat(feeds.plan.currentBuild(context)).contains("bb");
     }
 
     @Test
     void aBuildWithNoFeedsIsJustItsFolder() {
-        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"acme-door-v1.3\"}"), BuildToolCalls.context()));
 
         assertThat(started).containsEntry("build", "acme-door-v1.3").doesNotContainKeys("works_from", "not_found");
         assertThat(feeds.world.guard().buildFolder("acme-door-v1.3", false)).isPresent();
-        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME, "{\"build\": \"a b\"}"),
+        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(), "{\"build\": \"a b\"}"),
                 BuildToolCalls.context()).text()).startsWith("Build names are 2 to 64 letters");
     }
 
@@ -119,7 +120,7 @@ class TestStartBuildTool {
                 .thenReturn(Map.of("instructions", List.of()));
         // The plan reads the build's kind from Stroom (here, the fake facts) as the record keeps it.
         feeds.facts.kind = "reference";
-        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"hr-users\", \"kind\": \"reference\"}"), BuildToolCalls.context()));
 
         assertThat(feeds.world.records().kind("hr-users")).hasValue("reference");
@@ -128,7 +129,7 @@ class TestStartBuildTool {
                 .as("the build's own steps")
                 .contains("feed", "samples", "reference_pipeline", "reference_processed", "promoted")
                 .doesNotContain("translation", "index");
-        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"hr-users\", \"kind\": \"lookup\"}"), BuildToolCalls.context()).text())
                 .contains("kind is one of ['events', 'discovery', 'reference', 'assessment'], not 'lookup'");
     }
@@ -141,14 +142,14 @@ class TestStartBuildTool {
         existingBuildWithAFeed();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", StartBuildTool.CARRY_ON));
 
-        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        final Map<String, Object> started = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"bb\"}"), user.context()));
 
         assertThat(user.shown()).singleElement().asString().startsWith("Build 'bb' already exists, with ")
                 .isEqualTo("Build 'bb' already exists, with 2 steps done, up to catalogue.");
         assertThat(started).containsEntry("build", "bb").containsKeys("plan", "next");
         // The session now works on it: not asked again.
-        ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME, "{\"build\": \"bb\"}"), user.context());
+        ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(), "{\"build\": \"bb\"}"), user.context());
         assertThat(user.shown()).hasSize(1);
     }
 
@@ -174,7 +175,7 @@ class TestStartBuildTool {
         existingBuildWithAFeed();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", StartBuildTool.START_AFRESH));
 
-        final Map<String, Object> result = json(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        final Map<String, Object> result = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"bb\", \"kind\": \"reference\"}"), user.context()));
 
         assertThat(result).containsEntry("status", "start_afresh").doesNotContainKey("user_says");
@@ -189,9 +190,9 @@ class TestStartBuildTool {
                 .thenReturn(Map.of("instructions", List.of()));
         existingBuildWithAFeed();
 
-        final Map<String, Object> asked = json(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        final Map<String, Object> asked = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"bb\"}"), BuildToolCalls.context()));
-        final Map<String, Object> carried = json(ShownFirst.execute(tool, BuildToolCalls.call(StartBuildTool.NAME,
+        final Map<String, Object> carried = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_BUILD.id(),
                 "{\"build\": \"bb\", \"carry_on\": true}"), BuildToolCalls.context()));
 
         assertThat(asked).containsEntry("status", "needs_user").doesNotContainKey("plan");

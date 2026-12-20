@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
@@ -277,11 +278,11 @@ class TestUpdatePipelineTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(UpdatePipelineTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.UPDATE_PIPELINE.id(), arguments), context);
     }
 
     private ToolResult call(final String arguments) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(UpdatePipelineTool.NAME, arguments),
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.UPDATE_PIPELINE.id(), arguments),
                 BuildToolCalls.context());
     }
 }

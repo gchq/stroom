@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.workspace;
 
 import stroom.ai.impl.FakeTabWorkspace;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -441,7 +442,7 @@ class TestGanttChartTool {
     void itIsOnlyOfferedInTheChatAndOnlyReads() {
         assertThat(tool.isChatOnly()).isTrue();
         assertThat(tool.isReadOnly()).isTrue();
-        assertThat(tool.execute(ToolCalls.call(GanttChartTool.NAME, "{}"), ToolCalls.outsideChat()).text())
+        assertThat(tool.execute(ToolCalls.call(ToolName.GANTT_CHART.id(), "{}"), ToolCalls.outsideChat()).text())
                 .contains("only");
         // The rule for choosing between the chat and a dashboard is in what the chat's model is told.
         assertThat(tool.definition().description())
@@ -454,7 +455,7 @@ class TestGanttChartTool {
     }
 
     private ToolResult call(final String arguments) {
-        return tool.execute(ToolCalls.call(GanttChartTool.NAME, arguments), ToolCalls.inChat(CHAT,
+        return tool.execute(ToolCalls.call(ToolName.GANTT_CHART.id(), arguments), ToolCalls.inChat(CHAT,
                 files.workspace()));
     }
 

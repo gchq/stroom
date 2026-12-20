@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.chat;
 
+import stroom.ai.impl.tools.ToolName;
+
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import org.junit.jupiter.api.Test;
 
@@ -33,7 +35,7 @@ class TestTaskListReminder {
     @Test
     void aListLeftUnchangedIsRemindedAboutEveryFewSteps() {
         final TaskListReminder reminder = new TaskListReminder();
-        assertThat(reminder.afterStep(List.of(call(TaskListTool.NAME, UNFINISHED)))).isFalse();
+        assertThat(reminder.afterStep(List.of(call(ToolName.TASK_LIST.id(), UNFINISHED)))).isFalse();
 
         assertThat(steps(reminder, TaskListReminder.STEPS_BEFORE_REMINDER - 1)).isFalse();
         assertThat(reminder.afterStep(List.of(call("read_stream", "{}")))).isTrue();
@@ -45,11 +47,11 @@ class TestTaskListReminder {
     @Test
     void anUpdateStartsTheCountAgain() {
         final TaskListReminder reminder = new TaskListReminder();
-        reminder.afterStep(List.of(call(TaskListTool.NAME, UNFINISHED)));
+        reminder.afterStep(List.of(call(ToolName.TASK_LIST.id(), UNFINISHED)));
         steps(reminder, TaskListReminder.STEPS_BEFORE_REMINDER - 1);
 
         // Updated alongside another call.
-        assertThat(reminder.afterStep(List.of(call("read_stream", "{}"), call(TaskListTool.NAME, UNFINISHED))))
+        assertThat(reminder.afterStep(List.of(call("read_stream", "{}"), call(ToolName.TASK_LIST.id(), UNFINISHED))))
                 .isFalse();
         assertThat(steps(reminder, TaskListReminder.STEPS_BEFORE_REMINDER - 1)).isFalse();
     }
@@ -60,8 +62,8 @@ class TestTaskListReminder {
         assertThat(steps(noList, TaskListReminder.STEPS_BEFORE_REMINDER * 2)).isFalse();
 
         final TaskListReminder done = new TaskListReminder();
-        done.afterStep(List.of(call(TaskListTool.NAME, UNFINISHED)));
-        done.afterStep(List.of(call(TaskListTool.NAME, FINISHED)));
+        done.afterStep(List.of(call(ToolName.TASK_LIST.id(), UNFINISHED)));
+        done.afterStep(List.of(call(ToolName.TASK_LIST.id(), FINISHED)));
         assertThat(steps(done, TaskListReminder.STEPS_BEFORE_REMINDER * 2)).isFalse();
     }
 
@@ -85,8 +87,8 @@ class TestTaskListReminder {
     @Test
     void aFailedUpdateLeavesTheListAsItWas() {
         final TaskListReminder reminder = new TaskListReminder();
-        reminder.afterStep(List.of(call(TaskListTool.NAME, UNFINISHED)));
-        reminder.afterStep(List.of(call(TaskListTool.NAME, "not json")));
+        reminder.afterStep(List.of(call(ToolName.TASK_LIST.id(), UNFINISHED)));
+        reminder.afterStep(List.of(call(ToolName.TASK_LIST.id(), "not json")));
 
         assertThat(steps(reminder, TaskListReminder.STEPS_BEFORE_REMINDER)).isTrue();
     }

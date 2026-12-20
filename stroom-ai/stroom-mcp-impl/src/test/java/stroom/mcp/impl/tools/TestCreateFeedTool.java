@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.docref.DocRef;
@@ -302,7 +303,7 @@ class TestCreateFeedTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(CreateFeedTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_FEED.id(), arguments), context);
     }
 
     private static Map<String, Object> json(final ToolResult result) {

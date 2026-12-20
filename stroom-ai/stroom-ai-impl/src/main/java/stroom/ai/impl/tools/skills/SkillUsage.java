@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.skills;
 
 import stroom.ai.impl.ToolCallRecord;
 import stroom.ai.impl.ToolResultRecord;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
 import stroom.util.json.JsonUtil;
@@ -188,7 +189,7 @@ public final class SkillUsage {
     private static Optional<String> chosenIn(final String json) {
         try {
             final ToolCallRecord call = JsonUtil.readValue(json, ToolCallRecord.class);
-            if (!FindSkillsTool.NAME.equals(call.tool()) || call.arguments() == null) {
+            if (!ToolName.FIND_SKILLS.id().equals(call.tool()) || call.arguments() == null) {
                 return Optional.empty();
             }
             final Object name = JsonUtil.readValue(call.arguments(), Map.class).get(FindSkillsTool.NAME_ARG);

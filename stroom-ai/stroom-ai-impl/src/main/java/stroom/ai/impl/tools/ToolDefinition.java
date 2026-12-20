@@ -30,9 +30,16 @@ import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 /// @param parameters  The schema of its input, or null if it takes none.
 public record ToolDefinition(String name, ToolDescription about, ObjectSchema parameters) {
 
-    /// @return A builder for a definition.
+    /// @return A builder for a definition, its name given with [Builder#name(String)]: for a tool that isn't one of
+    /// Stroom's own (an MCP server's, or a test's).
     public static Builder builder() {
         return new Builder();
+    }
+
+    /// @param name One of Stroom's own tools.
+    /// @return A builder for its definition, named as the tool is.
+    public static Builder builder(final ToolName name) {
+        return new Builder().name(name.id());
     }
 
     /// @return What the tool does, as the chat's model is shown it: every part of [#about()], or null if it has no

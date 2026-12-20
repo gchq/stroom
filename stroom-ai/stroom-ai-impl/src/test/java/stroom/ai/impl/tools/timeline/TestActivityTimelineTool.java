@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -227,20 +228,20 @@ class TestActivityTimelineTool {
     void withNoViewGivenTheLevelsAreDrawn() {
         // A call giving no view would otherwise draw the spans alone, with no effort form and no level drop-down, and a
         // default of both a second chart of the spans with no levels: the default is levels.
-        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{}")))
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), "{}")))
                 .isEqualTo(TimelineRun.View.LEVELS);
-        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \" \"}")))
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), "{\"view\": \" \"}")))
                 .isEqualTo(TimelineRun.View.LEVELS);
-        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \"spans\"}")))
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), "{\"view\": \"spans\"}")))
                 .isEqualTo(TimelineRun.View.SPANS);
-        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \"both\"}")))
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), "{\"view\": \"both\"}")))
                 .isEqualTo(TimelineRun.View.BOTH);
         // Lanes only the spans view draws, with no view, draw the spans, as they did before.
-        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{}"),
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), "{}"),
                 TimelineLanes.parse("account"))).isEqualTo(TimelineRun.View.SPANS);
-        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{}"),
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), "{}"),
                 TimelineLanes.parse("theme"))).isEqualTo(TimelineRun.View.LEVELS);
-        assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \"levels\"}"),
+        assertThat(ActivityTimelineTool.view(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), "{\"view\": \"levels\"}"),
                 TimelineLanes.parse("account"))).isEqualTo(TimelineRun.View.LEVELS);
     }
 
@@ -283,7 +284,7 @@ class TestActivityTimelineTool {
         final Map<String, Object> call = arguments(Map.of("time_zone", "Australia/Sydney",
                 "time_from", "2026-04-04T15:00:00Z", "time_to", "2026-04-04T18:00:00Z"));
 
-        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+        final ToolResult result = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
                 JsonUtil.writeValueAsString(call, false)), chat(ModelSideCalls.NONE));
 
         // Its span (30 minutes, to 02:15 +10:00) is drawn, its end reading earlier than its start, and reads back as
@@ -302,7 +303,7 @@ class TestActivityTimelineTool {
         final Map<String, Object> call = characterising(Map.of());
         call.remove("view");
 
-        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+        final ToolResult result = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
                 JsonUtil.writeValueAsString(call, false)), standard(naming(new ArrayList<>(), "Close")));
 
         assertThat(onlyChart(result)).contains("%% level 1", "%% table " + FOLDER + ActivityTimelineTool.LEVELS_FILE);
@@ -438,7 +439,7 @@ class TestActivityTimelineTool {
     void theSessionsTableIsDrawnByGanttChartAsItIs() {
         json(mcp(), arguments(Map.of()));
 
-        final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
+        final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(ToolName.GANTT_CHART.id(),
                         JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SESSIONS_FILE,
                                 "start", "start", "end", "end", "label", "process", "lane", "host",
                                 "merge_seconds", 0, "min_seconds", 0, "time_zone", "UTC"), false)),
@@ -458,7 +459,7 @@ class TestActivityTimelineTool {
         final String spans = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow();
         assertThat(spans.lines().findFirst().orElseThrow())
                 .endsWith(",start_ref,end_ref,start_detail,end_detail,events_during");
-        final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
+        final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(ToolName.GANTT_CHART.id(),
                         JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SPANS_FILE,
                                 "start", "start", "end", "end", "label", "label", "lane", "lane",
                                 "merge_seconds", 0, "min_seconds", 0, "time_zone", "UTC"), false)),
@@ -491,7 +492,8 @@ class TestActivityTimelineTool {
                 new DataSourceDocumentation.Documented(null, null, "its Documentation tab",
                         "| Field | Description |\n| --- | --- |\n| `client_host` | Device host name |\n")));
 
-        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final ToolResult result = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
+                JsonUtil.writeValueAsString(
                 arguments(Map.of("time_zone", "UTC", "lanes", "host")), false)), ToolCalls.inChat(CHAT,
                 files.workspace()));
         final String text = result.text();
@@ -573,10 +575,11 @@ class TestActivityTimelineTool {
     void overMcpNoChartIsDrawnAndBothViewsDrawTheLevelsReadyAndSayHowToDrawTheSpans() {
         final Map<String, Object> result = json(mcp(), arguments(Map.of()));
         assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("```mermaid", AiChartMarkers.PREFIX);
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 arguments(Map.of()), false)), mcp()).charts()).isEmpty();
 
-        final ToolResult chat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final ToolResult chat = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
+                JsonUtil.writeValueAsString(
                 arguments(Map.of("time_zone", "UTC", "view", "both", "lanes", "host")), false)),
                 ToolCalls.inChat(CHAT,
                 files.workspace()));
@@ -685,7 +688,7 @@ class TestActivityTimelineTool {
         // The user agrees first (always asked before any item goes to the model).
         final FormAnswers agreeing = FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_STANDARD));
-        final String first = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String first = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 withText, false)), chat(model, agreeing)).text();
         assertThat(agreeing.asked()).singleElement().asString()
                 .isEqualTo("Characterising asks the model, outside this conversation, about 2 loose item(s) (2 "
@@ -705,7 +708,7 @@ class TestActivityTimelineTool {
         // A re-run with no corrections keeps them, and asks the model nothing new.
         calls.set(0);
         withText.remove("corrections");
-        final String second = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String second = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(
                 withText, false)), chat(model, agreeing)).text();
         assertThat(second).contains("\"The Q3 proposal\"");
         assertThat(calls.get()).isZero();
@@ -715,26 +718,27 @@ class TestActivityTimelineTool {
         new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
                                                                 + ActivityTimelineTool.CACHE_FILE), "{}", null);
         calls.set(0);
-        final String declined = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+        final String declined = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
+                JsonUtil.writeValueAsString(
                 withText, false)), chat(model, FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_QUICK)))).text();
         assertThat(declined).contains("Quick effort ran, as the user chose: code alone, no model calls; 2 loose "
                                       + "item(s) (2 distinct text(s)) and 0 task question(s) were left to code.");
         assertThat(calls.get()).isZero();
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText,
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(withText,
                 false)), chat(model)).text()).contains("Quick effort ran: code alone, no model calls")
                 .contains("call again with effort=standard (within the budget) or effort=thorough");
         assertThat(calls.get()).isZero();
         final Map<String, Object> standard = new LinkedHashMap<>(withText);
         standard.put(ActivityTimelineTool.EFFORT_ARG, "standard");
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(standard,
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(standard,
                 false)), chat(model)).text()).contains("Standard effort ran within the budget of 100 model call(s)")
                 .contains("nothing was left to code");
         assertThat(calls.get()).isPositive();
         new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
                                                                 + ActivityTimelineTool.CACHE_FILE), "{}", null);
         calls.set(0);
-        assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText,
+        assertThat(tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(withText,
                 false)), chat(model, FormAnswers.sendingInstead("Only the last week, please"))).text())
                 .contains("The user sent a message instead of answering 'Model effort': \"Only "
                           + "the last week, please\". Nothing was done.");
@@ -783,7 +787,7 @@ class TestActivityTimelineTool {
                 .progress(said::add)
                 .build();
 
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText, false)),
+        tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(withText, false)),
                 context);
 
         final int characterising = said.indexOf("Characterising 4 session(s)");
@@ -805,7 +809,7 @@ class TestActivityTimelineTool {
         workspace.write(WorkspacePath.parse(FOLDER + ActivityTimelineTool.OLD_MERGED_CACHE_FILE), cached, null);
         said.clear();
 
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(withText, false)),
+        tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(withText, false)),
                 context);
 
         assertThat(said).as(String.join("\n", said))
@@ -925,7 +929,7 @@ class TestActivityTimelineTool {
                 "2026-11-11T12:00:00Z"));
 
         // Picked ignoring case, as offered spelt.
-        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+        final ToolResult result = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
                 JsonUtil.writeValueAsString(call, false)), standard(naming(asked, "file COPY")));
 
         // Each named entry is offered its events' actions, the most first, with how many events did each.
@@ -965,7 +969,7 @@ class TestActivityTimelineTool {
         // A pick not among those offered keeps the commonest (the cached names cleared, so asked again).
         new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
                                                                 + ActivityTimelineTool.CACHE_FILE), "{}", null);
-        tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(call, false)),
+        tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(call, false)),
                 standard(naming(new ArrayList<>(), "Delete")));
         assertThat(csv(FOLDER + ActivityTimelineTool.LEVELS_FILE)).filteredOn(row -> List.of("1", "2")
                         .contains(row.get("level")) && row.get("theme").equals("a1"))
@@ -988,7 +992,7 @@ class TestActivityTimelineTool {
         endpoint("jsmith", "10:50", "focus", "chrome.exe", "News - Google Chrome", null, null);
         endpoint.getLast().put("Computer", "ws-02");
 
-        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+        final ToolResult result = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
                 JsonUtil.writeValueAsString(characterising(Map.of("view", "levels", "lanes", "host")), false)),
                 standard(naming(new ArrayList<>(), "Close")));
 
@@ -1100,7 +1104,7 @@ class TestActivityTimelineTool {
         // Matched ignoring case, where nothing matches exactly.
         redraw.put("themes", List.of(label.toUpperCase(Locale.ROOT)));
 
-        final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
+        final ToolResult result = tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
                 JsonUtil.writeValueAsString(redraw, false)), chat(refusing));
 
         assertThat(streams.scanned()).hasSize(scans);
@@ -1304,7 +1308,7 @@ class TestActivityTimelineTool {
                 .limits(SessionLimits.lookedUp(AiWorkspaceConfig::new))
                 .sideCalls(model)
                 .build();
-        return tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(call, false)),
+        return tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(call, false)),
                 context).text();
     }
 
@@ -1485,7 +1489,7 @@ class TestActivityTimelineTool {
         if (to != null) {
             arguments.put(ActivityTimelineTool.TIME_TO_ARG, to);
         }
-        final TimelineRun.Period period = tool.period(ToolCalls.call(ActivityTimelineTool.NAME,
+        final TimelineRun.Period period = tool.period(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(),
                 JsonUtil.writeValueAsString(arguments, false)), zone, now);
         return List.of(Instant.ofEpochMilli(period.fromMs()).toString(),
                 Instant.ofEpochMilli(period.toMs()).toString());
@@ -1514,7 +1518,8 @@ class TestActivityTimelineTool {
     }
 
     private String text(final ToolCallContext context, final Map<String, Object> arguments) {
-        return tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)),
+        return tool.execute(ToolCalls.call(ToolName.ACTIVITY_TIMELINE.id(), JsonUtil.writeValueAsString(arguments,
+                false)),
                 context).text();
     }
 

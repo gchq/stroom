@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -58,7 +59,6 @@ import java.util.List;
  */
 public class JqTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "jq";
     static final String QUERY_ARG = "query";
     static final String RAW_ARG = "raw";
     static final String SLURP_ARG = "slurp";
@@ -67,7 +67,7 @@ public class JqTool extends AbstractWorkspaceTool {
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     @Inject
     public JqTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.JQ, workspace);
     }
 
     @Override
@@ -77,8 +77,7 @@ public class JqTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Runs a jq query on a JSON file")
                         .chatOnly(" in the workspace")

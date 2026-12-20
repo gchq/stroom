@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.StroomTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCallGuard;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.workspace.ToolTimeoutException;
@@ -60,7 +61,7 @@ public class SkillStepCalls {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SkillStepCalls.class);
 
     /// The tools a step may never call: `run_skill` (no run within a run), and `ask_user` (a step can't ask).
-    static final Set<String> NEVER = Set.of(RunSkillTool.NAME, "ask_user");
+    static final Set<String> NEVER = Set.of(ToolName.RUN_SKILL.id(), "ask_user");
 
     private final Provider<BuiltInTools> builtInToolsProvider;
     private final Provider<AiAuditLog> auditLogProvider;

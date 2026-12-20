@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.pipeline.shared.PipelineDoc;
 
 import org.junit.jupiter.api.Test;
@@ -116,7 +117,7 @@ class TestIndexTemplateAgreements {
         destination.put("cluster", "ES_PROD");
 
         assertThat(w.agreements.agreementProblem(doc, destination)).hasValueSatisfying(problem -> assertThat(problem)
-                .contains(CreateProcessorFilterTool.NAME + " or " + ReprocessStreamsTool.NAME + " with "
+                .contains(ToolName.CREATE_PROCESSOR_FILTER.id() + " or " + ToolName.REPROCESS_STREAMS.id() + " with "
                           + CreateProcessorFilterTool.TEMPLATE_COMMITTED_BY_USER_ARG + "=true")
                 .doesNotContain("call again with"));
     }

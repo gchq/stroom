@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.NameClashes;
@@ -44,7 +45,7 @@ class TestFieldNameClashes {
 
     private static final String BUILD = "acme-v1";
     private static final String JSON = "[{\"time\":\"2026-10-01T08:00:00Z\",\" user \":\"padded\",\"user\":\"plain\"}]";
-    private static final ToolCall CALL = BuildToolCalls.call(DraftTranslationMappingTool.NAME,
+    private static final ToolCall CALL = BuildToolCalls.call(ToolName.DRAFT_TRANSLATION_MAPPING.id(),
             "{\"build\": \"acme-v1\"}");
 
     private final Consent consent = Mockito.mock(Consent.class);
@@ -65,14 +66,15 @@ class TestFieldNameClashes {
     void theFormAsksToRenameOrStopAndTheProposedNameIsKeptForTheBuild() {
         answering("Rename ' user ' to 'user_2'");
 
-        final Map<String, String> named = FieldNameClashes.ask(CALL, context, consent, DraftTranslationMappingTool.NAME,
+        final Map<String, String> named = FieldNameClashes.ask(CALL, context, consent,
+                ToolName.DRAFT_TRANSLATION_MAPPING.id(),
                 records, BUILD, drafted(Map.of()));
 
         assertThat(named).containsExactly(Map.entry(" user ", "user_2"));
         assertThat(kept.get("field_renames")).isEqualTo(Map.of(" user ", "user_2"));
         @SuppressWarnings("unchecked") final ArgumentCaptor<Map<String, Consent.OpenQuestion>> questions =
                 ArgumentCaptor.forClass(Map.class);
-        Mockito.verify(consent).chooseOrTypeEach(any(), any(), eq(DraftTranslationMappingTool.NAME),
+        Mockito.verify(consent).chooseOrTypeEach(any(), any(), eq(ToolName.DRAFT_TRANSLATION_MAPPING.id()),
                 eq("These record fields are one name once spaces are tidied: rename one of each, or stop."),
                 questions.capture());
         assertThat(questions.getValue().get(" user ")).satisfies(question -> {
@@ -88,7 +90,7 @@ class TestFieldNameClashes {
     void aNameTypedIsTheFieldsNameNormalised() {
         answering("  padded   user ");
 
-        assertThat(FieldNameClashes.ask(CALL, context, consent, DraftTranslationMappingTool.NAME, records, BUILD,
+        assertThat(FieldNameClashes.ask(CALL, context, consent, ToolName.DRAFT_TRANSLATION_MAPPING.id(), records, BUILD,
                 drafted(Map.of()))).containsExactly(Map.entry(" user ", "padded user"));
     }
 
@@ -96,7 +98,7 @@ class TestFieldNameClashes {
     void stoppingDraftsNothing() {
         answering(FieldNameClashes.STOP);
 
-        assertThatThrownBy(() -> FieldNameClashes.ask(CALL, context, consent, DraftTranslationMappingTool.NAME,
+        assertThatThrownBy(() -> FieldNameClashes.ask(CALL, context, consent, ToolName.DRAFT_TRANSLATION_MAPPING.id(),
                 records, BUILD, drafted(Map.of()))).isInstanceOf(ToolRefusal.class)
                 .hasMessage("The user chose to stop: nothing was drafted, as record fields ['user', ' user '] are "
                             + "one name once spaces are tidied. Tell the user, and do not draft or save this "
@@ -109,7 +111,7 @@ class TestFieldNameClashes {
         Mockito.when(consent.chooseOrTypeEach(any(), any(), anyString(), anyString(), anyMap()))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> FieldNameClashes.ask(CALL, context, consent, DraftTranslationMappingTool.NAME,
+        assertThatThrownBy(() -> FieldNameClashes.ask(CALL, context, consent, ToolName.DRAFT_TRANSLATION_MAPPING.id(),
                 records, BUILD, drafted(Map.of()))).isInstanceOf(ToolRefusal.class)
                 .hasMessage("Nothing was drafted. Record fields 'user' and ' user ' are one name, 'user', once "
                             + "spaces are tidied. Rename ' user ', or stop? (proposed: 'user_2') Ask the user in the "
@@ -119,7 +121,7 @@ class TestFieldNameClashes {
 
     @Test
     void theChatsAnswerIsTheArgumentKeptForTheBuildAndNothingIsAskedOfIt() {
-        final ToolCall given = BuildToolCalls.call(DraftTranslationMappingTool.NAME, "{\"build\": \"acme-v1\", "
+        final ToolCall given = BuildToolCalls.call(ToolName.DRAFT_TRANSLATION_MAPPING.id(), "{\"build\": \"acme-v1\", "
                                                                                      + "\"field_renames\": "
                                                                                      + "{\" user \": \" user  two\"}}");
 
@@ -127,10 +129,10 @@ class TestFieldNameClashes {
 
         assertThat(renames).containsExactly(Map.entry(" user ", "user two"));
         assertThat(kept.get("field_renames")).isEqualTo(Map.of(" user ", "user two"));
-        assertThat(FieldNameClashes.ask(CALL, context, consent, DraftTranslationMappingTool.NAME, records, BUILD,
+        assertThat(FieldNameClashes.ask(CALL, context, consent, ToolName.DRAFT_TRANSLATION_MAPPING.id(), records, BUILD,
                 drafted(Map.of(NameClashes.FIELD_RENAMES, renames)))).isEmpty();
         Mockito.verifyNoInteractions(consent);
-        assertThatThrownBy(() -> FieldNameClashes.given(BuildToolCalls.call(DraftTranslationMappingTool.NAME,
+        assertThatThrownBy(() -> FieldNameClashes.given(BuildToolCalls.call(ToolName.DRAFT_TRANSLATION_MAPPING.id(),
                 "{\"field_renames\": {\" user \": \"  \"}}"), records, null)).isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("give each field's new name");
     }

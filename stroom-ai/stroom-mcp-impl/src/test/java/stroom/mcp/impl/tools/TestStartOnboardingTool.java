@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
@@ -84,7 +85,7 @@ class TestStartOnboardingTool {
                 "build", "onboard-fortios-firewall", "name", "<the feed name the user confirmed>")));
         assertThat(result.get("standing_instructions")).isEqualTo(Map.of("instructions", List.of()));
 
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(StartOnboardingTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_ONBOARDING.id(),
                 "{\"source_name\": \"x\", \"samples\": {}}"), BuildToolCalls.context());
         assertThat(refused.isError()).isTrue();
         assertThat(refused.text()).startsWith("Give the sample files");
@@ -159,7 +160,7 @@ class TestStartOnboardingTool {
         Mockito.doThrow(new stroom.ai.impl.tools.ToolRefusal("build 'other' is open on it"))
                 .when(registries).refuseOpenBuild("PEGA", "acme-v1", false);
 
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(StartOnboardingTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_ONBOARDING.id(),
                 JsonUtil.writeValueAsString(Map.of("source_name", "Acme", "build", "acme-v1", "stream_ids",
                         List.of(7)), false)), BuildToolCalls.context());
 
@@ -182,7 +183,7 @@ class TestStartOnboardingTool {
         world.guard().buildFolder("bb");
         final BuildStatusTool status = new BuildStatusTool(plan, new PendingDocumentation());
         final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(status, BuildToolCalls.call(
-                BuildStatusTool.NAME, "{\"build\": \"bb\"}"), BuildToolCalls.context()).text());
+                ToolName.BUILD_STATUS.id(), "{\"build\": \"bb\"}"), BuildToolCalls.context()).text());
         assertThat(result.get("build")).isEqualTo("bb");
         assertThat(((Map<?, ?>) result.get("next")).get("step")).isEqualTo("feed");
         assertThat(status.definition().description().toString()).startsWith("Onboarding, any step: ");
@@ -199,9 +200,9 @@ class TestStartOnboardingTool {
         world.guard().buildFolder("bb");
         final BuildStatusTool status = new BuildStatusTool(plan, new PendingDocumentation());
         final Map<String, Object> brief = BuildToolCalls.json(ShownFirst.execute(status, BuildToolCalls.call(
-                BuildStatusTool.NAME, "{\"build\": \"bb\"}"), BuildToolCalls.context()).text());
+                ToolName.BUILD_STATUS.id(), "{\"build\": \"bb\"}"), BuildToolCalls.context()).text());
         final Map<String, Object> full = BuildToolCalls.json(ShownFirst.execute(status, BuildToolCalls.call(
-                BuildStatusTool.NAME, "{\"build\": \"bb\", \"full\": true}"), BuildToolCalls.context()).text());
+                ToolName.BUILD_STATUS.id(), "{\"build\": \"bb\", \"full\": true}"), BuildToolCalls.context()).text());
 
         assertThat(brief.keySet()).startsWith("next", "before_promotion", "steps");
         final Map<String, Object> states = (Map<String, Object>) brief.get("steps");
@@ -220,7 +221,7 @@ class TestStartOnboardingTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> arguments) {
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(StartOnboardingTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.START_ONBOARDING.id(),
                 JsonUtil.writeValueAsString(arguments, false)), BuildToolCalls.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -294,7 +295,7 @@ class TestStartOnboardingTool {
         // A table to look values up in is not planned as an events onboarding.
         facts.kind = "reference";
         final Map<String, Object> started = BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(
-                StartOnboardingTool.NAME, "{\"source_name\": \"HR users\", \"files\": [\"users.csv\"], "
+                ToolName.START_ONBOARDING.id(), "{\"source_name\": \"HR users\", \"files\": [\"users.csv\"], "
                                           + "\"kind\": \"reference\"}"), BuildToolCalls.context()).text());
 
         assertThat(world.records().kind("onboard-hr-users")).hasValue("reference");
@@ -315,7 +316,7 @@ class TestStartOnboardingTool {
             "[3.0, 3]        | 3",
             "[]              | ''"})
     void streamIdsAreReadHoweverTheyAreGiven(final String given, final String expected) {
-        final List<Long> ids = StartOnboardingTool.streamIds(BuildToolCalls.call(StartOnboardingTool.NAME,
+        final List<Long> ids = StartOnboardingTool.streamIds(BuildToolCalls.call(ToolName.START_ONBOARDING.id(),
                 "{\"stream_ids\": " + given + "}"), StartOnboardingTool.STREAM_IDS_ARG);
 
         assertThat(ids).containsExactlyElementsOf(expected.isEmpty()
@@ -327,7 +328,7 @@ class TestStartOnboardingTool {
     @ValueSource(strings = {"[1.7]", "[\"1.7\"]", "\"2, 3.5\"", "[\"abc\"]"})
     void aStreamIdThatIsNotAWholeNumberIsRefused(final String given) {
         // 1.7 was read as stream 1.
-        assertThatThrownBy(() -> StartOnboardingTool.streamIds(BuildToolCalls.call(StartOnboardingTool.NAME,
+        assertThatThrownBy(() -> StartOnboardingTool.streamIds(BuildToolCalls.call(ToolName.START_ONBOARDING.id(),
                 "{\"stream_ids\": " + given + "}"), StartOnboardingTool.STREAM_IDS_ARG))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("stream ids (whole numbers)");

@@ -33,6 +33,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.UserQuestions;
@@ -472,9 +473,9 @@ public class KeyStreamSequence {
         form.put("type", "object");
         form.put("properties", Map.of(RUN_FORM, field));
         form.put("required", List.of(RUN_FORM));
-        final ElicitResult answer = context.formTitled("Sequence run").userQuestions().ask(SequenceQueryTool.NAME,
+        final ElicitResult answer = context.formTitled("Sequence run").userQuestions().ask(ToolName.SEQUENCE_QUERY.id(),
                 UserQuestions.formCallId(call.callId(), RUN_FORM), question, form);
-        McpElicitations.unlessSentInstead(answer, question, SequenceQueryTool.NAME, "");
+        McpElicitations.unlessSentInstead(answer, question, ToolName.SEQUENCE_QUERY.id(), "");
         final String chosen = answer.action() == ElicitResult.Action.ACCEPT
                 ? String.valueOf(NullSafe.map(answer.content()).get(RUN_FORM))
                 : DONT_RUN;
@@ -1084,7 +1085,7 @@ public class KeyStreamSequence {
                     ? EqlSequenceResults.eventCount(outcome.rows(), tableSteps(call.steps()), d + 1).events()
                     : outcome.kept();
             auditLog.searched(call.context().session(), doc, sb.toString(), events,
-                    "Streaming join by the " + SequenceQueryTool.NAME + " tool");
+                    "Streaming join by the " + ToolName.SEQUENCE_QUERY.id() + " tool");
         }
     }
 

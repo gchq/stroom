@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -80,7 +81,6 @@ import java.util.Objects;
 /// event the user describes but can't point at.
 public class SearchEventsTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "search_events";
     static final String XPATH_ARG = "xpath";
     static final String NAMESPACES_ARG = "namespaces";
     static final String TEXT_ARG = "text";
@@ -124,7 +124,7 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
     /// @param indexEvents Searches an index for events.
     @Inject
     public SearchEventsTool(final ChatWorkspace workspace, final IndexEvents indexEvents) {
-        super(workspace);
+        super(ToolName.SEARCH_EVENTS, workspace);
         this.indexEvents = indexEvents;
     }
 
@@ -150,8 +150,7 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Searches each event in a file")
                         .chatOnly(" from fetch_events")

@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -90,7 +91,6 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(WaitForProcessingTool.class);
 
-    static final String NAME = "wait_for_processing";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String TIMEOUT_SECONDS_ARG = "timeout_seconds";
@@ -164,6 +164,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                           final Consent consent,
                           final LongSupplier clockMs,
                           final Pause pause) {
+        super(ToolName.WAIT_FOR_PROCESSING);
         this.documentAccess = documentAccess;
         this.processorFilterAccess = processorFilterAccess;
         this.processingStatus = processingStatus;
@@ -189,9 +190,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.WAIT_FOR_PROCESSING.id())
                              + "Wait until each input stream's processor task has ended (complete or failed), then "
                              + "report per input stream the output (Events, or Reference) and Error streams it "
                              + "produced. The gate before the next stage: exactly one output stream per input "
@@ -346,7 +346,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("warnings", said);
-        consent.require(call, context.formTitled("Accept warnings"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Accept warnings"),
+                Consent.Request.confirmation(ToolName.WAIT_FOR_PROCESSING.id(),
                 "Accept " + entries.size() + " kind(s) "
                 + "of warning or error as expected for build '" + build + "', so later reports leave them out",
                 details));

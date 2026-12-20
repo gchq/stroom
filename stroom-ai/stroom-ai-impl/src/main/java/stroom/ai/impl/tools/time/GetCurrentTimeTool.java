@@ -16,10 +16,11 @@
 
 package stroom.ai.impl.tools.time;
 
-import stroom.ai.impl.tools.StroomTool;
+import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.shared.AiToolCategory;
 
@@ -33,11 +34,12 @@ import java.time.temporal.ChronoUnit;
 /**
  * {@code get_current_time} - the current time of day, in UTC.
  */
-public class GetCurrentTimeTool implements StroomTool {
+public class GetCurrentTimeTool extends AbstractBuiltInTool {
 
     /// Makes the tool, which needs nothing injected.
     @Inject
     public GetCurrentTimeTool() {
+        super(ToolName.GET_CURRENT_TIME);
     }
 
     @Override
@@ -47,8 +49,7 @@ public class GetCurrentTimeTool implements StroomTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name("get_current_time")
+        return ToolDefinition.builder(toolName())
                 .description("Returns the current time of day in UTC as an ISO-8601 string "
                              + "(HH:MM:SSZ, 24-hour). Call this whenever you need to know the current "
                              + "time; do not guess it.")

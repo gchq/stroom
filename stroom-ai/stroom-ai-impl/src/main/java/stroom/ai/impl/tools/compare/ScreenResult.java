@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.compare.ActivityScoring.Finding;
 import stroom.ai.impl.tools.compare.ActivityScoring.Unit;
@@ -220,7 +221,8 @@ final class ScreenResult {
     /// @return The text.
     static String markdown(final Run run, final List<WorkspacePath> files) {
         final StringBuilder sb = new StringBuilder();
-        sb.append("**").append(CompareActivityTool.NAME).append("** (population screen): ").append(run.population())
+        sb.append("**").append(ToolName.COMPARE_ACTIVITY.id()).append("** (population screen): ")
+                .append(run.population())
                 .append(" people, each against their own baseline, ").append(run.periods().describe())
                 .append(", by ").append(String.join(", ", run.units().stream().map(Unit::word).toList()))
                 .append(", in ").append(run.periods().zoneLabel(run.zone()));

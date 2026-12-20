@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -86,7 +87,6 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FetchEventsTool.class);
 
-    public static final String NAME = "fetch_events";
     static final String LIMIT_ARG = "limit";
     static final String STREAM_ID_COLUMN = "StreamId";
     static final String EVENT_ID_COLUMN = "EventId";
@@ -135,7 +135,7 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
                            final Provider<SecurityContext> securityContextProvider,
                            final AiAuditLog auditLog,
                            final StreamReader streamReader) {
-        super(workspace);
+        super(ToolName.FETCH_EVENTS, workspace);
         this.storeProvider = storeProvider;
         this.securityContextProvider = securityContextProvider;
         this.auditLog = auditLog;
@@ -162,8 +162,7 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Fetches the source events behind the rows of a table with StreamId and EventId "
                                  + "columns")
@@ -322,7 +321,8 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
             throw new WorkspaceException(e.getMessage());
         } finally {
             auditLog.streamsViewed(context.session(), List.of(streamId), "Read records of stream " + streamId
-                                                                         + " with the " + NAME + " tool");
+                                                                         + " with the " + ToolName.FETCH_EVENTS.id()
+                                                                         + " tool");
         }
         shortenBinary(result);
         final boolean segmented = Boolean.TRUE.equals(result.remove(SEGMENTED_KEY));
@@ -623,7 +623,8 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
             return;
         }
         auditLog.streamsViewed(context.session(), counts.streams, "Read " + counts.written + " event(s) from "
-                                                     + counts.streams.size() + " stream(s) with the " + NAME
+                                                     + counts.streams.size() + " stream(s) with the "
+                                                     + ToolName.FETCH_EVENTS.id()
                                                      + " tool");
     }
 

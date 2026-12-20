@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.processing;
 
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.tools.time.ToolTimeZone;
@@ -295,7 +296,7 @@ class TestExplainRetentionTool {
 
     private ToolResult execute(final String arguments, final ToolCallContext context) {
         return new ExplainRetentionTool(() -> facts, fixture.securityContext, fixture.auditLog())
-                .execute(ToolTestFixture.request(ExplainRetentionTool.NAME, arguments), context);
+                .execute(ToolTestFixture.request(ToolName.EXPLAIN_RETENTION.id(), arguments), context);
     }
 
     private static ExpressionOperator feed(final String feed) {

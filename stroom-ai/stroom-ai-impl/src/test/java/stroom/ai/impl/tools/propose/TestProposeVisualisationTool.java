@@ -28,6 +28,7 @@ import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -1068,7 +1069,7 @@ class TestProposeVisualisationTool {
 
     @Test
     void aChartIsOnlyOfferedWhileAnsweringAQuestion() {
-        final ToolResult result = tool.execute(new ToolCall("c1", ProposeVisualisationTool.NAME,
+        final ToolResult result = tool.execute(new ToolCall("c1", ToolName.PROPOSE_VISUALISATION.id(),
                 JsonUtil.writeValueAsString(graphArgs())), ToolCalls.inChat(CHAT, workspace));
 
         assertThat(result.text()).isEqualTo("Error: a chart can only be offered while answering a question in a "
@@ -1524,7 +1525,7 @@ class TestProposeVisualisationTool {
     // Runs a call as part of the agent run, keeping the user actions its result offers for takeUserActions.
     private String call(final Map<String, Object> args) {
         final ToolResult result = context.run(() -> tool.execute(
-                new ToolCall("c1", ProposeVisualisationTool.NAME, JsonUtil.writeValueAsString(args)),
+                new ToolCall("c1", ToolName.PROPOSE_VISUALISATION.id(), JsonUtil.writeValueAsString(args)),
                 ToolCalls.inChat(CHAT, workspace)));
         result.userActions().forEach(action -> offered.add(action.toMap()));
         return result.text();

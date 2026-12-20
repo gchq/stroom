@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -40,6 +41,7 @@ public class GetCurrentDateTimeTool extends AbstractBuiltInTool {
     /// Makes the tool, which needs nothing injected.
     @Inject
     public GetCurrentDateTimeTool() {
+        super(ToolName.GET_CURRENT_DATETIME);
     }
 
     @Override
@@ -49,8 +51,7 @@ public class GetCurrentDateTimeTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name("get_current_datetime")
+        return ToolDefinition.builder(toolName())
                 .description("Returns the current date and time in the user's time zone (ISO-8601 with its "
                              + "offset and zone) and in UTC. Call this whenever you need to know the current "
                              + "date and time; do not guess it.")

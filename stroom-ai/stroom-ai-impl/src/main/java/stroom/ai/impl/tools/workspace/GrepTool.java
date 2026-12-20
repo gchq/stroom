@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -50,7 +51,6 @@ import java.util.Objects;
  */
 public class GrepTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "grep";
     static final String PATTERN_ARG = "pattern";
     static final String REGEX_ARG = "regex";
     static final String IGNORE_CASE_ARG = "ignore_case";
@@ -62,7 +62,7 @@ public class GrepTool extends AbstractWorkspaceTool {
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     @Inject
     public GrepTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.GREP, workspace);
     }
 
     @Override
@@ -72,8 +72,7 @@ public class GrepTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Finds the lines of a ")
                         .chatOnly("workspace ")

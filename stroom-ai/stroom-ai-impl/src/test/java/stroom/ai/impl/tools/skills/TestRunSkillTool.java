@@ -20,6 +20,7 @@ import stroom.ai.impl.ToolConsent;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolStoppedException;
@@ -230,10 +231,12 @@ class TestRunSkillTool {
 
         run(mcp(model), arguments("Transfer review", List.of("P1", "P2")));
 
-        Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC), Mockito.eq(RunSkillTool.NAME),
+        Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC),
+                Mockito.eq(ToolName.RUN_SKILL.id()),
                 Mockito.eq("Transfer review"), Mockito.eq("P1"), Mockito.eq("a test model"),
                 Mockito.eq("1 finding(s)"), Mockito.eq(true));
-        Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC), Mockito.eq(RunSkillTool.NAME),
+        Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC),
+                Mockito.eq(ToolName.RUN_SKILL.id()),
                 Mockito.eq("Transfer review"), Mockito.eq("P2"), Mockito.eq("a test model"),
                 Mockito.eq("the model's findings weren't kept: the model's answer wasn't JSON"), Mockito.eq(false));
     }
@@ -472,7 +475,8 @@ class TestRunSkillTool {
     }
 
     private String run(final ToolCallContext context, final Map<String, Object> arguments) {
-        return tool.execute(new ToolCall("c1", RunSkillTool.NAME, JsonUtil.writeValueAsString(arguments)), context)
+        return tool.execute(new ToolCall("c1", ToolName.RUN_SKILL.id(), JsonUtil.writeValueAsString(arguments)),
+                context)
                 .text();
     }
 

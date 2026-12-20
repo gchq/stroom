@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -61,7 +62,6 @@ import java.util.function.Predicate;
 /// type checked.
 public class DocumentInfoTool extends AbstractBuiltInTool {
 
-    static final String NAME = "document_info";
     static final String UUID_ARG = "uuid";
     static final String PATH_ARG = "path";
     static final String TYPE_ARG = "type";
@@ -76,6 +76,7 @@ public class DocumentInfoTool extends AbstractBuiltInTool {
     @Inject
     DocumentInfoTool(final DocumentAccess documentAccess,
                      final Provider<DocDependencyService> docDependencyServiceProvider) {
+        super(ToolName.DOCUMENT_INFO);
         this.documentAccess = documentAccess;
         this.docDependencyServiceProvider = docDependencyServiceProvider;
     }
@@ -94,8 +95,7 @@ public class DocumentInfoTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Describes a Stroom document (e.g. a feed, pipeline, XSLT, dictionary, index or "
                                  + "dashboard) given its UUID: its type, name, Explorer path, tags, who created and "
@@ -138,7 +138,7 @@ public class DocumentInfoTool extends AbstractBuiltInTool {
             return ToolResult.text("Error: " + docRef.getUuid() + " is a " + docRef.getType() + ", not a " + type
                                    + ".");
         }
-        documentAccess.logView(context.session(), docRef, "Described by the " + NAME + " tool");
+        documentAccess.logView(context.session(), docRef, "Described by the " + ToolName.DOCUMENT_INFO.id() + " tool");
 
         final StringBuilder sb = new StringBuilder();
         sb.append(docRef.getType()).append(" '").append(docRef.getName()).append("'\n");

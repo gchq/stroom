@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -48,7 +49,6 @@ import java.util.Objects;
 /// written can be told why without being shown the servers' paths and sizes.
 public class VolumesTool extends AbstractBuiltInTool {
 
-    static final String NAME = "volumes";
     static final String KIND_ARG = "kind";
     static final String GROUP_ARG = "group";
     static final String DATA = "data";
@@ -65,6 +65,7 @@ public class VolumesTool extends AbstractBuiltInTool {
                 final Provider<IndexVolumeStates> indexVolumeStatesProvider,
                 final SecurityContext securityContext,
                 final AiAuditLog auditLog) {
+        super(ToolName.VOLUMES);
         this.fsVolumeStatesProvider = fsVolumeStatesProvider;
         this.indexVolumeStatesProvider = indexVolumeStatesProvider;
         this.securityContext = securityContext;
@@ -86,8 +87,7 @@ public class VolumesTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Stroom's data volumes (where streams are stored) and index volumes (where Lucene "
                              + "index shards are stored), and how Stroom treats them as they fill: e.g. 'are the "
                              + "volumes full?', 'why is data no longer being written?', 'what happens when a "
@@ -143,7 +143,7 @@ public class VolumesTool extends AbstractBuiltInTool {
                 Map.of("View", full
                         ? "Full"
                         : "Reduced"),
-                "Volumes read by the " + NAME + " tool");
+                "Volumes read by the " + ToolName.VOLUMES.id() + " tool");
         return ToolResult.text(JsonUtil.writeValueAsString(result, true));
     }
 }

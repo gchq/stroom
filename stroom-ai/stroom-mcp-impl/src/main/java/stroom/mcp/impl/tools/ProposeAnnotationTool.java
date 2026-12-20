@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -80,7 +81,6 @@ import java.util.Set;
 /// reason; and two rules stricter than Stroom's: another user's comment is never changed, and no entry is deleted.
 class ProposeAnnotationTool extends AbstractBuiltInTool {
 
-    static final String NAME = "propose_annotation";
     static final String ANNOTATION_ARG = "annotation";
     static final String TITLE_ARG = "title";
     static final String SUBJECT_ARG = "subject";
@@ -94,7 +94,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
     static final String REMOVE_TAGS_ARG = "remove_tags";
     static final String CONFIRM_ARG = "confirm";
     // The confirming call, as a table's hint says it.
-    private static final String CONFIRM_SAID = NAME + " (the same arguments, " + CONFIRM_ARG + "=true)";
+    private static final String CONFIRM_SAID = ToolName.PROPOSE_ANNOTATION.id() + " (the same arguments, " + CONFIRM_ARG
+            + "=true)";
     static final String ANSWERED_ARG = "answered";
     /// The form's field the user approves in, or types their changes in.
     static final String CHANGES = "changes";
@@ -116,6 +117,7 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
     ProposeAnnotationTool(final AnnotationAccess access,
                           final Consent consent,
                           final AnnotationProposals proposals) {
+        super(ToolName.PROPOSE_ANNOTATION);
         this.access = access;
         this.consent = consent;
         this.proposals = proposals;
@@ -190,8 +192,7 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                 .addStringProperty("text", "Its new text.")
                 .required("entry", "text")
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Add evidence to a case (a Stroom annotation), new or existing (find it first with "
                              + "read_annotation): rows of a table the chat has, their events linked, a comment, "
                              + "edits to the user's own comments, and changes to its fields, in one proposal. "
@@ -246,7 +247,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         if (changes.isPresent()) {
             if (!isTrue(argsMap(call).get(ANSWERED_ARG))) {
                 throw new ToolRefusal("The user typed in this proposal's form: \"" + changes.get() + "\". Nothing "
-                                      + "was written. Revise the proposal as they ask and call " + NAME + " again "
+                                      + "was written. Revise the proposal as they ask and call "
+                                      + ToolName.PROPOSE_ANNOTATION.id() + " again "
                                       + "(the summary is shown again); if it was a question, answer it in the chat, "
                                       + "then call again with " + ANSWERED_ARG + "=true.");
             }
@@ -254,7 +256,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                 // Nothing written to the user since they typed in the form, as for the catalogue's sets.
                 throw new ToolRefusal("The user typed in this proposal's form: \"" + changes.get() + "\", and "
                                       + "nothing has been said to them since. Answer their question in the chat "
-                                      + "first, then call " + NAME + " again with " + ANSWERED_ARG + "=true.");
+                                      + "first, then call " + ToolName.PROPOSE_ANNOTATION.id() + " again with "
+                                      + ANSWERED_ARG + "=true.");
             }
             proposals.forget(context.session(), digest);
         }
@@ -269,7 +272,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         if (!context.userQuestions().canAsk()) {
             // Approved only in a form, never by an id the model passes back (it could approve its own call): a
             // client that can't show forms, or a chat the user is away from, changes nothing.
-            throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, proposal.what()));
+            throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), ToolName.PROPOSE_ANNOTATION.id(),
+                    proposal.what()));
         }
         if (inChat) {
             // The form's details under the summary, one message.
@@ -294,10 +298,11 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                                   + (NullSafe.isBlankString(e.sent())
                     ? ""
                     : ": \"" + e.sent().strip() + "\"") + ". Nothing was written. Read it first: revise the "
-                                  + "proposal as they ask, or answer their question, then call " + NAME + " again. "
+                                  + "proposal as they ask, or answer their question, then call "
+                                  + ToolName.PROPOSE_ANNOTATION.id() + " again. "
                                   + "Only the form approves.");
         } catch (final ToolRefusal e) {
-            if (Consent.notAgreed(request.summary(), NAME, false).equals(e.getMessage())) {
+            if (Consent.notAgreed(request.summary(), ToolName.PROPOSE_ANNOTATION.id(), false).equals(e.getMessage())) {
                 proposals.forget(context.session(), digest);
                 throw new ToolRefusal("The user discarded it: nothing was written to " + proposal.named() + ".");
             }
@@ -311,7 +316,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
             result.put("status", CHANGES_ASKED);
             result.put(CHANGES, typed.theirs().strip());
             result.put("hint", "The user typed this in the form instead of approving: nothing was written. Revise "
-                               + "the proposal as they ask and call " + NAME + " again: the summary is shown again "
+                               + "the proposal as they ask and call " + ToolName.PROPOSE_ANNOTATION.id()
+                               + " again: the summary is shown again "
                                + "with a fresh form. If it is a question, answer it in the chat, then call again "
                                + "with " + ANSWERED_ARG + "=true.");
             return result;
@@ -321,7 +327,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
     }
 
     private static Map<String, Object> showing(final ToolCallContext context, final String shown, final String why) {
-        final String form = "call " + NAME + " again with the same arguments and " + CONFIRM_ARG + "=true: a short "
+        final String form = "call " + ToolName.PROPOSE_ANNOTATION.id() + " again with the same arguments and "
+                + CONFIRM_ARG + "=true: a short "
                             + "form asks the user to approve it, discard it or type changes.";
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", NEEDS_SHOWING);
@@ -339,7 +346,7 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
     private static Consent.Request approval(final AnnotationProposal proposal, final String binding) {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("what is written", "the rows, events and text summarised in the chat, as they are");
-        return Consent.Request.approval(NAME, proposal.formLine(), details)
+        return Consent.Request.approval(ToolName.PROPOSE_ANNOTATION.id(), proposal.formLine(), details)
                 // Approve a button, the user's changes typed under it; declining discards.
                 .withSuggested(CHANGES, "Your answer", APPROVE)
                 .withPlaceholder(CHANGES, FormPlaceholders.of(null, "your changes"))

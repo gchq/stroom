@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +54,7 @@ class TestBuildPlanStartFromExisting {
         facts.existing = EXISTING;
         final Map<String, Object> result = status();
         assertThat(next(result).get("step")).isEqualTo(BuildPlan.CATALOGUE);
-        assertThat(call(result).get("tool")).isEqualTo(CatalogueEventTypesTool.NAME);
+        assertThat(call(result).get("tool")).isEqualTo(ToolName.CATALOGUE_EVENT_TYPES.id());
         assertThat(String.valueOf(next(result).get("then")))
                 .contains("how the build starts", "'ACME-V1.0-Events'", "the original isn't touched");
         assertThat(plan.existingToOffer("b")).contains(EXISTING);
@@ -122,7 +123,7 @@ class TestBuildPlanStartFromExisting {
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
         final Map<String, Object> read = status();
         assertThat(next(read).get("step")).isEqualTo(BuildPlan.CATALOGUE);
-        assertThat(call(read).get("tool")).isEqualTo(CatalogueEventTypesTool.NAME);
+        assertThat(call(read).get("tool")).isEqualTo(ToolName.CATALOGUE_EVENT_TYPES.id());
         assertThat(String.valueOf(next(read).get("then"))).contains("read back from 'ACME-V1.0-Events'",
                 "confirm=true");
         // Confirmed: on to stepping the copy, as any new version.
@@ -150,7 +151,7 @@ class TestBuildPlanStartFromExisting {
         facts.startFrom = Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", EXISTING);
         final Map<String, Object> result = status();
         assertThat(next(result).get("step")).isEqualTo(BuildPlan.CATALOGUE);
-        assertThat(call(result).get("tool")).isEqualTo(CatalogueEventTypesTool.NAME);
+        assertThat(call(result).get("tool")).isEqualTo(ToolName.CATALOGUE_EVENT_TYPES.id());
         assertThat(String.valueOf(next(result).get("then"))).contains("described in place", "no new version",
                 "'ACME-V1.0-Events'");
         @SuppressWarnings("unchecked") final List<Map<String, Object>> steps =
@@ -174,7 +175,7 @@ class TestBuildPlanStartFromExisting {
         final Map<String, Object> result = status();
 
         assertThat(next(result).get("step")).isEqualTo(BuildPlan.CATALOGUE);
-        assertThat(call(result).get("tool")).isEqualTo(CatalogueEventTypesTool.NAME);
+        assertThat(call(result).get("tool")).isEqualTo(ToolName.CATALOGUE_EVENT_TYPES.id());
         assertThat(String.valueOf(next(result).get("then"))).contains("'ACME-V1.0-Events'",
                 "couldn't be read back into a mapping (nothing in it reads as a mapping)", "proposals=",
                 "timeline role", "beside the pipeline", "no new version").doesNotContain("read back from");
@@ -252,7 +253,7 @@ class TestBuildPlanStartFromExisting {
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
         final Map<String, Object> readBack = status();
         assertThat(next(readBack).get("step")).isEqualTo(BuildPlan.CATALOGUE);
-        assertThat(call(readBack).get("tool")).isEqualTo(CatalogueEventTypesTool.NAME);
+        assertThat(call(readBack).get("tool")).isEqualTo(ToolName.CATALOGUE_EVENT_TYPES.id());
         facts.catalogued = true;
         assertThat(next(status()).get("step")).isNotEqualTo(BuildPlan.CATALOGUE);
     }

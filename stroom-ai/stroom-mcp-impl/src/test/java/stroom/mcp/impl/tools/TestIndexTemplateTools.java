@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -165,7 +166,7 @@ class TestIndexTemplateTools {
         // None: built from the field plan, as without_example=true builds it.
         final BuildToolCalls.FormUser none = BuildToolCalls.user(Map.of("choice",
                 ProposeIndexTemplateTool.NO_EXAMPLE));
-        final Map<String, Object> built = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan",
+        final Map<String, Object> built = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
                 plan.toJson()), "pipeline_uuid", "p1"), none);
         assertThat(none.shown()).first().asString().startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION);
         assertThat(built).containsKey("dev_tools").doesNotContainKey("needs");
@@ -174,14 +175,15 @@ class TestIndexTemplateTools {
 
         // One to paste: nothing built, and the agent is told they will paste it in the chat.
         final BuildToolCalls.FormUser paste = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
-        final Map<String, Object> waiting = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan",
+        final Map<String, Object> waiting = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
                 plan.toJson()), "pipeline_uuid", "p1"), paste);
         assertThat(waiting).containsEntry("needs", "example_template").doesNotContainKey("dev_tools");
         assertThat(String.valueOf(waiting.get("hint"))).startsWith("The user will paste their example in the chat")
                 .contains("a sibling source's index uses");
 
         // No forms: asked in the chat, as before.
-        final Map<String, Object> chat = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan", plan.toJson()),
+        final Map<String, Object> chat = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
+                plan.toJson()),
                 "pipeline_uuid", "p1"), UserQuestions.NONE);
         assertThat(String.valueOf(chat.get("hint"))).contains("ask the user to paste it and end your turn");
     }
@@ -198,12 +200,12 @@ class TestIndexTemplateTools {
         tool.setConsent(world.feeds.consent);
         final BuildToolCalls.FormUser none = BuildToolCalls.user(Map.of("choice",
                 ProposeIndexTemplateTool.NO_EXAMPLE));
-        final Map<String, Object> shown = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan",
+        final Map<String, Object> shown = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
                 plan.toJson()), "pipeline_uuid", "p1"), none);
         assertThat(shown).containsEntry("status", "needs_review");
 
         final BuildToolCalls.FormUser confirming = BuildToolCalls.user(Map.of("value", true));
-        final Map<String, Object> agreed = run(tool, ProposeIndexTemplateTool.NAME, with(with(args("plan",
+        final Map<String, Object> agreed = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(with(args("plan",
                 plan.toJson()), "pipeline_uuid", "p1"), "reviewed", shown.get("review_id")), confirming);
 
         assertThat(confirming.shown()).noneMatch(form -> form.startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION));
@@ -224,7 +226,8 @@ class TestIndexTemplateTools {
         tool.setConsent(world.feeds.consent);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
 
-        final ToolResult refused = ShownFirst.execute(tool, call(ProposeIndexTemplateTool.NAME, with(with(args("plan",
+        final ToolResult refused = ShownFirst.execute(tool, call(ToolName.PROPOSE_INDEX_TEMPLATE.id(),
+                with(with(args("plan",
                 plan.toJson()), "pipeline_uuid", "p1"), "events_stream_ids", List.of(7))), context(user));
 
         assertThat(refused.isError()).as(refused.text()).isTrue();
@@ -243,7 +246,7 @@ class TestIndexTemplateTools {
         tool.setConsent(world.feeds.consent);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
-        final Map<String, Object> shown = run(tool, ProposeIndexTemplateTool.NAME, args("pipeline_uuid", "p1",
+        final Map<String, Object> shown = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1",
                 "plan", plan.toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS), user);
 
         assertThat(shown).containsEntry("status", "needs_review");
@@ -259,7 +262,7 @@ class TestIndexTemplateTools {
         // Another session (its components not remembered): the call after the review, the example and components
         // left out, builds the same template from the kept ones and goes on to the confirmation.
         user("bob");
-        final Map<String, Object> agreed = run(tool, ProposeIndexTemplateTool.NAME, args("pipeline_uuid", "p1",
+        final Map<String, Object> agreed = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1",
                 "plan", plan.toJson(), "reviewed", shown.get("review_id")), user);
 
         assertThat(agreed).containsEntry("agreed", true).doesNotContainKey("needs")
@@ -270,7 +273,7 @@ class TestIndexTemplateTools {
         assertThat(user.forms()).extracting(form -> form.get("status")).containsExactly("needs_confirmation");
         // Given again as it is kept: not written again.
         final String text = world.world.body(keptDocUuid());
-        run(tool, ProposeIndexTemplateTool.NAME, args("pipeline_uuid", "p1", "plan", plan.toJson(),
+        run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1", "plan", plan.toJson(),
                 "example_template", EXAMPLE), user);
         assertThat(world.world.body(keptDocUuid())).isEqualTo(text);
     }
@@ -280,7 +283,7 @@ class TestIndexTemplateTools {
         // The same rule as draft_index_mapping's: kept in a doc named for the build's feed.
         keepingExamples();
 
-        final ToolResult refused = ShownFirst.execute(proposeTool(), call(ProposeIndexTemplateTool.NAME,
+        final ToolResult refused = ShownFirst.execute(proposeTool(), call(ToolName.PROPOSE_INDEX_TEMPLATE.id(),
                 args("pipeline_uuid",
                 "p1", "plan", plan().toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS,
                 "events_stream_ids", List.of(8))), context(UserQuestions.NONE));
@@ -296,7 +299,7 @@ class TestIndexTemplateTools {
         final FieldPlan plan = plan();
 
         // Nothing kept yet: refused as it can't be read, and nothing kept.
-        final ToolResult refused = ShownFirst.execute(proposeTool(), call(ProposeIndexTemplateTool.NAME,
+        final ToolResult refused = ShownFirst.execute(proposeTool(), call(ToolName.PROPOSE_INDEX_TEMPLATE.id(),
                 args("pipeline_uuid",
                 "p1", "plan", plan.toJson(), "example_template", "the one the VPN index uses",
                 "events_stream_ids", List.of(8))), context(UserQuestions.NONE));
@@ -338,7 +341,7 @@ class TestIndexTemplateTools {
         tool.setConsent(world.feeds.consent);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
 
-        final Map<String, Object> result = run(tool, ProposeIndexTemplateTool.NAME, args("pipeline_uuid", "p1",
+        final Map<String, Object> result = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1",
                 "plan", plan().toJson()), user);
 
         final String reviewId = Consent.reviewId(devTools);
@@ -470,7 +473,7 @@ class TestIndexTemplateTools {
         assertThat(check(args("reviewed", shown.get("review_id")))).containsEntry("agreed", true)
                 .doesNotContainKey("status");
         // Another id is no agreed template's: refused as before.
-        assertThat(refused(checkTool(), CheckIndexTemplateTool.NAME, args("reviewed", "0123456789ab")))
+        assertThat(refused(checkTool(), ToolName.CHECK_INDEX_TEMPLATE.id(), args("reviewed", "0123456789ab")))
                 .contains("Give template");
     }
 
@@ -547,7 +550,7 @@ class TestIndexTemplateTools {
         feeders(FieldPlan.of("elasticsearch", "ecs-acme-v2", "@timestamp", List.of(
                 PlannedField.of("user.name", "text", "EventSource/User/Id"))));
 
-        assertThat(refused(proposeTool(), ProposeIndexTemplateTool.NAME, args("plan", plan.toJson(),
+        assertThat(refused(proposeTool(), ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("plan", plan.toJson(),
                 "without_example", true)))
                 .contains("Field 'user.name' is keyword in the index plan of 'Acme Events indexing' but text in the "
                           + "plan of 'Acme Mail indexing'", "index 'ecs-acme-v2'");
@@ -629,7 +632,8 @@ class TestIndexTemplateTools {
         assertThat(String.valueOf(result.get("hint"))).contains("Show the user pipeline_changes");
         // ecs-acme-v2* also covers ecs-acme-v20: warned of, not blocking.
         assertThat(String.valueOf(result.get("warnings"))).contains("index pattern 'ecs-acme-v2*' ends in a digit");
-        final ToolResult bad = ShownFirst.execute(checkTool(), call(CheckIndexTemplateTool.NAME, args("template", "{",
+        final ToolResult bad = ShownFirst.execute(checkTool(), call(ToolName.CHECK_INDEX_TEMPLATE.id(), args("template",
+                "{",
                 "pipeline_uuid", "p1", "events_stream_ids", List.of(8))),
                 context(UserQuestions.NONE));
         assertThat(bad.isError()).isTrue();
@@ -661,7 +665,7 @@ class TestIndexTemplateTools {
                 .contains("reviewed='" + shown.get("review_id") + "'");
         // Then confirmed in a short form: lines, not the JSON. Without a form, it can't be.
         final Map<String, Object> reviewedArgs = with(given, "reviewed", shown.get("review_id"));
-        assertThat(refused(proposeTool(), ProposeIndexTemplateTool.NAME, reviewedArgs))
+        assertThat(refused(proposeTool(), ToolName.PROPOSE_INDEX_TEMPLATE.id(), reviewedArgs))
                 .startsWith("Not done: Use Elasticsearch index template 'ecs-acme-v2'");
         assertThat(KeptMapping.readAgreedTemplate(description())).isEmpty();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
@@ -1028,7 +1032,7 @@ class TestIndexTemplateTools {
     }
 
     private Map<String, Object> propose(final Map<String, Object> arguments) {
-        return run(proposeTool(), ProposeIndexTemplateTool.NAME, with(arguments, "pipeline_uuid", "p1"),
+        return run(proposeTool(), ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(arguments, "pipeline_uuid", "p1"),
                 UserQuestions.NONE);
     }
 
@@ -1048,7 +1052,7 @@ class TestIndexTemplateTools {
         }).toList();
         final Map<String, Object> given = with(args("plan", plan.toJson(), "example_template", EXAMPLE,
                 "component_templates", COMPONENTS), "pipeline_uuid", "p1", "events_stream_ids", List.of(8));
-        final ToolResult result = ShownFirst.execute(proposeTool(), call(ProposeIndexTemplateTool.NAME, given),
+        final ToolResult result = ShownFirst.execute(proposeTool(), call(ToolName.PROPOSE_INDEX_TEMPLATE.id(), given),
                 ToolCallContext.builder(ToolSession.chat(7))
                         .userQuestions(UserQuestions.NONE)
                         .links(StroomLinks.absolute("https://stroom.example"))
@@ -1063,7 +1067,7 @@ class TestIndexTemplateTools {
     }
 
     private Map<String, Object> propose(final Map<String, Object> arguments, final UserQuestions user) {
-        return run(proposeTool(), ProposeIndexTemplateTool.NAME, with(arguments, "pipeline_uuid", "p1"), user);
+        return run(proposeTool(), ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(arguments, "pipeline_uuid", "p1"), user);
     }
 
     private Map<String, Object> check(final Map<String, Object> arguments) {
@@ -1071,7 +1075,7 @@ class TestIndexTemplateTools {
     }
 
     private Map<String, Object> check(final Map<String, Object> arguments, final UserQuestions user) {
-        return run(checkTool(), CheckIndexTemplateTool.NAME, with(arguments, "pipeline_uuid", "p1"), user);
+        return run(checkTool(), ToolName.CHECK_INDEX_TEMPLATE.id(), with(arguments, "pipeline_uuid", "p1"), user);
     }
 
     private Map<String, Object> run(final stroom.ai.impl.tools.StroomTool tool,

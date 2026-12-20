@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.processing.TranslationInputText;
 import stroom.ai.impl.tools.sample.SurveyDoc;
@@ -110,7 +111,7 @@ class TestSurveyAtTranslationInput {
         Mockito.when(streamReader.find(any(), anyInt(), anyBoolean())).thenReturn(new ResultPage<>(List.of(
                 new MetaRow(meta, null, Map.of()))));
         Mockito.when(inputs.forBuild(BUILD)).thenReturn(Optional.empty());
-        final Map<String, Object> raw = json(ShownFirst.execute(tool, BuildToolCalls.call(SurveyFeedTool.NAME,
+        final Map<String, Object> raw = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.SURVEY_FEED.id(),
                 "{\"feed\": \"VPN\", \"build\": \"" + BUILD + "\"}"), BuildToolCalls.context()));
         assertThat(raw).doesNotContainKey(SurveyDoc.READ_AT);
 
@@ -119,7 +120,7 @@ class TestSurveyAtTranslationInput {
         Mockito.when(inputs.forBuild(BUILD)).thenReturn(Optional.of(at));
         Mockito.when(inputs.texts(any(), eq(at), anyList(), anyInt())).thenReturn(Map.of(STREAM,
                 new TranslationInputText.Text(AT_INPUT, TranslationInputText.Format.JSON, 1)));
-        final Map<String, Object> again = json(ShownFirst.execute(tool, BuildToolCalls.call(SurveyFeedTool.NAME,
+        final Map<String, Object> again = json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.SURVEY_FEED.id(),
                 "{\"feed\": \"VPN\", \"build\": \"" + BUILD + "\"}"), BuildToolCalls.context()));
 
         assertThat(again).containsEntry(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);
@@ -139,7 +140,8 @@ class TestSurveyAtTranslationInput {
     }
 
     private ToolResult call() {
-        final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, "{\"stream_ids\": [9], \"build\": \"" + BUILD
+        final ToolCall call = BuildToolCalls.call(ToolName.SURVEY_FEED.id(), "{\"stream_ids\": [9], \"build\": \""
+                + BUILD
                                                                        + "\"}");
         return ShownFirst.execute(tool, call, BuildToolCalls.context());
     }

@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -52,7 +53,6 @@ import java.util.Map;
 /// outside the model's context. There is no zip over /mcp.
 public class OfferDownloadsTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "offer_downloads";
     static final String FILES_ARG = "files";
     static final String NAME_ARG = "name";
     static final String AS_ARG = "as";
@@ -69,7 +69,7 @@ public class OfferDownloadsTool extends AbstractWorkspaceTool {
     /// @param downloads Makes the offer.
     @Inject
     public OfferDownloadsTool(final ChatWorkspace workspace, final AiDownloads downloads) {
-        super(workspace);
+        super(ToolName.OFFER_DOWNLOADS, workspace);
         this.downloads = downloads;
     }
 
@@ -86,8 +86,7 @@ public class OfferDownloadsTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Offers files")
                         .chatOnly(" in /outputs/")

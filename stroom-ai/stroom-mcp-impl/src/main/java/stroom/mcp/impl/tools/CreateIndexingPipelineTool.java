@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -63,7 +64,6 @@ import java.util.regex.Pattern;
 /// name first; a Lucene index lacking fields the XSLT's plan writes gets them from the plan.
 class CreateIndexingPipelineTool extends AbstractBuiltInTool {
 
-    static final String NAME = "create_indexing_pipeline";
     static final String BUILD_ARG = "build";
     static final String NAME_ARG = "name";
     static final String TEMPLATE_UUID_ARG = "template_uuid";
@@ -113,6 +113,7 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
                                final DocumentAccess documentAccess,
                                final WriteGuard guard,
                                final BuildPlan plan) {
+        super(ToolName.CREATE_INDEXING_PIPELINE);
         this.pipelines = pipelines;
         this.pipelineShapes = pipelineShapes;
         this.inputs = inputs;
@@ -159,9 +160,8 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CREATE_INDEXING_PIPELINE.id())
                              + "Stage 2: create an indexing pipeline as a child of an indexing template, setting "
                              + "its XSLT and where it indexes: the Lucene Index doc, or the Elasticsearch index "
                              + "name (and cluster if the template leaves it open). It reads Events streams, so it "

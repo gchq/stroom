@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.compare;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.compare.ActivityScoring.Finding;
 import stroom.ai.impl.tools.compare.ActivityScoring.Kind;
@@ -172,7 +173,7 @@ final class CompareResult {
     /// @return The text.
     static String markdown(final Run run, final Files files) {
         final StringBuilder sb = new StringBuilder();
-        sb.append("**").append(CompareActivityTool.NAME).append("**: ").append(who(run)).append(", ")
+        sb.append("**").append(ToolName.COMPARE_ACTIVITY.id()).append("**: ").append(who(run)).append(", ")
                 .append(run.periods().describe()).append(", by ").append(run.unit().word()).append(", in ")
                 .append(run.periods().zoneLabel(run.zone())).append(".\n\n").append(run.scoring().line()).append("\n\n")
                 .append(INDICATORS).append("\n\n**Sources**\n");

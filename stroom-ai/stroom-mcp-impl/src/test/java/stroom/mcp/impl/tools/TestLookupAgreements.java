@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -39,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /// session by document and function, rather than let through unasked.
 class TestLookupAgreements {
 
-    private static final ToolCall CALL = new ToolCall("call-1", SaveXsltTool.NAME, "{}");
+    private static final ToolCall CALL = new ToolCall("call-1", ToolName.SAVE_XSLT.id(), "{}");
     private static final String SHEET = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
                                         + "version=\"3.0\" xmlns:stroom=\"stroom\"><xsl:template match=\"/\">"
                                         + "{BODY}</xsl:template></xsl:stylesheet>";

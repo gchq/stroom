@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -56,7 +57,6 @@ import java.util.Objects;
 /// permission, and stepping needs the Stepping permission. It steps, so a call takes one of the user's run slots.
 class LocateEventTool extends AbstractBuiltInTool {
 
-    static final String NAME = "locate_event";
     static final String STREAM_ID_ARG = "stream_id";
     static final String EVENT_ID_ARG = "event_id";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
@@ -76,6 +76,7 @@ class LocateEventTool extends AbstractBuiltInTool {
                     final SteppingWalks steppingWalks,
                     final DocumentAccess documentAccess,
                     final AiAuditLog auditLog) {
+        super(ToolName.LOCATE_EVENT);
         this.eventLocations = eventLocations;
         this.streamReader = streamReader;
         this.steppingWalks = steppingWalks;
@@ -85,8 +86,7 @@ class LocateEventTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Trace a reported stream, and optionally one event in it, back to where it came from: "
                              + "the raw stream, the part and record within it, the pipeline, and the XSLTs and text "
                              + "converters it runs (marking any inherited from a template). With an event_id, the "
@@ -144,7 +144,8 @@ class LocateEventTool extends AbstractBuiltInTool {
         } catch (final RuntimeException e) {
             return JsonResults.refused("Error: " + StreamSummaries.reason(e));
         } finally {
-            auditLog.streamsViewed(context.session(), viewed, "Traced stream " + streamId + " with the " + NAME
+            auditLog.streamsViewed(context.session(), viewed, "Traced stream " + streamId + " with the "
+                    + ToolName.LOCATE_EVENT.id()
                                                               + " tool");
         }
     }

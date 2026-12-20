@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
@@ -101,7 +102,7 @@ class TestRebuildMappingTool {
 
     @BeforeEach
     void setUp() {
-        final Map<String, Object> saved = world.docs.createXslt(new ToolCall("1", SaveXsltTool.NAME, "{}"),
+        final Map<String, Object> saved = world.docs.createXslt(new ToolCall("1", ToolName.SAVE_XSLT.id(), "{}"),
                 world.context(), BUILD, "ACME-Events",
                 generated(TranslationWorld.parsed()), TranslationDocs.Source.of(TranslationWorld.parsed()), null);
         uuid = String.valueOf(saved.get("uuid"));
@@ -130,7 +131,7 @@ class TestRebuildMappingTool {
     @Test
     void aPreProcessorBeforeTheTranslationIsRefusedNamingTheTranslation() {
         // A pre-processor (records in, records out) in the build too, before the translation in a second pipeline.
-        final Map<String, Object> made = world.docs.createXslt(new ToolCall("2", SaveXsltTool.NAME, "{}"),
+        final Map<String, Object> made = world.docs.createXslt(new ToolCall("2", ToolName.SAVE_XSLT.id(), "{}"),
                 world.context(), BUILD, "ACME-Unpack", generated(TranslationWorld.parsed()),
                 TranslationDocs.Source.of(TranslationWorld.parsed()), null);
         final String pre = String.valueOf(made.get("uuid"));
@@ -408,7 +409,7 @@ class TestRebuildMappingTool {
         // Saved once the user chose doc-b of the two documents holding 4.1.0: rebuilt against it, not the first.
         world.twoSchemaDocuments();
         world.eventVersions.remember(world.context(), BUILD, TranslationWorld.VERSION, EventVersions.GIVEN, "doc-b");
-        final Map<String, Object> saved = world.docs.createXslt(new ToolCall("1", SaveXsltTool.NAME, "{}"),
+        final Map<String, Object> saved = world.docs.createXslt(new ToolCall("1", ToolName.SAVE_XSLT.id(), "{}"),
                 world.context(), BUILD, "ACME-Events-B",
                 generated(TranslationWorld.parsed()), TranslationDocs.Source.of(TranslationWorld.parsed()), null);
         uuid = String.valueOf(saved.get("uuid"));

@@ -36,6 +36,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -111,7 +112,6 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ProposeDashboardChangeTool.class);
 
-    static final String NAME = "propose_dashboard_change";
     static final String COMPONENT_ARG = "component";
     static final String CHANGES_ARG = "changes";
     static final String SUMMARY_ARG = "summary";
@@ -159,7 +159,7 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
                                final Provider<QueryService> queryServiceProvider,
                                final AiAuditLog auditLog,
                                final DashboardBuilder dashboardBuilder) {
-        super(workspace);
+        super(ToolName.PROPOSE_DASHBOARD_CHANGE, workspace);
         this.tabSnapshots = tabSnapshots;
         this.documentAccess = documentAccess;
         this.dataSourceAccess = dataSourceAccess;
@@ -314,8 +314,7 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
                                             + "expression.")
                 .required("op")
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .chatOnly("While the tab the user attached is a dashboard, ")
                         .general("proposes a change to one of its tables: group or ungroup, add_column, edit_column, "
@@ -405,7 +404,7 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
         }
 
         // The tab the user attached to the chat.
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_DASHBOARD_CHANGE.id());
         final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(chatId).orElse(null);
         final DocRef dashboard = NullSafe.get(tab, StoredTabSnapshot::docRef);
         if (dashboard == null || !DashboardDoc.TYPE.equals(dashboard.getType())) {
@@ -480,7 +479,7 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
         final ToolUserAction action = new ToolUserAction("apply-dashboard-change-" + SEQUENCE.incrementAndGet(),
                 UserActions.APPLY_DASHBOARD_CHANGE, arguments);
         auditLog.documentViewed(context.session(), dashboard, "Proposed a change to table '" + tableName + "' with the "
-                                                   + NAME + " tool: "
+                                                   + ToolName.PROPOSE_DASHBOARD_CHANGE.id() + " tool: "
                                                    + String.join("; ", DashboardChanges.describe(built)));
 
         return ToolResult.text(

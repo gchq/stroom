@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -45,7 +46,6 @@ import java.util.Optional;
 /// recorded as what it works from.
 class StartBuildTool extends AbstractBuiltInTool {
 
-    static final String NAME = "start_build";
     static final String BUILD_ARG = "build";
     static final String FEEDS_ARG = "feeds";
     static final String FOLDERS_ARG = "folders";
@@ -72,6 +72,7 @@ class StartBuildTool extends AbstractBuiltInTool {
                    final AgentInstructions agentInstructions,
                    final BuildPlan plan,
                    final Consent consent) {
+        super(ToolName.START_BUILD);
         this.guard = guard;
         this.buildRecords = buildRecords;
         this.feedNames = feedNames;
@@ -118,9 +119,8 @@ class StartBuildTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.START_BUILD.id())
                              + "Create (or find) the build's workspace folder. Every write tool creates documents "
                              + "there. Returns the standing instructions (AGENTS docs) that apply, which the work "
                              + "must follow. A feed that aggregates source types (a source type registry) has one "
@@ -185,7 +185,8 @@ class StartBuildTool extends AbstractBuiltInTool {
             return Optional.empty();
         }
         final String said = alreadyExists(build, done);
-        final Optional<String> answer = consent.answer(call, context.formTitled("Existing build"), NAME, said,
+        final Optional<String> answer = consent.answer(call, context.formTitled("Existing build"),
+                ToolName.START_BUILD.id(), said,
                 "Carry on from it, or start afresh", List.of(CARRY_ON, START_AFRESH));
         if (answer.isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>();
@@ -278,7 +279,7 @@ class StartBuildTool extends AbstractBuiltInTool {
                     .toList())) + " (A feed this build is to create is fine: it doesn't exist yet.)");
         }
         result.put("standing_instructions", agentInstructions.applicableInstructions(context.session(),
-                "Standing instructions read by the " + NAME + " tool",
+                "Standing instructions read by the " + ToolName.START_BUILD.id() + " tool",
                 agentInstructions.targets(folders, List.of(), feeds, List.of())));
         if (kind != null) {
             result.put("kind", kind);

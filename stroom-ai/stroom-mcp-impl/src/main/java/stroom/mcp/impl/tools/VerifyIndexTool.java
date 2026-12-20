@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -76,7 +77,6 @@ import java.util.TreeSet;
 /// the build's pipelines writing to the index.
 class VerifyIndexTool extends AbstractBuiltInTool {
 
-    static final String NAME = "verify_index";
     /// The result's key for the streams verified of each feed of a build of several.
     static final String BY_FEED = "feeds_verified";
     static final String BUILD_ARG = "build";
@@ -137,6 +137,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                     final BuildRecords records,
                     final PipelineShapes pipelineShapes,
                     final EventsExpectations expectations) {
+        super(ToolName.VERIFY_INDEX);
         this.checks = checks;
         this.indexFields = indexFields;
         this.indexSearches = indexSearches;
@@ -236,9 +237,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                                                 + "0: none.")
                 .required("field")
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.VERIFY_INDEX.id())
                              + "Verify indexed events through Stroom, not by querying the backend: a workspace "
                              + "dashboard on the index doc, then the test searches: the sample stream ids, an exact "
                              + "match on each key field, a time range and any further searches, each of the "
@@ -445,7 +445,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             searchedWith = IndexChecks.Dashboard.of(doc.getUuid(), name, doc.getDashboardConfig());
         } else {
             consent.require(call, context.formTitled("Verification dashboard"), Consent.Request.confirmation(
-                    NAME, "Create the verification dashboard '" + name + "' on index '" + index.name() + "'",
+                    ToolName.VERIFY_INDEX.id(), "Create the verification dashboard '" + name + "' on index '"
+                            + index.name() + "'",
                     design));
             final DashboardConfig config = IndexChecks.dashboardConfig(source, fields, timeField, window,
                     streamIds);
@@ -661,7 +662,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         }
         if (!shown.equals(fields)) {
             consent.require(call, context.formTitled("Dashboard columns"), Consent.Request.confirmation(
-                    NAME, "Change the columns of dashboard '" + name + "'", design));
+                    ToolName.VERIFY_INDEX.id(), "Change the columns of dashboard '" + name + "'", design));
             write(doc.copy().dashboardConfig(IndexChecks.dashboardConfig(source, fields, timeField, window,
                     streamIds)).build());
         }

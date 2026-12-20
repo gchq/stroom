@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.accounts.AccountLinking;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.sequence.KeyGroupSource;
@@ -618,7 +619,7 @@ final class TimelineResult {
         if (run.view() != View.SPANS && run.characterised() == null) {
             map.put("note", ActivityTimelineTool.THEMES_FILE + " is empty: no themes were found.");
         }
-        map.put("dashboard", "A dashboard can't read the workspace: " + ProposeTimelineDashboardTool.NAME
+        map.put("dashboard", "A dashboard can't read the workspace: " + ToolName.PROPOSE_TIMELINE_DASHBOARD.id()
                              + " writes " + files.spans() + " (table spans) or " + files.levels()
                              + " (table levels) as a CSV Data Connection with its timeline chart, in a "
                              + "folder the user chooses, then a dashboard of them.");
@@ -1285,7 +1286,7 @@ final class TimelineResult {
         if (!charts.isEmpty()) {
             sb.setLength(sb.length() - 1);
         }
-        sb.append(". On a dashboard instead: ").append(ProposeTimelineDashboardTool.NAME)
+        sb.append(". On a dashboard instead: ").append(ToolName.PROPOSE_TIMELINE_DASHBOARD.id())
                 .append(" (entity, table spans or levels).\n");
         if (views.get("too_dense") instanceof final List<?> dense) {
             dense.forEach(line -> sb.append("Too dense for one chart: ").append(line).append(".\n"));

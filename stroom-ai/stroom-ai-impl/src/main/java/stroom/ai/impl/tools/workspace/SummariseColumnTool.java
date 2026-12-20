@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -35,7 +36,6 @@ import jakarta.inject.Inject;
  */
 public class SummariseColumnTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "summarise_column";
     static final String COLUMN_ARG = "column";
     static final String FOCUS_ARG = "focus";
 
@@ -45,7 +45,7 @@ public class SummariseColumnTool extends AbstractWorkspaceTool {
     /// @param columnSummariser Summarises a column's values.
     @Inject
     public SummariseColumnTool(final ChatWorkspace workspace, final ColumnSummariser columnSummariser) {
-        super(workspace);
+        super(ToolName.SUMMARISE_COLUMN, workspace);
         this.columnSummariser = columnSummariser;
     }
 
@@ -56,8 +56,7 @@ public class SummariseColumnTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Summarises a free-text column of a table (e.g. log messages): first reduces it to "
                                  + "its distinct patterns with counts (numbers, IPs, dates and IDs masked), and only "

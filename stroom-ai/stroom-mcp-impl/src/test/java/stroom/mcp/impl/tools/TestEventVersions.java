@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
@@ -160,7 +161,8 @@ class TestEventVersions {
         final String code = XsltGenerator.generate(TranslationWorld.parsed(), TranslationWorld.SCHEMA, "4.0.2")
                 .xslt();
 
-        final Map<String, Object> saved = world.docs.createXslt(new ToolCall("1", SaveXsltTool.NAME, "{}"), context,
+        final Map<String, Object> saved = world.docs.createXslt(new ToolCall("1", ToolName.SAVE_XSLT.id(), "{}"),
+                context,
                 "acme-v1", "ACME-Events", code,
                 TranslationDocs.Source.of(TranslationWorld.parsed()), null);
 
@@ -322,7 +324,8 @@ class TestEventVersions {
         final String code = XsltGenerator.generate(TranslationWorld.parsed(), TranslationWorld.SCHEMA, "4.1.0")
                 .xslt();
 
-        final Map<String, Object> saved = world.docs.createXslt(new ToolCall("1", SaveXsltTool.NAME, "{}"), context,
+        final Map<String, Object> saved = world.docs.createXslt(new ToolCall("1", ToolName.SAVE_XSLT.id(), "{}"),
+                context,
                 "acme-v1", "ACME-Events", code, TranslationDocs.Source.of(TranslationWorld.parsed()), null);
 
         final Map<String, Object> payload = KeptMapping.readMapping(world.xslt(String.valueOf(saved.get("uuid")))

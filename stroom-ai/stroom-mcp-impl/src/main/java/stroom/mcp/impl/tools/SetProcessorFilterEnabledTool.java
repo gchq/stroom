@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -48,7 +49,6 @@ import java.util.Optional;
 /// Processors tab needs).
 class SetProcessorFilterEnabledTool extends AbstractBuiltInTool {
 
-    static final String NAME = "set_processor_filter_enabled";
     static final String FILTER_ID_ARG = "filter_id";
     static final String ENABLED_ARG = "enabled";
 
@@ -60,6 +60,7 @@ class SetProcessorFilterEnabledTool extends AbstractBuiltInTool {
     SetProcessorFilterEnabledTool(final ProcessorFilterAccess processorFilterAccess,
                                   final Provider<ProcessorFilterService> processorFilterServiceProvider,
                                   final ProcessorFilterWrites filterWrites) {
+        super(ToolName.SET_PROCESSOR_FILTER_ENABLED);
         this.processorFilterAccess = processorFilterAccess;
         this.processorFilterServiceProvider = processorFilterServiceProvider;
         this.filterWrites = filterWrites;
@@ -67,9 +68,8 @@ class SetProcessorFilterEnabledTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.SET_PROCESSOR_FILTER_ENABLED.id())
                              + "Disable a processor filter on a pipeline the agent created. Enabling one is the "
                              + "user's, in Stroom: this refuses it.")
                 .parameters(ObjectSchema.builder()

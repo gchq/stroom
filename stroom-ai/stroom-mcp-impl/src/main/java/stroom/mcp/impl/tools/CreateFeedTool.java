@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -54,7 +55,6 @@ import java.util.Optional;
 /// (`user_samples`), or the one the build's Events are written to (`test_feed`).
 class CreateFeedTool extends AbstractBuiltInTool {
 
-    static final String NAME = "create_feed";
     static final String BUILD_ARG = "build";
     static final String NAME_ARG = "name";
     static final String ENCODING_ARG = "encoding";
@@ -85,6 +85,7 @@ class CreateFeedTool extends AbstractBuiltInTool {
                    final Consent consent,
                    final BuildPlan plan,
                    final StreamReader streamReader) {
+        super(ToolName.CREATE_FEED);
         this.buildFeeds = buildFeeds;
         this.guard = guard;
         this.records = records;
@@ -130,9 +131,8 @@ class CreateFeedTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CREATE_FEED.id())
                              + "Create a feed in the build folder, under the name you propose: the user confirms "
                              + "it, or corrects it in the confirmation form, before anything is made (call this "
                              + "rather than asking for the name in the chat first). Stroom checks the name against "
@@ -238,7 +238,8 @@ class CreateFeedTool extends AbstractBuiltInTool {
                     : "Create test feed '" + proposed + "' for your sample files (" + String.join(", ", chosen)
                       + ") instead of the data in " + String.join(", ", sources);
         }
-        consent.require(call, context.formTitled("Create the feed"), Consent.Request.confirmation(NAME, summary,
+        consent.require(call, context.formTitled("Create the feed"),
+                Consent.Request.confirmation(ToolName.CREATE_FEED.id(), summary,
                 details)
                 .withEditable(NAME_ARG, "Feed name", proposed));
         // The user may have corrected it in the form.
@@ -304,7 +305,8 @@ class CreateFeedTool extends AbstractBuiltInTool {
         details.put("feed name", proposed);
         details.put("stream type", "Events");
         details.put("holds", "the Events of source type group '" + group + "', from its pipeline");
-        consent.require(call, context.formTitled("Create the feed"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Create the feed"),
+                Consent.Request.confirmation(ToolName.CREATE_FEED.id(),
                 "Create feed '" + proposed + "' for the "
                                                                           + "Events of group '" + group + "'", details)
                 .withEditable(NAME_ARG, "Feed name", proposed));

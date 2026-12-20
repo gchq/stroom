@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -248,7 +249,7 @@ class TestCompareActivityTargets {
     }
 
     private static ToolCall call(final Map<String, Object> arguments) {
-        return ToolCalls.call(CompareActivityTool.NAME, JsonUtil.writeValueAsString(arguments, false));
+        return ToolCalls.call(ToolName.COMPARE_ACTIVITY.id(), JsonUtil.writeValueAsString(arguments, false));
     }
 
     private ToolCallContext mcp() {

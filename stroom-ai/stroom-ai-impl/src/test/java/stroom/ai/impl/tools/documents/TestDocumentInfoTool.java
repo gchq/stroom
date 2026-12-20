@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.documents;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
@@ -237,6 +238,6 @@ class TestDocumentInfoTool {
     }
 
     private static ToolCall request(final String arguments) {
-        return new ToolCall(null, DocumentInfoTool.NAME, arguments);
+        return new ToolCall(null, ToolName.DOCUMENT_INFO.id(), arguments);
     }
 }

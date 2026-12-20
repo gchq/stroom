@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -108,8 +109,7 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StreamMetaTool.class);
 
-    public static final String NAME = "stream_meta";
-    static final String TYPE_ID = "AskStroomAi." + NAME;
+    static final String TYPE_ID = "AskStroomAi." + ToolName.STREAM_META.id();
     static final String FEEDS_ARG = "feeds";
     static final String PIPELINE_ARG = "pipeline";
     static final String PARENT_ID_ARG = "parent_id";
@@ -185,7 +185,7 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
                           final AiAuditLog auditLog,
                           final StreamReader streamReader,
                           final FeedAccess feedAccess) {
-        super(workspace);
+        super(ToolName.STREAM_META, workspace);
         this.metaServiceProvider = metaServiceProvider;
         this.attributeMapFactoryProvider = attributeMapFactoryProvider;
         this.storeProvider = storeProvider;
@@ -210,8 +210,7 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Finds streams (the data Stroom has received or produced), newest first, and "
                                  + "writes a table of their meta")
@@ -684,7 +683,7 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
                 criteria.description(),
                 streams,
                 Map.of("StreamStoreReads", String.valueOf(reader.reads)),
-                "Stream meta found by the " + NAME + " tool");
+                "Stream meta found by the " + ToolName.STREAM_META.id() + " tool");
     }
 
     private String summary(final WorkspacePath out,
@@ -748,7 +747,7 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
     private ToolResult describe(final long streamId, final ToolCallContext context) {
         final Map<String, Object> result = describe(streamId, UserTimeZones.preference(context));
         auditLog.streamsSearched(context.session(), "stream " + streamId + " and the streams produced from it",
-                List.of(streamId), Map.of(), "Stream described by the " + NAME + " tool");
+                List.of(streamId), Map.of(), "Stream described by the " + ToolName.STREAM_META.id() + " tool");
         return ToolResult.text(JsonUtil.writeValueAsString(result, false)).withStructuredContent(result);
     }
 

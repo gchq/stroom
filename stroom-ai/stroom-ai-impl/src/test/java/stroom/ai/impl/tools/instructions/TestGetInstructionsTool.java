@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.instructions;
 
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolTestFixture;
@@ -149,7 +150,7 @@ class TestGetInstructionsTool {
     void whenNoneApplyTheHintSaysHowToAddOne() {
         final ToolTestFixture empty = new ToolTestFixture(tempDir);
         final ToolResult result = new GetInstructionsTool(empty.agentInstructions(), Optional.empty())
-                .execute(ToolTestFixture.request(GetInstructionsTool.NAME, "{}"), ToolCalls.inChat(1,
+                .execute(ToolTestFixture.request(ToolName.GET_INSTRUCTIONS.id(), "{}"), ToolCalls.inChat(1,
                         empty.workspace));
 
         assertThat(result.structuredContent()).containsEntry("hint", "No AGENTS docs apply. Users can add one: a "
@@ -274,7 +275,7 @@ class TestGetInstructionsTool {
     }
 
     private ToolResult run(final GetInstructionsTool tool, final String arguments) {
-        return tool.execute(ToolTestFixture.request(GetInstructionsTool.NAME, arguments), ToolCalls.inChat(1,
+        return tool.execute(ToolTestFixture.request(ToolName.GET_INSTRUCTIONS.id(), arguments), ToolCalls.inChat(1,
                 fixture.workspace));
     }
 

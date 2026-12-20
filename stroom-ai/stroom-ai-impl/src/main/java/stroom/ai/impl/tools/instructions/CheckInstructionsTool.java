@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -45,18 +46,18 @@ import java.util.Optional;
 /// text only guides the agent and is never asked to change).
 public class CheckInstructionsTool extends AbstractBuiltInTool {
 
-    /// The tool's name.
-    public static final String NAME = "check_instructions";
     static final String FOLDER_ARG = "folder";
     static final String MARKDOWN_ARG = "markdown";
 
-    private static final String PURPOSE = "Standing instructions checked by the " + NAME + " tool";
+    private static final String PURPOSE = "Standing instructions checked by the " + ToolName.CHECK_INSTRUCTIONS.id()
+            + " tool";
 
     private final InstructionFacts facts;
     private final DocumentAccess documentAccess;
 
     @Inject
     CheckInstructionsTool(final InstructionFacts facts, final DocumentAccess documentAccess) {
+        super(ToolName.CHECK_INSTRUCTIONS);
         this.facts = facts;
         this.documentAccess = documentAccess;
     }
@@ -77,8 +78,7 @@ public class CheckInstructionsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Checks standing instructions (" + AgentInstructions.DOC_NAME + " docs): those "
                                  + "that apply in a folder, or a draft of a folder's doc. Gives problems (a line of "

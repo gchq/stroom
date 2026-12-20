@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.skills;
 
 import stroom.ai.impl.ToolCallRecord;
 import stroom.ai.impl.ToolResultRecord;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
 import stroom.util.json.JsonUtil;
@@ -96,7 +97,7 @@ class TestSkillUsage {
     }
 
     private static String call(final String name) {
-        return JsonUtil.writeValueAsString(new ToolCallRecord("c", FindSkillsTool.NAME,
+        return JsonUtil.writeValueAsString(new ToolCallRecord("c", ToolName.FIND_SKILLS.id(),
                 JsonUtil.writeValueAsString(Map.of("name", name)), null));
     }
 }

@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -81,7 +82,6 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DraftTranslationMappingTool.class);
 
-    static final String NAME = "draft_translation_mapping";
     static final String SAMPLES_ARG = "samples";
     static final String SOURCE_NAME_ARG = "source_name";
     static final String SYSTEM_NAME_ARG = "system_name";
@@ -147,6 +147,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                 final Provider<BuildRecords> buildRecords,
                                 final BuildPlan plan,
                                 final SourceTypeGroups groups) {
+        super(ToolName.DRAFT_TRANSLATION_MAPPING);
         this.eventVersions = eventVersions;
         this.sampleStreamTexts = sampleStreamTexts;
         this.builds = builds;
@@ -178,9 +179,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.DRAFT_TRANSLATION_MAPPING.id())
                              + "A starting translation mapping drafted from the sample, to edit rather than write "
                              + "from nothing: the input kind and layout from the profile, the obvious event-logging "
                              + "homes for fields by name (time with its pattern, host, client and server addresses "
@@ -546,11 +546,13 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Map<String, Object> first = drafted(samples, call, draftName, draftEnvironment,
                 NameClashes.withRenames(ChangeSides.withSides(sourceNotes, sides), renames), detailCheck, splitter,
                 forEach, wrappers, join);
-        final Map<String, String> renamed = FieldNameClashes.ask(call, context, consent, NAME, build == null
+        final Map<String, String> renamed = FieldNameClashes.ask(call, context, consent,
+                ToolName.DRAFT_TRANSLATION_MAPPING.id(), build == null
                 ? null
                 : buildRecords.get(), build, first);
         renames.putAll(renamed);
-        final Map<String, String> answered = ChangeSides.ask(call, context, consent, NAME, build == null
+        final Map<String, String> answered = ChangeSides.ask(call, context, consent,
+                ToolName.DRAFT_TRANSLATION_MAPPING.id(), build == null
                 ? null
                 : buildRecords.get(), build, first);
         final Map<String, String> all = new LinkedHashMap<>(sides);
@@ -563,12 +565,14 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         // The table of the wrapper chain's keys named with each choice is shown first, the draft stopping there (its
         // Data names depend on the answer), the next call asking the form; in Stroom AI's chat, shown there right above
         // the form, in this call.
-        final Optional<Map<String, Object>> wrapperTable = WrapperChoice.showing(call, context, NAME, records, build,
+        final Optional<Map<String, Object>> wrapperTable = WrapperChoice.showing(call, context,
+                ToolName.DRAFT_TRANSLATION_MAPPING.id(), records, build,
                 first, wrappersAnswered, startedMs);
         if (wrapperTable.isPresent()) {
             return JsonResults.of(wrapperTable.get());
         }
-        final Optional<Map<String, Boolean>> wrapperAnswer = WrapperChoice.ask(call, context, consent, NAME,
+        final Optional<Map<String, Boolean>> wrapperAnswer = WrapperChoice.ask(call, context, consent,
+                ToolName.DRAFT_TRANSLATION_MAPPING.id(),
                 records, build, first, wrappersAnswered);
         wrapperAnswer.ifPresent(answer -> answer.forEach((object, wraps) -> {
             wrappersAnswered.add(object);
@@ -628,7 +632,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
         // Records with no time, or times with no date: where they come from is the user's to say.
         final List<Map<String, String>> headers = streamIds.stream().map(sampleStreamTexts::receiptHeaders).toList();
-        TimeSources.apply(call, context, consent, NAME, buildRecords.get(), build, result, mapping,
+        TimeSources.apply(call, context, consent, ToolName.DRAFT_TRANSLATION_MAPPING.id(), buildRecords.get(), build,
+                result, mapping,
                 headerValues(headers, "RemoteFile"), headerValues(headers, "ReceivedTime"));
         // Several formats, each its own rules: a System/Name each, unless one was given (rather than one name for five
         // products).
@@ -793,7 +798,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             earlier = lines != null;
         }
         if (lines == null) {
-            lines = consent.choose(call, context.formTitled("Stack traces"), NAME, TRACE_QUESTION,
+            lines = consent.choose(call, context.formTitled("Stack traces"), ToolName.DRAFT_TRANSLATION_MAPPING.id(),
+                    TRACE_QUESTION,
                     List.copyOf(TRACE_ANSWERS.keySet()), null)
                     .map(TRACE_ANSWERS::get)
                     .orElse(null);

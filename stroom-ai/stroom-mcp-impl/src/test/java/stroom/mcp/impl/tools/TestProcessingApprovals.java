@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.pipeline.shared.PipelineDoc;
@@ -44,15 +45,15 @@ class TestProcessingApprovals {
         final Map<String, Object> destination = new LinkedHashMap<>();
         destination.put("index name", "ecs-acme-v1");
         destination.put("cluster", "ES_PROD");
-        final ToolCall call = BuildToolCalls.call(CreateProcessorFilterTool.NAME, "{}");
+        final ToolCall call = BuildToolCalls.call(ToolName.CREATE_PROCESSOR_FILTER.id(), "{}");
         final ToolCallContext context = ProcessingWorld.context();
 
         assertThatThrownBy(() -> w.approvals.committed(call, context, doc, destination,
-                CreateProcessorFilterTool.NAME, false))
+                ToolName.CREATE_PROCESSOR_FILTER.id(), false))
                 .hasMessageContaining("template_committed_by_user=true");
         // Without a form, the user can't be asked: nothing is kept, and no id is given to pass back.
         assertThatThrownBy(() -> w.approvals.committed(call, context, doc, destination,
-                CreateProcessorFilterTool.NAME, true))
+                ToolName.CREATE_PROCESSOR_FILTER.id(), true))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageStartingWith("Not done: Index into Elasticsearch index 'ecs-acme-v1' with your own index "
                                         + "template")
@@ -61,7 +62,7 @@ class TestProcessingApprovals {
 
         final ToolCallContext agreeing = BuildToolCalls.answering(Map.of("value", true));
         final ProcessingApprovals.Committed said = ShownFirst.again(() -> w.approvals.committed(call, agreeing, doc,
-                destination, CreateProcessorFilterTool.NAME, true));
+                destination, ToolName.CREATE_PROCESSOR_FILTER.id(), true));
 
         final Map<String, Object> kept = KeptMapping.readAgreedTemplate(w.pipelineDoc("p1").getDescription())
                 .orElseThrow();
@@ -71,7 +72,7 @@ class TestProcessingApprovals {
         assertThat(said.text()).contains("the user's own index template");
         assertThat(w.pipelineDoc("p1").getDescription()).startsWith("Indexes Acme.");
         // Kept: the approval that follows, and later calls, aren't stopped again.
-        assertThat(w.approvals.committed(call, context, said.pipeline(), destination, ReprocessStreamsTool.NAME,
+        assertThat(w.approvals.committed(call, context, said.pipeline(), destination, ToolName.REPROCESS_STREAMS.id(),
                 false).text()).contains("the user's own");
     }
 }

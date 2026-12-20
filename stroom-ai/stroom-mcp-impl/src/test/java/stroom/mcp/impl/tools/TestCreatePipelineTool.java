@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -986,7 +987,7 @@ class TestCreatePipelineTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(CreatePipelineTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_PIPELINE.id(), arguments), context);
     }
 
     @Test

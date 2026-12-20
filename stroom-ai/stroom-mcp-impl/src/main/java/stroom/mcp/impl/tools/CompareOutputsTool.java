@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -56,7 +57,6 @@ import java.util.TreeSet;
 /// time limit for a long call, comparing the records stepped by then.
 class CompareOutputsTool extends AbstractBuiltInTool {
 
-    static final String NAME = "compare_outputs";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String DRAFT_CODE_ARG = "draft_code";
@@ -72,6 +72,7 @@ class CompareOutputsTool extends AbstractBuiltInTool {
 
     @Inject
     CompareOutputsTool(final PipelineStepping stepping, final EventLocations eventLocations) {
+        super(ToolName.COMPARE_OUTPUTS);
         this.stepping = stepping;
         this.eventLocations = eventLocations;
     }
@@ -83,9 +84,8 @@ class CompareOutputsTool extends AbstractBuiltInTool {
                 .addIntegerProperty("event_id", "The event within it (EventId), from 1.")
                 .required("stream_id", "event_id")
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.COMPARE_OUTPUTS.id())
                              + "Step the same records through the current pipeline and a candidate (draft code, or "
                              + "another pipeline such as a new version) and diff each record's output field by "
                              + "field. Reports, per field path, how many records gained, lost or changed a value, "
@@ -236,7 +236,8 @@ class CompareOutputsTool extends AbstractBuiltInTool {
         } finally {
             final List<Long> streams = new ArrayList<>(request.streamIds());
             locations.forEach(loc -> streams.add(((Number) loc.get("raw")).longValue()));
-            stepping.audit(context, streams, "Compared outputs of " + sides.base().name() + " with the " + NAME
+            stepping.audit(context, streams, "Compared outputs of " + sides.base().name() + " with the "
+                    + ToolName.COMPARE_OUTPUTS.id()
                                              + " tool");
         }
         final Map<String, Object> result = diff(compared.before(), compared.after(), sides.element());

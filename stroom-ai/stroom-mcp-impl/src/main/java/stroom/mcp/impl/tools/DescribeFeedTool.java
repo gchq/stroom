@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -61,7 +62,6 @@ class DescribeFeedTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DescribeFeedTool.class);
 
-    static final String NAME = "describe_feed";
     static final String FEED_ARG = "feed";
     static final String FIELD_ARG = "field";
     /// A doc's Purpose and data section, up to this.
@@ -92,6 +92,7 @@ class DescribeFeedTool extends AbstractBuiltInTool {
                      final GeneratedDocs generatedDocs,
                      final IndexDocs indexDocs,
                      final DocumentAccess documentAccess) {
+        super(ToolName.DESCRIBE_FEED);
         this.feedNames = feedNames;
         this.processorFilters = processorFilters;
         this.pipelineShapes = pipelineShapes;
@@ -119,8 +120,7 @@ class DescribeFeedTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("What a feed holds and, with field, what one of its fields means and how to search "
                              + "it: for answering questions about the data (e.g. \"what is User.DomainName, and "
                              + "how do I find domains ending in example.com?\"), not for building. Read only. "
@@ -160,7 +160,7 @@ class DescribeFeedTool extends AbstractBuiltInTool {
                                          final ToolCall call,
                                          final ToolCallContext context) {
         final StroomLinks links = context.links();
-        final String resolved = feedNames.resolve(feed, NAME, call.id(), context);
+        final String resolved = feedNames.resolve(feed, ToolName.DESCRIBE_FEED.id(), call.id(), context);
         final List<DocRef> named = feedNames.feedsNamed(resolved);
         final FeedDoc feedDoc = named.isEmpty()
                 ? null
@@ -168,7 +168,8 @@ class DescribeFeedTool extends AbstractBuiltInTool {
         if (feedDoc == null) {
             throw new ToolRefusal(FeedNames.notFound("No feed named '" + resolved + "'"));
         }
-        documentAccess.logView(context.session(), named.getFirst(), "Feed described by the " + NAME + " tool");
+        documentAccess.logView(context.session(), named.getFirst(), "Feed described by the "
+                + ToolName.DESCRIBE_FEED.id() + " tool");
         final String name = NullSafe.nonBlankStringElse(feedDoc.getName(), named.getFirst().getName());
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("feed", feedSummary(feedDoc, name));

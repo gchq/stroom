@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -91,7 +92,7 @@ class TestCatalogueDocumentedTypes {
         // it, basis documentation is refused. The build's own feed first: notes are refused for a build with no feed
         // yet.
         facts.docs.add(FakeBuildFacts.doc("Feed", "f", FEED));
-        ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
+        ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
                 JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
                         "title", "Event codes", "text", "The audit log's event codes."))), false)),
@@ -523,7 +524,7 @@ class TestCatalogueDocumentedTypes {
     }
 
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(CatalogueEventTypesTool.NAME,
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
     }

@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -55,7 +56,6 @@ import java.util.Set;
 /// disabled, for the user to enable.
 class ReprocessStreamsTool extends AbstractBuiltInTool {
 
-    static final String NAME = "reprocess_streams";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String STREAM_IDS_ARG = "stream_ids";
 
@@ -87,6 +87,7 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                          final Consent consent,
                          final BuildPlan plan,
                          final BuildRecords buildRecords) {
+        super(ToolName.REPROCESS_STREAMS);
         this.filterWrites = filterWrites;
         this.sources = sources;
         this.approvals = approvals;
@@ -128,9 +129,8 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.REPROCESS_STREAMS.id())
                              + "Process streams again through a pipeline under development, after changing it and "
                              + "stepping it clean (its current code, as create_processor_filter needs). At "
                              + "most " + ProcessorFilterWrites.MAX_REPROCESS_STREAMS + " streams per call, one "
@@ -270,13 +270,14 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         }
         if (destination != null) {
             final ProcessingApprovals.Committed committed = approvals.committed(call, context, pipeline, destination,
-                    NAME, ToolArgs.flag(call,
+                    ToolName.REPROCESS_STREAMS.id(), ToolArgs.flag(call,
                             CreateProcessorFilterTool.TEMPLATE_COMMITTED_BY_USER_ARG));
             details.put(ProcessingApprovals.INDEX_TEMPLATE, committed.text());
             pipeline = committed.pipeline();
             // As create_processor_filter: not while no template matching the index is on the cluster.
             if (clusterTemplatesProvider != null) {
-                clusterTemplatesProvider.get().refuseWithoutTemplate(pipeline, destination, NAME);
+                clusterTemplatesProvider.get().refuseWithoutTemplate(pipeline, destination,
+                        ToolName.REPROCESS_STREAMS.id());
             }
         }
         // Stroom's purgeOnReprocess does not apply to a second filter on the same streams, nor does it remove a Lucene
@@ -301,10 +302,10 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         if (details.containsKey(IndexingRuns.ALREADY_INDEXED)
             && !ToolArgs.flag(call, CreateProcessorFilterTool.INDEX_DROPPED_ARG)) {
             return plan.nextFor(context, ref, ProcessingApprovals.dropFirst(context.links(), pipeline, destination,
-                    lucene, details, NAME));
+                    lucene, details, ToolName.REPROCESS_STREAMS.id()));
         }
         final Optional<Map<String, Object>> stillThere = CreateProcessorFilterTool.stillHoldsDocuments(indexingRuns,
-                call, pipeline, destination, details, NAME);
+                call, pipeline, destination, details, ToolName.REPROCESS_STREAMS.id());
         if (stillThere.isPresent()) {
             return plan.nextFor(context, ref, stillThere.get());
         }
@@ -323,7 +324,8 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                                + pipeline.getName() + "'" + (notes.isEmpty()
                 ? ""
                 : "\n" + String.join(" ", notes));
-        consent.require(call, context.formTitled("Reprocess streams"), Consent.Request.approval(NAME, summary,
+        consent.require(call, context.formTitled("Reprocess streams"),
+                Consent.Request.approval(ToolName.REPROCESS_STREAMS.id(), summary,
                 details).withDocuments(ref,
                 source.pipeline()));
         if (clear) {

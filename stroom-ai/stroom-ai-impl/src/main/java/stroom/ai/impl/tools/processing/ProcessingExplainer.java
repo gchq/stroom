@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.processing;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.processing.ProcessingFacts.Backlogs;
 import stroom.ai.impl.tools.processing.ProcessingFacts.Cluster;
 import stroom.ai.impl.tools.processing.ProcessingFacts.Node;
@@ -246,7 +247,7 @@ final class ProcessingExplainer {
         evidence.put("data_volume_groups", volumeEvidence(data));
         evidence.put("index_volume_groups", volumeEvidence(index));
         final String fix = "Free space, raise a volume's limit, or add or activate a volume in the group (Volumes "
-                           + "screen; " + VolumesTool.NAME + ", where offered, gives each volume's space). Stroom "
+                           + "screen; " + ToolName.VOLUMES.id() + ", where offered, gives each volume's space). Stroom "
                            + "deletes nothing to make room.";
         final Optional<VolumeGroup> defaultData = dataUnwritable.stream().filter(VolumeGroup::isDefault).findFirst();
         if (data.isEmpty()) {

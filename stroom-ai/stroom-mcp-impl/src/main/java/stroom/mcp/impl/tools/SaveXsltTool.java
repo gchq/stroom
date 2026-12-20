@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -62,7 +63,6 @@ class SaveXsltTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SaveXsltTool.class);
 
-    static final String NAME = "save_xslt";
     static final String BUILD_ARG = "build";
     static final String NAME_ARG = "name";
     static final String CODE_ARG = "code";
@@ -100,6 +100,7 @@ class SaveXsltTool extends AbstractBuiltInTool {
                  final IndexingMemory indexingMemory,
                  final EventVersions eventVersions,
                  final WriteGuard guard) {
+        super(ToolName.SAVE_XSLT);
         this.translationDocs = translationDocs;
         this.requiredImports = requiredImports;
         this.indexingMemory = indexingMemory;
@@ -155,9 +156,8 @@ class SaveXsltTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.SAVE_XSLT.id())
                              + "Save an XSLT written by hand, or an indexing XSLT from its plan (index_plan, no "
                              + "code): create it in the build, or with uuid replace the code of one the agent "
                              + "created (including working copies of production XSLTs; prove a hand edit with "

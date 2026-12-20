@@ -20,6 +20,7 @@ import stroom.ai.impl.UserActionLookup;
 import stroom.ai.impl.UserActionRecord;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FieldPlan;
@@ -136,7 +137,8 @@ class TestRenameIndexTool {
         assertThat(refused("acme-prod-v1")).startsWith("Not done: Use index name 'acme-prod-v1' instead of "
                                                        + "'acme-v1'.");
         assertThat(((ElasticIndexDoc) world.world.docs.get("i")).getIndexName()).isEqualTo("acme-v1");
-        final ToolResult declined = ShownFirst.execute(world.renameTool(), BuildToolCalls.call(RenameIndexTool.NAME,
+        final ToolResult declined = ShownFirst.execute(world.renameTool(),
+                BuildToolCalls.call(ToolName.RENAME_INDEX.id(),
                 ToolJson.dumps(Map.of("index_uuid", "i", "index_name", "acme-prod-v1"))),
                 world.forms(question -> Map.of("value", false)));
         assertThat(declined.text()).startsWith("The user did not agree to:");
@@ -208,7 +210,7 @@ class TestRenameIndexTool {
 
     private Map<String, Object> rename(final String indexName,
                                        final ToolCallContext context) {
-        final ToolResult result = ShownFirst.execute(world.renameTool(), BuildToolCalls.call(RenameIndexTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.renameTool(), BuildToolCalls.call(ToolName.RENAME_INDEX.id(),
                 ToolJson.dumps(Map.of("index_uuid", "i", "index_name", indexName))), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -219,7 +221,7 @@ class TestRenameIndexTool {
     }
 
     private String refused(final String indexName, final String uuid) {
-        final ToolResult result = ShownFirst.execute(world.renameTool(), BuildToolCalls.call(RenameIndexTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.renameTool(), BuildToolCalls.call(ToolName.RENAME_INDEX.id(),
                 ToolJson.dumps(Map.of("index_uuid", uuid, "index_name", indexName))), IndexingWorld.noForms());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

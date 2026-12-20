@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
@@ -230,6 +231,6 @@ class TestFeedIndexSplit {
     }
 
     private static ToolCall call(final Map<String, Object> args) {
-        return BuildToolCalls.call(CreateIndexDocTool.NAME, JsonUtil.writeValueAsString(args));
+        return BuildToolCalls.call(ToolName.CREATE_INDEX_DOC.id(), JsonUtil.writeValueAsString(args));
     }
 }

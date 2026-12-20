@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
@@ -80,7 +81,6 @@ public class TableTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TableTool.class);
 
-    public static final String NAME = "table";
     static final String HELP_ARG = "help";
     static final String JOIN_ARG = "join";
     static final String EXPLODE_ARG = "explode";
@@ -119,7 +119,7 @@ public class TableTool extends AbstractWorkspaceTool {
     /// @param columnSummariser Summarises a column's values.
     @Inject
     public TableTool(final ChatWorkspace workspace, final ColumnSummariser columnSummariser) {
-        super(workspace);
+        super(ToolName.TABLE, workspace);
         this.columnSummariser = columnSummariser;
     }
 
@@ -198,8 +198,7 @@ public class TableTool extends AbstractWorkspaceTool {
                 .addProperty("during", during)
                 .required(PATH_ARG)
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(description())
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PATH_ARG, ToolDescription.builder()
@@ -426,7 +425,7 @@ public class TableTool extends AbstractWorkspaceTool {
                             final WorkspacePath path,
                             final WorkspaceException e) {
         final int failures = context.runContext()
-                .map(runContext -> runContext.recordFailure(NAME + ":" + path))
+                .map(runContext -> runContext.recordFailure(ToolName.TABLE.id() + ":" + path))
                 .orElse(0);
         if (failures < FAILURES_BEFORE_FALLBACK) {
             throw e;

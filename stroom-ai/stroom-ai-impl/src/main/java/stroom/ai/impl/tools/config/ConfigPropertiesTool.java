@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -99,7 +100,6 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ConfigPropertiesTool.class);
 
-    public static final String NAME = "config_properties";
     static final String MODE_ARG = "mode";
     static final String QUERY_ARG = "query";
     static final String PREFIX_ARG = "prefix";
@@ -133,7 +133,7 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
 
     static final String REFUSED = "You need the Manage Properties permission to read Stroom's system properties, "
                                   + "as the Properties screen does.";
-    static final String PURPOSE = "Read by the " + NAME + " tool";
+    static final String PURPOSE = "Read by the " + ToolName.CONFIG_PROPERTIES.id() + " tool";
 
     /// How a property's value is set, as the code has it (ConfigMapper, ConfigProperty.getEffectiveValue,
     /// GlobalConfigService, AppConfigMonitor). Given with every result.
@@ -206,7 +206,7 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
                                 final ExecutorProvider executorProvider,
                                 final AiAuditLog auditLog,
                                 final Duration nodeTimeout) {
-        super(workspace);
+        super(ToolName.CONFIG_PROPERTIES, workspace);
         this.globalConfigReaderProvider = globalConfigReaderProvider;
         this.securityContext = securityContext;
         this.nodeServiceProvider = nodeServiceProvider;
@@ -230,8 +230,7 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Reads Stroom's system properties (its configuration, as Administration > "
                              + "Properties shows it) to explain settings and limits to the user, e.g. why search "
                              + "results stop at a number and how to change that. Never changes anything. "
@@ -343,8 +342,9 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
                 .map(scored -> path(scored.property()))
                 .toList();
         final String described = describeSearch(query, prefix, overridden, differs);
-        auditLog.propertiesSearched(context.session(), NAME + " search: " + described, shownPaths,
-                "Search by the " + NAME
+        auditLog.propertiesSearched(context.session(), ToolName.CONFIG_PROPERTIES.id() + " search: " + described,
+                shownPaths,
+                "Search by the " + ToolName.CONFIG_PROPERTIES.id()
                                                                                          + " tool");
 
         final StringBuilder sb = new StringBuilder();
@@ -482,8 +482,9 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
         }
         leaves.sort(Comparator.comparing(ConfigPropertiesTool::path));
         final List<String> shownPaths = leaves.stream().limit(limit).map(ConfigPropertiesTool::path).toList();
-        auditLog.propertiesSearched(context.session(), NAME + " list: under " + prefix, shownPaths,
-                "Listing by the " + NAME
+        auditLog.propertiesSearched(context.session(), ToolName.CONFIG_PROPERTIES.id() + " list: under " + prefix,
+                shownPaths,
+                "Listing by the " + ToolName.CONFIG_PROPERTIES.id()
                                                                                          + " tool");
 
         if (leaves.isEmpty() && branches.isEmpty()) {
@@ -893,7 +894,8 @@ public class ConfigPropertiesTool extends AbstractWorkspaceTool {
     ///
     /// @return The error to give the model, which says nothing but that the permission is needed.
     private WorkspaceException refuse(final ToolCallContext context, final String mode, final ToolCall request) {
-        auditLog.propertiesRefused(context.session(), NAME + " " + mode + ": " + NullSafe.string(request.arguments()),
+        auditLog.propertiesRefused(context.session(), ToolName.CONFIG_PROPERTIES.id() + " " + mode + ": "
+                + NullSafe.string(request.arguments()),
                 "The user doesn't have the Manage Properties permission", PURPOSE);
         return new WorkspaceException(REFUSED);
     }

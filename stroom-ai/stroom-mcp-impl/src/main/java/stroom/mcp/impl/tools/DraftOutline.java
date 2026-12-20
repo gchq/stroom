@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.Way;
@@ -142,7 +143,7 @@ final class DraftOutline {
         result.put("hint", "The draft is too large to show whole here, so mapping_outline outlines it: each event "
                            + "type's rule with its TypeId, how its records are recognised, its Description, the "
                            + "vendor's code it writes as Data and the other paths it writes. For event types' "
-                           + "rules in full, call " + DraftTranslationMappingTool.NAME + " build= "
+                           + "rules in full, call " + ToolName.DRAFT_TRANSLATION_MAPPING.id() + " build= "
                            + DraftPages.ARG + "=[names as mapping_outline's " + DraftPages.ARG + " lists them] "
                            + "(nothing drafted again), not jq or read_file on " + path + ", where it is saved "
                            + "whole for this session. " + keptFor(build) + ", so "
@@ -154,7 +155,7 @@ final class DraftOutline {
         if (length(result) > limit) {
             // Still too large (300 event types can be 58,000 characters outlined, the source notes, the notes and
             // data_placement each some 15,000 listing every event type): the rest outlined.
-            final boolean outlined = LargeResults.of(DraftTranslationMappingTool.NAME, build)
+            final boolean outlined = LargeResults.of(ToolName.DRAFT_TRANSLATION_MAPPING.id(), build)
                     .keep(SAVED, OUTLINE, "schema_version", "schema_version_settled", "splitter", "read_with",
                             "format", "records", "source_notes.fields", "source_notes.unread_fields",
                             EventSourceStep.WANTED_KEY, EventSourceStep.NAMES_EACH_KEY,

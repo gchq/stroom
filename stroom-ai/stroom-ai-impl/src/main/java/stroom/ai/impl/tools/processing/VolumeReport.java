@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.processing;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.data.store.impl.fs.shared.FsVolume;
 import stroom.data.store.impl.fs.shared.FsVolume.VolumeUseStatus;
@@ -59,7 +60,7 @@ final class VolumeReport {
             + "data received for its feeds, and the output of processing, fails until space is freed, a limit "
             + "raised or a volume added. Nothing is deleted to make room.",
             "Stroom never deletes data because a volume is full: streams are only deleted by the data retention "
-            + "rules (see " + ExplainRetentionTool.NAME + ") or by a user.");
+            + "rules (see " + ToolName.EXPLAIN_RETENTION.id() + ") or by a user.");
 
     /// How Stroom writes to index volumes and what happens when they fill, as its code does it.
     static final List<String> INDEX_BEHAVIOUR = List.of(

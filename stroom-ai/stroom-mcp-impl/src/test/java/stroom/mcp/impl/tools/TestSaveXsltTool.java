@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FieldPlan;
@@ -441,7 +442,8 @@ class TestSaveXsltTool {
         final String code = lookingUp("stroom:host-name(@ip)");
         world.forms = true;
         world.answers.put("Step draft XSLT", "yes");
-        ShownFirst.again(() -> world.lookups.require(new ToolCall("1", StepPipelineTool.NAME, "{}"), world.context(),
+        ShownFirst.again(() -> world.lookups.require(new ToolCall("1", ToolName.STEP_PIPELINE.id(), "{}"),
+                world.context(),
                 uuid, "Step draft XSLT for element 'translationFilter'", "not stepped", code, null));
         assertThat(world.asked).hasSize(1);
 

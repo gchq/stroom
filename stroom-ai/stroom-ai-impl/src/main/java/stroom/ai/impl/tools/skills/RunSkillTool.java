@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -93,7 +94,6 @@ public class RunSkillTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RunSkillTool.class);
 
-    static final String NAME = "run_skill";
     static final String NAME_ARG = "name";
     static final String FOLDER_ARG = "folder";
     static final String PEOPLE_ARG = "people";
@@ -134,6 +134,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
                  final DocumentAccess documentAccess,
                  final SkillStepCalls stepCalls,
                  final Provider<AiAuditLog> auditLogProvider) {
+        super(ToolName.RUN_SKILL);
         this.catalogue = catalogue;
         this.documentAccess = documentAccess;
         this.stepCalls = stepCalls;
@@ -162,8 +163,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Runs a saved skill for each person in a list or a table's column (e.g. a "
                                  + "population screen's top N), the way the skill's steps allow: by code (every "
@@ -171,7 +171,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
                                  + " people) or by the model (its calls by code, then its judgement steps "
                                  + "applied to each person's results alone, at most " + MAX_MODEL_PEOPLE
                                  + ").")
-                        .chatOnly(" " + CheckSkillTool.NAME + "'s 'runs' line says which.")
+                        .chatOnly(" " + ToolName.CHECK_SKILL.id() + "'s 'runs' line says which.")
                         .general(" Only calls that read are made, each as a direct call is (policies, consent, "
                                  + "audit). The cost is asked first. Each person's " + Findings.FILE_NAME
                                  + " is gathered into one, with a summary.csv row per person.")
@@ -212,7 +212,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
     }
 
     private ToolResult run(final ToolCall request, final ToolCallContext context) {
-        final SessionWorkspace workspace = context.requireWorkspace(NAME);
+        final SessionWorkspace workspace = context.requireWorkspace(ToolName.RUN_SKILL.id());
         final String name = NullSafe.trim(stringArg(request, NAME_ARG));
         if (NullSafe.isBlankString(name)) {
             return ToolResult.text("Error: give the skill's name.");
@@ -220,15 +220,16 @@ public class RunSkillTool extends AbstractBuiltInTool {
         final Listed listed = find(request, context, name);
         if (listed == null) {
             return ToolResult.text("Error: no skill named '" + name + "' that you can read. Find it with "
-                                   + FindSkillsTool.NAME + ".");
+                                   + ToolName.FIND_SKILLS.id() + ".");
         }
         final String skillName = listed.skill().name();
-        documentAccess.logView(context.session(), listed.doc(), "Skill '" + skillName + "' run by the " + NAME
+        documentAccess.logView(context.session(), listed.doc(), "Skill '" + skillName + "' run by the "
+                + ToolName.RUN_SKILL.id()
                                                                 + " tool");
         final SkillRunPlan plan = SkillRunPlan.of(listed.skill());
         if (plan.way() == Way.NONE) {
             return ToolResult.text("Not run: '" + skillName + "' can't be run for each person: "
-                                   + String.join("; ", plan.problems()) + ". " + CheckSkillTool.NAME
+                                   + String.join("; ", plan.problems()) + ". " + ToolName.CHECK_SKILL.id()
                                    + " says what to fix.");
         }
         final String personParameter = NullSafe.nonBlankStringElse(NullSafe.trim(stringArg(request,
@@ -370,7 +371,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
                                 final String personParameter,
                                 final String person) {
         final String skillName = plan.skill().name();
-        final SessionWorkspace stepWorkspace = context.requireWorkspace(NAME).forAnotherCall();
+        final SessionWorkspace stepWorkspace = context.requireWorkspace(ToolName.RUN_SKILL.id()).forAnotherCall();
         final ToolCallContext stepContext = context.forStepCall(stepWorkspace);
         final Map<String, String> values = values(bound, personParameter, person);
         final List<Result> results = new ArrayList<>();
@@ -378,7 +379,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
             checkStop(context);
             final String arguments = SkillRunPlan.arguments(call, values);
             final SkillStepCalls.Outcome outcome = stepCalls.call(stepContext, call.tool(), arguments,
-                    NAME + " '" + skillName + "' for " + person + ", step " + call.step());
+                    ToolName.RUN_SKILL.id() + " '" + skillName + "' for " + person + ", step " + call.step());
             if (outcome.refused()) {
                 return new PersonRun("refused", "step " + call.step() + " (" + call.tool() + "): "
                                                 + firstLine(outcome.text()), List.of(),
@@ -419,7 +420,8 @@ public class RunSkillTool extends AbstractBuiltInTool {
                 final ModelSideCalls.Answer answer = context.sideCalls().ask(question);
                 final List<List<String>> judged = SkillJudgement.findings(answer.text(), person, skillName);
                 findings.addAll(judged);
-                auditLogProvider.get().modelJudgement(context.session(), skillDoc, NAME, skillName, person, via,
+                auditLogProvider.get().modelJudgement(context.session(), skillDoc, ToolName.RUN_SKILL.id(), skillName,
+                        person, via,
                         judged.size() + " finding(s)", true);
             } catch (final ModelSideCalls.SideCallException e) {
                 return judgementFailed(context, skillDoc, skillName, person, via,
@@ -445,7 +447,8 @@ public class RunSkillTool extends AbstractBuiltInTool {
                                       final String person,
                                       final String via,
                                       final String why) {
-        auditLogProvider.get().modelJudgement(context.session(), skillDoc, NAME, skillName, person, via, why, false);
+        auditLogProvider.get().modelJudgement(context.session(), skillDoc, ToolName.RUN_SKILL.id(), skillName, person,
+                via, why, false);
         return new PersonRun("failed", why, List.of(), null);
     }
 
@@ -518,10 +521,10 @@ public class RunSkillTool extends AbstractBuiltInTool {
         final String question = estimate + ". Run it?";
         final String key = FORM + "-" + ProposeCodeChangeTool.sha256(skillName + "\n" + String.join("\n", people))
                 .substring(0, 12);
-        final ElicitResult answer = context.formTitled("Run the skill").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Run the skill").userQuestions().ask(ToolName.RUN_SKILL.id(),
                 UserQuestions.formCallId(request.id(), key),
                 question, form);
-        McpElicitations.unlessSentInstead(answer, "Run '" + skillName + "'?", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Run '" + skillName + "'?", ToolName.RUN_SKILL.id(), "");
         final String chosen = answer.action() == ElicitResult.Action.ACCEPT
                 ? String.valueOf(NullSafe.map(answer.content()).get(FORM))
                 : DONT_RUN;

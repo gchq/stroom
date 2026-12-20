@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -44,7 +45,6 @@ import java.util.OptionalInt;
  */
 public class ReadTurnTool extends AbstractBuiltInTool {
 
-    public static final String NAME = "read_turn";
     static final String TURN_ID_ARG = "turn_id";
 
     private final AiService aiService;
@@ -52,6 +52,7 @@ public class ReadTurnTool extends AbstractBuiltInTool {
     /// @param aiService Reads the chat's turns.
     @Inject
     public ReadTurnTool(final AiService aiService) {
+        super(ToolName.READ_TURN);
         this.aiService = aiService;
     }
 
@@ -68,8 +69,7 @@ public class ReadTurnTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Reads a whole turn of this conversation again: the question, every tool call and "
                              + "its result, and the answer. Use it when you need exact detail from an earlier turn "
                              + "that you only see as a digest or summary. Leave out the turn id to read the current "
@@ -84,7 +84,7 @@ public class ReadTurnTool extends AbstractBuiltInTool {
     public ToolResult execute(final ToolCall request, final ToolCallContext context) {
         final OptionalInt chatId = context.session().chatId();
         if (chatId.isEmpty()) {
-            return ToolResult.text(onlyInAChat(NAME));
+            return ToolResult.text(onlyInAChat(ToolName.READ_TURN.id()));
         }
         final List<AiChatMessage> history = aiService.getMessages(chatId.getAsInt());
         final Integer requested = intArg(request, TURN_ID_ARG);

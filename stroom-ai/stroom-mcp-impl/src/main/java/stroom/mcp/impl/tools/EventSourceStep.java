@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.draft.DraftMapping;
@@ -474,7 +475,7 @@ final class EventSourceStep {
                 : null);
         if (shownFirst != null && asksAgent) {
             final Optional<Map<String, Object>> showing = answers.showing(call, context, build, shownFirst, startedMs,
-                    DraftTranslationMappingTool.NAME);
+                    ToolName.DRAFT_TRANSLATION_MAPPING.id());
             if (showing.isPresent()) {
                 answers.keep(build, chosen);
                 return showing;
@@ -485,7 +486,7 @@ final class EventSourceStep {
         String refusal = null;
         boolean optionalLeft = askOptional;
         if (!rows.isEmpty() || askOptional && asksAgent) {
-            final EventSourceAnswers.Asked asked = answers.ask(call, context, DraftTranslationMappingTool.NAME,
+            final EventSourceAnswers.Asked asked = answers.ask(call, context, ToolName.DRAFT_TRANSLATION_MAPPING.id(),
                     build, rows, Map.of(), EventSourceCheck.both(validator(eachNamed), sourcesAsFallbacks),
                     askOptional && asksAgent
                             ? optional.size()
@@ -535,7 +536,7 @@ final class EventSourceStep {
             // A form put aside by a message in the chat: not declined; the next call shows the forms left.
             optionalLeft = false;
             left.clear();
-            notes.add(EventSourceForm.putAside(unanswered, DraftTranslationMappingTool.NAME));
+            notes.add(EventSourceForm.putAside(unanswered, ToolName.DRAFT_TRANSLATION_MAPPING.id()));
         }
         EventSourceForm.apply(mapping, settled);
         answers.keep(build, chosen);
@@ -894,7 +895,7 @@ final class EventSourceStep {
         arguments.put(EventSourceForm.PROPOSALS_ARG, "<your suggestions for " + String.join(", ", wanted) + each
                                                      + ">");
         final Map<String, Object> redraft = new LinkedHashMap<>();
-        redraft.put("tool", DraftTranslationMappingTool.NAME);
+        redraft.put("tool", ToolName.DRAFT_TRANSLATION_MAPPING.id());
         redraft.put("arguments", arguments);
         final Map<String, Object> next = new LinkedHashMap<>();
         if (planNext.get("step") != null) {

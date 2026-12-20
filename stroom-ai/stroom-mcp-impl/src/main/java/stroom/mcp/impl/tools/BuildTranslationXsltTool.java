@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -122,7 +123,6 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     // source type group's prefixed with its mode.
     private static final Pattern LOG_UNMAPPED_VARIABLE = Pattern.compile(
             "<xsl:variable\\b[^>]*\\bname=[\"'](?:[\\w.-]+_)?" + XsltGenerator.LOG_UNMAPPED + "[\"'][^>]*>");
-    static final String NAME = "build_translation_xslt";
     /// The key of the mark of the users' Ids that carry a domain shown before their form ([ShownAgain#showFirst]).
     static final String DOMAIN_SHOWN = "domain_split_shown";
     static final String MAPPING_ARG = "mapping";
@@ -230,6 +230,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                              final LookupKeyCounts lookupKeyCounts,
                              final BuildPlan plan,
                              final Clock clock) {
+        super(ToolName.BUILD_TRANSLATION_XSLT);
         this.translationDocs = translationDocs;
         this.builds = builds;
         this.eventVersions = eventVersions;
@@ -322,9 +323,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.BUILD_TRANSLATION_XSLT.id())
                              + "Write the event-logging translation XSLT from a field mapping instead of by hand. "
                              + "Give the input kind (data_splitter, json or xml), fields every event shares (time, "
                              + "System, Device...), and one rule per way of recognising each event type, with its "
@@ -496,7 +496,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                                + "gave it in the chat, when the result asks for "
                                                                + "it.")
                         .addProperty(EventSourceForm.CHOICES_ARG, TranslationArgs.object("As "
-                                                                          + DraftTranslationMappingTool.NAME
+                                                                          + ToolName.DRAFT_TRANSLATION_MAPPING.id()
                                                                           + " takes it: only where no form can "
                                                                           + "be shown or the user answered in "
                                                                           + "the chat; before a required "
@@ -556,7 +556,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             || context.workspace().isEmpty()) {
             return;
         }
-        final String path = LargeResults.FOLDER + NAME + "/" + LargeResults.plain(key) + ".xsl";
+        final String path = LargeResults.FOLDER + ToolName.BUILD_TRANSLATION_XSLT.id() + "/" + LargeResults.plain(key)
+                + ".xsl";
         try {
             context.workspace().get().write(WorkspacePath.parse(path), xslt, null);
         } catch (final RuntimeException e) {
@@ -698,7 +699,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         withChanges(b);
         hint(b);
         final Map<String, Object> instructions = agentInstructions.applicableInstructions(context.session(),
-                "Standing instructions read by the " + NAME + " tool",
+                "Standing instructions read by the " + ToolName.BUILD_TRANSLATION_XSLT.id() + " tool",
                 agentInstructions.targets(List.of(), List.of(), request.feeds(), List.of()));
         if (instructions.get("instructions") instanceof final List<?> applying && !applying.isEmpty()) {
             b.result.put("standing_instructions", applying);
@@ -852,7 +853,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (why != null) {
             throw new ToolRefusal("Nothing was saved: XSLT " + uuid + "'s mapping is out of date (" + why + "), so "
                                   + "changes= would go into the mapping saved before. Save the redraft whole: "
-                                  + NAME + " uuid=" + uuid + " mapping=<the draft> (draft_translation_mapping build="
+                                  + ToolName.BUILD_TRANSLATION_XSLT.id() + " uuid=" + uuid
+                                  + " mapping=<the draft> (draft_translation_mapping build="
                                   + build + " makes it), with your changes carried into it or sent as changes= "
                                   + "after it is saved.");
         }
@@ -1222,7 +1224,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final String asked = ShownAgain.message(call, context, consent, ModuleEdits.detail(edit, ask.needs(),
                 UserTimeZones.preference(context)), "a short form asks the user whether to keep the module's hand "
                                                     + "edit, discard it, or stop.", ModuleEdits.shortQuestion(edit));
-        final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited module"), NAME, asked,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited module"),
+                ToolName.BUILD_TRANSLATION_XSLT.id(), asked,
                 ModuleEdits.options(edit),
                 "'" + edit.name() + "', edited by hand: keep the edit, discard it, or stop?");
         if (chosen.isEmpty()) {
@@ -1687,7 +1690,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 continue;
             }
             // Short: form wording short and concise.
-            final Optional<String> chosen = consent.choose(call, context.formTitled("Other source type"), NAME,
+            final Optional<String> chosen = consent.choose(call, context.formTitled("Other source type"),
+                    ToolName.BUILD_TRANSLATION_XSLT.id(),
                     SourceTypeGroups.OTHER_SOURCE_TYPE_QUESTION + ": " + other.path() + " is '" + other.value()
                     + "', which names " + other.sourceType() + ", outside group '" + b.group.group() + "'. Keep it, "
                     + "or change it?",
@@ -1787,7 +1791,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     stepping.outputs(context, pipeline, request.streamIds(), element, code,
                             request.maxRecords()));
             stepping.audit(context, request.streamIds(), "Stepped stream(s) through " + pipeline.name() + " with the "
-                                                         + NAME + " tool");
+                                                         + ToolName.BUILD_TRANSLATION_XSLT.id() + " tool");
             final List<XmlElement> events = EventFieldDocs.sampledEvents(new ArrayList<>(
                     outputs.outputs().values()));
             b.result.put("field_mapping", EventFieldDocs.fieldMappingMarkdown(checked(b), b.schema, events,
@@ -2022,7 +2026,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final String question = "Where do the Events of group '" + b.group.group() + "' go?";
         // The user's answer said in the chat first, where it is theirs (no form can be shown, or this one couldn't
         // be): asked again, a form the client can't show would refuse the call every time.
-        if (request.ownOutputFeed() != null && consent.takesChatAnswer(context, NAME, question)) {
+        if (request.ownOutputFeed() != null && consent.takesChatAnswer(context, ToolName.BUILD_TRANSLATION_XSLT.id(),
+                question)) {
             return new SourceTypeGroups.Placement(request.ownOutputFeed());
         }
         final List<String> types = b.group.sourceTypes();
@@ -2032,7 +2037,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                                                        - Consent.LINES_SHOWN)
                   + " more";
         // Short: form wording short and concise.
-        final Optional<String> chosen = consent.choose(call, context.formTitled("New source type group"), NAME,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("New source type group"),
+                ToolName.BUILD_TRANSLATION_XSLT.id(),
                 "Source type group '" + b.group.group() + "' (" + named + ") is new, with a pipeline of its own, '"
                 + pipeline + "'. Where do its Events go?", feeds, question);
         if (chosen.isPresent()) {
@@ -2041,8 +2047,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     String.valueOf(own)));
             return new SourceTypeGroups.Placement(own);
         }
-        if (request.ownOutputFeed() == null || !consent.takesChatAnswer(context, NAME, question)) {
-            throw new ToolRefusal(consent.whyInChat(context, NAME, question) + ". Group '" + b.group.group()
+        if (request.ownOutputFeed() == null || !consent.takesChatAnswer(context, ToolName.BUILD_TRANSLATION_XSLT.id(),
+                question)) {
+            throw new ToolRefusal(consent.whyInChat(context, ToolName.BUILD_TRANSLATION_XSLT.id(), question)
+                    + ". Group '" + b.group.group()
                                   + "' is new: it gets a pipeline of its own ('" + pipeline + "'). Ask the user "
                                   + "where its Events go: " + String.join("; ", feeds) + ". Then call again with "
                                   + OWN_OUTPUT_FEED_ARG + "=false (the same feed) or true (an output feed of its "
@@ -2171,7 +2179,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                + Consent.reviewNote(request.reviewed()));
             return Optional.of(review);
         } else {
-            answer = consent.answer(call, context.formTitled("Confirmed event types"), NAME,
+            answer = consent.answer(call, context.formTitled("Confirmed event types"),
+                    ToolName.BUILD_TRANSLATION_XSLT.id(),
                     "This mapping translates event types you confirmed otherwise, as shown in the chat.",
                     "Keep the mapping's change, or follow what you confirmed", List.of(KEEP_CHANGE, FOLLOW_CONFIRMED));
         }
@@ -2235,7 +2244,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                             final List<ConfirmedEventTypes.Lost> asking,
                                             final String earlier) {
         if (!startsWith(earlier, FOLLOW_CONFIRMED)) {
-            final Optional<String> chosen = consent.choose(call, context.formTitled("Event types"), NAME,
+            final Optional<String> chosen = consent.choose(call, context.formTitled("Event types"),
+                    ToolName.BUILD_TRANSLATION_XSLT.id(),
                     "You answered: \""
                             + Consent.heading(earlier, MOST_WORDS_QUOTED) + "\". Of the event types shown in the chat "
                             + "that this mapping translates otherwise than you confirmed, which does that mean?",
@@ -2332,7 +2342,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         kept = kept.stream().filter(rule -> !agreedNow.containsKey(rule.name())).toList();
         if (!agreedNow.isEmpty()) {
             // Not asked again, but on the record: the XSLT keeps these as Unknown on the user's earlier answer.
-            auditLogProvider.get().processed(context.session(), null, "confirmation", NAME + ": rules kept as Unknown "
+            auditLogProvider.get().processed(context.session(), null, "confirmation",
+                    ToolName.BUILD_TRANSLATION_XSLT.id() + ": rules kept as Unknown "
                                                                                       + "on the user's earlier "
                                                                                       + "answer", "granted (earlier): "
                                                                                                   + agreedNow.keySet(),
@@ -2382,7 +2393,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
         // The form says which records in plain words; the answer is bound to the table shown by its review id, which
         // the form doesn't show (it meant nothing to the user).
-        consent.require(call, context.formTitled("Unknown events"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Unknown events"),
+                Consent.Request.confirmation(ToolName.BUILD_TRANSLATION_XSLT.id(),
                 "Translate these records as Unknown events (what happened in them isn't known; the chat lists them "
                 + "in full)", TranslationBuilds.unknownFormDetails(kept, sampled, check.get("records")))
                 .boundTo(shown));
@@ -2499,7 +2511,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 }
             }
             final String question = DomainSplits.shortQuestion(unasked);
-            answer = consent.choose(call, context.formTitled("Split user domains"), NAME, question,
+            answer = consent.choose(call, context.formTitled("Split user domains"),
+                    ToolName.BUILD_TRANSLATION_XSLT.id(), question,
                     List.of(DomainSplits.SPLIT, DomainSplits.KEEP), DomainSplits.PROMPT);
         }
         TranslationMapping mapping = b.mapping;
@@ -2615,7 +2628,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final Map<String, String> answers = unasked.isEmpty()
                 ? Map.of()
                 : PlaceholderChoices.byValue(unasked, consent.chooseEach(call, context.formTitled("Stand-in values"),
-                        NAME, PlaceholderChoices.INTRO,
+                        ToolName.BUILD_TRANSLATION_XSLT.id(), PlaceholderChoices.INTRO,
                         PlaceholderChoices.questions(unasked, PlaceholderChoices.OPTIONS, device)).orElse(Map.of()));
         final List<String> leaveOut = new ArrayList<>();
         final Set<String> fallBack = new LinkedHashSet<>();

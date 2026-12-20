@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.docref.DocRef;
 import stroom.index.shared.FindIndexShardCriteria;
@@ -140,7 +141,7 @@ class TestReprocessStreamsTool {
         final ReprocessStreamsTool tool = w.reprocessTool();
         tool.setHolds(() -> holds);
 
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.REPROCESS_STREAMS.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "ev", "stream_ids", List.of(4)))),
                 BuildToolCalls.user(Map.of("value", true)).context());
 
@@ -289,7 +290,7 @@ class TestReprocessStreamsTool {
         assertThat(result.text()).contains("No index template matching Elasticsearch index 'ecs-acme-v2' is on "
                                            + "cluster ES_DEV (read through Elastic Index 'ecs-acme-v2')")
                 .contains("the agreed index template 'ecs-acme-v2' (PUT _index_template/ecs-acme-v2,")
-                .contains("then " + ReprocessStreamsTool.NAME + " again. Nothing was processed.");
+                .contains("then " + ToolName.REPROCESS_STREAMS.id() + " again. Nothing was processed.");
         assertThat(user.forms()).isEmpty();
         assertThat(w.created).isEmpty();
     }
@@ -351,7 +352,7 @@ class TestReprocessStreamsTool {
         assertThat(String.valueOf(result.get("problem"))).contains("still exists").contains("holding 7 document(s)");
         assertThat(TestCreateProcessorFilterTool.actions(result)).extracting(action -> action.get("request"))
                 .containsExactly("DELETE ecs-acme-v2");
-        assertThat(String.valueOf(result.get("hint"))).contains(ReprocessStreamsTool.NAME + " again");
+        assertThat(String.valueOf(result.get("hint"))).contains(ToolName.REPROCESS_STREAMS.id() + " again");
         assertThat(w.created).isEmpty();
         assertThat(w.lookedUp).containsExactly("c:ecs-acme-v2");
     }
@@ -453,7 +454,7 @@ class TestReprocessStreamsTool {
     private ToolResult call(final Map<String, Object> arguments, final ToolCallContext context) {
         final Map<String, Object> all = new LinkedHashMap<>(arguments);
         all.put("pipeline_uuid", "p1");
-        return ShownFirst.execute(w.reprocessTool(), BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        return ShownFirst.execute(w.reprocessTool(), BuildToolCalls.call(ToolName.REPROCESS_STREAMS.id(),
                 JsonUtil.writeValueAsString(all)), context);
     }
 

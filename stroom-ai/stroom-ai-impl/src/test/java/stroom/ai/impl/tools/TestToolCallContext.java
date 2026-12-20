@@ -242,7 +242,7 @@ class TestToolCallContext {
                 .limits(SessionLimits.of(limits(Duration.ofSeconds(2), 1)))
                 .build();
 
-        final String result = new ReadFileTool(workspace).execute(ToolCalls.call(ReadFileTool.NAME,
+        final String result = new ReadFileTool(workspace).execute(ToolCalls.call(ToolName.READ_FILE.id(),
                 "{\"path\":\"/outputs/a.txt\",\"count\":2}"), context).text();
 
         assertThat(result).startsWith("/outputs/a.txt (lines 1-1 of 10):");
@@ -266,7 +266,7 @@ class TestToolCallContext {
     void aWorkspaceToolRefusesASessionWithoutAWorkspace() {
         final LsTool tool = new LsTool(workspace);
 
-        assertThat(tool.execute(ToolCalls.call(LsTool.NAME, "{}"), ToolCalls.outsideChat()).text())
+        assertThat(tool.execute(ToolCalls.call(ToolName.LS.id(), "{}"), ToolCalls.outsideChat()).text())
                 .isEqualTo("Error: ls can only be used in a chat.");
         Mockito.verifyNoInteractions(workspace);
     }

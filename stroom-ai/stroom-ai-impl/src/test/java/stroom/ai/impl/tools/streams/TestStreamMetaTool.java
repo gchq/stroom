@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.streams;
 
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.tools.time.ToolTimeZone;
@@ -137,7 +138,7 @@ class TestStreamMetaTool {
 
     @Test
     void theTableAndTheQueryStayUtcInAnotherZone() {
-        final String result = tool().run(ToolTestFixture.request(StreamMetaTool.NAME,
+        final String result = tool().run(ToolTestFixture.request(ToolName.STREAM_META.id(),
                         "{\"feeds\":[\"WINDOWS-EVENTS\"],\"time_from\":\"2026-10-01\"}"),
                 ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney")).text();
 
@@ -426,18 +427,18 @@ class TestStreamMetaTool {
         final StreamWorld world = new StreamWorld();
         final StreamMetaTool tool = tool(world);
 
-        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(StreamMetaTool.NAME, "{\"stream_id\":99}"),
+        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(ToolName.STREAM_META.id(), "{\"stream_id\":99}"),
                 ToolCalls.inChat(1, fixture.workspace)))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessage("No stream with id 99");
         world.addRaw(5, "a\n");
-        final String described = tool.run(ToolTestFixture.request(StreamMetaTool.NAME, "{\"stream_id\":5}"),
+        final String described = tool.run(ToolTestFixture.request(ToolName.STREAM_META.id(), "{\"stream_id\":5}"),
                 ToolCalls.inChat(1, fixture.workspace)).text();
         assertThat(JsonUtil.readValue(described, Map.class)).containsEntry("stream_id", 5);
     }
 
     private String run(final String arguments) {
-        return tool().run(ToolTestFixture.request(StreamMetaTool.NAME, arguments), ToolCalls.inChat(1,
+        return tool().run(ToolTestFixture.request(ToolName.STREAM_META.id(), arguments), ToolCalls.inChat(1,
                 fixture.workspace)).text();
     }
 

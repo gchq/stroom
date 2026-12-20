@@ -23,6 +23,7 @@ import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.BuildProgress;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.query.DataSourceAccess;
@@ -181,7 +182,8 @@ class TestProposeDashboardTool {
         assertThat(takeUserActions()).isEmpty();
         Mockito.verifyNoInteractions(dashboardBuilder);
         Mockito.verify(auditLog).processedDocuments(Mockito.any(), Mockito.eq(List.of(VIEW)),
-                Mockito.eq(ProposeDashboardTool.NAME), Mockito.anyString(), Mockito.anyString(), Mockito.eq(false));
+                Mockito.eq(ToolName.PROPOSE_DASHBOARD.id()), Mockito.anyString(), Mockito.anyString(),
+                        Mockito.eq(false));
     }
 
     @Test
@@ -212,7 +214,7 @@ class TestProposeDashboardTool {
     // Runs a call as part of the agent run, keeping the user actions its result offers for takeUserActions.
     private String call(final String arguments) {
         final ToolResult result = context.run(() -> tool.execute(
-                new ToolCall("c1", ProposeDashboardTool.NAME, arguments), ToolCalls.inChat(CHAT, workspace)));
+                new ToolCall("c1", ToolName.PROPOSE_DASHBOARD.id(), arguments), ToolCalls.inChat(CHAT, workspace)));
         result.userActions().forEach(action -> offered.add(action.toMap()));
         return result.text();
     }

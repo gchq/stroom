@@ -20,6 +20,7 @@ import stroom.ai.impl.ToolOutputs;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.draft.RuleFill;
 import stroom.ai.impl.workspace.ChatWorkspace;
@@ -191,7 +192,7 @@ class TestDraftOutline {
             rules.add(Map.of("name", "process_code" + i,
                     "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "Process-Code" + i))));
         }
-        final Map<String, Object> next = Map.of("call", Map.of("tool", DraftTranslationMappingTool.NAME,
+        final Map<String, Object> next = Map.of("call", Map.of("tool", ToolName.DRAFT_TRANSLATION_MAPPING.id(),
                 "arguments", Map.of("build", "big", EventSourceForm.PROPOSALS_ARG, "<your suggestions>")));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("mapping", Map.of("input", "json", "events", rules));

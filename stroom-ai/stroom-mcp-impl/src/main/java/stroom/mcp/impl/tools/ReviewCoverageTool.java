@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -107,7 +108,6 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ReviewCoverageTool.class);
 
-    static final String NAME = "review_coverage";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String CONTINUE_FROM_ARG = "continue_from";
     static final String MAX_STREAMS_ARG = "max_streams";
@@ -125,7 +125,7 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
     static final int FOLLOW_ON_RECORDS = 200;
     static final String CANCELLED = "Reading was stopped: the call was cancelled.";
     // The tool the uncatalogued records' event types are proposed with (catalogue_event_types).
-    static final String CATALOGUE_EVENT_TYPES = CatalogueEventTypesTool.NAME;
+    static final String CATALOGUE_EVENT_TYPES = ToolName.CATALOGUE_EVENT_TYPES.id();
     // How a group the catch-all caught is found (found_as).
     private static final String CAUGHT_BY = "caught by catch-all rule";
     // The most logged values and examples a shape of uncatalogued records shows.
@@ -160,6 +160,7 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                        final EventStreams eventStreams,
                        final WriteGuard guard,
                        final SourceTypeCoverage sourceTypes) {
+        super(ToolName.REVIEW_COVERAGE);
         this.documentAccess = documentAccess;
         this.keptMappings = keptMappings;
         this.reads = reads;
@@ -189,9 +190,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.REVIEW_COVERAGE.id())
                              + "Whole-feed coverage of an events pipeline: kinds of event the sample missed, which "
                              + "only appear once the feed is processed. The generated translation logs, into each "
                              + "raw stream's Error stream, every record no rule matched and every record a rule "
@@ -1007,7 +1007,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                 }
             }
         } finally {
-            stepping.audit(context, streams, "Stepped stream(s) through " + loaded.name() + " with the " + NAME
+            stepping.audit(context, streams, "Stepped stream(s) through " + loaded.name() + " with the "
+                    + ToolName.REVIEW_COVERAGE.id()
                                              + " tool");
         }
         return events;

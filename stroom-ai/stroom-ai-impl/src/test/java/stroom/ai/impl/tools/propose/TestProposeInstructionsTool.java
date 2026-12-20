@@ -22,6 +22,7 @@ import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -300,7 +301,7 @@ class TestProposeInstructionsTool {
                     }
                 })
                 .build();
-        final ToolResult result = context.run(() -> tool.execute(new ToolCall("c1", ProposeInstructionsTool.NAME,
+        final ToolResult result = context.run(() -> tool.execute(new ToolCall("c1", ToolName.PROPOSE_INSTRUCTIONS.id(),
                 JsonUtil.writeValueAsString(arguments)), inChat));
         result.userActions().forEach(action -> offered.add(action.toMap()));
         return result.text();
@@ -310,7 +311,7 @@ class TestProposeInstructionsTool {
         final Map<String, Object> withSummary = new HashMap<>(arguments);
         withSummary.put("summary", "Times as the user chose in chats 4 and 9.");
         final ToolResult result = context.run(() -> tool.execute(
-                new ToolCall("c1", ProposeInstructionsTool.NAME, JsonUtil.writeValueAsString(withSummary)),
+                new ToolCall("c1", ToolName.PROPOSE_INSTRUCTIONS.id(), JsonUtil.writeValueAsString(withSummary)),
                 ToolCalls.inChat(CHAT, workspace)));
         result.userActions().forEach(action -> offered.add(action.toMap()));
         return result.text();

@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -63,7 +64,6 @@ import java.util.Map;
 /// a rule until the user applies one.
 public class InstructionEvidenceTool extends AbstractBuiltInTool {
 
-    static final String NAME = "instruction_evidence";
     /// The most chats read, newest first.
     static final int MAX_CHATS = 200;
 
@@ -72,6 +72,7 @@ public class InstructionEvidenceTool extends AbstractBuiltInTool {
 
     @Inject
     InstructionEvidenceTool(final AiService aiService, final Provider<AiConfig> aiConfigProvider) {
+        super(ToolName.INSTRUCTION_EVIDENCE);
         this.aiService = aiService;
         this.aiConfigProvider = aiConfigProvider;
     }
@@ -96,8 +97,7 @@ public class InstructionEvidenceTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Gives what the user's own recent chats say about how they want things done, as "
                              + "evidence for standing instructions (" + AgentInstructions.DOC_NAME + " docs): "
                              + "the answers they gave your forms, grouped by question (a choice made the same way "

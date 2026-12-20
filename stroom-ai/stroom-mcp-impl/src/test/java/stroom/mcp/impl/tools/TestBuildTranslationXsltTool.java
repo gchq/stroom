@@ -20,6 +20,7 @@ import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -768,7 +769,7 @@ class TestBuildTranslationXsltTool {
         // confirmed-changed form was kept nowhere; the Unknown review that followed took the only reviewed=, and the
         // two reviews were asked in turn for ever.
         final BuildTranslationXsltTool.Request request = BuildTranslationXsltTool.Request.of(new ToolCall("1",
-                BuildTranslationXsltTool.NAME, ToolJson.dumps(Map.of("mapping", Map.of(), "build", "walk-1",
+                ToolName.BUILD_TRANSLATION_XSLT.id(), ToolJson.dumps(Map.of("mapping", Map.of(), "build", "walk-1",
                         "group", "Directory"))), tool);
 
         assertThat(request.target()).isEqualTo("walk-1/Directory");
@@ -1158,7 +1159,7 @@ class TestBuildTranslationXsltTool {
         world.facts.ownRaw = List.of(7L);
         world.facts.survey = Map.of("saturated", true, "streams", List.of(7L));
 
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(BuildTranslationXsltTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.BUILD_TRANSLATION_XSLT.id(),
                         JsonUtil.writeValueAsString(Map.of("mapping", TranslationWorld.mapping(), "build", "acme-v1",
                                 "name", "N", "sample", SAMPLE), false)), BuildToolCalls.context());
 

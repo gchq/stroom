@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -55,7 +56,6 @@ import java.util.Set;
 /// with the values in (a skill run by name with the chat's `/skill:` command comes here).
 public class FindSkillsTool extends AbstractBuiltInTool {
 
-    static final String NAME = SkillCatalogue.FIND_SKILLS;
     static final String WORDS_ARG = "words";
     static final String NAME_ARG = "name";
     static final String FOLDER_ARG = "folder";
@@ -75,6 +75,7 @@ public class FindSkillsTool extends AbstractBuiltInTool {
 
     @Inject
     FindSkillsTool(final SkillCatalogue catalogue, final SkillFacts facts, final DocumentAccess documentAccess) {
+        super(ToolName.FIND_SKILLS);
         this.catalogue = catalogue;
         this.facts = facts;
         this.documentAccess = documentAccess;
@@ -96,8 +97,7 @@ public class FindSkillsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Finds the skills the user can read (saved procedures, in Documentation docs "
                                  + "marked as skills docs): by words in their names, descriptions and 'When to "
@@ -182,7 +182,7 @@ public class FindSkillsTool extends AbstractBuiltInTool {
         }
         final Listed skill = named.getFirst();
         documentAccess.logView(context.session(), skill.doc(), "Skill '" + skill.skill().name() + "' read by the "
-                                                               + NAME + " tool");
+                                                               + ToolName.FIND_SKILLS.id() + " tool");
         final SkillDoc doc = catalogue.readDoc(skill.doc()).map(SkillCatalogue.SkillsDoc::parsed).orElse(null);
         final SkillChecks.Facts checkFacts = facts.forSkill(skill.skill(), skill.doc(), false);
         final List<SkillChecks.Finding> problems = SkillChecks.problems(SkillChecks.check(skill.skill(), doc,
@@ -257,7 +257,7 @@ public class FindSkillsTool extends AbstractBuiltInTool {
                       + "can fix it (its skills doc in folder ").append(skill.folderPath()).append(").");
             return sb.toString();
         }
-        if (context.session().isChat() && checkFacts.allowed(ProposeSkillTool.NAME)) {
+        if (context.session().isChat() && checkFacts.allowed(ToolName.PROPOSE_SKILL.id())) {
             final Map<String, Object> fix = new LinkedHashMap<>();
             fix.put(ProposeSkillTool.DOC_ARG, skill.doc().getUuid());
             fix.put(ProposeSkillTool.MARKDOWN_ARG, "<the skill, corrected>");
@@ -267,9 +267,9 @@ public class FindSkillsTool extends AbstractBuiltInTool {
             removal.put(ProposeSkillTool.DOC_ARG, skill.doc().getUuid());
             removal.put(ProposeSkillTool.NAME_ARG, name);
             sb.append("The user can edit its skills doc, so offer them the fix: the skill itself corrected, as ")
-                    .append(ProposeSkillTool.NAME).append(' ').append(JsonUtil.writeValueAsString(fix, false))
+                    .append(ToolName.PROPOSE_SKILL.id()).append(' ').append(JsonUtil.writeValueAsString(fix, false))
                     .append(" (a diff they review and apply; never a second version of it), or its removal, ")
-                    .append(ProposeSkillTool.NAME).append(' ').append(JsonUtil.writeValueAsString(removal, false))
+                    .append(ToolName.PROPOSE_SKILL.id()).append(' ').append(JsonUtil.writeValueAsString(removal, false))
                     .append(". Propose either only once they say which they want.");
         } else {
             sb.append("The user can edit its skills doc (in folder ").append(skill.folderPath())
@@ -305,10 +305,11 @@ public class FindSkillsTool extends AbstractBuiltInTool {
         form.put("type", "object");
         form.put("properties", properties);
         form.put("required", missing.stream().map(Parameter::name).toList());
-        final ElicitResult answer = context.formTitled("Skill inputs").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Skill inputs").userQuestions().ask(ToolName.FIND_SKILLS.id(),
                 UserQuestions.formCallId(request.id(), FORM_KEY),
                 "To run the skill '" + skill.skill().name() + "', give:", form);
-        McpElicitations.unlessSentInstead(answer, "To run the skill '" + skill.skill().name() + "', give:", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "To run the skill '" + skill.skill().name() + "', give:",
+                ToolName.FIND_SKILLS.id(), "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             return Map.of();
         }

@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docref.DocRef;
@@ -338,14 +339,16 @@ class TestSummariseFixTool {
     }
 
     private Map<String, Object> summarise(final String arguments) {
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(SummariseFixTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.SUMMARISE_FIX.id(),
+                arguments),
                 world.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final String arguments) {
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(SummariseFixTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.SUMMARISE_FIX.id(),
+                arguments),
                 world.context());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

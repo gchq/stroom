@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -85,7 +86,6 @@ public class FindInContentTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FindInContentTool.class);
 
-    static final String NAME = "find_in_content";
     static final String PATTERN_ARG = "pattern";
     static final String REGEX_ARG = "regex";
     static final String IGNORE_CASE_ARG = "ignore_case";
@@ -125,7 +125,7 @@ public class FindInContentTool extends AbstractWorkspaceTool {
                       final DocumentAccess access,
                       final AgentInstructions agentInstructions,
                       final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.FIND_IN_CONTENT, workspace);
         this.contentIndexProvider = contentIndexProvider;
         this.contentIndexablesProvider = contentIndexablesProvider;
         this.wordListProviderProvider = wordListProviderProvider;
@@ -148,8 +148,7 @@ public class FindInContentTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Finds text in the content of Stroom documents (e.g. XSLTs, text converters, "
                                  + "dictionaries with their imports), returning each matching document's type, name, "
@@ -200,7 +199,8 @@ public class FindInContentTool extends AbstractWorkspaceTool {
                 : Math.max(1, Math.min(limitArg, MAX_LIMIT));
         final Map<String, ContentIndexable> indexables = indexables();
         // Stop reading before the call's time limit, to return what was found.
-        final Standing standing = agentInstructions.load(context.session(), "Standing instructions read by the " + NAME
+        final Standing standing = agentInstructions.load(context.session(), "Standing instructions read by the "
+                + ToolName.FIND_IN_CONTENT.id()
                                                                  + " tool");
         final Search search = new Search(pattern, limit, indexables, startNanos + timeLimit(context).toNanos() * 3 / 4,
                 booleanArg(request, INCLUDE_IGNORED_ARG, false)
@@ -387,7 +387,7 @@ public class FindInContentTool extends AbstractWorkspaceTool {
         data.put("DocumentsRead", String.valueOf(search.read));
         data.put("How", how);
         auditLog.documentsSearched(context.session(), "'" + text + "' in " + scope, found, data,
-                "Text found in the content of documents by the " + NAME + " tool");
+                "Text found in the content of documents by the " + ToolName.FIND_IN_CONTENT.id() + " tool");
     }
 
     @Override

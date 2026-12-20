@@ -22,6 +22,7 @@ import stroom.ai.impl.ToolApprovalRequest.PendingCall;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.LangChain4jTools.StroomToolExecutor;
 import stroom.ai.impl.tools.ThrottledProgress;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
@@ -1660,7 +1661,7 @@ class McpAgentChat {
     // which matched the question.
     private void withSkills(final Run run) {
         if (skillCatalogue == null || run.builtIns.keySet().stream()
-                .noneMatch(specification -> SkillCatalogue.FIND_SKILLS.equals(specification.name()))) {
+                .noneMatch(specification -> ToolName.FIND_SKILLS.id().equals(specification.name()))) {
             return;
         }
         try {

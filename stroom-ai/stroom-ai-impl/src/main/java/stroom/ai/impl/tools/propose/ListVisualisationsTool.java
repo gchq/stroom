@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -52,7 +53,6 @@ import java.util.stream.Collectors;
 /// each and the table columns and style settings each kind takes, and the Visualisation docs already in Stroom.
 public class ListVisualisationsTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "list_visualisations";
     static final int MAX_LISTED = 100;
 
     // How a kind's chart behaves, and can be tuned with options, beyond its style settings.
@@ -67,7 +67,7 @@ public class ListVisualisationsTool extends AbstractWorkspaceTool {
 
     @Inject
     ListVisualisationsTool(final ChatWorkspace workspace, final ChartLibraries chartLibraries) {
-        super(workspace);
+        super(ToolName.LIST_VISUALISATIONS, workspace);
         this.chartLibraries = chartLibraries;
     }
 
@@ -95,8 +95,7 @@ public class ListVisualisationsTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Lists the charting libraries installed in Stroom (ECharts and the "
                                  + "visualisations content pack's D3 ones), the chart kinds that can be "

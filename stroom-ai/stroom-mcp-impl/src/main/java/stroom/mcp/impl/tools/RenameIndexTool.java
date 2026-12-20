@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -53,7 +54,6 @@ import java.util.regex.Pattern;
 /// in a form. The reply gives what the cluster admin removes for the old name; nothing is written to Elasticsearch.
 class RenameIndexTool extends AbstractBuiltInTool {
 
-    static final String NAME = "rename_index";
     static final String INDEX_UUID_ARG = "index_uuid";
     static final String INDEX_NAME_ARG = "index_name";
 
@@ -79,6 +79,7 @@ class RenameIndexTool extends AbstractBuiltInTool {
                     final ProcessorFilterAccess processorFilterAccess,
                     final Consent consent,
                     final BuildPlan plan) {
+        super(ToolName.RENAME_INDEX);
         this.documentAccess = documentAccess;
         this.guard = guard;
         this.buildIndexes = buildIndexes;
@@ -128,9 +129,8 @@ class RenameIndexTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.RENAME_INDEX.id())
                              + "Use another Elasticsearch index name wherever the build uses one, when the user asks "
                              + "for it: the Elastic Index doc's index name and that of each of the build's indexing "
                              + "pipelines writing to it, together. Only in a build. The template agreed for the old "
@@ -197,7 +197,8 @@ class RenameIndexTool extends AbstractBuiltInTool {
         if (!removals.isEmpty()) {
             details.put("for the cluster admin, once they no longer want them", List.copyOf(removals.keySet()));
         }
-        consent.require(call, context.formTitled("Rename the index"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Rename the index"),
+                Consent.Request.confirmation(ToolName.RENAME_INDEX.id(),
                 "Use index name '" + newName + "' instead of '" + old + "'", details));
         final ElasticIndexDoc saved = write(doc.copy().indexName(newName).build());
         for (final Destination pipeline : pipelines) {

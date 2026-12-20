@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -54,7 +55,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 /// sources the user can use, joined ones too ([StroomQlUseCheck]). What it offers is logged as processed.
 public class ProposeQueryTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "propose_query";
     static final String NAME_ARG = "name";
     static final String QUERY_ARG = "query";
     static final String DESCRIPTION_ARG = "description";
@@ -75,7 +75,7 @@ public class ProposeQueryTool extends AbstractWorkspaceTool {
                             final StroomQlUseCheck useCheck,
                             final Provider<QueryService> queryServiceProvider,
                             final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.PROPOSE_QUERY, workspace);
         this.useCheck = useCheck;
         this.auditLog = auditLog;
         this.queryServiceProvider = queryServiceProvider;
@@ -101,8 +101,7 @@ public class ProposeQueryTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Offers the user a 'Create query…' button for a new StroomQL Query document. It "
                                  + "creates nothing itself")
@@ -152,14 +151,14 @@ public class ProposeQueryTool extends AbstractWorkspaceTool {
         // Every data source the query names, joined ones too, must be one the user can use.
         final StroomQlUseCheck.Checked checked = useCheck.check(query);
         if (!checked.usable()) {
-            auditLog.processedDocuments(context.session(), checked.audited(), NAME, query,
+            auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_QUERY.id(), query,
                     "Not offered: " + checked.refusal(), false);
             return ToolResult.text(checked.refusal());
         }
         final DocRef dataSource = checked.first();
         final ValidateExpressionResult validation = queryService.validateQuery(query);
         if (validation == null || !validation.isOk()) {
-            auditLog.processedDocuments(context.session(), checked.audited(), NAME, query,
+            auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_QUERY.id(), query,
                     "Not offered: invalid: " + NullSafe.get(validation, ValidateExpressionResult::getString), true);
             return ToolResult.text(
                     "The query is not valid, so no button was offered: "
@@ -172,7 +171,8 @@ public class ProposeQueryTool extends AbstractWorkspaceTool {
         NullSafe.consume(stringArg(request, DESCRIPTION_ARG), description -> arguments.put("description", description));
         final ToolUserAction action = new ToolUserAction("create-query-" + SEQUENCE.incrementAndGet(),
                 UserActions.CREATE_QUERY, arguments);
-        auditLog.processedDocuments(context.session(), checked.audited(), NAME, query, "Offered", true);
+        auditLog.processedDocuments(context.session(), checked.audited(), ToolName.PROPOSE_QUERY.id(), query, "Offered",
+                true);
         return ToolResult.text(
                 "The user has been offered a 'Create query…' button for '" + name + "', reading "
                 + DataSourceAccess.describe(dataSource) + ". Nothing is created until they click it and confirm "

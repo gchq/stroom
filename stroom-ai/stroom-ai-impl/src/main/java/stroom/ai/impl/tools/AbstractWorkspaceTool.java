@@ -46,8 +46,10 @@ public abstract class AbstractWorkspaceTool extends AbstractBuiltInTool {
     // reaches its own session's files, and its limits, through its context.
     private final ChatWorkspace workspaces;
 
+    /// @param toolName   The tool's name.
     /// @param workspaces The chats' workspaces, which the tool reads and writes.
-    protected AbstractWorkspaceTool(final ChatWorkspace workspaces) {
+    protected AbstractWorkspaceTool(final ToolName toolName, final ChatWorkspace workspaces) {
+        super(toolName);
         this.workspaces = workspaces;
     }
 

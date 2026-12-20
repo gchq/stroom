@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.generation.ModuleChecks;
@@ -289,7 +290,7 @@ class PromotionRoleRoots {
             // given the answer just refused again.
             final Optional<Map<String, String>> answered = consent.chooseOrTypeEach(call,
                     context.formTitled("Promotion folders"),
-                    PromoteBuildTool.NAME, intro, questions, n);
+                    ToolName.PROMOTE_BUILD.id(), intro, questions, n);
             if (answered.isEmpty()) {
                 return Map.of();
             }

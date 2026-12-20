@@ -20,6 +20,7 @@ import stroom.ai.api.ElasticClusterTests;
 import stroom.ai.api.ElasticClusterTests.TestResult;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -109,7 +110,8 @@ class TestFindElasticClustersTool {
     }
 
     private Map<String, Object> call(final String arguments) {
-        final ToolResult result = ShownFirst.execute(tool, new ToolCall("1", FindElasticClustersTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool, new ToolCall("1", ToolName.FIND_ELASTIC_CLUSTERS.id(),
+                arguments),
                 ToolCallContext.builder(ToolSession.chat(1)).build());
         assertThat(result.isError()).isFalse();
         return result.structuredContent();

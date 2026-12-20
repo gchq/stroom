@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.query;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.workspace.SessionWorkspace;
 
 import java.util.ArrayList;
@@ -58,7 +59,7 @@ final class FetchEventsOutline {
                                   final Read read,
                                   final Map<String, Object> result,
                                   final int limit) {
-        return LargeResults.of(FetchEventsTool.NAME, read.key(intOf(result.get("first_record"))))
+        return LargeResults.of(ToolName.FETCH_EVENTS.id(), read.key(intOf(result.get("first_record"))))
                 .wholeTexts()
                 .keep("stream_id", "feed", "type", "first_record", "total_records", "available_child_types",
                         "parts", "part", "header", "records_are", "truncated", "next_first_record",
@@ -148,7 +149,7 @@ final class FetchEventsOutline {
         final int from = first + given;
         final int last = first + count - 1;
         final int perCall = Math.max(1, given);
-        final String again = FetchEventsTool.NAME + " stream_id=" + read.streamId()
+        final String again = ToolName.FETCH_EVENTS.id() + " stream_id=" + read.streamId()
                              + (read.part() > 0
                 ? " part=" + read.part()
                 : "")

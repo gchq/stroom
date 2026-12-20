@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.XsltDoc;
@@ -135,7 +136,8 @@ class TestCompareOutputsTool {
         // The element's saved XSLT calls it already (the user put it there): stepped.
         Mockito.when(world.documentAccess.read(any(DocRef.class), Mockito.eq(XsltDoc.class)))
                 .thenReturn(Optional.of(XsltDoc.builder().uuid("x").name("ACME").data(calls).build()));
-        world.stepping().refuseUnsafeDrafts(new ToolCall("1", CompareOutputsTool.NAME, "{}"), world.context(), "p-1",
+        world.stepping().refuseUnsafeDrafts(new ToolCall("1", ToolName.COMPARE_OUTPUTS.id(), "{}"), world.context(),
+                "p-1",
                 Map.of("translationFilter", calls));
     }
 
@@ -197,7 +199,7 @@ class TestCompareOutputsTool {
         final CompareOutputsTool.Request request = new CompareOutputsTool.Request("p-1", List.of(), null, "p-1",
                 null, CompareOutputsTool.DEFAULT_MAX_RECORDS, List.of());
 
-        final Map<String, Object> result = tool().compareLocated(new ToolCall("1", CompareOutputsTool.NAME, "{}"),
+        final Map<String, Object> result = tool().compareLocated(new ToolCall("1", ToolName.COMPARE_OUTPUTS.id(), "{}"),
                 world.context(), request, List.of(located));
 
         Mockito.verifyNoInteractions(eventLocations);
@@ -219,14 +221,16 @@ class TestCompareOutputsTool {
     }
 
     private Map<String, Object> compare(final String arguments) {
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(CompareOutputsTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.COMPARE_OUTPUTS.id(),
+                arguments),
                 world.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final String arguments) {
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(CompareOutputsTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.COMPARE_OUTPUTS.id(),
+                arguments),
                 world.context());
         assertThat(result.isError()).isTrue();
         return result.text();

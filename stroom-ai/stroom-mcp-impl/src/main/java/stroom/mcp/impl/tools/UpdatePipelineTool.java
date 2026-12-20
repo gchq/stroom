@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -52,7 +53,6 @@ class UpdatePipelineTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UpdatePipelineTool.class);
 
-    static final String NAME = "update_pipeline";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String SET_PROPERTIES_ARG = "set_properties";
     static final String REFERENCES_ARG = "references";
@@ -67,6 +67,7 @@ class UpdatePipelineTool extends AbstractBuiltInTool {
                        final BuildPlan plan,
                        final Provider<BuildRecords> records,
                        final Consent consent) {
+        super(ToolName.UPDATE_PIPELINE);
         this.writes = writes;
         this.plan = plan;
         this.records = records;
@@ -101,8 +102,7 @@ class UpdatePipelineTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Change a pipeline the agent created: set element properties, attach "
                              + "reference data (feed and loader pipeline, from find_reference_data) so its XSLT's "
                              + "lookups find the maps, put readers before its parser (or remove those the build "
@@ -172,7 +172,7 @@ class UpdatePipelineTool extends AbstractBuiltInTool {
             // Asked first, before anything is set: the structure is the one change the user confirms.
             final Map<String, Object> changed = writes.changeStructure(context, pipelineUuid, readers, remove, split,
                     (summary, details) -> consent.require(call, context.formTitled("Update the pipeline"),
-                            Consent.Request.confirmation(NAME,
+                            Consent.Request.confirmation(ToolName.UPDATE_PIPELINE.id(),
                             summary, details)));
             result.put("name", changed.get("name"));
             result.put("type", PipelineDoc.TYPE);

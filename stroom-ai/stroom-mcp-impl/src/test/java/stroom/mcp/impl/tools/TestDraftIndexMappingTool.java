@@ -20,6 +20,7 @@ import stroom.ai.api.ElasticIndexTemplates.ReadException;
 import stroom.ai.api.ElasticIndexTemplates.Reason;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.generation.FieldGroup;
@@ -344,7 +345,8 @@ class TestDraftIndexMappingTool {
                         "EventDetail/Alert/Data[@Name='Ticket']/@Value")));
         final Map<String, Object> amended = call(Map.of("backend", "elasticsearch", "index_name", "ecs-firewall-v1",
                 "changes", changes), IndexingWorld.noForms());
-        final ToolResult other = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult other = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(Map.of("backend", "elasticsearch", "index_name", "ecs-other-v1", "changes",
                         Map.of("drop_when", List.of())))), IndexingWorld.noForms());
         assertThat(other.text()).contains("No plan for 'ecs-other-v1'")
@@ -390,7 +392,8 @@ class TestDraftIndexMappingTool {
         final Map<String, Object> drafted = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(ordered("name", "firewall.ssl.bypass", "type", "keyword", "source",
                         "EventDetail//Configuration/Type"))), agreeing());
-        final ToolResult refused = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult refused = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(Map.of("backend", "elasticsearch", "index_name", "ecs-firewall-v1", "changes",
                         Map.of("fields", List.of(ordered("name", "firewall.ssl.bypass.reason", "type", "keyword",
                                 "source", "EventDetail/Alert/Data[@Name='Reason']/@Value")))))),
@@ -476,7 +479,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void aClashBetweenTheAgentsOwnFieldsIsRefusedSayingWhichToChange() {
-        final ToolResult result = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(ordered("backend", "elasticsearch", "index_name", "ecs-firewall-v1",
                         "events_stream_ids", List.of(1), "convention", "ecs", "without_example", true,
                         "extra_fields", List.of(ordered("name", "firewall.ssl.bypass", "type", "keyword", "source",
@@ -556,7 +560,7 @@ class TestDraftIndexMappingTool {
         assertThat(refused(arguments)).startsWith("Not done: Name the fields of index 'fortinet-firewall-v1' after "
                                                   + "an existing index in Stroom.");
         final ToolResult declined = ShownFirst.execute(world.draftTool(),
-                BuildToolCalls.call(DraftIndexMappingTool.NAME,
+                BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(arguments)), world.forms(question -> Map.of("value", false)));
         // The fields are read first, so the user sees what they'd get; nothing is drafted before they agree.
         assertThat(declined.text()).startsWith("The user did not agree to: Name the fields of index "
@@ -1000,7 +1004,7 @@ class TestDraftIndexMappingTool {
                 ? Map.of()
                 : Map.of("value", true)));
         assertThat(accepted).containsEntry("status", "confirmed");
-        assertThat(((Map<?, ?>) accepted.get("next")).get("tool")).isEqualTo(CreateIndexDocTool.NAME);
+        assertThat(((Map<?, ?>) accepted.get("next")).get("tool")).isEqualTo(ToolName.CREATE_INDEX_DOC.id());
         assertThat(world.asked).anyMatch(question -> question.startsWith("Index plan for 'firewall-edge-v1'"));
         assertThat(world.plans.confirmed(null, world.plans.drafted().get("firewall-edge-v1"))).isTrue();
         // Asked again: said to be confirmed, no form.
@@ -1015,7 +1019,8 @@ class TestDraftIndexMappingTool {
         // agent's to act on first.
         final ChatTableUser user = ChatTableUser.suggesting();
 
-        final ToolResult result = user.run(BuildToolCalls.call(DraftIndexMappingTool.NAME, ToolJson.dumps(ordered(
+        final ToolResult result = user.run(BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
+                ToolJson.dumps(ordered(
                         "backend", "lucene", "index_name", "firewall-edge-v1", "events_stream_ids", List.of(1),
                         "convention", "stroom-flat"))), world.draftTool()::execute, user::context);
 
@@ -1037,7 +1042,8 @@ class TestDraftIndexMappingTool {
         final String source = "EventDetail/Alert/Data[@Name='Ticket']/@Value";
         final ChatTableUser user = ChatTableUser.suggesting();
 
-        final ToolResult result = user.run(BuildToolCalls.call(DraftIndexMappingTool.NAME, ToolJson.dumps(ordered(
+        final ToolResult result = user.run(BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
+                ToolJson.dumps(ordered(
                 "backend", "elasticsearch", "index_name", "ecs-firewall-v1", "events_stream_ids", List.of(1),
                 "convention", "ecs", "without_example", true, "extra_fields", List.of(ordered("name", "acme.ticket",
                         "type", "keyword", "source", source))))), world.draftTool()::execute, user::context);
@@ -1058,7 +1064,8 @@ class TestDraftIndexMappingTool {
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         final ChatTableUser user = ChatTableUser.answering(Map.of());
 
-        final ToolResult result = user.run(BuildToolCalls.call(DraftIndexMappingTool.NAME, ToolJson.dumps(ordered(
+        final ToolResult result = user.run(BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
+                ToolJson.dumps(ordered(
                         "backend", "elasticsearch", "index_name", "firewall-edge-v1", "confirm", true))),
                 world.draftTool()::execute, user::context);
 
@@ -1100,9 +1107,9 @@ class TestDraftIndexMappingTool {
                 "confirm", true));
 
         final Map<String, Object> first = ShownFirst.once(world.draftTool(),
-                BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME, arguments), context);
+                BuildToolCalls.mcpCall(ToolName.DRAFT_INDEX_MAPPING.id(), arguments), context);
         final Map<String, Object> again = ShownFirst.once(world.draftTool(),
-                BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME, arguments), context);
+                BuildToolCalls.mcpCall(ToolName.DRAFT_INDEX_MAPPING.id(), arguments), context);
 
         assertThat(again).as("asked at once, not stopped again").containsEntry("status", "confirmed");
         assertThat(first).containsEntry("status", "needs_showing");
@@ -1195,7 +1202,7 @@ class TestDraftIndexMappingTool {
         assertThat((Map<String, Object>) renamed.get("renamed_from")).containsEntry("index", "firewall-edge-v1");
         // Shown before under the old name: not shown again.
         assertThat(renamed).doesNotContainKeys("status", "table");
-        assertThat(String.valueOf(renamed.get("hint"))).contains("confirmed", CreateIndexDocTool.NAME);
+        assertThat(String.valueOf(renamed.get("hint"))).contains("confirmed", ToolName.CREATE_INDEX_DOC.id());
         final FieldPlan plan = world.plans.drafted().get("stroom-firewall-edge-v1");
         assertThat(world.plans.latest(IndexingWorld.BUILD, "stroom-firewall-edge-v1")).contains(plan);
         assertThat(world.plans.confirmed(IndexingWorld.BUILD, plan)).isTrue();
@@ -1328,7 +1335,7 @@ class TestDraftIndexMappingTool {
     }
 
     private Map<String, Object> call(final DraftIndexMappingTool tool, final Map<String, Object> arguments) {
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(arguments)), agreeing());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -1383,7 +1390,8 @@ class TestDraftIndexMappingTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> arguments, final ToolCallContext context) {
-        final ToolResult result = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(arguments)), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -1392,14 +1400,15 @@ class TestDraftIndexMappingTool {
     // As Stroom's /mcp endpoint makes it: a new call id every call.
     private Map<String, Object> overMcp(final Map<String, Object> arguments, final ToolCallContext context) {
         final ToolResult result = ShownFirst.execute(world.draftTool(),
-                BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME,
+                BuildToolCalls.mcpCall(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(arguments)), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final Map<String, Object> arguments) {
-        final ToolResult result = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.call(ToolName.DRAFT_INDEX_MAPPING.id(),
                 ToolJson.dumps(arguments)), IndexingWorld.noForms());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

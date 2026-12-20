@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -43,6 +44,7 @@ public class GetUtcTimeOffsetTool extends AbstractBuiltInTool {
     /// Makes the tool, which needs nothing injected.
     @Inject
     public GetUtcTimeOffsetTool() {
+        super(ToolName.GET_UTC_TIME_OFFSET);
     }
 
     @Override
@@ -52,8 +54,7 @@ public class GetUtcTimeOffsetTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name("get_utc_time_offset")
+        return ToolDefinition.builder(toolName())
                 .description("Returns the current offset from UTC (e.g. '-05:00') for a time zone, so a "
                              + "local time in that zone can be converted to or from UTC. Daylight saving "
                              + "is taken into account. If no time zone is given, the Stroom server's "

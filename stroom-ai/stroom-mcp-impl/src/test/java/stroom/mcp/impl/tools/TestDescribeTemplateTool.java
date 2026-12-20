@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -138,7 +139,7 @@ class TestDescribeTemplateTool {
     }
 
     private ToolResult call(final String arguments) {
-        return ShownFirst.execute(tool, new ToolCall("1", DescribeTemplateTool.NAME, arguments),
+        return ShownFirst.execute(tool, new ToolCall("1", ToolName.DESCRIBE_TEMPLATE.id(), arguments),
                 ToolCallContext.builder(ToolSession.chat(1)).build());
     }
 

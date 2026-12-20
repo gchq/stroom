@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -40,12 +41,11 @@ import jakarta.inject.Inject;
  */
 public class WriteFileTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "write_file";
     static final String CONTENT_ARG = "content";
 
     @Inject
     WriteFileTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.WRITE_FILE, workspace);
     }
 
     @Override
@@ -55,8 +55,7 @@ public class WriteFileTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Writes a file")
                         .chatOnly(" in /outputs/")

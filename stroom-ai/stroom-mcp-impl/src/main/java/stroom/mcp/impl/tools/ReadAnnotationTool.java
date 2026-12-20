@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -56,7 +57,6 @@ import java.util.Objects;
 /// instructions.
 class ReadAnnotationTool extends AbstractBuiltInTool {
 
-    static final String NAME = "read_annotation";
     static final String ID_ARG = "id";
     static final String FIND_ARG = "find";
     static final String ASSIGNEE_ARG = "assignee";
@@ -73,6 +73,7 @@ class ReadAnnotationTool extends AbstractBuiltInTool {
     /// @param access Stroom's annotations, as the user.
     @Inject
     ReadAnnotationTool(final AnnotationAccess access) {
+        super(ToolName.READ_ANNOTATION);
         this.access = access;
     }
 
@@ -102,8 +103,7 @@ class ReadAnnotationTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Read a case (a Stroom annotation) by id: its fields, its entries in order (comments "
                              + "with author and time, table entries' columns and row counts) and its linked events. "
                              + "Or find those the user can view by words of their title, subject or status, or by "

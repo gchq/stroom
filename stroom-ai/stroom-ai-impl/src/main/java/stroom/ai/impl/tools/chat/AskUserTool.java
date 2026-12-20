@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
@@ -48,7 +49,6 @@ import java.util.stream.IntStream;
 /// which are the tool's result. It changes nothing in Stroom.
 public class AskUserTool extends AbstractBuiltInTool {
 
-    static final String NAME = "ask_user";
     static final String INTRO_ARG = "intro";
     static final String QUESTIONS_ARG = "questions";
     static final String QUESTION = "question";
@@ -85,6 +85,7 @@ public class AskUserTool extends AbstractBuiltInTool {
     /// Makes the tool, which needs nothing injected.
     @Inject
     public AskUserTool() {
+        super(ToolName.ASK_USER);
     }
 
     @Override
@@ -114,8 +115,7 @@ public class AskUserTool extends AbstractBuiltInTool {
                                                 + "e.g. 'acme-proxy-v1'.")
                 .required(QUESTION, OPTIONS)
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Asks the user the questions you need answered before you carry on, and waits for "
                              + "the answers. The user sees them one at a time, with your options to click and "
                              + "a last one to type their own answer. Use it rather than listing questions in your "
@@ -162,14 +162,14 @@ public class AskUserTool extends AbstractBuiltInTool {
                                    + "Don't ask them yourself.");
         }
         // In a chat, the run stops until the user answers, and the call is made again then, with the answer.
-        final ElicitResult result = context.userQuestions().ask(NAME, request.id(), intro, form);
+        final ElicitResult result = context.userQuestions().ask(ToolName.ASK_USER.id(), request.id(), intro, form);
         final String text = switch (result.action()) {
             case ACCEPT -> answers(questions, NullSafe.map(result.content()));
             case DECLINE -> "The user chose not to answer these questions. Don't ask them again now: carry on with "
                             + "what you recommended if you can, saying what you assumed, or stop and say what "
                             + "you need.";
             case CANCEL -> McpElicitations.sentInstead(result)
-                    .map(sent -> McpElicitations.sentInsteadText(intro, NAME, sent,
+                    .map(sent -> McpElicitations.sentInsteadText(intro, ToolName.ASK_USER.id(), sent,
                             "Don't carry on as if they had answered these questions."))
                     .orElse("The questions were not answered (the user stopped the chat, or didn't answer in "
                             + "time). Don't carry on as if they had.");

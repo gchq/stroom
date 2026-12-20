@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -1359,7 +1360,7 @@ class SourceTypeGroups {
                     row.put(REFERENCES, JsonValues.deepCopy(references));
                 }
                 final Map<String, Object> decided = new LinkedHashMap<>();
-                decided.put("by", BuildTranslationXsltTool.NAME);
+                decided.put("by", ToolName.BUILD_TRANSLATION_XSLT.id());
                 decided.put("at", now);
                 decided.put("reason", "translated by source type group '" + plan.group() + "' in build '" + build
                                       + "'");

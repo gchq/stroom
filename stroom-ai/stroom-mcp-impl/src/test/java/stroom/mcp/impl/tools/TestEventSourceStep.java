@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.draft.DraftMapping;
@@ -929,7 +930,7 @@ class TestEventSourceStep {
                           + "ask_user or in the chat"));
         final Map<String, Object> next = JsonValues.mapOrEmpty(wanting.get("next"));
         final Map<String, Object> call = JsonValues.mapOrEmpty(next.get("call"));
-        assertThat(call).containsEntry("tool", DraftTranslationMappingTool.NAME);
+        assertThat(call).containsEntry("tool", ToolName.DRAFT_TRANSLATION_MAPPING.id());
         assertThat(JsonValues.mapOrEmpty(call.get("arguments"))).containsEntry("build", BUILD)
                 .containsEntry("stream_ids", List.of(9))
                 .containsEntry(EventSourceForm.HEADERS_ARG, matching())
@@ -945,7 +946,7 @@ class TestEventSourceStep {
                 EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of()));
         assertThat(answered).doesNotContainKey(EventSourceStep.WANTED_KEY);
         assertThat(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(answered.get("next")).get("call")).get("tool"))
-                .isNotEqualTo(DraftTranslationMappingTool.NAME);
+                .isNotEqualTo(ToolName.DRAFT_TRANSLATION_MAPPING.id());
         assertThat(String.valueOf(answered.get("hint"))).doesNotContain("First draft again");
     }
 
@@ -967,7 +968,8 @@ class TestEventSourceStep {
         result.put("next", planNext);
         final String sample = "x".repeat(500);
         final ToolCall call = new ToolCall("1",
-                DraftTranslationMappingTool.NAME, "{\"build\": \"" + BUILD + "\", \"sample\": \"" + sample + "\"}");
+                ToolName.DRAFT_TRANSLATION_MAPPING.id(), "{\"build\": \"" + BUILD + "\", \"sample\": \"" + sample
+                        + "\"}");
 
         final Map<String, Object> out = EventSourceStep.withRedraftNext(call, result);
 

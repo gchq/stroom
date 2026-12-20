@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -94,7 +95,6 @@ import java.util.regex.Pattern;
 /// stops at once when its thread is interrupted, and steps within the session's time limit for a long call.
 class DraftCefMappingTool extends AbstractBuiltInTool {
 
-    static final String NAME = "draft_cef_mapping";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String CUSTOM_KEYS_ARG = "custom_keys";
     static final String OVERRIDES_ARG = "overrides";
@@ -171,6 +171,7 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                         final XsltCompileCheck compileCheck,
                         final CefChoices choices,
                         final Provider<BuildRecords> buildRecords) {
+        super(ToolName.DRAFT_CEF_MAPPING);
         this.agentInstructions = agentInstructions;
         this.consent = consent;
         this.eventStreams = eventStreams;
@@ -196,9 +197,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.DRAFT_CEF_MAPPING.id())
                              + "CEF (ArcSight Common Event Format) output: draft which Event value goes to which CEF "
                              + "key, as flattened text, one CEF line per Event. First asks the user whether keys "
                              + "outside ArcSight's CEF dictionary are allowed (unless the standing instructions "
@@ -690,7 +690,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                                                                                              + "template to use.",
                 TEMPLATE_PROMPT + " Each is described above.");
         final boolean shortForm = shortLabels.size() == offered.size();
-        final Optional<String> chosen = consent.choose(call, context.formTitled("CEF template"), NAME, shortForm
+        final Optional<String> chosen = consent.choose(call, context.formTitled("CEF template"),
+                ToolName.DRAFT_CEF_MAPPING.id(), shortForm
                         ? asked
                         : TEMPLATE_QUESTION, shortForm
                         ? List.copyOf(shortLabels.keySet())
@@ -975,7 +976,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
             spread = PipelineStepping.withinTimeLimit(context, () -> stepping.stepSpread(context, pipeline,
                     streamIds, null, cap));
         } finally {
-            stepping.audit(context, streamIds, "Stepped stream(s) through " + pipeline.name() + " with the " + NAME
+            stepping.audit(context, streamIds, "Stepped stream(s) through " + pipeline.name() + " with the "
+                    + ToolName.DRAFT_CEF_MAPPING.id()
                                                + " tool");
         }
         for (final PipelineStepping.Spread.Step step : spread.steps()) {
@@ -1156,7 +1158,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         }
         // What each answer means shown in Stroom AI's chat above the form, its message short (form wording short,
         // supporting detail in the chat before the form).
-        final Optional<Boolean> chosen = consent.choose(call, context.formTitled("CEF custom fields"), NAME,
+        final Optional<Boolean> chosen = consent.choose(call, context.formTitled("CEF custom fields"),
+                ToolName.DRAFT_CEF_MAPPING.id(),
                 ShownAgain.message(call, context, consent, CUSTOM_DETAIL, "a short form asks the user whether the "
                                                                           + "CEF custom fields are allowed.",
                         CUSTOM_PROMPT + " What each answer means is shown above."), CUSTOM_OPTIONS,
@@ -1187,7 +1190,7 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
     // them.
     private Standing instructions(final ToolCallContext context, final List<String> folders, final List<String> feeds) {
         final Map<String, Object> found = agentInstructions.applicableInstructions(context.session(),
-                "Standing instructions read by the " + NAME + " tool",
+                "Standing instructions read by the " + ToolName.DRAFT_CEF_MAPPING.id() + " tool",
                 agentInstructions.targets(folders, List.of(), feeds, List.of()));
         final List<?> instructions = NullSafe.list((List<?>) found.get("instructions"));
         final List<String> texts = instructions.stream()

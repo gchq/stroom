@@ -20,6 +20,7 @@ import stroom.ai.impl.ToolConsent;
 import stroom.ai.impl.ToolGrants;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCallGuard;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.workspace.ToolTimeoutException;
@@ -66,7 +67,7 @@ class TestSkillStepCalls {
                     throw new ToolTimeoutException();
                 })
                 .tool("write_file", false, (call, context) -> ToolResult.text("Wrote it"))
-                .tool(RunSkillTool.NAME, true, (call, context) -> ToolResult.text("ran"))
+                .tool(ToolName.RUN_SKILL.id(), true, (call, context) -> ToolResult.text("ran"))
                 .tool("ask_user", true, (call, context) -> ToolResult.text("asked"))
                 .chatOnlyTool("read_turn");
         stepCalls = world.stepCalls();
@@ -119,7 +120,7 @@ class TestSkillStepCalls {
 
     @Test
     void runSkillAskUserAndToolsThatArentStroomsOwnAreNeverCalled() {
-        for (final String tool : List.of(RunSkillTool.NAME, "ask_user", "some_mcp_server_tool")) {
+        for (final String tool : List.of(ToolName.RUN_SKILL.id(), "ask_user", "some_mcp_server_tool")) {
             assertThat(stepCalls.refusal(world.mcp(), tool, "{}")).get().asString()
                     .startsWith("Not run: '" + tool + "' isn't a tool a skill's step can call here");
         }

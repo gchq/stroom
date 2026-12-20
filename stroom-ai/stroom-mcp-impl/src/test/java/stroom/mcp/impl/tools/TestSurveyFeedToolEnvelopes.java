@@ -21,6 +21,7 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.sample.FeedSampling;
@@ -243,7 +244,7 @@ class TestSurveyFeedToolEnvelopes {
                 new Consent(() -> auditLog), new FewerStreams(Mockito.mock(SecurityContext.class)),
                 world.documentAccess, auditLog, registries, world::records, () -> plan, () -> config,
                 Mockito.mock(SecurityContext.class));
-        final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
+        final ToolCall call = BuildToolCalls.call(ToolName.SURVEY_FEED.id(), arguments);
         return ShownFirst.execute(tool, call, BuildToolCalls.context());
     }
 

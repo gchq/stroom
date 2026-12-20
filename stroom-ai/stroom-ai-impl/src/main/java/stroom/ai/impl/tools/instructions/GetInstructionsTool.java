@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -51,7 +52,6 @@ import java.util.Optional;
 /// resources too, so that the chat can read them.
 public class GetInstructionsTool extends AbstractBuiltInTool {
 
-    static final String NAME = "get_instructions";
     static final String FOLDERS_ARG = "folders";
     static final String UUIDS_ARG = "uuids";
     static final String FEEDS_ARG = "feeds";
@@ -72,6 +72,7 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
 
     @Inject
     GetInstructionsTool(final AgentInstructions agentInstructions, final Optional<AgentKnowledge> knowledge) {
+        super(ToolName.GET_INSTRUCTIONS);
         this.agentInstructions = agentInstructions;
         this.knowledge = knowledge;
     }
@@ -90,8 +91,7 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Gives the standing instructions (Documentation docs named " + AgentInstructions.DOC_NAME
                              + ") that apply to some folders, feeds or documents: a doc applies to its folder and "
                              + "below, and one at the top of the tree everywhere. Most general first, with their "
@@ -146,7 +146,7 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
         final List<String> paths = targets.paths();
 
         final Standing standing = agentInstructions.load(context.session(), "Standing instructions read by the "
-                                                                            + NAME + " tool");
+                                                                            + ToolName.GET_INSTRUCTIONS.id() + " tool");
         final List<InstructionDoc> applying = standing.applyingTo(paths);
         final StringBuilder sb = new StringBuilder();
         if (applying.isEmpty()) {
@@ -197,7 +197,7 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
             for (final String guide : guides.guideNames()) {
                 sb.append("\n- ").append(guide).append(": ").append(guides.guideTitle(guide).orElse(""));
             }
-            return sb.append("\n\nRead one with ").append(NAME).append(' ').append(GUIDE_ARG)
+            return sb.append("\n\nRead one with ").append(ToolName.GET_INSTRUCTIONS.id()).append(' ').append(GUIDE_ARG)
                     .append("='<name>'.").toString();
         }
         final Optional<String> text = guides.guide(name);
@@ -233,7 +233,8 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
         final GuideSections sections = GuideSections.of(text);
         final StringBuilder sb = new StringBuilder("Guide '").append(name).append("' is ")
                 .append(String.format(Locale.ROOT, "%,d", text.length()))
-                .append(" characters, so it is read a section at a time: ").append(NAME).append(' ')
+                .append(" characters, so it is read a section at a time: ").append(ToolName.GET_INSTRUCTIONS.id())
+                .append(' ')
                 .append(GUIDE_ARG).append("='").append(name).append("' ").append(SECTION_ARG)
                 .append("='<heading>' gives a heading's section, with the sections below it.\n\nSections "
                         + "(characters):");

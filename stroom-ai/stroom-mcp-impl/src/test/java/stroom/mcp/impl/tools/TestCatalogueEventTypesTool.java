@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -284,7 +285,7 @@ class TestCatalogueEventTypesTool {
                 builds, world::records, now::get);
 
         final Map<String, Object> listed = BuildToolCalls.json(ShownFirst.execute(breadthFirst, BuildToolCalls.call(
-                CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(Map.of("build", BUILD), false)),
+                ToolName.CATALOGUE_EVENT_TYPES.id(), JsonUtil.writeValueAsString(Map.of("build", BUILD), false)),
                 plain()).text());
 
         assertThat(listed).containsEntry("status", "listed");
@@ -2140,7 +2141,7 @@ class TestCatalogueEventTypesTool {
         // No time window in Stroom AI's chat: the table and its form come together.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final ChatTableUser user = ChatTableUser.suggesting();
-        final ToolCall call = BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final ToolCall call = BuildToolCalls.mcpCall(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false));
         assertThatThrownBy(() -> ShownFirst.execute(tool, call, user.context()))
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
@@ -2181,9 +2182,11 @@ class TestCatalogueEventTypesTool {
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
         final String arguments = JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false);
 
-        final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final Map<String, Object> first = ShownFirst.once(tool,
+                BuildToolCalls.mcpCall(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 arguments), user.context());
-        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final Map<String, Object> again = ShownFirst.once(tool,
+                BuildToolCalls.mcpCall(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 arguments), user.context());
 
         assertThat(again).as("asked at once, not stopped again").containsEntry("confirmed_now",
@@ -2225,7 +2228,8 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> catchAll = call(Map.of("build", BUILD, "confirm", true), user.context());
         final int forms = user.shown().size();
 
-        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final Map<String, Object> again = ShownFirst.once(tool,
+                BuildToolCalls.mcpCall(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false)), user.context());
 
         assertThat(again).as("asked at once, not stopped again").doesNotContainEntry("status", "needs_showing");
@@ -2272,7 +2276,7 @@ class TestCatalogueEventTypesTool {
                 "needs_confirmation");
         talk.anotherCall();
 
-        final String refused = ShownFirst.execute(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final String refused = ShownFirst.execute(tool, BuildToolCalls.mcpCall(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true, "answered", true), false)),
                 user.chatContext(talk)).text();
         assertThat(refused).contains("how is a logon recognised?", "nothing has been said to them since",
@@ -2683,12 +2687,12 @@ class TestCatalogueEventTypesTool {
     @Test
     void theNotesKeepOneDocWhateverTheSourceIsCalledAndRecordSourceNotesKeepsTheCatalogue() {
         withOwnFeed();
-        ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
+        ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
                 JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log."), false)), plain());
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         // Notes recorded again afterwards keep the catalogue.
-        ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
+        ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
                 JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "The audit log.", "fields", List.of(Map.of("field",
                         "user", "meaning", "Who acted"))), false)), plain());
@@ -3463,7 +3467,7 @@ class TestCatalogueEventTypesTool {
     // refused for a build with no feed yet).
     private void keepDocumentation() {
         withOwnFeed();
-        ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
+        ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
                 JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
                         "title", "Event codes", "text", "unlock: an account unlocked; login: a user logged on"))),
@@ -3892,14 +3896,14 @@ class TestCatalogueEventTypesTool {
     }
 
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(CatalogueEventTypesTool.NAME,
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
     }
 
     // As Stroom's /mcp endpoint makes it: a new call id every call.
     private Map<String, Object> overMcp(final Map<String, Object> arguments, final ToolCallContext context) {
-        final String text = ShownFirst.execute(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final String text = ShownFirst.execute(tool, BuildToolCalls.mcpCall(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 JsonUtil.writeValueAsString(arguments, false)), context).text();
         assertThat(text).as("a JSON result").startsWith("{");
         return BuildToolCalls.json(text);
@@ -3908,7 +3912,7 @@ class TestCatalogueEventTypesTool {
     // As Stroom AI's chat makes a call, its tables shown in the chat: made again, with the same id,
     // each time a form stops it, once the user has answered.
     private Map<String, Object> inChatOnce(final Map<String, Object> arguments, final ChatTableUser user) {
-        final String text = user.run(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final String text = user.run(BuildToolCalls.mcpCall(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 JsonUtil.writeValueAsString(arguments, false)), tool::execute, user::context).text();
         assertThat(text).as("a JSON result").startsWith("{");
         return BuildToolCalls.json(text);
@@ -3930,7 +3934,7 @@ class TestCatalogueEventTypesTool {
     private List<Object> confirmedOverMcpUntilAsked(final BuildToolCalls.FormUser user, final int calls) {
         final List<Object> statuses = new ArrayList<>();
         for (int i = 0; i < calls && user.shown().isEmpty(); i++) {
-            final String text = ShownFirst.execute(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+            final String text = ShownFirst.execute(tool, BuildToolCalls.mcpCall(ToolName.CATALOGUE_EVENT_TYPES.id(),
                     JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false)),
                     user.context()).text();
             statuses.add(text.startsWith("{")

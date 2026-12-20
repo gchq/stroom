@@ -24,6 +24,7 @@ import stroom.ai.api.ElasticIndexTemplates.ReadException;
 import stroom.ai.api.ElasticIndexTemplates.Status;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -352,8 +353,10 @@ class IndexExamples {
             throw new ToolRefusal("Nothing kept: build " + build + " has no feed yet, and the user's example index "
                                   + "template is kept in a document named for its feed ('<feed> - "
                                   + FeedDocNames.EXAMPLE_INDEX_TEMPLATE + "'). Make the feed first ("
-                                  + CreateFeedTool.NAME + " build=" + build + "), or for a feed already in Stroom "
-                                  + "name it (" + StartBuildTool.NAME + " build=" + build + " feeds=[<feed>]), then "
+                                  + ToolName.CREATE_FEED.id() + " build=" + build
+                                  + "), or for a feed already in Stroom "
+                                  + "name it (" + ToolName.START_BUILD.id() + " build=" + build
+                                  + " feeds=[<feed>]), then "
                                   + "give the example again.");
         }
     }

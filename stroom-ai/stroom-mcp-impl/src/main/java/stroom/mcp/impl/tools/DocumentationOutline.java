@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.workspace.SessionWorkspace;
 
 import java.util.ArrayList;
@@ -55,7 +56,7 @@ final class DocumentationOutline {
                                   final String key,
                                   final Map<String, Object> result,
                                   final int limit) {
-        return LargeResults.of(WriteDocumentationTool.NAME, key)
+        return LargeResults.of(ToolName.WRITE_DOCUMENTATION.id(), key)
                 .keep("type", "uuid", "name", "written", "link", "note", "working_copy_of",
                         "accept_errors_already_recorded", "fields", "confirmation_id", "field_mapping_needs")
                 .outline("fields", (value, room) -> fieldsToDescribe(value))

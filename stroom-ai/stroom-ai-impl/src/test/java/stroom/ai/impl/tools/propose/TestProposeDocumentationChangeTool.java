@@ -24,6 +24,7 @@ import stroom.ai.impl.TabSnapshots.UnsavedPart;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -218,7 +219,8 @@ class TestProposeDocumentationChangeTool {
         final Map<String, Object> withSummary = new HashMap<>(arguments);
         withSummary.put("summary", "Says who logged on.");
         final ToolResult result = context.run(() -> tool.execute(
-                new ToolCall("c1", ProposeDocumentationChangeTool.NAME, JsonUtil.writeValueAsString(withSummary)),
+                new ToolCall("c1", ToolName.PROPOSE_DOCUMENTATION_CHANGE.id(),
+                        JsonUtil.writeValueAsString(withSummary)),
                 ToolCalls.inChat(CHAT, workspace)));
         result.userActions().forEach(action -> offered.add(action.toMap()));
         return result.text();

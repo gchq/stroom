@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.skills;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.skills.SkillCatalogue.Listed;
 import stroom.ai.impl.tools.skills.SkillCatalogue.SkillsDoc;
@@ -139,7 +140,7 @@ class TestCheckSkillTool {
     }
 
     private String run(final Map<String, Object> arguments) {
-        return tool.execute(new ToolCall("c1", CheckSkillTool.NAME, JsonUtil.writeValueAsString(arguments)),
+        return tool.execute(new ToolCall("c1", ToolName.CHECK_SKILL.id(), JsonUtil.writeValueAsString(arguments)),
                 ToolCalls.outsideChat()).text();
     }
 }

@@ -20,6 +20,7 @@ import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -513,14 +514,14 @@ class SurveySamples {
                 sampling), "a short form asks the user which streams the survey reads.", shortIntro(feed));
         final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call,
                 context.formTitled("Survey streams"),
-                SurveyFeedTool.NAME, asked, Map.of("sample", new Consent.OpenQuestion("Which streams to survey?",
+                ToolName.SURVEY_FEED.id(), asked, Map.of("sample", new Consent.OpenQuestion("Which streams to survey?",
                         List.of(STREAMS_OPTION, PERIOD_OPTION), OTHER, "Your own: e.g. '800 streams', '48 hours' or "
                                                                        + "'100 streams over 24 hours'")
                         .withPlaceholder(FormPlaceholders.of("100 streams over 24 hours", "streams, hours, or "
                                                                                            + "both"))));
         if (answers.isEmpty()) {
             throw new ToolRefusal("Nothing was read yet: the user chooses the build's sample first. Ask them in the "
-                                  + "chat, as this says, then call " + SurveyFeedTool.NAME + " again with "
+                                  + "chat, as this says, then call " + ToolName.SURVEY_FEED.id() + " again with "
                                   + SurveyFeedTool.MAX_STREAMS_ARG + "=<streams> or "
                                   + SurveyWindow.LATEST_HOURS_ARG + "=<hours> (or their own number of either, or "
                                   + "both: a period read as that many streams spread over it). "
@@ -535,7 +536,7 @@ class SurveySamples {
         }
         return parse(answer).orElseThrow(() -> new ToolRefusal("The user's answer to the sample form ('" + answer
                                                                + "') names no number of streams or hours: ask them "
-                                                               + "which, then call " + SurveyFeedTool.NAME
+                                                               + "which, then call " + ToolName.SURVEY_FEED.id()
                                                                + " again with " + SurveyFeedTool.MAX_STREAMS_ARG
                                                                + "=<streams>, " + SurveyWindow.LATEST_HOURS_ARG
                                                                + "=<hours>, or both."));

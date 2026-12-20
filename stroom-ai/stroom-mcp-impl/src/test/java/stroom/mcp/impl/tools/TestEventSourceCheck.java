@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.XsltDoc;
@@ -153,7 +154,7 @@ class TestEventSourceCheck {
 
             assertThat(refused).startsWith("Nothing was saved: the sample's parts carry stream meta headers "
                                            + "(Environment, Generator)")
-                    .contains(DraftTranslationMappingTool.NAME, EventSourceForm.HEADERS_ARG + "={");
+                    .contains(ToolName.DRAFT_TRANSLATION_MAPPING.id(), EventSourceForm.HEADERS_ARG + "={");
             assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
             assertThat(world.xslt("W")).isNull();
         }
@@ -193,7 +194,8 @@ class TestEventSourceCheck {
                 .doesNotContainKey("saved");
         assertThat(String.valueOf(showing.get("table"))).contains(
                 "| System/Classification/Text | header 'MySecurityClassification' | OFFICIAL |");
-        assertThat(JsonValues.mapOrEmpty(showing.get("next"))).containsEntry("tool", BuildTranslationXsltTool.NAME);
+        assertThat(JsonValues.mapOrEmpty(showing.get("next"))).containsEntry("tool",
+                ToolName.BUILD_TRANSLATION_XSLT.id());
         assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
         // The same call again: the required groups' forms, then the optional values' last, numbered as the draft's.

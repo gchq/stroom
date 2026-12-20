@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -79,7 +80,6 @@ public class DocumentLinksTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DocumentLinksTool.class);
 
-    public static final String NAME = "document_links";
     /// What the tool says for a document the user can't view, or that doesn't exist, which it doesn't tell apart.
     public static final String NOT_FOUND = "No document was found with that UUID, or you don't have permission to view "
                                            + "it.";
@@ -117,7 +117,7 @@ public class DocumentLinksTool extends AbstractWorkspaceTool {
                              final DocumentAccess access,
                              final ProcessorFilterAccess processorFilterAccess,
                              final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.DOCUMENT_LINKS, workspace);
         this.docDependencyServiceProvider = docDependencyServiceProvider;
         this.access = access;
         this.processorFilterAccess = processorFilterAccess;
@@ -139,8 +139,7 @@ public class DocumentLinksTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Follows the links between Stroom documents, as the Dependencies screen shows them, "
                              + "from some documents (by UUID), to find e.g. what processes a feed's data or what "
                              + "uses an XSLT. 'dependants' finds what uses each document (e.g. Feed → processor "
@@ -336,7 +335,8 @@ public class DocumentLinksTool extends AbstractWorkspaceTool {
                 : DEPENDENCIES) + " of " + starts.stream()
                 .map(docRef -> describe(docRef) + " (" + docRef.getUuid() + ")")
                 .collect(Collectors.joining(", ")) + ", depth " + depth;
-        auditLog.documentsSearched(context.session(), query, objects, Map.of(), "Document links followed by the " + NAME
+        auditLog.documentsSearched(context.session(), query, objects, Map.of(), "Document links followed by the "
+                + ToolName.DOCUMENT_LINKS.id()
                                                                      + " tool");
     }
 

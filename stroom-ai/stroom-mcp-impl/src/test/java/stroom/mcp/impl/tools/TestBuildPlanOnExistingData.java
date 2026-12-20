@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 
 import org.junit.jupiter.api.Test;
@@ -533,7 +534,7 @@ class TestBuildPlanOnExistingData {
         // Once read back, its catalogue confirmed, then the copy is stepped as any translation is.
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
         result = status();
-        assertThat(call(result).get("tool")).isEqualTo(CatalogueEventTypesTool.NAME);
+        assertThat(call(result).get("tool")).isEqualTo(ToolName.CATALOGUE_EVENT_TYPES.id());
         facts.catalogued = true;
         result = status();
         assertThat(call(result).get("tool")).isEqualTo("step_sample");

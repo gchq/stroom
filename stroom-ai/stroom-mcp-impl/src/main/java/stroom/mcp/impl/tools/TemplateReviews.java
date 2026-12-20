@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.IndexTemplates;
@@ -149,7 +150,7 @@ class TemplateReviews {
                       + "without waiting for a reply,";
             round.put("hint", show + " call " + action + " again with the same arguments plus "
                               + "reviewed='" + reviewId + "' (this template's review_id); "
-                              + (CheckIndexTemplateTool.NAME.equals(action)
+                              + (ToolName.CHECK_INDEX_TEMPLATE.id().equals(action)
                     ? "the template itself may be left out, and component templates given before are kept: don't "
                       + "retype them"
                     : "component templates given before are kept: don't send them again")

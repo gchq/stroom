@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -86,7 +87,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 /// be given, as turning extraction on fills every value from it.
 public class ProposeExtractionPipelineTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "propose_extraction_pipeline";
     static final String TABLE_ARG = "table";
     static final String FIELDS_ARG = "fields";
     static final String PIPELINE_NAME_ARG = "name";
@@ -104,7 +104,7 @@ public class ProposeExtractionPipelineTool extends AbstractWorkspaceTool {
                                   final TabSnapshots tabSnapshots,
                                   final DocumentAccess documentAccess,
                                   final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.PROPOSE_EXTRACTION_PIPELINE, workspace);
         this.tabSnapshots = tabSnapshots;
         this.documentAccess = documentAccess;
         this.auditLog = auditLog;
@@ -131,8 +131,7 @@ public class ProposeExtractionPipelineTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Offers the user a button to make a search extraction for a dashboard table, "
                                  + "to add values from its events to it: an XSLT, which Stroom writes from the "
@@ -189,7 +188,7 @@ public class ProposeExtractionPipelineTool extends AbstractWorkspaceTool {
             return ToolResult.text("Error: a button can only be offered while answering a question in a chat.");
         }
 
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_EXTRACTION_PIPELINE.id());
         final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(chatId).orElse(null);
         final DocRef dashboard = NullSafe.get(tab, StoredTabSnapshot::docRef);
         if (dashboard == null || !DashboardDoc.TYPE.equals(dashboard.getType())) {
@@ -325,7 +324,9 @@ public class ProposeExtractionPipelineTool extends AbstractWorkspaceTool {
                 : ", adding column(s) " + String.join(", ", newColumns);
         if (existing == null) {
             auditLog.documentViewed(context.session(), dashboard, "Proposed an extraction pipeline for table '"
-                                                                  + tableName + "' with the " + NAME + " tool");
+                                                                  + tableName + "' with the "
+                                                                  + ToolName.PROPOSE_EXTRACTION_PIPELINE.id()
+                                                                  + " tool");
             return ToolResult.text("The user has been shown a 'Create extraction pipeline' button for table '"
                                    + tableName + "' on dashboard '" + dashboard.getName() + "', extracting " + names
                                    + columnsAdded + ". When they click it, they choose the name (suggested '" + name
@@ -336,7 +337,8 @@ public class ProposeExtractionPipelineTool extends AbstractWorkspaceTool {
         }
 
         auditLog.documentViewed(context.session(), dashboard, "Proposed a change to the extraction pipeline of "
-                                                              + "table '" + tableName + "' with the " + NAME
+                                                              + "table '" + tableName + "' with the "
+                                                              + ToolName.PROPOSE_EXTRACTION_PIPELINE.id()
                                                               + " tool");
         final String what = (changed.generated()
                 ? "its XSLT written again from the fields " + names + (changed.removed().isEmpty()

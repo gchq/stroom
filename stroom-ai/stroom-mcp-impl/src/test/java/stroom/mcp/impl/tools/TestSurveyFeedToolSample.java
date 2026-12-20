@@ -22,6 +22,7 @@ import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.SurveyDoc;
@@ -864,7 +865,7 @@ class TestSurveyFeedToolSample {
     // The call as an agent following its hint makes it: where the source type field's table comes back first (a
     // client over /mcp), shown, and the call made again with the same arguments for its form.
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(SurveyFeedTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.SURVEY_FEED.id(), arguments),
                 context);
         if (result.isError() || !result.text().startsWith("{")) {
             return result;
@@ -874,7 +875,7 @@ class TestSurveyFeedToolSample {
             return result;
         }
         tablesShown.add(String.valueOf(read.get("table")));
-        return ShownFirst.execute(tool, BuildToolCalls.call(SurveyFeedTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.SURVEY_FEED.id(), arguments), context);
     }
 
     @SuppressWarnings("unchecked")

@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -45,7 +46,6 @@ import java.util.Optional;
 /// created (on [TranslationDocs]).
 class SaveTextConverterTool extends AbstractBuiltInTool {
 
-    static final String NAME = "save_text_converter";
     static final String BUILD_ARG = "build";
     static final String NAME_ARG = "name";
     static final String CONVERTER_TYPE_ARG = "converter_type";
@@ -72,6 +72,7 @@ class SaveTextConverterTool extends AbstractBuiltInTool {
                           final BuildPlan plan,
                           final SampleStreamTexts sampleStreamTexts,
                           final DataSplitterSchema dataSplitterSchema) {
+        super(ToolName.SAVE_TEXT_CONVERTER);
         this.translationDocs = translationDocs;
         this.plan = plan;
         this.sampleStreamTexts = sampleStreamTexts;
@@ -106,9 +107,8 @@ class SaveTextConverterTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.SAVE_TEXT_CONVERTER.id())
                              + "Save a text converter: create it in the build (see stroom://guide/data-splitter), or "
                              + "with uuid replace the code of one the agent created. For templates whose parser "
                              + "needs one (DSParser.textConverter, xmlFragmentParser.textConverter); not for JSON, "
@@ -174,7 +174,7 @@ class SaveTextConverterTool extends AbstractBuiltInTool {
         if (start.startsWith("{") || start.startsWith("[")) {
             throw new ToolRefusal("code is JSON, not a converter: a text converter is XML (a <dataSplitter> or "
                                   + "<xmlFragment> document). For a Data Splitter from a spec, call "
-                                  + BuildDataSplitterTool.NAME + " with the spec and save_as: it writes the "
+                                  + ToolName.BUILD_DATA_SPLITTER.id() + " with the spec and save_as: it writes the "
                                   + "converter's XML, checks it on the sample and saves it.");
         }
     }

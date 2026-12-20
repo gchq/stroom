@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.AbstractWorkspaceTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -48,7 +49,6 @@ import java.util.stream.Collectors;
 /// event naming the data sources.
 public class ValidateStroomQlTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "validate_stroomql";
     static final String QUERY_ARG = "query";
     public static final String NO_DATA_SOURCE = StroomQlUseCheck.NO_DATA_SOURCE;
     static final String NO_JOINED_DATA_SOURCE = StroomQlUseCheck.NO_JOINED_DATA_SOURCE;
@@ -64,7 +64,7 @@ public class ValidateStroomQlTool extends AbstractWorkspaceTool {
                          final StroomQlUseCheck useCheck,
                          final Provider<QueryService> queryServiceProvider,
                          final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.VALIDATE_STROOMQL, workspace);
         this.useCheck = useCheck;
         this.queryServiceProvider = queryServiceProvider;
         this.auditLog = auditLog;
@@ -94,8 +94,7 @@ public class ValidateStroomQlTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Checks a StroomQL query without running it: OK (with the data sources it reads, "
                              + "joined ones too, and whether it groups rows), or the parser's error. Validate a "
                              + "query before you show or propose it.")
@@ -119,7 +118,7 @@ public class ValidateStroomQlTool extends AbstractWorkspaceTool {
         }
         final StroomQlUseCheck.Checked checked = useCheck.check(query);
         if (!checked.usable()) {
-            auditLog.processedDocuments(context.session(), checked.audited(), NAME, query,
+            auditLog.processedDocuments(context.session(), checked.audited(), ToolName.VALIDATE_STROOMQL.id(), query,
                     "Not validated: " + (checked.first() == null
                             ? "no data source the user can use"
                             : "a joined data source the user can't use"), false);
@@ -134,7 +133,7 @@ public class ValidateStroomQlTool extends AbstractWorkspaceTool {
         final String outcome = ok
                 ? "OK"
                 : "Invalid: " + NullSafe.get(result, ValidateExpressionResult::getString);
-        auditLog.processedDocuments(context.session(), read, NAME, query, outcome, true);
+        auditLog.processedDocuments(context.session(), read, ToolName.VALIDATE_STROOMQL.id(), query, outcome, true);
         final Optional<String> tooManyWords = ok
                 ? tooManyWords(query)
                 : Optional.empty();

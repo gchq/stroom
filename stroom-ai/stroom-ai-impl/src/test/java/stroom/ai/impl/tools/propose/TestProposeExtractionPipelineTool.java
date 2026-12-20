@@ -27,6 +27,7 @@ import stroom.ai.impl.extraction.ExtractionXslt;
 import stroom.ai.impl.extraction.PreviewRecord;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolTestFixture;
@@ -348,7 +349,7 @@ class TestProposeExtractionPipelineTool {
                 "name", "Logons extraction",
                 "summary", "Adds each user's organisation."));
         final ToolResult result = runContext.run(() -> tool.execute(new ToolCall("c1",
-                ProposeExtractionPipelineTool.NAME, arguments), ToolCalls.inChat(CHAT, fixture.workspace)));
+                ToolName.PROPOSE_EXTRACTION_PIPELINE.id(), arguments), ToolCalls.inChat(CHAT, fixture.workspace)));
         result.userActions().forEach(action -> offered.add(action.toMap()));
         return result.text();
     }

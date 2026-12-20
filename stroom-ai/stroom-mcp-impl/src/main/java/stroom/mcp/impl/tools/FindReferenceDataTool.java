@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -54,7 +55,6 @@ import java.util.TreeSet;
 /// and which of its pipelines' loaders write each map.
 class FindReferenceDataTool extends AbstractBuiltInTool {
 
-    static final String NAME = "find_reference_data";
     static final String HINT = "A mapping entry {lookup: {map, field}} reads a map; the pipeline must name the map's "
                                + "feed and loader as a reference (create_pipeline references=[{feed, "
                                + "loader_pipeline}] or update_pipeline (references=...)). No map for what you "
@@ -79,6 +79,7 @@ class FindReferenceDataTool extends AbstractBuiltInTool {
                           final ReferenceData referenceData,
                           final ProcessorFilters processorFilters,
                           final DocumentAccess documentAccess) {
+        super(ToolName.FIND_REFERENCE_DATA);
         this.pipelineIndex = pipelineIndex;
         this.pipelineShapes = pipelineShapes;
         this.pipelineTemplates = pipelineTemplates;
@@ -104,8 +105,7 @@ class FindReferenceDataTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("The reference maps this environment loads, for stroom:lookup() in a translation (a "
                              + "mapping's `lookup`): each map's name, key and value shape, the pipeline and "
                              + "feed(s) that load it, the loader pipeline to name as a pipeline reference, and "

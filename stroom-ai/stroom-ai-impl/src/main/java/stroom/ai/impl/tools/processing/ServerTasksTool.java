@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -96,7 +97,6 @@ public class ServerTasksTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ServerTasksTool.class);
 
-    public static final String NAME = "server_tasks";
     static final String MODE_ARG = "mode";
     static final String NAME_ARG = "name";
     static final String USER_ARG = "user";
@@ -200,7 +200,7 @@ public class ServerTasksTool extends AbstractWorkspaceTool {
                            final TaskContextFactory taskContextFactory,
                            final ExecutorProvider executorProvider,
                            final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.SERVER_TASKS, workspace);
         this.securityContext = securityContext;
         this.taskResourceProvider = taskResourceProvider;
         this.nodeServiceProvider = nodeServiceProvider;
@@ -223,8 +223,7 @@ public class ServerTasksTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("The live view of Monitoring > Server Tasks: the tasks running on every node of the "
                                  + "cluster right now, for 'what is running?', 'how many searches are users "
@@ -967,7 +966,7 @@ public class ServerTasksTool extends AbstractWorkspaceTool {
                 ? ", tree of task " + id
                 : "");
         auditLog.searched(context.session(), TASK_MANAGER, query, (long) shown,
-                "Server tasks read by the " + NAME + " tool (" + mode + ")");
+                "Server tasks read by the " + ToolName.SERVER_TASKS.id() + " tool (" + mode + ")");
     }
 
     @Override

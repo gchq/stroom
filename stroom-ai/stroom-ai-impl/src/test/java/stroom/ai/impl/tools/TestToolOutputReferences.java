@@ -188,7 +188,7 @@ class TestToolOutputReferences {
         final ExecutorService executorService = Executors.newCachedThreadPool();
         try {
             final ConfigPropertiesTool tool = configPropertiesTool(fixture, executorService);
-            final ToolRunner run = arguments -> tool.execute(request(ConfigPropertiesTool.NAME, arguments),
+            final ToolRunner run = arguments -> tool.execute(request(ToolName.CONFIG_PROPERTIES.id(), arguments),
                 ToolCalls.inChat(CHAT, fixture.workspace)).text();
 
             assertOutput("config_properties-search", "{\"mode\":\"search\",\"query\":\"max results\"}", run,
@@ -370,7 +370,7 @@ class TestToolOutputReferences {
         final ServerTasksTool tool = new ServerTasksTool(fixture.workspace, fixture.securityContext,
                 () -> taskResource, () -> nodeService, new SimpleTaskContextFactory(), executorProvider,
                 fixture.auditLog());
-        final ToolRunner run = arguments -> tool.execute(request(ServerTasksTool.NAME, arguments),
+        final ToolRunner run = arguments -> tool.execute(request(ToolName.SERVER_TASKS.id(), arguments),
                 ToolCalls.inChat(CHAT, fixture.workspace)).text();
 
         assertOutput("server_tasks-summary", "{}", run, fixture.written);
@@ -457,7 +457,7 @@ class TestToolOutputReferences {
         final DocumentLinksTool tool = new DocumentLinksTool(fixture.workspace, () -> fixture.dependencyService,
                 fixture.documentAccess(), fixture.processorFilterAccess(processorFilterService),
                 fixture.auditLog());
-        final ToolRunner run = arguments -> tool.execute(request(DocumentLinksTool.NAME, arguments),
+        final ToolRunner run = arguments -> tool.execute(request(ToolName.DOCUMENT_LINKS.id(), arguments),
                 ToolCalls.inChat(CHAT, fixture.workspace)).text();
 
         assertOutput("document_links-dependants-of-a-feed", "{\"uuids\":[\"feed\"],\"direction\":\"dependants\","
@@ -560,7 +560,7 @@ class TestToolOutputReferences {
                                 .metaCount(3L)
                                 .build())
                         .build()));
-        final ToolRunner run = arguments -> tool.execute(request(ReadDocumentTool.NAME, arguments),
+        final ToolRunner run = arguments -> tool.execute(request(ToolName.READ_DOCUMENT.id(), arguments),
                 ToolCalls.inChat(CHAT, workspace)).text();
 
         assertOutput("read_document-xslt", "{\"uuid\":\"xslt-uuid\"}", run, new HashMap<>());
@@ -658,7 +658,7 @@ class TestToolOutputReferences {
                 fixture.processorFilterAccess(processorFilterService), () -> metaService,
                 () -> processorFilterService, () -> processorTaskService, () -> docFinder,
                 fixture.agentInstructions(), fixture.auditLog(), () -> explorerService);
-        final ToolRunner run = arguments -> tool.execute(request(FolderContentsTool.NAME, arguments),
+        final ToolRunner run = arguments -> tool.execute(request(ToolName.FOLDER_CONTENTS.id(), arguments),
                 ToolCalls.inChat(CHAT, fixture.workspace)).text();
 
         assertOutput("folder_contents-documents", "{\"folder\":\"firewalls-uuid\"}", run, fixture.written);
@@ -730,7 +730,7 @@ class TestToolOutputReferences {
         });
         final RunStroomQlTool tool = new RunStroomQlTool(fixture.workspace, () -> queryService,
                 () -> Mockito.mock(StroomQlSources.class), () -> resourceStore, Mockito.mock(AgentSearches.class));
-        final ToolRunner run = arguments -> tool.execute(request(RunStroomQlTool.NAME, arguments),
+        final ToolRunner run = arguments -> tool.execute(request(ToolName.RUN_STROOMQL.id(), arguments),
                 ToolCalls.inChat(CHAT, fixture.workspace)).text();
 
         assertOutput("run_stroomql-result", "{\"query\":\"from \\\"Firewall events\\\" group by Host select Host, "
@@ -788,7 +788,7 @@ class TestToolOutputReferences {
         final CurrentResultsTool tool = new CurrentResultsTool(files.workspace(), tabSnapshots, tableDownloader,
                 dataSourceAccess, () -> queryService, () -> Mockito.mock(DashboardService.class),
                 TableAnalysisConfig::new, Mockito.mock(AiAuditLog.class), Mockito.mock(AgentSearches.class));
-        final ToolRunner run = arguments -> tool.execute(request(CurrentResultsTool.NAME, arguments),
+        final ToolRunner run = arguments -> tool.execute(request(ToolName.CURRENT_RESULTS.id(), arguments),
                 ToolCalls.inChat(CHAT, files.workspace())).text();
         final Map<String, String> written = new TreeMap<>();
         // Gives the files the call wrote or changed.
@@ -860,7 +860,7 @@ class TestToolOutputReferences {
         final StreamMetaTool tool = new StreamMetaTool(fixture.workspace, () -> metaService,
                 () -> attributeMapFactory, () -> store, fixture.documentAccess(), fixture.auditLog(),
                 Mockito.mock(StreamReader.class), fixture.feedAccess());
-        final ToolRunner run = arguments -> tool.execute(request(StreamMetaTool.NAME, arguments),
+        final ToolRunner run = arguments -> tool.execute(request(ToolName.STREAM_META.id(), arguments),
                 ToolCalls.inChat(CHAT, fixture.workspace)).text();
 
         assertOutput("stream_meta-attributes", "{\"feeds\":[\"WINDOWS-EVENTS\"],\"attributes\":[\"Raw Size\"],"

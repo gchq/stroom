@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.time.ToolTimeZone;
@@ -83,7 +84,7 @@ class PromotionReview {
                 "Build '" + build + "' promotes a new version of a promoted pipeline. Which streams does the new "
                 + "version's filter read?");
         final Optional<String> chosen = consent.choose(call, context.formTitled("Streams to read"),
-                PromoteBuildTool.NAME, asked,
+                ToolName.PROMOTE_BUILD.id(), asked,
                 BACKFILL_OPTIONS, "Which streams the new version's filter reads");
         if (chosen.isEmpty() || BACKFILL_OPTIONS.getFirst().equals(chosen.get())) {
             return new Backfill(false, null, "streams arriving from promotion on" + (chosen.isEmpty()
@@ -96,7 +97,8 @@ class PromotionReview {
         }
         final String dateQuestion = "From which date does the new version's filter read streams (yyyy-MM-dd, from "
                                     + "midnight in " + zone.label() + zone.source().said() + ")?" + noteSaid(zone);
-        final String given = consent.answer(call, context.formTitled("Start date"), PromoteBuildTool.NAME, dateQuestion,
+        final String given = consent.answer(call, context.formTitled("Start date"), ToolName.PROMOTE_BUILD.id(),
+                dateQuestion,
                         "From date", LocalDate.now(zone.zone()).toString(), new Consent.Another("Another date",
                                 FormPlaceholders.of("yyyy-MM-dd", "another date")))
                 .orElseThrow(() -> new ToolRefusal("Not promoted: ask the user from which date (yyyy-MM-dd, from "

@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -77,7 +78,6 @@ class StepSampleTool extends AbstractBuiltInTool {
     private static final String NONE_OF_THE_GROUPS = "none: every record stepped was passed over, not of the group's "
                                                      + "source types";
 
-    static final String NAME = "step_sample";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String DRAFT_CODE_ARG = "draft_code";
@@ -110,6 +110,7 @@ class StepSampleTool extends AbstractBuiltInTool {
     /// As the injected constructor, with the records stepped per stream by default and the most stepped in all
     /// given, for tests.
     StepSampleTool(final PipelineStepping stepping, final int perStream, final int maxSampleRecords) {
+        super(ToolName.STEP_SAMPLE);
         this.stepping = stepping;
         this.perStream = perStream;
         this.maxSampleRecords = maxSampleRecords;
@@ -154,9 +155,8 @@ class StepSampleTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.STEP_SAMPLE.id())
                              + "Step every record of the sample streams to completion and return one verdict for "
                              + "the whole sample: error groups triaged (blocking / review / benign) with the records "
                              + "they affect, plus per-record status. This is the correctness check before "
@@ -325,7 +325,8 @@ class StepSampleTool extends AbstractBuiltInTool {
             walked = PipelineStepping.withinTimeLimit(context, () -> walk(context, pipeline, streamIds, draftCode,
                     childType, cap, perStreamLimit, keepOutputs, eventTypes, search, emptyFields));
         } finally {
-            stepping.audit(context, streamIds, "Stepped stream(s) through " + pipeline.name() + " with the " + NAME
+            stepping.audit(context, streamIds, "Stepped stream(s) through " + pipeline.name() + " with the "
+                    + ToolName.STEP_SAMPLE.id()
                                                + " tool");
         }
         return new Sampled(verdict(context, pipeline, streamIds, draftCode, maxRecords, perStreamLimit, cap, walked,

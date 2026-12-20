@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.FeedDocNames;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.validation.EventSchema;
@@ -332,7 +333,7 @@ class TestRecordSourceNotesTool {
     }
 
     private ToolResult call(final String arguments) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(RecordSourceNotesTool.NAME, arguments),
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(), arguments),
                 BuildToolCalls.context());
     }
 

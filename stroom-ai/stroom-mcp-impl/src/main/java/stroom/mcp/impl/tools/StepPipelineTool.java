@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -57,7 +58,6 @@ import java.util.Map;
 /// long call, keeping its stepping session for a call made again to carry on in ([PipelineStepping#CARRIES_ON]).
 class StepPipelineTool extends AbstractBuiltInTool {
 
-    static final String NAME = "step_pipeline";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String STREAM_ID_ARG = "stream_id";
     static final String RECORD_ARG = "record";
@@ -69,14 +69,14 @@ class StepPipelineTool extends AbstractBuiltInTool {
 
     @Inject
     StepPipelineTool(final PipelineStepping stepping) {
+        super(ToolName.STEP_PIPELINE);
         this.stepping = stepping;
     }
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.STEP_PIPELINE.id())
                              + "Step one record through a pipeline and show what each element does to it: the "
                              + "input and output of the chosen elements, and every element's errors and warnings, "
                              + "triaged. Use draft_code to try a translation change without saving it.")
@@ -196,7 +196,8 @@ class StepPipelineTool extends AbstractBuiltInTool {
             };
         } finally {
             stepping.audit(context, List.of(streamId), "Stepped stream " + streamId + " through "
-                                                       + pipeline.name() + " with the " + NAME + " tool");
+                                                       + pipeline.name() + " with the " + ToolName.STEP_PIPELINE.id()
+                                                       + " tool");
         }
         if (!PipelineStepping.isFound(result)) {
             throw new ToolRefusal("No record found in stream " + streamId + " for " + record.said()

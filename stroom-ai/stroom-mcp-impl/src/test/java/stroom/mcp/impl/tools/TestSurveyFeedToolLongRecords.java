@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.sample.PartSampler;
@@ -288,7 +289,7 @@ class TestSurveyFeedToolLongRecords {
         Mockito.when(streamReader.samplePart(eq(STREAM), anyInt(), any())).thenAnswer(invocation ->
                 PartSampler.sample(() -> new StringReader(text), invocation.getArgument(2), () -> false));
         Mockito.when(streamReader.partSize(eq(STREAM), anyInt())).thenReturn((long) text.length());
-        final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, "{\"stream_ids\": [7]}");
+        final ToolCall call = BuildToolCalls.call(ToolName.SURVEY_FEED.id(), "{\"stream_ids\": [7]}");
         final ToolResult result = ShownFirst.execute(tool, call, BuildToolCalls.context());
         if (result.isError()) {
             return Map.of("error", result.text());

@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.workspace.SessionWorkspace;
@@ -114,7 +115,7 @@ class TestOfferDownloadsTool {
         assertThat(tool.isChatOnly()).isFalse();
         assertThat(tool.isReadOnly()).isTrue();
         assertThat(tool.readsUntrustedContent()).isFalse();
-        assertThat(tool.execute(ToolCalls.call(OfferDownloadsTool.NAME, "{\"files\": []}"),
+        assertThat(tool.execute(ToolCalls.call(ToolName.OFFER_DOWNLOADS.id(), "{\"files\": []}"),
                 ToolCalls.outsideChat()).text()).contains("only");
     }
 
@@ -124,7 +125,7 @@ class TestOfferDownloadsTool {
                         new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
                 .workspace(new SessionWorkspace(files.workspace(), CHAT))
                 .build();
-        final ToolResult result = tool.execute(ToolCalls.call(OfferDownloadsTool.NAME, "{\"files\": [{\"path\": "
+        final ToolResult result = tool.execute(ToolCalls.call(ToolName.OFFER_DOWNLOADS.id(), "{\"files\": [{\"path\": "
                                                               + "\"/outputs/queries/q.md\", \"name\": \"Event "
                                                               + "counts\"}, {\"path\": \"/outputs/findings.md\", "
                                                               + "\"name\": \"Findings\"}]}"), mcp);
@@ -168,7 +169,7 @@ class TestOfferDownloadsTool {
     }
 
     private ToolResult call(final String arguments) {
-        return tool.execute(ToolCalls.call(OfferDownloadsTool.NAME, arguments), ToolCalls.inChat(CHAT,
+        return tool.execute(ToolCalls.call(ToolName.OFFER_DOWNLOADS.id(), arguments), ToolCalls.inChat(CHAT,
                 files.workspace()));
     }
 }

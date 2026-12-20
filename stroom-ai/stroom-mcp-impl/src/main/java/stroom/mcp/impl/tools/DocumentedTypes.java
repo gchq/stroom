@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -117,7 +118,7 @@ final class DocumentedTypes {
     static final String EACH_LEAVE = "Leave out";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DocumentedTypes.class);
-    private static final String NAME = CatalogueEventTypesTool.NAME;
+    private static final String NAME = ToolName.CATALOGUE_EVENT_TYPES.id();
     private static final String STATUS = CatalogueEventTypesTool.STATUS;
     private static final String HINT = "hint";
     private static final String CALLS = "calls";

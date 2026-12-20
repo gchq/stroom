@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -286,13 +287,13 @@ class DocumentationSampling {
             }
             final Optional<Map<String, String>> answers = sampling.consent.chooseOrTypeEach(call,
                     context.formTitled("Documentation sample"),
-                    WriteDocumentationTool.NAME, shortfall.summary(), Map.of(QUESTION, new Consent.OpenQuestion(
+                    ToolName.WRITE_DOCUMENTATION.id(), shortfall.summary(), Map.of(QUESTION, new Consent.OpenQuestion(
                             "Continue sampling?", List.of(STOP_OPTION, ALL_OPTION), OTHER, TYPED_TITLE)
                             .withPlaceholder(FormPlaceholders.of("3,000", "records in all"))));
             if (answers.isEmpty()) {
                 question = "Ask the user in the chat: \"" + shortfall.question() + "\" (" + STOP_OPTION + "; "
                            + ALL_OPTION + "; or a number of records in all), then call "
-                           + WriteDocumentationTool.NAME + " again with the same arguments and " + ARG + "="
+                           + ToolName.WRITE_DOCUMENTATION.id() + " again with the same arguments and " + ARG + "="
                            + STOP + "|" + ALL + "|<records>: their answer is kept for the build. Until then the "
                            + "sample stops at its limits.";
                 settled = Extent.STOP_HERE;
@@ -301,7 +302,8 @@ class DocumentationSampling {
             final String answer = answers.get().get(QUESTION);
             final Extent chosen = parse(answer).orElseThrow(() -> new ToolRefusal(
                     "The user's answer to the sample form ('" + answer + "') names no number of records: ask them "
-                    + "how many, then call " + WriteDocumentationTool.NAME + " again with " + ARG + "=<records> (or "
+                    + "how many, then call " + ToolName.WRITE_DOCUMENTATION.id() + " again with " + ARG
+                    + "=<records> (or "
                     + ARG + "=" + STOP + " or " + ARG + "=" + ALL + ")."));
             sampling.remember(build, chosen, shortfall, "form");
             settled = chosen;

@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
@@ -303,9 +304,9 @@ class TestProposeAnnotationTool {
         json(overMcp(arguments, context));
         now.addAndGet(AnnotationProposals.SHOWN_FRESH_MS + 1);
 
-        final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME,
+        final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(ToolName.PROPOSE_ANNOTATION.id(),
                 confirmed(arguments)), context);
-        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME,
+        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(ToolName.PROPOSE_ANNOTATION.id(),
                 confirmed(arguments)), context);
 
         assertThat(again).as("asked at once, not stopped again").containsEntry("status", ProposeAnnotationTool.DONE);
@@ -360,7 +361,7 @@ class TestProposeAnnotationTool {
         final ChatTableUser user = ChatTableUser.answering(Map.of(ProposeAnnotationTool.CHANGES,
                 ProposeAnnotationTool.APPROVE));
 
-        final Map<String, Object> done = json(user.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME,
+        final Map<String, Object> done = json(user.run(BuildToolCalls.mcpCall(ToolName.PROPOSE_ANNOTATION.id(),
                 arguments), tool::execute, () -> world.chat(user, new ChatTalk())));
 
         assertThat(done).containsEntry("status", ProposeAnnotationTool.DONE);
@@ -374,7 +375,7 @@ class TestProposeAnnotationTool {
         // Called with confirm, as an agent used to the two calls may: the same, the summary shown with its form.
         final ChatTableUser again = ChatTableUser.answering(Map.of(ProposeAnnotationTool.CHANGES,
                 ProposeAnnotationTool.APPROVE));
-        assertThat(json(again.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, confirmed(arguments)),
+        assertThat(json(again.run(BuildToolCalls.mcpCall(ToolName.PROPOSE_ANNOTATION.id(), confirmed(arguments)),
                 tool::execute, () -> world.chat(again, new ChatTalk())))).containsEntry("status",
                 ProposeAnnotationTool.DONE);
         assertThat(again.chat()).hasSize(2);
@@ -389,13 +390,13 @@ class TestProposeAnnotationTool {
         final ChatTableUser user = new ChatTableUser((message, form) -> Map.of(ProposeAnnotationTool.CHANGES,
                 answers.removeFirst()));
         // Each call has a context of its own, as in the chat.
-        assertThat(json(user.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, arguments), tool::execute,
+        assertThat(json(user.run(BuildToolCalls.mcpCall(ToolName.PROPOSE_ANNOTATION.id(), arguments), tool::execute,
                 () -> world.chat(user, talk)))).containsEntry("status", ProposeAnnotationTool.CHANGES_ASKED);
         final String answered = "{\"annotation\": 3, \"comment\": \"Draft summary.\", \"answered\": true}";
         assertThat(overMcp(answered, world.chat(user, talk)).text()).contains("nothing has been said to them since");
         talk.agentReplies();
 
-        assertThat(json(user.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, answered), tool::execute,
+        assertThat(json(user.run(BuildToolCalls.mcpCall(ToolName.PROPOSE_ANNOTATION.id(), answered), tool::execute,
                 () -> world.chat(user, talk)))).containsEntry("status", ProposeAnnotationTool.DONE);
         // The summary shown again with its fresh form, a call of its own.
         assertThat(user.chat()).extracting(said -> said.substring(0, said.indexOf(':')))
@@ -551,12 +552,12 @@ class TestProposeAnnotationTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, new ToolCall("call-1", ProposeAnnotationTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, new ToolCall("call-1", ToolName.PROPOSE_ANNOTATION.id(), arguments), context);
     }
 
     // As Stroom's /mcp endpoint makes it: a new call id every call.
     private ToolResult overMcp(final String arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.mcpCall(ToolName.PROPOSE_ANNOTATION.id(), arguments), context);
     }
 
     // confirm=true made again over /mcp, nothing changed, until a form is asked or the calls run out: each call's

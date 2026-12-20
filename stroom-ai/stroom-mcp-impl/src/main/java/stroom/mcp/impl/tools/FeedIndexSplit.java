@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
@@ -180,7 +181,7 @@ class FeedIndexSplit {
                                                                                        + "index or have one each.",
                 shortWhy(access) + QUESTION);
         final Optional<String> answer = consent.choose(call, context.formTitled("Index for the group"),
-                CreateIndexDocTool.NAME, asked,
+                ToolName.CREATE_INDEX_DOC.id(), asked,
                 options, QUESTION);
         if (answer.isEmpty()) {
             throw new ToolRefusal("Not made yet: build '" + build + "' is for several feeds. " + why + "Ask the "

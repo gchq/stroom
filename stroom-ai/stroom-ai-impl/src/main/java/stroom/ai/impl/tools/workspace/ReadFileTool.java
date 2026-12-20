@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -39,7 +40,6 @@ import java.util.Objects;
  */
 public class ReadFileTool extends AbstractWorkspaceTool {
 
-    public static final String NAME = "read_file";
     static final String START_ARG = "start_line";
     static final String COUNT_ARG = "line_count";
     static final int DEFAULT_LINES = 100;
@@ -49,7 +49,7 @@ public class ReadFileTool extends AbstractWorkspaceTool {
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     @Inject
     public ReadFileTool(final ChatWorkspace workspace) {
-        super(workspace);
+        super(ToolName.READ_FILE, workspace);
     }
 
     @Override
@@ -59,8 +59,7 @@ public class ReadFileTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Reads lines of a ")
                         .chatOnly("workspace ")

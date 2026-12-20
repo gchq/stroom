@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -101,7 +102,6 @@ import java.util.regex.Pattern;
 /// - `record`: a history entry for an edit by hand since the latest entry.
 public class ProposeSkillTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "propose_skill";
     static final String ACTION_ARG = "action";
     static final String FOLDER_ARG = "folder";
     static final String DOC_ARG = "doc";
@@ -139,7 +139,8 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
 
     // Tools whose calls are looking around, not steps of the work, left out of a draft from a chat.
     private static final Set<String> NOT_STEPS = Set.of("ask_user", "task_list", "get_instructions", "memory",
-            "ls", "find_skills", "check_skill", NAME, "list_data_sources", "describe_data_source", "read_document",
+            "ls", "find_skills", "check_skill", ToolName.PROPOSE_SKILL.id(), "list_data_sources",
+                    "describe_data_source", "read_document",
             "document_info", "document_documentation", "folder_contents", "get_current_date",
             "get_current_datetime", "get_current_time", "get_utc_time_offset", "search_history", "read_turn",
             "validate_stroomql");
@@ -163,7 +164,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
                      final SkillFacts facts,
                      final Provider<AiService> aiServiceProvider,
                      final SecurityContext securityContext) {
-        super(workspace);
+        super(ToolName.PROPOSE_SKILL, workspace);
         this.documentAccess = documentAccess;
         this.catalogue = catalogue;
         this.facts = facts;
@@ -194,8 +195,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Writes a skill (a saved, parameterised procedure: a hunt, a timeline) with the "
                                  + "user and proposes it for a skills doc as a diff with a 'Review and apply' "
@@ -314,7 +314,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
 
     // The steps a draft from the chat is made of: its calls of tools that do the work, in order, without repeats.
     private List<ExampleStep> stepsOfChat(final ToolCallContext context) {
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_SKILL.id());
         final List<ExampleStep> steps = new ArrayList<>();
         final Set<String> seen = new LinkedHashSet<>();
         for (final AiChatMessage message : aiServiceProvider.get().getMessages(chatId)) {
@@ -412,10 +412,11 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
         form.put("type", "object");
         form.put("properties", properties);
         form.put("required", List.of(FORM_NAME, FORM_WHEN));
-        final ElicitResult answer = context.formTitled("Skill details").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Skill details").userQuestions().ask(ToolName.PROPOSE_SKILL.id(),
                 UserQuestions.formCallId(request.id(),
                 DRAFT_FORM), "A few things only you know about the skill to save", form);
-        McpElicitations.unlessSentInstead(answer, "A few things only you know about the skill to save", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "A few things only you know about the skill to save",
+                ToolName.PROPOSE_SKILL.id(), "");
         return answer.action() == ElicitResult.Action.ACCEPT
                 ? new LinkedHashMap<>(NullSafe.map(answer.content()))
                 : Map.of();
@@ -592,7 +593,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
 
     // The reverse of the latest change proposed in this chat that the user applied (and saved since).
     private ToolResult undo(final ToolCall request, final ToolCallContext context) {
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_SKILL.id());
         final Applied applied = latestApplied(chatId)
                 .orElseThrow(() -> new WorkspaceException("No change to a skills doc proposed in this chat has "
                                                           + "been applied, so there is nothing to undo."));
@@ -636,7 +637,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
             } catch (final RuntimeException e) {
                 continue;
             }
-            if (!NAME.equals(result.tool())) {
+            if (!ToolName.PROPOSE_SKILL.id().equals(result.tool())) {
                 continue;
             }
             for (final UserActionRecord action : NullSafe.list(result.userActions())) {
@@ -703,7 +704,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
                         UserActions.APPLY_DOCUMENTATION_CHANGE, arguments);
         documentAccess.logView(context.session(), target.existing() == null
                 ? target.folder()
-                : target.existing(), "Proposed a skill change with the " + NAME + " tool");
+                : target.existing(), "Proposed a skill change with the " + ToolName.PROPOSE_SKILL.id() + " tool");
         final List<Finding> problems = SkillChecks.problems(findings);
         final String lines = "+" + diff.getAddedLineCount() + " −" + diff.getRemovedLineCount() + " lines";
         return ToolResult.text("The user has been shown " + what + (target.existing() == null

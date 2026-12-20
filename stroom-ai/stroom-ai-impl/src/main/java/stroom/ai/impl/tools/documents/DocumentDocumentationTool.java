@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -50,7 +51,6 @@ import java.util.Optional;
 /// whether it exists.
 public class DocumentDocumentationTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "document_documentation";
     static final String UUID_ARG = "uuid";
     // The type of a Documentation document.
     private static final String DOCUMENTATION_TYPE = "Documentation";
@@ -65,7 +65,7 @@ public class DocumentDocumentationTool extends AbstractWorkspaceTool {
 
     @Inject
     DocumentDocumentationTool(final ChatWorkspace workspace, final DocumentAccess documentAccess) {
-        super(workspace);
+        super(ToolName.DOCUMENT_DOCUMENTATION, workspace);
         this.documentAccess = documentAccess;
     }
 
@@ -83,8 +83,7 @@ public class DocumentDocumentationTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Reads the documentation of a Stroom document given its UUID: the Markdown on its "
                                  + "Documentation tab, or 'none' if it has none.")
@@ -110,7 +109,8 @@ public class DocumentDocumentationTool extends AbstractWorkspaceTool {
             return ToolResult.text(DocumentAccess.NO_PERMISSION);
         }
         final DocRef docRef = node.getDocRef();
-        documentAccess.logView(context.session(), docRef, "Documentation read by the " + NAME + " tool");
+        documentAccess.logView(context.session(), docRef, "Documentation read by the "
+                + ToolName.DOCUMENT_DOCUMENTATION.id() + " tool");
         final Optional<Object> doc = documentAccess.read(docRef);
         if (doc.isEmpty()) {
             return ToolResult.text("Error: " + ReadDocumentTool.describe(docRef) + " couldn't be read.");

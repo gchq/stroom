@@ -18,7 +18,7 @@ package stroom.ai.impl;
 
 import stroom.ai.impl.memory.AiMemoryService;
 import stroom.ai.impl.tools.BuiltInTools;
-import stroom.ai.impl.tools.instructions.MemoryTool;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.shared.AiToolCategory;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
@@ -67,10 +67,10 @@ final class ReadOnlyCalls {
                                      final boolean readOnlyMode,
                                      final ToolGrants grants,
                                      final BuiltInTools builtInTools) {
-        final boolean canRead = offered.contains(MemoryTool.NAME);
+        final boolean canRead = offered.contains(ToolName.MEMORY.id());
         final boolean canChange = canRead
                                   && !readOnlyMode
-                                  && builtInTools.category(MemoryTool.NAME)
+                                  && builtInTools.category(ToolName.MEMORY.id())
                                           .map(category -> grants.allowsCall(category, false))
                                           .orElse(true);
         return AiMemoryService.withGuidanceFor(systemPrompt, canRead, canChange);

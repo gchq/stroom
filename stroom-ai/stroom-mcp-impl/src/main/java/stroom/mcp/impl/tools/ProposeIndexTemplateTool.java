@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -61,7 +62,6 @@ import java.util.Optional;
 /// written to Elasticsearch. A template already agreed for the index answers whether the user has an example.
 class ProposeIndexTemplateTool extends AbstractBuiltInTool {
 
-    static final String NAME = "propose_index_template";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String PLAN_ARG = "plan";
     static final String EVENTS_STREAM_IDS_ARG = "events_stream_ids";
@@ -123,6 +123,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                              final ExistingIndexes existingIndexes,
                              final ProductionIndexes productionIndexes,
                              final FeedingPlanMerges planMerges) {
+        super(ToolName.PROPOSE_INDEX_TEMPLATE);
         this.plans = plans;
         this.examples = examples;
         this.inputs = inputs;
@@ -183,9 +184,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.PROPOSE_INDEX_TEMPLATE.id())
                              + "Build the final Elasticsearch index template (not a Stroom pipeline template) for the "
                              + "indexing pipeline's destination index, for the cluster admin to apply: from the "
                              + "user's example index template or mapping and any component templates it is composed "
@@ -460,7 +460,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         inputs.requireInput(pipelineUuid, streamIds, plan);
         progress.say("Stepping up to " + RECORDS + " records of the indexing pipeline for the documents it writes");
         final TemplatePipelines.Documents documents = pipelines.documents(context, pipelineUuid, streamIds, RECORDS,
-                NAME);
+                ToolName.PROPOSE_INDEX_TEMPLATE.id());
         String timeNote = null;
         if (plan.discovery() != null && example == null) {
             // A discovery index is a data stream when the source's time field gives every record its time.
@@ -506,7 +506,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                                + "confirmation.");
             return result;
         }
-        final Optional<Map<String, Object>> gate = reviews.agree(call, context, NAME, pipelineUuid, destination, name,
+        final Optional<Map<String, Object>> gate = reviews.agree(call, context, ToolName.PROPOSE_INDEX_TEMPLATE.id(),
+                pipelineUuid, destination, name,
                 body, components, reviewed);
         if (gate.isPresent()) {
             return TemplateReviews.asking(gate.get(), result);
@@ -559,7 +560,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         }
         result.put("review_id", agreed.reviewId());
         result.put("pipeline_link", link);
-        final String check = CheckIndexTemplateTool.NAME + " with reviewed='" + agreed.reviewId()
+        final String check = ToolName.CHECK_INDEX_TEMPLATE.id() + " with reviewed='" + agreed.reviewId()
                              + "' and events_stream_ids=" + streamIds;
         result.put("hint", "Index template '" + agreed.name() + "' is already agreed for this index and kept with "
                            + "the pipeline, so no example is needed and none is asked for. "
@@ -568,7 +569,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                   + "documents the pipeline now writes, so the user confirms it again."
                 : "To check it against what the pipeline writes (or once the user says it is committed): " + check
                   + ".")
-                           + " Build a new one only if the user asks: " + NAME + " with example_template= their "
+                           + " Build a new one only if the user asks: " + ToolName.PROPOSE_INDEX_TEMPLATE.id()
+                           + " with example_template= their "
                            + "example, or without_example=true if they have none.");
         return result;
     }
@@ -577,14 +579,16 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
     // have none", and its turn ends on the question). Empty where no form can be shown, or this one couldn't be: the
     // agent then asks in the chat, as before.
     private Optional<String> askForExample(final ToolCall call, final ToolCallContext context) {
-        if (consent == null || consent.takesChatAnswer(context, NAME, EXAMPLE_QUESTION)) {
+        if (consent == null || consent.takesChatAnswer(context, ToolName.PROPOSE_INDEX_TEMPLATE.id(),
+                EXAMPLE_QUESTION)) {
             return Optional.empty();
         }
-        final Optional<String> chosen = consent.choose(call, context.formTitled("Index template"), NAME,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Index template"),
+                ToolName.PROPOSE_INDEX_TEMPLATE.id(),
                 EXAMPLE_QUESTION,
                 List.of(NO_EXAMPLE, PASTE), null);
         if (chosen.isEmpty()) {
-            consent.askInChat(context, NAME, EXAMPLE_QUESTION);
+            consent.askInChat(context, ToolName.PROPOSE_INDEX_TEMPLATE.id(), EXAMPLE_QUESTION);
         }
         return chosen;
     }

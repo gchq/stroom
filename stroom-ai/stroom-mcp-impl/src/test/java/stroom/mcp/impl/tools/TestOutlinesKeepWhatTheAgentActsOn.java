@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 
@@ -46,17 +47,17 @@ class TestOutlinesKeepWhatTheAgentActsOn {
 
     static Stream<Tool> tools() {
         return Stream.of(
-                new Tool(DraftTranslationMappingTool.NAME, (caller, result, workspace, limit) ->
+                new Tool(ToolName.DRAFT_TRANSLATION_MAPPING.id(), (caller, result, workspace, limit) ->
                         DraftOutline.outlineIfLarge(caller, result, workspace, "acme-v1", limit)),
-                new Tool(CatalogueEventTypesTool.NAME, (caller, result, workspace, limit) ->
+                new Tool(ToolName.CATALOGUE_EVENT_TYPES.id(), (caller, result, workspace, limit) ->
                         CatalogueOutline.outlineIfLarge(caller, workspace, "acme-v1", result, limit)),
-                new Tool(WriteDocumentationTool.NAME, (caller, result, workspace, limit) ->
+                new Tool(ToolName.WRITE_DOCUMENTATION.id(), (caller, result, workspace, limit) ->
                         DocumentationOutline.outlineIfLarge(caller, workspace, "acme-v1", result, limit)),
-                new Tool(DraftIndexMappingTool.NAME, (caller, result, workspace, limit) ->
+                new Tool(ToolName.DRAFT_INDEX_MAPPING.id(), (caller, result, workspace, limit) ->
                         IndexMappingOutline.outlineIfLarge(caller, workspace, "acme", result, limit)),
-                new Tool(SurveyFeedTool.NAME, (caller, result, workspace, limit) ->
+                new Tool(ToolName.SURVEY_FEED.id(), (caller, result, workspace, limit) ->
                         SurveyOutline.outlineIfLarge(caller, workspace, "acme-v1", result, limit)),
-                new Tool(BuildTranslationXsltTool.NAME, (caller, result, workspace, limit) ->
+                new Tool(ToolName.BUILD_TRANSLATION_XSLT.id(), (caller, result, workspace, limit) ->
                         BuiltRulesTrim.outlineIfLarge(caller, workspace, "acme-v1", result, limit)));
     }
 
@@ -106,7 +107,7 @@ class TestOutlinesKeepWhatTheAgentActsOn {
     // headers named by the given instruction.
     private static Map<String, Object> tooLarge(final Tool tool, final String instruction, final Object said) {
         final Map<String, Object> result = new LinkedHashMap<>();
-        if (DraftTranslationMappingTool.NAME.equals(tool.name())) {
+        if (ToolName.DRAFT_TRANSLATION_MAPPING.id().equals(tool.name())) {
             final List<Map<String, Object>> rules = new ArrayList<>();
             for (int i = 0; i < 300; i++) {
                 rules.add(Map.of("name", "process_code" + i,

@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.time.UserTimeZones;
 
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,8 @@ class TestPromotionReview {
                 "Everything (backfill): existing streams too")).showingTables();
         final ToolCallContext context = user.chatContext();
 
-        final PromotionReview.Backfill backfill = review.backfill(BuildToolCalls.call(PromoteBuildTool.NAME, "{}"),
+        final PromotionReview.Backfill backfill = review.backfill(BuildToolCalls.call(ToolName.PROMOTE_BUILD.id(),
+                "{}"),
                 context, "acme", UserTimeZones.preference(context));
 
         assertThat(backfill.everything()).isTrue();
@@ -58,7 +60,7 @@ class TestPromotionReview {
                 "From now on (recommended): streams arriving after promotion"));
         final ToolCallContext context = user.context();
 
-        ShownFirst.again(() -> review.backfill(BuildToolCalls.call(PromoteBuildTool.NAME, "{}"), context, "acme",
+        ShownFirst.again(() -> review.backfill(BuildToolCalls.call(ToolName.PROMOTE_BUILD.id(), "{}"), context, "acme",
                 UserTimeZones.preference(context)));
 
         // The detail shown first, over /mcp too, the question short.

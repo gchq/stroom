@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -104,7 +105,6 @@ public class CurrentResultsTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CurrentResultsTool.class);
 
-    public static final String NAME = "current_results";
     public static final String TABLE_ARG = "table";
     static final String ROWS_ARG = "rows";
     static final String REFRESH_ARG = "refresh";
@@ -155,7 +155,7 @@ public class CurrentResultsTool extends AbstractWorkspaceTool {
                               final Provider<TableAnalysisConfig> tableAnalysisConfigProvider,
                               final AiAuditLog auditLog,
                               final AgentSearches agentSearches) {
-        super(workspace);
+        super(ToolName.CURRENT_RESULTS, workspace);
         this.agentSearches = agentSearches;
         this.tabSnapshots = tabSnapshots;
         this.tableDownloader = tableDownloader;
@@ -186,8 +186,7 @@ public class CurrentResultsTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Takes a snapshot of the rows of a table of results shown")
                         .chatOnly(" in the tab the user attached")
@@ -238,7 +237,8 @@ public class CurrentResultsTool extends AbstractWorkspaceTool {
     /// used (the text then says why).
     /// @throws WorkspaceException for arguments the model can correct.
     public Outcome outcome(final ToolCall request, final ToolCallContext context) {
-        final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(context.session().requireChatId(NAME))
+        final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(context.session()
+                .requireChatId(ToolName.CURRENT_RESULTS.id()))
                 .orElse(null);
         if (tab == null || NullSafe.isEmptyCollection(tab.searches())) {
             return Outcome.problem(tab == null
@@ -522,7 +522,7 @@ public class CurrentResultsTool extends AbstractWorkspaceTool {
                         : (refresh
                                 ? "Search run again, and a snapshot of its results taken"
                                 : "Snapshot taken of the results shown")) + " for " + describe(tab, search) + " by the "
-                + NAME + " tool");
+                + ToolName.CURRENT_RESULTS.id() + " tool");
         return new Taken(meta, null);
     }
 

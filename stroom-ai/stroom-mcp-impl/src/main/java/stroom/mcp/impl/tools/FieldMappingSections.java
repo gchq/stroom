@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.cef.CefField;
@@ -1195,7 +1196,7 @@ class FieldMappingSections {
                     streamIds, element, code, RECORDS, build, asker));
         } finally {
             stepping.audit(context, streamIds, "Stepped stream(s) through " + pipeline.name() + " with the "
-                                               + WriteDocumentationTool.NAME + " tool");
+                                               + ToolName.WRITE_DOCUMENTATION.id() + " tool");
         }
     }
 

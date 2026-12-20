@@ -20,6 +20,7 @@ import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -138,7 +139,7 @@ class TestFindSkillsTool {
         brokenLogonsSkill();
         Mockito.when(documentAccess.canEdit(DOC)).thenReturn(true);
 
-        final String result = tool.execute(new ToolCall("c1", FindSkillsTool.NAME, JsonUtil.writeValueAsString(
+        final String result = tool.execute(new ToolCall("c1", ToolName.FIND_SKILLS.id(), JsonUtil.writeValueAsString(
                 Map.of("name", "failed-logons-by-host", "arguments", Map.of("user", "jsmith")))),
                 ToolCalls.outsideChat()).text();
 
@@ -294,7 +295,7 @@ class TestFindSkillsTool {
                     }
                 })
                 .build();
-        return tool.execute(new ToolCall("c1", FindSkillsTool.NAME, JsonUtil.writeValueAsString(arguments)),
+        return tool.execute(new ToolCall("c1", ToolName.FIND_SKILLS.id(), JsonUtil.writeValueAsString(arguments)),
                 context).text();
     }
 }

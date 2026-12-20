@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.docref.DocRef;
@@ -383,7 +384,7 @@ class TestCopyPipelineTool {
         assertThat(made.isError()).as(made.text()).isFalse();
         assertThat(pipelines.world.records().startFrom(BUILD)).hasValueSatisfying(startFrom -> {
             assertThat(startFrom).containsEntry("choice", ExistingTranslations.EXISTING)
-                    .containsEntry("by", CopyPipelineTool.NAME);
+                    .containsEntry("by", ToolName.COPY_PIPELINE.id());
             assertThat(startFrom.get("pipeline")).isEqualTo(Map.of("name", "ACME-V1 - Indexing", "uuid", "p1"));
         });
     }
@@ -790,6 +791,6 @@ class TestCopyPipelineTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(CopyPipelineTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.COPY_PIPELINE.id(), arguments), context);
     }
 }

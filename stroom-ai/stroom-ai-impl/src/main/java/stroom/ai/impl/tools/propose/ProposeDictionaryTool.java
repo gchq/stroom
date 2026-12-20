@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -75,7 +76,6 @@ public class ProposeDictionaryTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ProposeDictionaryTool.class);
 
-    public static final String NAME = "propose_dictionary";
     static final String COLUMN_ARG = "column";
     static final String NAME_ARG = "name";
     static final String DESCRIPTION_ARG = "description";
@@ -107,7 +107,7 @@ public class ProposeDictionaryTool extends AbstractWorkspaceTool {
                                  final DocumentAccess documentAccess,
                                  final StroomSearchSettings searchSettings,
                                  final Provider<WordListProvider> wordListProviderProvider) {
-        super(workspace);
+        super(ToolName.PROPOSE_DICTIONARY, workspace);
         this.tabSnapshots = tabSnapshots;
         this.documentAccess = documentAccess;
         this.searchSettings = searchSettings;
@@ -142,8 +142,7 @@ public class ProposeDictionaryTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .chatOnly("Offers the user a 'Create dictionary…' button for a new Dictionary of the values "
                                   + "of a column of a workspace table, which Stroom reads (trimmed, blanks and "
@@ -239,7 +238,7 @@ public class ProposeDictionaryTool extends AbstractWorkspaceTool {
                                final Words words,
                                final String read,
                                final String description) {
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PROPOSE_DICTIONARY.id());
         final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(chatId).orElse(null);
         final DocRef dictionary = NullSafe.get(tab, StoredTabSnapshot::docRef);
         if (dictionary == null || !DictionaryDoc.TYPE.equals(dictionary.getType())) {
@@ -284,7 +283,8 @@ public class ProposeDictionaryTool extends AbstractWorkspaceTool {
         NullSafe.consume(warning, text -> arguments.put("warning", text));
         final ToolUserAction action = new ToolUserAction("apply-dictionary-change-" + SEQUENCE.incrementAndGet(),
                 UserActions.APPLY_DICTIONARY_CHANGE, arguments);
-        documentAccess.logView(context.session(), dictionary, "Proposed new words for it with the " + NAME
+        documentAccess.logView(context.session(), dictionary, "Proposed new words for it with the "
+                + ToolName.PROPOSE_DICTIONARY.id()
                                                               + " tool");
         return ToolResult.text(read + " The user has been shown an 'Apply to dictionary' button for Dictionary '"
                                + dictionary.getName() + "': " + count(words.words().size(), "word")

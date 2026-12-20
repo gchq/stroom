@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -53,7 +54,6 @@ import java.util.Objects;
 /// the pipeline reference (stream type Context), all keyed alike.
 class ProposeContextLookupTool extends AbstractBuiltInTool {
 
-    static final String NAME = "propose_context_lookup";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String ENTRIES_ARG = "entries";
     static final String MAP_ARG = "map";
@@ -77,6 +77,7 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
 
     @Inject
     ProposeContextLookupTool(final StreamReader streamReader, final Consent consent) {
+        super(ToolName.PROPOSE_CONTEXT_LOOKUP);
         this.streamReader = streamReader;
         this.consent = consent;
     }
@@ -102,8 +103,7 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Only when the user asks to enrich events from the context data their streams carry "
                              + "(each part's Context child): reads the sample's context entries and records, finds "
                              + "the key (up to 3 entry fields whose values pick out one entry for most records, and "
@@ -257,7 +257,8 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
         details.put("key", String.join(" + ", key.contextFields()) + " = " + String.join(" + ", key.eventFields()));
         details.put("match rate", key.percent() + "% of " + key.records() + " sample records");
         details.put("outputs", outputs.size() + ", in the table shown");
-        consent.require(call, context.formTitled("Context lookup"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Context lookup"),
+                Consent.Request.confirmation(ToolName.PROPOSE_CONTEXT_LOOKUP.id(),
                 "Fill " + outputs.size() + " output(s) "
                                                                           + "from the context data, map '" + map
                                                                           + "'", details));

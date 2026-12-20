@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.timeline.TimelineOldNames.Renamed;
 import stroom.ai.impl.tools.timeline.TimelineRun.View;
 
@@ -48,21 +49,21 @@ class TestTimelineOldNames {
     void aCallsOldArgumentsAreGivenTheirNewNamesForCheckingAgainstTheTool() {
         final Map<String, Object> old = Map.of("entity", "pat", "view", "activities", "lanes", "Activity");
 
-        assertThat(TimelineOldNames.normalised(ActivityTimelineTool.NAME, old))
+        assertThat(TimelineOldNames.normalised(ToolName.ACTIVITY_TIMELINE.id(), old))
                 .isEqualTo(Map.of("entity", "pat", "view", "levels", "lanes", "theme"));
-        assertThat(TimelineOldNames.normalised(ActivityTimelineTool.NAME, Map.of("view", "detail")))
+        assertThat(TimelineOldNames.normalised(ToolName.ACTIVITY_TIMELINE.id(), Map.of("view", "detail")))
                 .isEqualTo(Map.of("view", "spans"));
-        assertThat(TimelineOldNames.normalised(ActivityTimelineTool.NAME, Map.of("view", "actions")))
+        assertThat(TimelineOldNames.normalised(ToolName.ACTIVITY_TIMELINE.id(), Map.of("view", "actions")))
                 .isEqualTo(Map.of("view", "spans"));
-        assertThat(TimelineOldNames.inCall(ActivityTimelineTool.NAME, Map.of("view", "actions")))
+        assertThat(TimelineOldNames.inCall(ToolName.ACTIVITY_TIMELINE.id(), Map.of("view", "actions")))
                 .containsExactly(new Renamed("view", "actions", "spans"));
-        assertThat(TimelineOldNames.normalised(ProposeTimelineDashboardTool.NAME, Map.of("table", "activities")))
+        assertThat(TimelineOldNames.normalised(ToolName.PROPOSE_TIMELINE_DASHBOARD.id(), Map.of("table", "activities")))
                 .isEqualTo(Map.of("table", "levels"));
         // The new names, another tool's arguments, and none, as they are.
         final Map<String, Object> renamed = Map.of("view", "levels", "lanes", "host");
-        assertThat(TimelineOldNames.normalised(ActivityTimelineTool.NAME, renamed)).isSameAs(renamed);
+        assertThat(TimelineOldNames.normalised(ToolName.ACTIVITY_TIMELINE.id(), renamed)).isSameAs(renamed);
         assertThat(TimelineOldNames.normalised("table", old)).isSameAs(old);
-        assertThat(TimelineOldNames.normalised(ActivityTimelineTool.NAME, null)).isNull();
+        assertThat(TimelineOldNames.normalised(ToolName.ACTIVITY_TIMELINE.id(), null)).isNull();
     }
 
     @Test

@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -135,7 +136,7 @@ class TestWaitForProcessingTool {
         final WaitForProcessingTool tool = tool();
         tool.setFreshness(() -> freshness);
 
-        BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(WaitForProcessingTool.NAME,
+        BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                 "{\"pipeline_uuid\": "
                 + "\"p1\", \"stream_ids\": [5], \"timeout_seconds\": 5, \"filter_id\": 9}"), context()).text());
 
@@ -327,10 +328,10 @@ class TestWaitForProcessingTool {
                               + "\"reason\": \"service accounts have no HR record\"}]}";
 
         final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(tool(), BuildToolCalls.call(
-                WaitForProcessingTool.NAME, accept), agreeing(asked)).text());
+                ToolName.WAIT_FOR_PROCESSING.id(), accept), agreeing(asked)).text());
         // Recorded already: not asked again.
         final Map<String, Object> again = BuildToolCalls.json(ShownFirst.execute(tool(), BuildToolCalls.call(
-                WaitForProcessingTool.NAME, accept), agreeing(asked)).text());
+                ToolName.WAIT_FOR_PROCESSING.id(), accept), agreeing(asked)).text());
 
         assertThat(asked).hasSize(1);
         assertThat(asked.getFirst()).startsWith("Accept 1 kind(s) of warning or error as expected for build "
@@ -357,13 +358,14 @@ class TestWaitForProcessingTool {
         final String accept = "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5], \"accept_warnings\": "
                               + "[{\"example\": \"Lookup - Key not found\", \"reason\": \"expected\"}]}";
 
-        final ToolResult outside = ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME, accept),
+        final ToolResult outside = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
+                accept),
                 agreeing(new ArrayList<>()));
 
         assertThat(outside.text()).startsWith("Nothing accepted: accept_warnings are recorded for a pipeline in a "
                                               + "build");
-        assertThat(tool().isReadOnly(BuildToolCalls.call(WaitForProcessingTool.NAME, accept))).isFalse();
-        assertThat(tool().isReadOnly(BuildToolCalls.call(WaitForProcessingTool.NAME,
+        assertThat(tool().isReadOnly(BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(), accept))).isFalse();
+        assertThat(tool().isReadOnly(BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                 "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5]}"))).isTrue();
         assertThat(tool().confirmsItself()).isTrue();
     }
@@ -499,7 +501,7 @@ class TestWaitForProcessingTool {
         // Filters are created disabled: nothing runs until the user enables one, so there is nothing to wait out.
         waitingOn(idFilter(false, true));
 
-        final ToolResult toolResult = ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME,
+        final ToolResult toolResult = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                 "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], \"timeout_seconds\": 60}"), context());
         final Map<String, Object> result = BuildToolCalls.json(toolResult.text());
 
@@ -564,7 +566,7 @@ class TestWaitForProcessingTool {
         final long started = clock.get();
 
         final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(tool(), BuildToolCalls.call(
-                        WaitForProcessingTool.NAME, "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], "
+                        ToolName.WAIT_FOR_PROCESSING.id(), "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], "
                                                     + "\"timeout_seconds\": 900}"),
                 contextBuilder().limits(SessionLimits.of(queryTimeLimit(Duration.ofMinutes(10)))).build()).text());
 
@@ -583,7 +585,7 @@ class TestWaitForProcessingTool {
         final long started = clock.get();
 
         final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(tool(), BuildToolCalls.call(
-                        WaitForProcessingTool.NAME, "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], "
+                        ToolName.WAIT_FOR_PROCESSING.id(), "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], "
                                                     + "\"timeout_seconds\": 900}"),
                 contextBuilder().limits(SessionLimits.of(queryTimeLimit(Duration.ofMinutes(2)))).build()).text());
 
@@ -646,7 +648,7 @@ class TestWaitForProcessingTool {
             throw new InterruptedException();
         };
 
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                 "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], \"timeout_seconds\": 900}"), context());
 
         // Cleared, as the thread is the test's.
@@ -663,7 +665,7 @@ class TestWaitForProcessingTool {
         final ToolRunContext run = Mockito.mock(ToolRunContext.class);
         Mockito.when(run.getCancelled()).thenReturn(() -> true);
 
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                         "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], \"timeout_seconds\": 900}"),
                 contextBuilder().runContext(run).build());
 
@@ -673,12 +675,13 @@ class TestWaitForProcessingTool {
 
     @Test
     void callsWithoutAPipelineOrStreamsAreRefused() {
-        assertThat(ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME, "{\"stream_ids\": [5]}"),
+        assertThat(ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
+                "{\"stream_ids\": [5]}"),
                 context()).text()).startsWith("Give pipeline_uuid");
-        assertThat(ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME,
+        assertThat(ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                 "{\"pipeline_uuid\": \"p1\"}"),
                 context()).text()).startsWith("Give stream_ids");
-        assertThat(ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME,
+        assertThat(ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                 "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [\"x\"]}"), context()).text())
                 .isEqualTo("stream_ids are stream ids (whole numbers): 'x' is not one");
     }
@@ -688,7 +691,7 @@ class TestWaitForProcessingTool {
         Mockito.when(processorFilterAccess.filtersOf(any())).thenReturn(new ProcessorFilterAccess.Filters(List.of(),
                 "You need the Manage Processors permission to list them"));
 
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                 "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5]}"), context());
 
         assertThat(result.isError()).isTrue();
@@ -728,7 +731,7 @@ class TestWaitForProcessingTool {
     }
 
     private Map<String, Object> call(final String arguments) {
-        return BuildToolCalls.json(ShownFirst.execute(tool(), BuildToolCalls.call(WaitForProcessingTool.NAME,
+        return BuildToolCalls.json(ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.WAIT_FOR_PROCESSING.id(),
                 arguments),
                 context()).text());
     }

@@ -25,6 +25,7 @@ import stroom.ai.impl.TabSnapshots.UnsavedPart;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -191,7 +192,7 @@ class TestProposeDictionaryTool {
 
     @Test
     void aButtonIsOnlyOfferedInAChatRun() {
-        final ToolResult result = tool.execute(new ToolCall("c1", ProposeDictionaryTool.NAME,
+        final ToolResult result = tool.execute(new ToolCall("c1", ToolName.PROPOSE_DICTIONARY.id(),
                 JsonUtil.writeValueAsString(Map.of("path", HOSTS_CSV, "column", "host", "name", "X"))),
                 ToolCalls.inChat(CHAT, files.workspace()));
 
@@ -229,7 +230,7 @@ class TestProposeDictionaryTool {
                 .containsEntry("removed", 1)
                 .containsEntry("summary", "Today's busiest hosts."));
         Mockito.verify(documentAccess).logView(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq(DICTIONARY),
-                Mockito.contains(ProposeDictionaryTool.NAME));
+                Mockito.contains(ToolName.PROPOSE_DICTIONARY.id()));
     }
 
     @Test
@@ -289,7 +290,7 @@ class TestProposeDictionaryTool {
 
     // Runs a call as part of the agent run, keeping the user actions its result offers for takeUserActions.
     private String call(final Map<String, Object> arguments) {
-        final ToolResult result = runContext.run(() -> tool.execute(new ToolCall("c1", ProposeDictionaryTool.NAME,
+        final ToolResult result = runContext.run(() -> tool.execute(new ToolCall("c1", ToolName.PROPOSE_DICTIONARY.id(),
                 JsonUtil.writeValueAsString(new LinkedHashMap<>(arguments))), ToolCalls.inChat(CHAT,
                 files.workspace())));
         result.userActions().forEach(action -> offered.add(action.toMap()));

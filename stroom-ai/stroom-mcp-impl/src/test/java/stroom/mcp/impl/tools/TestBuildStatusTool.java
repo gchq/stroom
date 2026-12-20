@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.pipeline.shared.PipelineDoc;
 
@@ -49,12 +50,12 @@ class TestBuildStatusTool {
         tool.setOverviews(() -> overviews);
 
         final Map<String, Object> status = BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(
-                BuildStatusTool.NAME, "{\"build\": \"acme\"}"), BuildToolCalls.context()).text());
+                ToolName.BUILD_STATUS.id(), "{\"build\": \"acme\"}"), BuildToolCalls.context()).text());
 
         assertThat(status.get(BuildStatusTool.SOURCE_FEEDS)).isEqualTo(each);
         // One feed: nothing more than before.
         facts.sources = List.of("ACME-A");
-        assertThat(BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(BuildStatusTool.NAME,
+        assertThat(BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.BUILD_STATUS.id(),
                 "{\"build\": \"acme\"}"), BuildToolCalls.context()).text()))
                 .doesNotContainKey(BuildStatusTool.SOURCE_FEEDS);
     }
@@ -69,7 +70,7 @@ class TestBuildStatusTool {
                 new Consent(() -> Mockito.mock(AiAuditLog.class)), new BuildMemory());
         final BuildStatusTool tool = new BuildStatusTool(plan, new PendingDocumentation());
 
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(BuildStatusTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.BUILD_STATUS.id(),
                 "{\"build\": \"endpoint-logs\"}"), BuildToolCalls.context());
 
         assertThat(refused.isError()).isTrue();
@@ -77,14 +78,14 @@ class TestBuildStatusTool {
                 .contains("Your builds: endpoint-logs-v1.0.")
                 .doesNotContain("create_feed");
         // A build that is there, with nothing in it yet (just started), has its plan.
-        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(BuildStatusTool.NAME,
+        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.BUILD_STATUS.id(),
                 "{\"build\": \"endpoint-logs-v1.0\"}"),
                 BuildToolCalls.context()).isError()).isFalse();
         // With no builds at all, it says so.
         final BuildStatusTool none = new BuildStatusTool(new BuildPlan(new FakeBuildFacts(),
                 new BuildWorld().guard(), new Consent(() -> Mockito.mock(AiAuditLog.class)), new BuildMemory()),
                 new PendingDocumentation());
-        assertThat(ShownFirst.execute(none, BuildToolCalls.call(BuildStatusTool.NAME, "{\"build\": \"x1\"}"),
+        assertThat(ShownFirst.execute(none, BuildToolCalls.call(ToolName.BUILD_STATUS.id(), "{\"build\": \"x1\"}"),
                 BuildToolCalls.context()).text()).contains("You have no builds");
     }
 

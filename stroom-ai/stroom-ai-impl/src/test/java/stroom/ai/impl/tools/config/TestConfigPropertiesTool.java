@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.config;
 
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.config.global.api.GlobalConfigReader;
 import stroom.config.global.shared.ConfigProperty;
@@ -486,7 +487,7 @@ class TestConfigPropertiesTool {
 
     @Test
     void testWhenADatabaseValueWasSetIsInTheUsersStroomTimeZonePreference() {
-        final String result = tool.execute(ToolTestFixture.request(ConfigPropertiesTool.NAME,
+        final String result = tool.execute(ToolTestFixture.request(ToolName.CONFIG_PROPERTIES.id(),
                         "{\"mode\":\"get\",\"paths\":[\"" + STATS_MAX_RESULTS + "\"]}"),
                 ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney")).text();
 
@@ -504,7 +505,7 @@ class TestConfigPropertiesTool {
     /// @return What the tool gives, without the note on how values are set that ends each result (which names a
     /// property as an example).
     private String run(final String arguments) {
-        final String result = tool.execute(ToolTestFixture.request(ConfigPropertiesTool.NAME, arguments),
+        final String result = tool.execute(ToolTestFixture.request(ToolName.CONFIG_PROPERTIES.id(), arguments),
                 ToolCalls.inChat(1, fixture.workspace)).text();
         if (result.endsWith(ConfigPropertiesTool.HOW_TO_CHANGE)) {
             return result.substring(0, result.length() - ConfigPropertiesTool.HOW_TO_CHANGE.length()) + FOOTER;

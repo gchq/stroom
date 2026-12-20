@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResource;
 import stroom.ai.impl.tools.ToolResult;
@@ -56,7 +57,6 @@ import stroom.ai.impl.tools.sequence.EqlSequenceResults.Row;
 import stroom.ai.impl.tools.sequence.KeyStreamSequence.JoinStep;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
-import stroom.ai.impl.tools.timeline.ActivityTimelineTool;
 import stroom.ai.impl.tools.timeline.PersonScope;
 import stroom.ai.impl.tools.timeline.PersonScope.Scope;
 import stroom.ai.impl.tools.timeline.TimelineFields;
@@ -120,7 +120,6 @@ import java.util.function.BooleanSupplier;
 /// Elasticsearch, and a validated StroomQL review query per doc ([EqlSequenceResults#review]).
 public class SequenceQueryTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "sequence_query";
     static final String STEPS_ARG = "steps";
     static final String UNTIL_ARG = "until";
     static final String MAXSPAN_ARG = "maxspan";
@@ -247,7 +246,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                       final AgentSearches agentSearches,
                       final KeyStreamSequence keyStreamSequence,
                       final TimelineFields timelineFields) {
-        super(workspace);
+        super(ToolName.SEQUENCE_QUERY, workspace);
         this.elasticEqlProvider = elasticEqlProvider;
         this.elasticEsqlProvider = elasticEsqlProvider;
         this.dataSourceAccess = dataSourceAccess;
@@ -372,8 +371,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                                                        + "steps'."))
                 .required(BY_KEY)
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Use for any 'X, then Y, within N' question ('did anyone X and then Y within an "
                                  + "hour?': the same person, user or host doing both), in one data source or across "
@@ -899,7 +897,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         for (int d = 0; d < docs.size(); d++) {
             final EventCount count = EqlSequenceResults.eventCount(rows, steps, d + 1);
             auditLog.searched(context.session(), docs.get(d), eql + searchedNote(timeRange, maxspan, preflight),
-                    (long) count.events(), "EQL sequence by the " + NAME + " tool");
+                    (long) count.events(), "EQL sequence by the " + ToolName.SEQUENCE_QUERY.id() + " tool");
         }
         final WorkspacePath givenOut = outArg(request);
         final WorkspacePath out = givenOut != null
@@ -1384,10 +1382,11 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
             throw new WorkspaceException(SequenceWindow.maxspanRefusal(suggested));
         }
         final Map<String, Duration> options = SequenceWindow.maxspanOptions(suggested);
-        final ElicitResult answer = context.formTitled("Sequence time span").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Sequence time span").userQuestions()
+                .ask(ToolName.SEQUENCE_QUERY.id(),
                 UserQuestions.formCallId(request.id(), MAXSPAN_FORM), MAXSPAN_QUESTION + " " + WIDER_NOTE,
                 SequenceWindow.maxspanForm(options));
-        McpElicitations.unlessSentInstead(answer, MAXSPAN_QUESTION, NAME, "");
+        McpElicitations.unlessSentInstead(answer, MAXSPAN_QUESTION, ToolName.SEQUENCE_QUERY.id(), "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             throw new WorkspaceException("The user didn't choose a window, so nothing was run. Ask them in the chat "
                                          + "how far apart the steps may be, then call again with maxspan.");

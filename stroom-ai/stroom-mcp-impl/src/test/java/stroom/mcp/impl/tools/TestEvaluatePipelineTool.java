@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.processing.AcceptedErrors;
@@ -94,7 +95,7 @@ class TestEvaluatePipelineTool {
         final EvaluatePipelineTool tool = tool();
         tool.setFreshness(() -> freshness);
 
-        final ToolResult called = ShownFirst.execute(tool, BuildToolCalls.call(EvaluatePipelineTool.NAME,
+        final ToolResult called = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.EVALUATE_PIPELINE.id(),
                 "{\"pipeline_uuid\": \"p-1\"}"), world.context());
         final Map<String, Object> result = BuildToolCalls.json(called.text());
 
@@ -511,14 +512,16 @@ class TestEvaluatePipelineTool {
     }
 
     private Map<String, Object> evaluate(final String arguments) {
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(EvaluatePipelineTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.EVALUATE_PIPELINE.id(),
+                arguments),
                 world.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final String arguments) {
-        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(EvaluatePipelineTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(ToolName.EVALUATE_PIPELINE.id(),
+                arguments),
                 world.context());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

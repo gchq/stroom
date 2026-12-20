@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -147,7 +148,7 @@ class TestQueryTools {
                 .doesNotContain("Secret");
         final ArgumentCaptor<List<DocRef>> logged = listCaptor();
         Mockito.verify(auditLog).documentsViewed(Mockito.eq(ToolSession.chat(CHAT)), logged.capture(),
-                Mockito.contains(ListDataSourcesTool.NAME));
+                Mockito.contains(ToolName.LIST_DATA_SOURCES.id()));
         assertThat(logged.getValue()).containsExactly(LINUX, WINDOWS);
     }
 
@@ -193,7 +194,7 @@ class TestQueryTools {
                 .contains("- Raw (")
                 .contains("not queryable");
         Mockito.verify(auditLog).documentViewed(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq(WINDOWS),
-                Mockito.contains(DescribeDataSourceTool.NAME));
+                Mockito.contains(ToolName.DESCRIBE_DATA_SOURCE.id()));
     }
 
     @Test
@@ -274,11 +275,11 @@ class TestQueryTools {
         assertThat(run(tool, arguments)).contains("; one person's activity over time: activity_timeline "
                                                   + "(timelines group).");
         // Over /mcp, without one.
-        assertThat(tool.execute(new ToolCall("c1", DescribeDataSourceTool.NAME, arguments), overMcp())
+        assertThat(tool.execute(new ToolCall("c1", ToolName.DESCRIBE_DATA_SOURCE.id(), arguments), overMcp())
                 .text()).contains("; one person's activity over time: activity_timeline.");
         // A chat-only tool isn't offered over /mcp.
         Mockito.when(timeline.isChatOnly()).thenReturn(true);
-        assertThat(tool.execute(new ToolCall("c1", DescribeDataSourceTool.NAME, arguments), overMcp())
+        assertThat(tool.execute(new ToolCall("c1", ToolName.DESCRIBE_DATA_SOURCE.id(), arguments), overMcp())
                 .text()).contains("Aggregations on this index").doesNotContain("activity_timeline");
         Mockito.when(timeline.isChatOnly()).thenReturn(false);
         // Not offered: not granted by the user's policies, or not usable by them.
@@ -368,7 +369,7 @@ class TestQueryTools {
                 .contains("Use Initiator.Id for the actioning user.");
         // The documentation read is logged.
         Mockito.verify(documentAccess).logViews(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq(List.of(pipelineDoc)),
-                Mockito.contains(DescribeDataSourceTool.NAME));
+                Mockito.contains(ToolName.DESCRIBE_DATA_SOURCE.id()));
     }
 
     @Test
@@ -476,7 +477,7 @@ class TestQueryTools {
         assertThat(run(validateTool(), "{\"query\":\"" + QUERY.replace("\"", "\\\"") + "\"}"))
                 .startsWith("OK. The query is valid and reads View 'Windows events'");
         Mockito.verify(auditLog).processedDocuments(ToolSession.chat(CHAT), List.of(WINDOWS),
-                ValidateStroomQlTool.NAME, QUERY, "OK", true);
+                ToolName.VALIDATE_STROOMQL.id(), QUERY, "OK", true);
     }
 
     @Test
@@ -530,7 +531,7 @@ class TestQueryTools {
                 .isEqualTo(ValidateStroomQlTool.NO_DATA_SOURCE);
         Mockito.verify(queryService, Mockito.never()).validateQuery(Mockito.anyString());
         Mockito.verify(auditLog).processedDocuments(Mockito.eq(ToolSession.chat(CHAT)),
-                Mockito.eq(List.<DocRef>of()), Mockito.eq(ValidateStroomQlTool.NAME),
+                Mockito.eq(List.<DocRef>of()), Mockito.eq(ToolName.VALIDATE_STROOMQL.id()),
                 Mockito.eq(secret), Mockito.anyString(), Mockito.eq(false));
     }
 
@@ -547,7 +548,7 @@ class TestQueryTools {
                 .isEqualTo(ValidateStroomQlTool.NO_JOINED_DATA_SOURCE);
         Mockito.verify(queryService, Mockito.never()).validateQuery(Mockito.anyString());
         Mockito.verify(auditLog).processedDocuments(Mockito.eq(ToolSession.chat(CHAT)),
-                Mockito.eq(List.of(WINDOWS)), Mockito.eq(ValidateStroomQlTool.NAME), Mockito.eq(joined),
+                Mockito.eq(List.of(WINDOWS)), Mockito.eq(ToolName.VALIDATE_STROOMQL.id()), Mockito.eq(joined),
                 Mockito.anyString(), Mockito.eq(false));
     }
 
@@ -565,7 +566,7 @@ class TestQueryTools {
                 .startsWith("OK. The query is valid and reads View 'Windows events' (uuid windows-uuid), joined "
                             + "with Index 'Linux events' (uuid linux-uuid).");
         Mockito.verify(auditLog).processedDocuments(ToolSession.chat(CHAT), List.of(WINDOWS, LINUX),
-                ValidateStroomQlTool.NAME, joined, "OK", true);
+                ToolName.VALIDATE_STROOMQL.id(), joined, "OK", true);
     }
 
     @Test
@@ -628,7 +629,7 @@ class TestQueryTools {
                 .isEqualTo(StroomQlUseCheck.NO_JOINED_DATA_SOURCE);
         assertThat(takeUserActions()).isEmpty();
         Mockito.verify(auditLog).processedDocuments(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq(List.of(WINDOWS)),
-                Mockito.eq(ProposeQueryTool.NAME), Mockito.eq(formatted), Mockito.anyString(), Mockito.eq(false));
+                Mockito.eq(ToolName.PROPOSE_QUERY.id()), Mockito.eq(formatted), Mockito.anyString(), Mockito.eq(false));
 
         // With a data source the user can use, the button is offered, and logged naming both.
         Mockito.when(stroomQlSources.of(formatted)).thenReturn(List.of(
@@ -640,7 +641,7 @@ class TestQueryTools {
                                                          + joined.replace("\"", "\\\"") + "\"}")))
                 .contains("offered a 'Create query…' button");
         Mockito.verify(auditLog).processedDocuments(Mockito.eq(ToolSession.chat(CHAT)),
-                Mockito.eq(List.of(WINDOWS, LINUX)), Mockito.eq(ProposeQueryTool.NAME), Mockito.eq(formatted),
+                Mockito.eq(List.of(WINDOWS, LINUX)), Mockito.eq(ToolName.PROPOSE_QUERY.id()), Mockito.eq(formatted),
                 Mockito.anyString(), Mockito.eq(true));
     }
 

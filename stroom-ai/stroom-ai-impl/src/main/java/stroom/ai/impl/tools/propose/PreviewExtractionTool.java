@@ -34,6 +34,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -107,7 +108,6 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PreviewExtractionTool.class);
 
-    static final String NAME = "preview_extraction";
     static final String TABLE_ARG = "table";
     static final String FIELDS_ARG = "fields";
     static final String LIMIT_ARG = "limit";
@@ -143,7 +143,7 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
                           final SteppingWalks steppingWalks,
                           final ExtractionEvents extractionEvents,
                           final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.PREVIEW_EXTRACTION, workspace);
         this.tabSnapshots = tabSnapshots;
         this.documentAccess = documentAccess;
         this.dataSourceAccess = dataSourceAccess;
@@ -196,8 +196,7 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Tries a search extraction for a dashboard table on some of its events, before "
                                  + "one is made, to add values from the events (not indexed) to the table: give the "
@@ -269,7 +268,7 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
         }
 
         // The dashboard the user attached, and its table.
-        final int chatId = context.session().requireChatId(NAME);
+        final int chatId = context.session().requireChatId(ToolName.PREVIEW_EXTRACTION.id());
         final StoredTabSnapshot tab = tabSnapshots.forLatestQuestion(chatId).orElse(null);
         final DocRef dashboard = NullSafe.get(tab, StoredTabSnapshot::docRef);
         if (dashboard == null || !DashboardDoc.TYPE.equals(dashboard.getType())) {
@@ -366,7 +365,8 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
         } finally {
             auditLog.streamsViewed(context.session(), streams, "Tried an extraction for table '" + tableName
                                                                + "' on dashboard '" + dashboard.getName()
-                                                               + "' with the " + NAME + " tool");
+                                                               + "' with the " + ToolName.PREVIEW_EXTRACTION.id()
+                                                               + " tool");
         }
         if (xslt != null) {
             workspace.write(WorkspacePath.parse(XSLT_OUT), xslt, null);

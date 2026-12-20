@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -166,9 +167,11 @@ class TestReadDocumentTool {
                 .userQuestions(UserQuestions.NONE)
                 .build();
 
-        final String xslt = tool.execute(new ToolCall(null, ReadDocumentTool.NAME, "{\"uuid\":\"xslt-uuid\"}"), mcp)
+        final String xslt = tool.execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(), "{\"uuid\":\"xslt-uuid\"}"),
+                mcp)
                 .text();
-        final String dictionary = tool.execute(new ToolCall(null, ReadDocumentTool.NAME, "{\"uuid\":\"top-uuid\"}"),
+        final String dictionary = tool.execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
+                "{\"uuid\":\"top-uuid\"}"),
                 mcp).text();
 
         assertThat(xslt).contains("## Part 'xsl'\n<xsl:stylesheet/>").doesNotContain("only be used in a chat");
@@ -547,7 +550,7 @@ class TestReadDocumentTool {
                 .data(HeldSchemasWorld.XSD_4_1_0).build());
         final ReadDocumentTool withSchemas = toolWithSchemas();
 
-        final ToolResult result = withSchemas.execute(new ToolCall(null, ReadDocumentTool.NAME,
+        final ToolResult result = withSchemas.execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"uuid\":\"schema-uuid\",\"element\":\"EventDetail/Authenticate\"}"),
                 ToolCalls.inChat(1, workspace));
 
@@ -582,7 +585,7 @@ class TestReadDocumentTool {
                 .schemaGroup("EVENTS").data(HeldSchemasWorld.XSD_FORK).build());
         final ReadDocumentTool tool = toolWithSchemas(forked);
 
-        final Map<String, Object> json = tool.execute(new ToolCall(null, ReadDocumentTool.NAME,
+        final Map<String, Object> json = tool.execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"uuid\":\"schema-1\",\"element\":\"EventDetail/Charge\"}"), ToolCalls.inChat(1, workspace))
                 .structuredContent();
 
@@ -591,14 +594,14 @@ class TestReadDocumentTool {
                 .containsEntry("schema_version", "4.1.0");
         assertThat(String.valueOf(json.get("children"))).contains("Account");
         // Read with no document, event-logging's newest is described, and the fork named for its own elements.
-        assertThat((String) tool.execute(new ToolCall(null, ReadDocumentTool.NAME,
+        assertThat((String) tool.execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"type\":\"XMLSchema\",\"element\":\"EventDetail\"}"), ToolCalls.inChat(1, workspace))
                 .structuredContent().get("forks")).contains("uuid schema-1", HeldSchemasWorld.FORK_NS);
     }
 
     @Test
     void anElementWithoutAUuidIsDescribedFromTheNewestVersion() {
-        final ToolResult result = toolWithSchemas().execute(new ToolCall(null, ReadDocumentTool.NAME,
+        final ToolResult result = toolWithSchemas().execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"type\":\"XMLSchema\",\"element\":\"EventDetail\"}"),
                 ToolCalls.inChat(1, workspace));
 
@@ -606,7 +609,7 @@ class TestReadDocumentTool {
                 .containsEntry("path", "Event/EventDetail")
                 .containsEntry("schema_version", "4.1.0")
                 .doesNotContainKey("hint");
-        assertThat(toolWithSchemas().execute(new ToolCall(null, ReadDocumentTool.NAME,
+        assertThat(toolWithSchemas().execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"type\":\"XMLSchema\",\"element\":\"EventDetail/Acess\"}"),
                 ToolCalls.inChat(1, workspace)).text())
                 .startsWith("Error: 'Event/EventDetail' has no child 'Acess'.");
@@ -617,20 +620,20 @@ class TestReadDocumentTool {
     void anElementAloneIsReadFromTheEventSchema() {
         // Seen in chats 182 and 183: read_document {"element": "EventDetail"}, no uuid or type, refused for want of
         // a uuid.
-        assertThat(toolWithSchemas().execute(new ToolCall(null, ReadDocumentTool.NAME,
+        assertThat(toolWithSchemas().execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"element\":\"EventDetail\"}"), ToolCalls.inChat(1, workspace)).structuredContent())
                 .containsEntry("path", "Event/EventDetail")
                 .containsEntry("schema_version", "4.1.0");
         // elements, as the result names them, too.
         final Map<String, Object> elements = (Map<String, Object>) toolWithSchemas().execute(new ToolCall(null,
-                ReadDocumentTool.NAME, "{\"elements\":[\"EventSource/User\", \"EventDetail/Authenticate\"]}"),
+                ToolName.READ_DOCUMENT.id(), "{\"elements\":[\"EventSource/User\", \"EventDetail/Authenticate\"]}"),
                 ToolCalls.inChat(1, workspace)).structuredContent().get("elements");
         assertThat(elements).containsOnlyKeys("EventSource/User", "EventDetail/Authenticate");
         // Another type named, or nothing to read: a uuid is still wanted.
-        assertThat(toolWithSchemas().execute(new ToolCall(null, ReadDocumentTool.NAME,
+        assertThat(toolWithSchemas().execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"type\":\"XSLT\",\"element\":\"EventDetail\"}"), ToolCalls.inChat(1, workspace)).text())
                 .contains("Give the document's uuid");
-        assertThat(toolWithSchemas().execute(new ToolCall(null, ReadDocumentTool.NAME, "{}"),
+        assertThat(toolWithSchemas().execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(), "{}"),
                 ToolCalls.inChat(1, workspace)).text())
                 .contains("Give the document's uuid");
     }
@@ -639,7 +642,7 @@ class TestReadDocumentTool {
     @SuppressWarnings("unchecked")
     void severalElementsAreDescribedInOneCallEachUnderItsPath() {
         // Otherwise the schema is read one element a call, e.g. 22 calls over about 12 turns.
-        final ToolResult result = toolWithSchemas().execute(new ToolCall(null, ReadDocumentTool.NAME,
+        final ToolResult result = toolWithSchemas().execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"type\":\"XMLSchema\",\"element\":\"EventSource/User, EventDetail/Authenticate, "
                 + "EventDetail/Acess\"}"),
                 ToolCalls.inChat(1, workspace));
@@ -660,7 +663,7 @@ class TestReadDocumentTool {
             paths.add("EventSource/Path" + n);
         }
 
-        assertThat(toolWithSchemas().execute(new ToolCall(null, ReadDocumentTool.NAME,
+        assertThat(toolWithSchemas().execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"type\":\"XMLSchema\",\"element\":\"" + String.join(", ", paths) + "\"}"),
                 ToolCalls.inChat(1, workspace)).text())
                 .isEqualTo("Error: give at most 10 paths in element, not 11.");
@@ -915,7 +918,7 @@ class TestReadDocumentTool {
     }
 
     private String run(final String arguments) {
-        return tool.execute(new ToolCall(null, ReadDocumentTool.NAME, arguments), ToolCalls.inChat(1, workspace))
+        return tool.execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(), arguments), ToolCalls.inChat(1, workspace))
                 .text();
     }
 

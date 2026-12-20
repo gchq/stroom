@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.util.json.JsonUtil;
@@ -119,7 +120,7 @@ final class BuiltRulesTrim {
                                   final String key,
                                   final Map<String, Object> result,
                                   final int limit) {
-        return LargeResults.of(BuildTranslationXsltTool.NAME, key)
+        return LargeResults.of(ToolName.BUILD_TRANSLATION_XSLT.id(), key)
                 .keep("saved", "xslt", "xslt_path", "xslt_chars", "field_mapping_needs", "schema_version",
                         "source_notes_check",
                         "standing_instructions", "changes_applied_to", "events_note", "sample_check.problems")

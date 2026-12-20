@@ -52,7 +52,6 @@ public class PipelineTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PipelineTool.class);
 
-    static final String NAME = "pipeline";
     static final String STEPS_ARG = "steps";
     static final String PREVIOUS = "$prev";
     static final int MAX_STEPS = 10;
@@ -77,16 +76,16 @@ public class PipelineTool extends AbstractWorkspaceTool {
                         final FetchEventsTool fetchEventsTool,
                         final SearchEventsTool searchEventsTool,
                         final CurrentResultsTool currentResultsTool) {
-        super(workspace);
+        super(ToolName.PIPELINE, workspace);
         this.currentResultsTool = currentResultsTool;
         this.tools = Map.of(
-                GrepTool.NAME, grepTool,
-                JqTool.NAME, jqTool,
-                XPathTool.NAME, xPathTool,
-                TableTool.NAME, tableTool,
-                FetchEventsTool.NAME, fetchEventsTool,
-                SearchEventsTool.NAME, searchEventsTool,
-                CurrentResultsTool.NAME, currentResultsTool);
+                ToolName.GREP.id(), grepTool,
+                ToolName.JQ.id(), jqTool,
+                ToolName.XPATH.id(), xPathTool,
+                ToolName.TABLE.id(), tableTool,
+                ToolName.FETCH_EVENTS.id(), fetchEventsTool,
+                ToolName.SEARCH_EVENTS.id(), searchEventsTool,
+                ToolName.CURRENT_RESULTS.id(), currentResultsTool);
     }
 
     @Override
@@ -96,8 +95,7 @@ public class PipelineTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Runs data tool steps one after another, each on the file the step before wrote, "
                                  + "so intermediate results stay out of the conversation.")
@@ -115,9 +113,11 @@ public class PipelineTool extends AbstractWorkspaceTool {
                 .parameters(ObjectSchema.builder()
                         .addProperty(STEPS_ARG, ArraySchema.builder()
                                 .items(ObjectSchema.builder()
-                                        .addEnumProperty("tool", List.of(GrepTool.NAME, JqTool.NAME, XPathTool.NAME,
-                                                TableTool.NAME, FetchEventsTool.NAME, SearchEventsTool.NAME,
-                                                CurrentResultsTool.NAME),
+                                        .addEnumProperty("tool", List.of(ToolName.GREP.id(), ToolName.JQ.id(),
+                                        ToolName.XPATH.id(),
+                                                ToolName.TABLE.id(), ToolName.FETCH_EVENTS.id(),
+                                                        ToolName.SEARCH_EVENTS.id(),
+                                                ToolName.CURRENT_RESULTS.id()),
                                                 "The tool.")
                                         .addProperty("args", ObjectSchema.builder()
                                                 .description("The tool's arguments.")
@@ -166,7 +166,7 @@ public class PipelineTool extends AbstractWorkspaceTool {
             for (int i = 0; i < steps.size(); i++) {
                 final Step step = steps.get(i);
                 final boolean last = i == steps.size() - 1;
-                if (CurrentResultsTool.NAME.equals(step.tool())) {
+                if (ToolName.CURRENT_RESULTS.id().equals(step.tool())) {
                     if (i > 0) {
                         throw new WorkspaceException("current_results can only be the first step.");
                     }
@@ -274,11 +274,11 @@ public class PipelineTool extends AbstractWorkspaceTool {
     }
 
     private static String extension(final Step step) {
-        return switch (step.tool()) {
-            case TableTool.NAME, SearchEventsTool.NAME -> ".csv";
-            case FetchEventsTool.NAME -> ".xml";
-            case JqTool.NAME -> ".jsonl";
-            default -> ".txt";
+        return switch (ToolName.of(step.tool()).orElse(null)) {
+            case TABLE, SEARCH_EVENTS -> ".csv";
+            case FETCH_EVENTS -> ".xml";
+            case JQ -> ".jsonl";
+            case null, default -> ".txt";
         };
     }
 

@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -78,7 +79,6 @@ class PromoteBuildTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PromoteBuildTool.class);
 
-    static final String NAME = "promote_build";
     static final String BUILD_ARG = "build";
     static final String DESTINATIONS_ARG = "destinations";
     static final String REVIEWED_ARG = "reviewed";
@@ -154,6 +154,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                      final XsltHistory history,
                      final PendingDocumentation pendingDocs,
                      final PromotionTidyUp tidyUp) {
+        super(ToolName.PROMOTE_BUILD);
         this.facts = facts;
         this.layout = layout;
         this.places = places;
@@ -264,9 +265,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.PROMOTE_BUILD.id())
                              + "Promote a build out of the workspace, after the user has seen where everything goes "
                              + "and approved it. The first call returns the layout as a tree (needs_review) to show "
                              + "in the chat; then, without asking first, call again with reviewed=<its review_id>: "
@@ -711,7 +711,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
         // The tidy-up, a choice in the form, ticked to start: the user unticks it to keep the test data.
         try {
-            consent.require(call, context.formTitled("Promote the build"), tidy.offeredIn(Consent.Request.approval(NAME,
+            consent.require(call, context.formTitled("Promote the build"),
+                    tidy.offeredIn(Consent.Request.approval(ToolName.PROMOTE_BUILD.id(),
                     "Promote build '" + build + "' as shown in the chat", tidy.inForm(shortForm)).boundTo(bound)));
         } catch (final Consent.SentInstead e) {
             // The form is where the user says what to change: their words go back through promote_build as
@@ -1583,7 +1584,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                                                                               + "shared documents go.",
                 "Build '" + build + "' is for feeds in different folders (shown above). Where do the documents they "
                 + "share go: the first feed's folder, or another folder you name?");
-        final Optional<String> answer = consent.answer(call, context.formTitled("Shared documents folder"), NAME, asked,
+        final Optional<String> answer = consent.answer(call, context.formTitled("Shared documents folder"),
+                ToolName.PROMOTE_BUILD.id(), asked,
                 "Folder for the shared documents", first, new Consent.Another("Another folder", "Another folder"));
         if (answer.isEmpty()) {
             throw new ToolRefusal("Not promoted yet: " + intro + " Ask the user, then call again with destinations "

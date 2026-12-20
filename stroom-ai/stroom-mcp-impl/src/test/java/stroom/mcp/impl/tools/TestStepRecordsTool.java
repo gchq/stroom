@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
@@ -203,7 +204,7 @@ class TestStepRecordsTool {
         final ToolCallContext context = world.contextBuilder().workspace(new SessionWorkspace(chats, 1)).build();
 
         final ToolResult result = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
-                StepRecordsTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"locations_from\": "
+                ToolName.STEP_RECORDS.id(), "{\"pipeline_uuid\": \"p-1\", \"locations_from\": "
                                       + "\"/outputs/survey_feed/eval-65.json\"}"), context);
 
         assertThat(result.isError()).as(result.text()).isFalse();
@@ -211,7 +212,7 @@ class TestStepRecordsTool {
         assertThat(world.steps).containsExactly("REFRESH 0:0", "REFRESH 0:5");
 
         final ToolResult missing = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
-                StepRecordsTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"locations_from\": \"/outputs/x.json\"}"),
+                ToolName.STEP_RECORDS.id(), "{\"pipeline_uuid\": \"p-1\", \"locations_from\": \"/outputs/x.json\"}"),
                 context);
         assertThat(missing.isError()).isTrue();
         assertThat(missing.text()).contains("locations_from='/outputs/x.json'");
@@ -319,7 +320,7 @@ class TestStepRecordsTool {
     @Test
     void aLocationWithoutARecordIsRefused() {
         final ToolResult result = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
-                StepRecordsTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"locations\": [{\"stream\": 7}]}"),
+                ToolName.STEP_RECORDS.id(), "{\"pipeline_uuid\": \"p-1\", \"locations\": [{\"stream\": 7}]}"),
                 world.context());
 
         assertThat(result.isError()).isTrue();
@@ -344,7 +345,7 @@ class TestStepRecordsTool {
         final ToolCallContext context = world.contextBuilder().workspace(new SessionWorkspace(chats, 1)).build();
 
         final ToolResult result = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
-                StepRecordsTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"locations_from\": "
+                ToolName.STEP_RECORDS.id(), "{\"pipeline_uuid\": \"p-1\", \"locations_from\": "
                                       + "\"/outputs/survey_feed/az.json\"}"), context);
 
         assertThat(result.isError()).as(result.text()).isFalse();
@@ -407,7 +408,7 @@ class TestStepRecordsTool {
 
     private Map<String, Object> stepRecords(final String arguments) {
         final ToolResult result = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
-                StepRecordsTool.NAME, arguments), world.context());
+                ToolName.STEP_RECORDS.id(), arguments), world.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }

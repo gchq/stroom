@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -38,8 +39,6 @@ import java.util.OptionalInt;
  */
 public class MemoryTool extends AbstractBuiltInTool {
 
-    /// The tool's name.
-    public static final String NAME = "memory";
     static final String COMMAND_ARG = "command";
     static final String PATH_ARG = "path";
     static final String CONTENT_ARG = "content";
@@ -52,6 +51,7 @@ public class MemoryTool extends AbstractBuiltInTool {
     /// @param memoryService Reads and changes the user's and the chat's memory.
     @Inject
     public MemoryTool(final AiMemoryService memoryService) {
+        super(ToolName.MEMORY);
         this.memoryService = memoryService;
     }
 
@@ -68,8 +68,7 @@ public class MemoryTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Lists, reads and changes your memory. " + MemoryPath.USER_PREFIX + "<name> is the "
                              + "user's memory, loaded into every chat (keep it short; the user sees, and may need "
                              + "to approve, every change). " + MemoryPath.CHAT_PREFIX + "<name> is this chat's "
@@ -98,7 +97,7 @@ public class MemoryTool extends AbstractBuiltInTool {
         // Memories are held for the chat and its user.
         final OptionalInt chatId = context.session().chatId();
         if (chatId.isEmpty()) {
-            return ToolResult.text(onlyInAChat(NAME));
+            return ToolResult.text(onlyInAChat(ToolName.MEMORY.id()));
         }
         final String command = stringArg(request, COMMAND_ARG);
         final String path = stringArg(request, PATH_ARG);

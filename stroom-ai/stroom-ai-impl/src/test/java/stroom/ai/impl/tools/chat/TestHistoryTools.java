@@ -20,6 +20,7 @@ import stroom.ai.api.AiService;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
 
@@ -126,11 +127,11 @@ class TestHistoryTools {
     void testRegistered() {
         final BuiltInTools tools = new BuiltInTools(Set.of(readTurn, searchHistory), ToolCalls.chatContexts());
 
-        assertThat(tools.isReadOnly(ReadTurnTool.NAME)).isTrue();
-        assertThat(tools.isReadOnly(SearchHistoryTool.NAME)).isTrue();
+        assertThat(tools.isReadOnly(ToolName.READ_TURN.id())).isTrue();
+        assertThat(tools.isReadOnly(ToolName.SEARCH_HISTORY.id())).isTrue();
         // The chat is passed through as the memory id.
         assertThat(tools.toolMap().entrySet().stream()
-                .filter(e -> e.getKey().name().equals(ReadTurnTool.NAME))
+                .filter(e -> e.getKey().name().equals(ToolName.READ_TURN.id()))
                 .findFirst()
                 .orElseThrow()
                 .getValue()

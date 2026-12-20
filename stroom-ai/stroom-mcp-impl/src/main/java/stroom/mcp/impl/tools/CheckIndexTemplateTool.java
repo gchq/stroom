@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -54,7 +55,6 @@ import java.util.TreeSet;
 /// the pipeline. Nothing is written to Elasticsearch.
 class CheckIndexTemplateTool extends AbstractBuiltInTool {
 
-    static final String NAME = "check_index_template";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String TEMPLATE_ARG = "template";
     static final String EVENTS_STREAM_IDS_ARG = "events_stream_ids";
@@ -86,6 +86,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
                            final TemplateReviews reviews,
                            final IndexingMemory memory,
                            final TemplateOverlaps overlaps) {
+        super(ToolName.CHECK_INDEX_TEMPLATE);
         this.plans = plans;
         this.examples = examples;
         this.inputs = inputs;
@@ -126,9 +127,8 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CHECK_INDEX_TEMPLATE.id())
                              + "Check a user's Elasticsearch index template (not a Stroom pipeline template), with the "
                              + "component templates it is composed of, against the candidate indexing pipeline: does "
                              + "it apply to the pipeline's index, and can it take every field the pipeline writes "
@@ -268,7 +268,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
         CallProgress.of(context).say("Stepping up to " + maxRecords + " records of the indexing pipeline for the "
                                      + "documents it writes");
         final TemplatePipelines.Documents documents = pipelines.documents(context, pipelineUuid, streamIds,
-                maxRecords, NAME);
+                maxRecords, ToolName.CHECK_INDEX_TEMPLATE.id());
         final Map<String, Object> result = TemplateCheck.compare(composed.body(), documents.docs(), index, ecs);
         final List<String> notes = new ArrayList<>(ruled);
         filled.note().ifPresent(notes::add);
@@ -300,7 +300,8 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
                                + "it as example_template builds the index template to agree.");
             return result;
         }
-        final Optional<Map<String, Object>> gate = reviews.agree(call, context, NAME, pipelineUuid, destination,
+        final Optional<Map<String, Object>> gate = reviews.agree(call, context, ToolName.CHECK_INDEX_TEMPLATE.id(),
+                pipelineUuid, destination,
                 templateName, own, components, reviewed);
         if (gate.isPresent()) {
             return TemplateReviews.asking(gate.get(), result);

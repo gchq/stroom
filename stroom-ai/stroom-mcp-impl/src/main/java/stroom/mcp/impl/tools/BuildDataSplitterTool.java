@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -67,7 +68,6 @@ import java.util.stream.Collectors;
 /// puts round them. Saves nothing unless save_as is given.
 class BuildDataSplitterTool extends AbstractBuiltInTool {
 
-    static final String NAME = "build_data_splitter";
     static final String SAMPLE_ARG = "sample";
     static final String SPEC_ARG = "spec";
     static final String SAVE_AS_ARG = "save_as";
@@ -109,6 +109,7 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                           final BuildPlan plan,
                           final DataSplitterSchema dataSplitterSchema,
                           final Provider<BuildRecords> buildRecords) {
+        super(ToolName.BUILD_DATA_SPLITTER);
         this.sampleStreamTexts = sampleStreamTexts;
         this.streamReader = streamReader;
         this.sampleProfiling = sampleProfiling;
@@ -158,9 +159,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.BUILD_DATA_SPLITTER.id())
                              + "Write a Data Splitter (text converter) from the sample (its text, or stream_ids to "
                              + "read it from the sample streams; with several, the spec comes from the first and is "
                              + "run on each): its format is profiled (delimited with or without a header line, "

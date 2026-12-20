@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -53,7 +54,6 @@ class FindElasticClustersTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FindElasticClustersTool.class);
 
-    static final String NAME = "find_elastic_clusters";
     static final String TEST_ARG = "test";
     /// The most cluster documents listed.
     static final int MAX_CLUSTERS = 50;
@@ -68,6 +68,7 @@ class FindElasticClustersTool extends AbstractBuiltInTool {
     FindElasticClustersTool(final PipelineIndex pipelineIndex,
                             final DocumentAccess documentAccess,
                             final Provider<ElasticClusterTests> elasticClusterTestsProvider) {
+        super(ToolName.FIND_ELASTIC_CLUSTERS);
         this.pipelineIndex = pipelineIndex;
         this.documentAccess = documentAccess;
         this.elasticClusterTestsProvider = elasticClusterTestsProvider;
@@ -89,8 +90,7 @@ class FindElasticClustersTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Elasticsearch: the Elastic Cluster docs in Stroom with their connection URLs (never "
                              + "credentials), the Elastic Index docs that use each, and those docs' settings. Pick "
                              + "the cluster that sibling sources use and confirm it with the user; this tool never "

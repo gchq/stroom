@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 
 import org.junit.jupiter.api.Test;
@@ -171,7 +172,8 @@ class TestGetFieldConventionsTool {
         world.processing.feeds.plan.rememberBuild(forms, "b1");
         final GetFieldConventionsTool tool = world.conventionsTool();
         // As draft_index_mapping asks it, once the build has Events.
-        assertThat(tool.conventions(BuildToolCalls.call(GetFieldConventionsTool.NAME, "{}"), forms, null, null, null)
+        assertThat(tool.conventions(BuildToolCalls.call(ToolName.GET_FIELD_CONVENTIONS.id(), "{}"), forms, null, null,
+                null)
                 .get("status")).isEqualTo("chosen");
         assertThat(world.asked).hasSize(2);
         assertThat(world.world.records().indexingChoices("b1")).containsEntry("backend", "elasticsearch")
@@ -179,7 +181,8 @@ class TestGetFieldConventionsTool {
 
         // Asked again with nothing given, the node's memory gone: settled, no form.
         world.memory.chooseNaming(Map.of());
-        final Map<String, Object> again = tool.conventions(BuildToolCalls.call(GetFieldConventionsTool.NAME, "{}"),
+        final Map<String, Object> again = tool.conventions(BuildToolCalls.call(ToolName.GET_FIELD_CONVENTIONS.id(),
+                "{}"),
                 forms, null, null, null);
         assertThat(world.asked).hasSize(2);
         assertThat(again).containsEntry("status", "chosen").containsEntry("backend", "elasticsearch")
@@ -188,7 +191,7 @@ class TestGetFieldConventionsTool {
                                                                                           + "again");
         assertThat(world.memory.namingChosen()).containsEntry("convention", "ecs");
         // The draft is the next call, not only a hint (otherwise the model goes back to build_status).
-        assertThat(again.get("next")).isEqualTo(Map.of("tool", DraftIndexMappingTool.NAME, "arguments",
+        assertThat(again.get("next")).isEqualTo(Map.of("tool", ToolName.DRAFT_INDEX_MAPPING.id(), "arguments",
                 Map.of("backend", "elasticsearch", "index_name", "<the index name: the Elasticsearch index or data "
                                                                  + "stream, or the Lucene index doc's name>",
                         "convention", "ecs", "events_stream_ids", "<the build's Events streams>")));
@@ -225,7 +228,7 @@ class TestGetFieldConventionsTool {
         assertThat(((Map<String, Object>) ecs.get("ecs")).get("version")).isNotNull();
         assertThat((Map<String, Object>) ecs.get("ecs_fields")).containsKey("process.command_line");
         final ToolResult unknown = ShownFirst.execute(world.conventionsTool(), BuildToolCalls.call(
-                GetFieldConventionsTool.NAME, "{\"name\": \"nope\"}"), IndexingWorld.noForms());
+                ToolName.GET_FIELD_CONVENTIONS.id(), "{\"name\": \"nope\"}"), IndexingWorld.noForms());
         assertThat(unknown.isError()).isTrue();
         assertThat(unknown.text()).isEqualTo("No convention profile 'nope'. Profiles: ecs, stroom-flat");
     }
@@ -253,7 +256,7 @@ class TestGetFieldConventionsTool {
 
     private Map<String, Object> call(final String arguments, final ToolCallContext context) {
         final ToolResult result = ShownFirst.execute(world.conventionsTool(),
-                BuildToolCalls.call(GetFieldConventionsTool.NAME,
+                BuildToolCalls.call(ToolName.GET_FIELD_CONVENTIONS.id(),
                 arguments), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());

@@ -23,6 +23,7 @@ import stroom.ai.impl.TabSnapshots.StoredTabSnapshot;
 import stroom.ai.impl.TableDownloader;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.query.CurrentResultsTool.Assessment;
 import stroom.ai.impl.tools.query.CurrentResultsTool.ResultsMeta;
@@ -460,7 +461,7 @@ class TestCurrentResultsTool {
     }
 
     private String run(final String arguments) {
-        return tool.execute(new ToolCall("c1", CurrentResultsTool.NAME, arguments),
+        return tool.execute(new ToolCall("c1", ToolName.CURRENT_RESULTS.id(), arguments),
                 ToolCalls.inChat(CHAT, files.workspace())).text();
     }
 

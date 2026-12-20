@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -70,7 +71,6 @@ import java.util.stream.Collectors;
 /// gives it, and the jobs need Manage Jobs.
 public class ExplainRetentionTool extends AbstractBuiltInTool {
 
-    static final String NAME = "explain_retention";
     static final String FEED_ARG = "feed";
     static final String STREAM_ID_ARG = "stream_id";
     static final String IMPACT_ARG = "impact";
@@ -87,7 +87,7 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
     static final List<String> BEHAVIOUR = List.of(
             "Retention is by age alone: a stream is deleted once it is older (by its create time) than the period "
             + "of the rule that applies to it. Disk space plays no part: Stroom never deletes data because a "
-            + "volume is full (see " + VolumesTool.NAME + ").",
+            + "volume is full (see " + ToolName.VOLUMES.id() + ").",
             "The rules are tried in rule number order, 1 first (the top of the Data Retention screen), and the "
             + "first whose expression matches the stream applies; the rest are ignored for it. Disabled rules, "
             + "and rules whose expression is disabled, are skipped.",
@@ -119,6 +119,7 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
     ExplainRetentionTool(final Provider<RetentionFacts> factsProvider,
                          final SecurityContext securityContext,
                          final AiAuditLog auditLog) {
+        super(ToolName.EXPLAIN_RETENTION);
         this.factsProvider = factsProvider;
         this.securityContext = securityContext;
         this.auditLog = auditLog;
@@ -139,8 +140,7 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Explains how long Stroom keeps data and why, from its data retention rules: e.g. "
                              + "'how long is this feed's data kept?', 'when will this stream be deleted?', 'why "
                              + "was this data deleted?', 'what would the rules delete?', 'what happens to old "
@@ -237,7 +237,7 @@ public class ExplainRetentionTool extends AbstractBuiltInTool {
                 Map.of("View", canSeeRules
                         ? "Full"
                         : "Reduced"),
-                "Data retention explained by the " + NAME + " tool");
+                "Data retention explained by the " + ToolName.EXPLAIN_RETENTION.id() + " tool");
         return ToolResult.text(JsonUtil.writeValueAsString(result, true));
     }
 

@@ -158,8 +158,10 @@ Where a tool is offered:
   less any time it waits for the user. Every call is audited. An MCP session has a workspace of
   its own (`McpWorkspaces`), as a chat does, so the workspace tools work there.
 
-Adding a tool: implement `StroomTool` (extend `AbstractWorkspaceTool` if it saves large results or `out` files),
-bind it in `BuiltInToolsModule` or `BuildToolsModule`, give it a one-line summary in `ToolSummaries` (what an
+Adding a tool: add its name to `ToolName`, extend `AbstractBuiltInTool` (or `AbstractWorkspaceTool` if it saves
+large results or `out` files) passing that entry to the base constructor, build its definition with
+`ToolDefinition.builder(toolName())`, and name other tools by their entries rather than in strings (`TestToolNames`
+fails for an entry no bound tool has, or a tool with no entry); bind it in `BuiltInToolsModule` or `BuildToolsModule`, give it a one-line summary in `ToolSummaries` (what an
 administrator choosing a policy sees; `TestToolSummaries`), put it in a group in `BuiltInToolGroups` or name it in
 its `ALWAYS_OFFERED` (`TestBuiltInToolGroups` fails for a tool in neither), add its row to the right table below (`TestToolInventory` fails if the
 built-in table and the registered built-in tools differ, by name or read-only flag), and accept the golden

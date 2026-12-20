@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -36,7 +37,6 @@ import java.util.Map;
 /// the build, or replaces the entries of one the tools created (on [TranslationDocs]).
 class SaveDictionaryTool extends AbstractBuiltInTool {
 
-    static final String NAME = "save_dictionary";
     static final String BUILD_ARG = "build";
     static final String NAME_ARG = "name";
     static final String TEXT_ARG = "text";
@@ -48,6 +48,7 @@ class SaveDictionaryTool extends AbstractBuiltInTool {
 
     @Inject
     SaveDictionaryTool(final TranslationDocs translationDocs) {
+        super(ToolName.SAVE_DICTIONARY);
         this.translationDocs = translationDocs;
     }
 
@@ -79,9 +80,8 @@ class SaveDictionaryTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.SAVE_DICTIONARY.id())
                              + "Save a Dictionary doc: a small static table a translation reads at run time with "
                              + "stroom:dictionary() (the mapping's `dictionary` for key=value lines, "
                              + "`in_dictionary` for a list). Create it in the build, or with uuid replace the "

@@ -26,6 +26,7 @@ import stroom.ai.impl.extraction.ExtractionXslt;
 import stroom.ai.impl.extraction.PreviewRecord;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.tools.query.CurrentResultsTool;
 import stroom.ai.impl.tools.query.DataSourceAccess;
@@ -233,7 +234,7 @@ class TestPreviewExtractionTool {
         final String arguments = JsonUtil.writeValueAsString(Map.of("table", "Events",
                 "path", "/outputs/events.md", "fields", List.of(Map.of("name", "UserId",
                         "xpath", "EventSource/User/Id"))));
-        final String result = tool.execute(new ToolCall("c1", PreviewExtractionTool.NAME, arguments),
+        final String result = tool.execute(new ToolCall("c1", ToolName.PREVIEW_EXTRACTION.id(), arguments),
                 ToolCalls.inChat(CHAT, fixture.workspace)).text();
 
         assertThat(result).contains("It can't be proposed: its events aren't from a snapshot of this table taken by "
@@ -361,7 +362,7 @@ class TestPreviewExtractionTool {
     private String run(final List<Map<String, String>> fields) {
         final String arguments = JsonUtil.writeValueAsString(Map.of("table", "Events",
                 "path", SNAPSHOT_PATH, "fields", fields));
-        return tool.execute(new ToolCall("c1", PreviewExtractionTool.NAME, arguments),
+        return tool.execute(new ToolCall("c1", ToolName.PREVIEW_EXTRACTION.id(), arguments),
                 ToolCalls.inChat(CHAT, fixture.workspace)).text();
     }
 

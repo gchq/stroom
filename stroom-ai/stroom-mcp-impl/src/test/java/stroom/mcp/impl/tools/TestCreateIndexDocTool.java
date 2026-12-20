@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.api.ElasticClusterTests.TestResult;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.indexing.FieldPlan;
@@ -262,14 +263,16 @@ class TestCreateIndexDocTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> arguments, final ToolCallContext context) {
-        final ToolResult result = ShownFirst.execute(world.createTool(), BuildToolCalls.call(CreateIndexDocTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.createTool(),
+                BuildToolCalls.call(ToolName.CREATE_INDEX_DOC.id(),
                 ToolJson.dumps(arguments)), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final Map<String, Object> arguments) {
-        final ToolResult result = ShownFirst.execute(world.createTool(), BuildToolCalls.call(CreateIndexDocTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.createTool(),
+                BuildToolCalls.call(ToolName.CREATE_INDEX_DOC.id(),
                 ToolJson.dumps(arguments)), IndexingWorld.noForms());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

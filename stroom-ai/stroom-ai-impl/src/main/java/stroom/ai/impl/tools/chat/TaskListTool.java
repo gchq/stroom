@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
@@ -43,7 +44,6 @@ import java.util.OptionalInt;
 /// Each call gives the whole list. It changes nothing in Stroom.
 public class TaskListTool extends AbstractBuiltInTool {
 
-    static final String NAME = "task_list";
     static final String TASKS_ARG = "tasks";
     static final String TITLE = "title";
     static final String STATUS = "status";
@@ -57,6 +57,7 @@ public class TaskListTool extends AbstractBuiltInTool {
 
     @Inject
     TaskListTool(final AiService aiService) {
+        super(ToolName.TASK_LIST);
         this.aiService = aiService;
     }
 
@@ -78,8 +79,7 @@ public class TaskListTool extends AbstractBuiltInTool {
                 .addEnumProperty(STATUS, List.of(NOT_STARTED, IN_PROGRESS, COMPLETED), "How far along it is.")
                 .required(TITLE, STATUS)
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description("Keeps a task list for work with several steps, which the user sees as you work. "
                              + "Give the whole list each time: write the steps before you start, keep one step "
                              + "in_progress at a time, and mark each completed as soon as it is done. Don't use "
@@ -96,7 +96,7 @@ public class TaskListTool extends AbstractBuiltInTool {
     public ToolResult execute(final ToolCall request, final ToolCallContext context) {
         final OptionalInt chatId = context.session().chatId();
         if (chatId.isEmpty()) {
-            return ToolResult.text(onlyInAChat(NAME));
+            return ToolResult.text(onlyInAChat(ToolName.TASK_LIST.id()));
         }
         final List<Map<String, String>> tasks;
         try {

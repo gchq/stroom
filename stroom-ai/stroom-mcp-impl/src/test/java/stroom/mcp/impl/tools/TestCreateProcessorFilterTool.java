@@ -22,6 +22,7 @@ import stroom.ai.impl.AiBuildsConfig;
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -414,7 +415,8 @@ class TestCreateProcessorFilterTool {
         for (int call = 0; call < 3; call++) {
             final CreateProcessorFilterTool tool = w.createTool();
             tool.setClock(now::get);
-            assertThat(catchThrowable(() -> ShownFirst.execute(tool, BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+            assertThat(catchThrowable(() -> ShownFirst.execute(tool,
+                    BuildToolCalls.call(ToolName.CREATE_PROCESSOR_FILTER.id(),
                     arguments), user.context()))).isInstanceOf(AiChatRunManager.WaitingForUserException.class);
             now.addAndGet(60_000L);
         }
@@ -426,7 +428,8 @@ class TestCreateProcessorFilterTool {
         user.answered = true;
         final CreateProcessorFilterTool tool = w.createTool();
         tool.setClock(now::get);
-        final ToolResult done = ShownFirst.execute(tool, BuildToolCalls.call(CreateProcessorFilterTool.NAME, arguments),
+        final ToolResult done = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_PROCESSOR_FILTER.id(),
+                arguments),
                 user.context());
 
         assertThat(done.isError()).as(done.text()).isFalse();
@@ -747,7 +750,8 @@ class TestCreateProcessorFilterTool {
         arguments.put("stream_ids", List.of(7));
         arguments.put("source_pipeline_uuid", "ev");
 
-        final ToolResult called = ShownFirst.execute(w.createTool(), BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        final ToolResult called = ShownFirst.execute(w.createTool(),
+                BuildToolCalls.call(ToolName.CREATE_PROCESSOR_FILTER.id(),
                 JsonUtil.writeValueAsString(arguments)), BuildToolCalls.user(Map.of("value", true)).context());
 
         assertThat(ProcessingWorld.json(called)).containsEntry("status", ExistingIndexes.STATUS);
@@ -914,7 +918,7 @@ class TestCreateProcessorFilterTool {
 
         final CreateProcessorFilterTool tool = w.createTool();
         tool.setHolds(this::holds);
-        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_PROCESSOR_FILTER.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
                         "source_pipeline_uuid", "ev"))), ProcessingWorld.context());
 
@@ -927,7 +931,7 @@ class TestCreateProcessorFilterTool {
         w.idFilter("p1", 3, 6);
         final ReprocessStreamsTool reprocess = w.reprocessTool();
         reprocess.setHolds(this::holds);
-        assertThat(ShownFirst.execute(reprocess, BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        assertThat(ShownFirst.execute(reprocess, BuildToolCalls.call(ToolName.REPROCESS_STREAMS.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
                         "source_pipeline_uuid", "ev"))), ProcessingWorld.context()).text())
                 .startsWith("Nothing indexed");
@@ -1274,7 +1278,7 @@ class TestCreateProcessorFilterTool {
 
         final ToolResult created = call(Map.of("stream_ids", List.of(6)));
         final ToolResult reprocessed = ShownFirst.execute(w.reprocessTool(),
-                BuildToolCalls.call(ReprocessStreamsTool.NAME,
+                BuildToolCalls.call(ToolName.REPROCESS_STREAMS.id(),
                 "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6]}"), ProcessingWorld.context());
 
         assertThat(created.text()).contains("was not created by this server");
@@ -1407,7 +1411,8 @@ class TestCreateProcessorFilterTool {
                 .build(), ProcessingWorld.FEED_MADE);
         w.stream(6, "ACME", "Raw Events", null, null);
 
-        final ToolResult result = ShownFirst.execute(w.createTool(), BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        final ToolResult result = ShownFirst.execute(w.createTool(),
+                BuildToolCalls.call(ToolName.CREATE_PROCESSOR_FILTER.id(),
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6)))),
                 BuildToolCalls.user(Map.of("value", true)).context());
 
@@ -1453,7 +1458,7 @@ class TestCreateProcessorFilterTool {
     private ToolResult call(final Map<String, Object> arguments, final ToolCallContext context) {
         final Map<String, Object> all = new LinkedHashMap<>(arguments);
         all.put("pipeline_uuid", "p1");
-        return ShownFirst.execute(w.createTool(), BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        return ShownFirst.execute(w.createTool(), BuildToolCalls.call(ToolName.CREATE_PROCESSOR_FILTER.id(),
                 JsonUtil.writeValueAsString(all)), context);
     }
 

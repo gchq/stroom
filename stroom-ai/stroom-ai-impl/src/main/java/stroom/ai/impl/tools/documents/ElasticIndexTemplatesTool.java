@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -70,10 +71,10 @@ import java.util.stream.Collectors;
 /// itself too. Each successful read is audited as a View of the document.
 public class ElasticIndexTemplatesTool extends AbstractBuiltInTool {
 
-    static final String NAME = "elastic_index_templates";
     static final String UUID_ARG = "uuid";
     /// Why the document was viewed, as the audit log records it.
-    static final String PURPOSE = "Elasticsearch index and component templates read by the " + NAME + " tool";
+    static final String PURPOSE = "Elasticsearch index and component templates read by the "
+            + ToolName.ELASTIC_INDEX_TEMPLATES.id() + " tool";
 
     // How the model is to give the templates to the user. Without it, a model has edited the bodies (taking
     // out fields Elasticsearch sets itself) and told the user the result could be applied as it was.
@@ -104,6 +105,7 @@ public class ElasticIndexTemplatesTool extends AbstractBuiltInTool {
     @Inject
     ElasticIndexTemplatesTool(final DocumentAccess documentAccess,
                               final Provider<ElasticIndexTemplates> elasticIndexTemplatesProvider) {
+        super(ToolName.ELASTIC_INDEX_TEMPLATES);
         this.documentAccess = documentAccess;
         this.elasticIndexTemplatesProvider = elasticIndexTemplatesProvider;
     }
@@ -125,8 +127,7 @@ public class ElasticIndexTemplatesTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("For administrators reviewing or reproducing the Elasticsearch templates of an "
                                  + "Elastic Index document's index. Given the document's UUID, reads from its "

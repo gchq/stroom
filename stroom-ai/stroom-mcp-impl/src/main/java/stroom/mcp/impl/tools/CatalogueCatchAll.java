@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
@@ -37,7 +38,7 @@ import java.util.Optional;
 /// type recognises), what it is shown and said as, and the translation a call gives it.
 class CatalogueCatchAll {
 
-    private static final String NAME = CatalogueEventTypesTool.NAME;
+    private static final String NAME = ToolName.CATALOGUE_EVENT_TYPES.id();
 
     private final RecordSourceNotesTool notes;
 

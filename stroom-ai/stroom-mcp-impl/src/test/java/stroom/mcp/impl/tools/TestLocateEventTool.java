@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.shared.AiToolCategory;
 
@@ -119,7 +120,7 @@ class TestLocateEventTool {
     }
 
     private String text(final String arguments) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(LocateEventTool.NAME, arguments),
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.LOCATE_EVENT.id(), arguments),
                 BuildToolCalls.context()).text();
     }
 }

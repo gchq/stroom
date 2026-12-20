@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.instructions;
 
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -163,13 +164,13 @@ class TestAgentInstructions {
         final GetInstructionsTool tool = new GetInstructionsTool(fixture.agentInstructions(), Optional.empty());
 
         // With nothing given, those that apply everywhere.
-        assertThat(tool.execute(ToolTestFixture.request(GetInstructionsTool.NAME, "{}"), ToolCalls.inChat(1,
+        assertThat(tool.execute(ToolTestFixture.request(ToolName.GET_INSTRUCTIONS.id(), "{}"), ToolCalls.inChat(1,
                 fixture.workspace)).text())
                 .startsWith("1 AGENTS doc(s) apply.")
                 .contains("in / (applies to everything)")
                 .doesNotContain("Initiator.Id")
                 .contains("Other AGENTS docs, which don't apply there: in /Feeds.");
-        assertThat(tool.execute(ToolTestFixture.request(GetInstructionsTool.NAME,
+        assertThat(tool.execute(ToolTestFixture.request(ToolName.GET_INSTRUCTIONS.id(),
                 "{\"uuids\":[\"no-such-uuid\"]}"), ToolCalls.inChat(1, fixture.workspace)).text())
                 .contains("Not found, or you don't have permission to view them: no-such-uuid.");
     }

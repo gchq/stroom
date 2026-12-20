@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.shared.AiToolCategory;
@@ -60,7 +61,7 @@ class TestFindPipelineTemplatesTool {
     }
 
     private ToolResult call(final String arguments) {
-        return ShownFirst.execute(tool, new ToolCall("1", FindPipelineTemplatesTool.NAME, arguments),
+        return ShownFirst.execute(tool, new ToolCall("1", ToolName.FIND_PIPELINE_TEMPLATES.id(), arguments),
                 ToolCallContext.builder(ToolSession.chat(1)).build());
     }
 }

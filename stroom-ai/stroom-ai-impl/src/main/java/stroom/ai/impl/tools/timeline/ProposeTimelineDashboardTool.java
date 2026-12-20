@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -92,7 +93,6 @@ import java.util.stream.Collectors;
 /// Needs Create (Data Connection and Visualisation) in the folder, checked before the button is offered.
 public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "propose_timeline_dashboard";
     static final String ENTITY_ARG = ActivityTimelineTool.ENTITY_ARG;
     static final String TABLE_ARG = "table";
     static final String FOLDER_ARG = "folder";
@@ -126,7 +126,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                                  final ChartLibraries chartLibraries,
                                  final Provider<TabSnapshots> tabSnapshotsProvider,
                                  final DataSourceAccess dataSourceAccess) {
-        super(workspace);
+        super(ToolName.PROPOSE_TIMELINE_DASHBOARD, workspace);
         this.documentAccess = documentAccess;
         this.chartLibraries = chartLibraries;
         this.tabSnapshotsProvider = tabSnapshotsProvider;
@@ -164,8 +164,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Puts an activity timeline built in this session on a dashboard, when the user "
                                  + "wants it there rather than in the chat: offers one button that writes its spans "
@@ -348,7 +347,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         final ToolUserAction action = new ToolUserAction("create-timeline-dashboard-" + SEQUENCE.incrementAndGet(),
                 UserActions.CREATE_TIMELINE_DASHBOARD, arguments);
         documentAccess.logView(context.session(), folder, "Folder for a timeline's Data Connection, offered by "
-                                                          + NAME);
+                                                          + ToolName.PROPOSE_TIMELINE_DASHBOARD.id());
         final StringBuilder text = new StringBuilder(describe(name, where, snapshot, table, rows.count(), mappings,
                 laneTitle, choice.own() != null, earlier, check, documentAccess.canCreate(folder, DashboardDoc.TYPE),
                 eventsHash != null, detail));
@@ -529,12 +528,13 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
         final String title = folder == null
                 ? "Dashboard folder"
                 : "Dashboard details";
-        final ElicitResult answer = context.formTitled(title).userQuestions().ask(NAME, UserQuestions.formCallId(
+        final ElicitResult answer = context.formTitled(title).userQuestions()
+                .ask(ToolName.PROPOSE_TIMELINE_DASHBOARD.id(), UserQuestions.formCallId(
                 request.id(),
                 folder == null
                         ? FOLDER_FORM
                         : DETAIL_FORM), question, form);
-        McpElicitations.unlessSentInstead(answer, question, NAME, "");
+        McpElicitations.unlessSentInstead(answer, question, ToolName.PROPOSE_TIMELINE_DASHBOARD.id(), "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             return Optional.empty();
         }

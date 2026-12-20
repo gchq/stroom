@@ -23,6 +23,7 @@ import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.FormAnswers;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
@@ -571,7 +572,7 @@ class TestProposeTimelineDashboardTool {
                 .userQuestions(questions)
                 .runContext(new ToolRunContext(null, null, () -> false))
                 .build();
-        return tool.execute(new ToolCall("c1", ProposeTimelineDashboardTool.NAME,
+        return tool.execute(new ToolCall("c1", ToolName.PROPOSE_TIMELINE_DASHBOARD.id(),
                 JsonUtil.writeValueAsString(arguments)), context);
     }
 }

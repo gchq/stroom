@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.propose;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.vis.ChartKind;
 import stroom.ai.impl.vis.ChartLibraries;
 import stroom.ai.impl.vis.ChartLibraries.D3Install;
@@ -260,7 +261,7 @@ class TestListVisualisationsTool {
     }
 
     private String run() {
-        return tool.execute(new ToolCall("c1", ListVisualisationsTool.NAME, "{}"), ToolCalls.inChat(CHAT,
+        return tool.execute(new ToolCall("c1", ToolName.LIST_VISUALISATIONS.id(), "{}"), ToolCalls.inChat(CHAT,
                 workspace)).text();
     }
 }

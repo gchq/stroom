@@ -21,6 +21,7 @@ import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.ChatToolCallContexts;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.time.ChatBrowserZones;
 import stroom.ai.impl.tools.time.PreferredTimeZones;
@@ -151,7 +152,7 @@ class TestRunStroomQlTool {
         tool.setVectorFields(vectorFields);
         final ArgumentCaptor<QuerySearchRequest> captor = ArgumentCaptor.forClass(QuerySearchRequest.class);
 
-        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                 "{\"query\": \"from web where message = 'door left open' select title\"}"), ToolCalls.inChat(1,
                 workspace));
         Mockito.verify(queryService).search(captor.capture());
@@ -159,7 +160,7 @@ class TestRunStroomQlTool {
                 .endsWith("select title, message_score");
 
         // The query's own sort is kept.
-        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                 "{\"query\": \"from web where message = 'door' sort by title select title\"}"), ToolCalls.inChat(1,
                 workspace));
         Mockito.verify(queryService, Mockito.times(2)).search(captor.capture());
@@ -196,7 +197,7 @@ class TestRunStroomQlTool {
         contexts.setPreferredTimeZones(new PreferredTimeZones(() -> preferences,
                 () -> Mockito.mock(SecurityContext.class)));
 
-        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                 "{\"query\": \"from web where EventTime > day() eval D = day() eval H = formatDate(EventTime, 'HH') "
                 + "select D, H\"}"), contexts.forChat(1));
 
@@ -220,9 +221,9 @@ class TestRunStroomQlTool {
         final RunStroomQlTool tool = new RunStroomQlTool(workspace, () -> queryService, () -> stroomQlSources,
                 () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
 
-        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                 "{\"query\": \"from web group by Host select Host, count() as N\"}"), ToolCalls.inChat(1, workspace));
-        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                 "{\"query\": \"from web limit 5000000 select Host\"}"), ToolCalls.inChat(1, workspace));
 
         final ArgumentCaptor<QuerySearchRequest> captor = ArgumentCaptor.forClass(QuerySearchRequest.class);
@@ -290,7 +291,7 @@ class TestRunStroomQlTool {
                 () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
         final SessionWorkspace sessionWorkspace = Mockito.spy(new SessionWorkspace(workspace, 1));
 
-        final String result = tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        final String result = tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                         "{\"query\": \"from web where tags is not null select tags\"}"),
                 ToolCallContext.builder(ToolSession.chat(1)).workspace(sessionWorkspace).build()).text();
 
@@ -310,7 +311,7 @@ class TestRunStroomQlTool {
         final RunStroomQlTool tool = new RunStroomQlTool(workspace, () -> queryService, () -> stroomQlSources,
                 () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
 
-        final String result = tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        final String result = tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                         "{\"query\": \"from web where tags is not null select tags\"}"),
                 ToolCalls.inChat(1, workspace)).text();
 
@@ -336,7 +337,7 @@ class TestRunStroomQlTool {
                 () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
         tool.setLuceneClauseLimit(limit);
 
-        final String result = tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        final String result = tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                         "{\"query\": \"from events where Host in dictionary Hosts select Host\"}"),
                 ToolCalls.inChat(1, workspace)).text();
 
@@ -361,7 +362,7 @@ class TestRunStroomQlTool {
                 () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
         tool.setLuceneTextFields(luceneTextFields);
 
-        final String result = tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        final String result = tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                         "{\"query\": \"from events where SrcIp > '10.1.0.0' select SrcIp\"}"),
                 ToolCalls.inChat(1, workspace)).text();
 
@@ -386,7 +387,7 @@ class TestRunStroomQlTool {
         final RunStroomQlTool tool = new RunStroomQlTool(workspace, () -> queryService, () -> stroomQlSources,
                 () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
 
-        final String result = tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+        final String result = tool.execute(ToolCalls.call(ToolName.RUN_STROOMQL.id(),
                         "{\"query\": \"from HR where Name in (from web where tags is null select user) "
                         + "select Name\"}"),
                 ToolCalls.inChat(1, workspace)).text();

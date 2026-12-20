@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.sample.RecordLengths.Measured;
 import stroom.ai.impl.tools.sample.RecordLengths.Span;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -119,6 +120,6 @@ class TestMeasureRecordsTool {
     @Test
     void itIsReadOnly() {
         assertThat(tool.isReadOnly()).isTrue();
-        assertThat(tool.definition().name()).isEqualTo(MeasureRecordsTool.NAME);
+        assertThat(tool.definition().name()).isEqualTo(ToolName.MEASURE_RECORDS.id());
     }
 }

@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -533,7 +534,7 @@ final class LongValues {
                                           final List<Map<String, Object>> longest,
                                           final List<LongField> fields) {
         final Map<String, String> answers = answers(longest, fields);
-        return consent.choose(call, context.formTitled("Long values"), DraftTranslationMappingTool.NAME,
+        return consent.choose(call, context.formTitled("Long values"), ToolName.DRAFT_TRANSLATION_MAPPING.id(),
                         shortQuestion(longest, fields),
                         List.copyOf(answers.keySet()), "Values longer than the JSON parser keeps")
                 .map(answers::get);

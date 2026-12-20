@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -34,7 +35,6 @@ import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.AgentInstructions.InstructionDoc;
-import stroom.ai.impl.tools.instructions.CheckInstructionsTool;
 import stroom.ai.impl.tools.instructions.InstructionChecks;
 import stroom.ai.impl.tools.instructions.InstructionChecks.Facts;
 import stroom.ai.impl.tools.instructions.InstructionChecks.Finding;
@@ -84,7 +84,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 /// given the questions to ask in the chat. The draft (the folder's doc with the lines) is given back to propose.
 public class ProposeInstructionsTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "propose_instructions";
     static final String FOLDER_ARG = "folder";
     static final String MARKDOWN_ARG = "markdown";
     static final String EDITS_ARG = ProposeCodeChangeTool.EDITS_ARG;
@@ -105,7 +104,7 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
 
     @Inject
     ProposeInstructionsTool(final ChatWorkspace workspace, final DocumentAccess documentAccess) {
-        super(workspace);
+        super(ToolName.PROPOSE_INSTRUCTIONS, workspace);
         this.documentAccess = documentAccess;
     }
 
@@ -144,8 +143,7 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
                 .addStringProperty(ProposeCodeChangeTool.NEW_TEXT_ARG, "The text to replace it with.")
                 .required(ProposeCodeChangeTool.OLD_TEXT_ARG, ProposeCodeChangeTool.NEW_TEXT_ARG)
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Proposes standing instructions for a folder: the text of its "
                                  + AgentInstructions.DOC_NAME + " doc, which applies to the folder and everything "
@@ -159,7 +157,7 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
                         .chatOnly(" Draft rules from instruction_evidence's repeated choices or from what the "
                                   + "user said they always want, and read get_instructions for the folder first "
                                   + "(its guide='agent-instructions' says how the sections are written). The "
-                                  + "proposal is checked as " + CheckInstructionsTool.NAME + " checks it. "
+                                  + "proposal is checked as " + ToolName.CHECK_INSTRUCTIONS.id() + " checks it. "
                                   + "action=draft drafts the folder's '## Fields' lines from the indexes there and "
                                   + "what the user said (fields), asking only what they alone know; then propose "
                                   + "the draft.")
@@ -259,7 +257,8 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
         final List<Finding> findings = instructionFacts == null
                 ? InstructionChecks.check(folderPath, text, Facts.NONE, false)
                 : instructionFacts.checkDraft(context.session(), "Standing instructions read to check a proposal "
-                                                                 + "of the " + NAME + " tool", folderPath, text);
+                                                                 + "of the " + ToolName.PROPOSE_INSTRUCTIONS.id()
+                                                                 + " tool", folderPath, text);
         final LineDiffResult diff = LineDiff.diff(base, text);
         if (diff.isIdentical()) {
             return ToolResult.text("The proposed text is the same as the " + AgentInstructions.DOC_NAME + " doc in "
@@ -285,7 +284,7 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
                         UserActions.APPLY_DOCUMENTATION_CHANGE, arguments);
         documentAccess.logView(context.session(), existing == null
                 ? folder
-                : existing, "Proposed standing instructions with the " + NAME + " tool");
+                : existing, "Proposed standing instructions with the " + ToolName.PROPOSE_INSTRUCTIONS.id() + " tool");
 
         final String lines = "+" + diff.getAddedLineCount() + " −" + diff.getRemovedLineCount() + " lines";
         return ToolResult.text(
@@ -308,7 +307,8 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
             return "";
         }
         final String corrected = InstructionChecks.corrected(text, findings);
-        return "\nIts checks (as " + CheckInstructionsTool.NAME + " gives them; if a problem is a slip, propose the "
+        return "\nIts checks (as " + ToolName.CHECK_INSTRUCTIONS.id()
+                + " gives them; if a problem is a slip, propose the "
                + "corrected text again: the user applies only one; ask the user before following a suggestion):\n"
                + InstructionChecks.describe(findings) + (corrected.equals(text)
                 ? ""
@@ -347,7 +347,8 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
         }
         final String folderPath = documentAccess.folderPath(folder);
         final List<InstructionDoc> docs = instructionFacts.docs(context.session(), "Standing instructions read to "
-                                                                                    + "draft with the " + NAME
+                                                                                    + "draft with the "
+                                                                                    + ToolName.PROPOSE_INSTRUCTIONS.id()
                                                                                     + " tool");
         final InstructionDoc own = docs.stream()
                 .filter(doc -> doc.folder().equalsIgnoreCase(folderPath))
@@ -389,7 +390,8 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
                                + "." + (draft.notes().isEmpty()
                 ? ""
                 : " " + String.join(" ", draft.notes())) + "\nIts checks:\n" + InstructionChecks.describe(findings)
-                               + "\n\nPropose it with " + NAME + " folder='" + folderPath + "' and this as "
+                               + "\n\nPropose it with " + ToolName.PROPOSE_INSTRUCTIONS.id() + " folder='" + folderPath
+                               + "' and this as "
                                + MARKDOWN_ARG + " (add any other rules the user gave as text), with a summary:\n\n"
                                + draft.text());
     }
@@ -416,11 +418,12 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
         form.put("properties", properties);
-        final ElicitResult answer = context.formTitled("Instruction fields").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Instruction fields").userQuestions()
+                .ask(ToolName.PROPOSE_INSTRUCTIONS.id(),
                 UserQuestions.formCallId(request.id(),
                 DRAFT_FORM), "Which fields hold these in " + plan.folder() + "? Only what the indexes and docs "
                              + "there don't settle is asked.", form);
-        McpElicitations.unlessSentInstead(answer, "Which fields hold these?", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Which fields hold these?", ToolName.PROPOSE_INSTRUCTIONS.id(), "");
         return answer.action() == ElicitResult.Action.ACCEPT
                 ? new LinkedHashMap<>(NullSafe.map(answer.content()))
                 : Map.of();

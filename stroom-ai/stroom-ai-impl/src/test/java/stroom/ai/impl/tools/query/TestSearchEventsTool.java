@@ -21,6 +21,7 @@ import stroom.ai.impl.BuiltInToolWorld;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCallGuard;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.query.IndexEvents.Find;
 import stroom.ai.impl.tools.query.IndexEvents.Term;
@@ -149,9 +150,9 @@ class TestSearchEventsTool {
     void anIndexIsSearchedWithinTheQueryTimeLimit() {
         final ToolCallContext context = ToolCalls.inChat(1, workspace);
 
-        assertThat(tool.timeLimit(ToolCalls.call(SearchEventsTool.NAME, "{\"index\": \"i\"}"), context))
+        assertThat(tool.timeLimit(ToolCalls.call(ToolName.SEARCH_EVENTS.id(), "{\"index\": \"i\"}"), context))
                 .isEqualTo(new AiWorkspaceConfig().getQueryTimeLimit().getDuration());
-        assertThat(tool.timeLimit(ToolCalls.call(SearchEventsTool.NAME, "{\"path\": \"/outputs/e.xml\"}"),
+        assertThat(tool.timeLimit(ToolCalls.call(ToolName.SEARCH_EVENTS.id(), "{\"path\": \"/outputs/e.xml\"}"),
                 context)).isNotEqualTo(new AiWorkspaceConfig().getQueryTimeLimit().getDuration());
     }
 
@@ -159,7 +160,7 @@ class TestSearchEventsTool {
     void aStreamIdItDoesNotTakeRefusesTheCallInsteadOfSearchingTheWholeIndex() {
         // {index, streamId} must not search the whole index, saying only that streamId was ignored. Every call goes
         // through the guard, in the chat and over /mcp.
-        final ToolResult result = new ToolCallGuard().run(tool, ToolCalls.call(SearchEventsTool.NAME,
+        final ToolResult result = new ToolCallGuard().run(tool, ToolCalls.call(ToolName.SEARCH_EVENTS.id(),
                 "{\"index\": \"azure-signin\", \"streamId\": 123}"), ToolCalls.inChat(1, workspace), tool::execute);
 
         assertThat(result.isError()).isTrue();
@@ -170,6 +171,7 @@ class TestSearchEventsTool {
     }
 
     private String run(final String arguments) {
-        return tool.execute(ToolCalls.call(SearchEventsTool.NAME, arguments), ToolCalls.inChat(1, workspace)).text();
+        return tool.execute(ToolCalls.call(ToolName.SEARCH_EVENTS.id(), arguments), ToolCalls.inChat(1, workspace))
+                .text();
     }
 }

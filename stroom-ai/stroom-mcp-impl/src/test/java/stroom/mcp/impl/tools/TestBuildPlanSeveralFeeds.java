@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolName;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -61,7 +62,7 @@ class TestBuildPlanSeveralFeeds {
         assertThat(state(result, BuildPlan.SURVEYED)).isEqualTo("done");
         // Then their differences shown to the user, the union confirmed, before the catalogue.
         assertThat(next(result).get("step")).isEqualTo(BuildPlan.FEEDS_COMPARED);
-        assertThat(next(result).get("call")).isEqualTo(Map.of("tool", CompareFeedsTool.NAME, "arguments",
+        assertThat(next(result).get("call")).isEqualTo(Map.of("tool", ToolName.COMPARE_FEEDS.id(), "arguments",
                 Map.of("build", "b")));
 
         facts.feedsCompared = true;
@@ -76,7 +77,7 @@ class TestBuildPlanSeveralFeeds {
         assertThat(state(plan.status("b", null), BuildPlan.FEEDS_COMPARED)).isEqualTo("not needed");
         assertThat(BuildPlan.onboardingChecklist()).extracting(step -> step.get("step"))
                 .doesNotContain(BuildPlan.FEEDS_COMPARED);
-        assertThat(BuildPlan.onboardingLabel(CompareFeedsTool.NAME))
+        assertThat(BuildPlan.onboardingLabel(ToolName.COMPARE_FEEDS.id()))
                 .isEqualTo("Onboarding several existing feeds (feeds_compared): ");
     }
 

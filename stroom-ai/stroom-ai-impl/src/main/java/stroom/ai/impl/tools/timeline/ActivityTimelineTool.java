@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -206,7 +207,6 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ActivityTimelineTool.class);
 
-    static final String NAME = "activity_timeline";
     static final String ENTITY_ARG = "entity";
     static final String SOURCES_ARG = "sources";
     static final String TIME_FROM_ARG = "time_from";
@@ -429,7 +429,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                          final Provider<DataSourceDocumentation> dataSourceDocumentationProvider,
                          final Provider<StreamProvenance> streamProvenanceProvider,
                          final Provider<IndexingTrace> indexingTraceProvider) {
-        super(workspace);
+        super(ToolName.ACTIVITY_TIMELINE, workspace);
         this.indexingTraceProvider = indexingTraceProvider;
         this.streamProvenanceProvider = streamProvenanceProvider;
         this.dataSourceDocumentationProvider = dataSourceDocumentationProvider;
@@ -596,8 +596,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         .build())
                 .required(INDEX_KEY)
                 .build();
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Builds one user's (or entity's) activity timeline for a period from any Elastic "
                                  + "Index sources, in code. Four tiers: themes (what the user was working on), "
@@ -1504,7 +1503,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         try {
             final DataSourceDocumentation documentation = dataSourceDocumentationProvider.get();
             final Map<String, String> row = DataSourceDocumentation.fieldRows(documentation.find(context.session(),
-                    index, "Documentation read by the " + NAME + " tool")).get(field);
+                    index, "Documentation read by the " + ToolName.ACTIVITY_TIMELINE.id() + " tool")).get(field);
             final String documented = NullSafe.map(row).entrySet().stream()
                     .filter(entry -> entry.getKey().strip().toLowerCase(Locale.ROOT).startsWith("description"))
                     .map(Map.Entry::getValue)
@@ -1601,14 +1600,15 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         for (int i = 0; i < read.size(); i++) {
             final TimelineTargets.TargetSource source = read.get(i);
-            auditLog.searched(context.session(), source.doc(), "what was done to " + who.label() + " (" + NAME
+            auditLog.searched(context.session(), source.doc(), "what was done to " + who.label() + " ("
+                    + ToolName.ACTIVITY_TIMELINE.id()
                                                                + ")\ntarget field: " + source.target().field()
                                                                        .field() + " in " + source.target().values()
                                                                + "\nleft out: " + TimelineTargets.notTheirOwn(
                     source.target()) + "\ntime: " + period.timeRange().getFrom() + " to "
                                                                + period.timeRange().getTo(), i < done.counts().size()
                     ? done.counts().get(i)
-                    : 0L, "What was done to a person, by the " + NAME + " tool");
+                    : 0L, "What was done to a person, by the " + ToolName.ACTIVITY_TIMELINE.id() + " tool");
         }
         return new TimelineTargets.Asked(read, done, leftOut);
     }
@@ -2215,12 +2215,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                   + "the user", "enum", choices, "default",
                     LEAVE_OUT));
         }
-        final ElicitResult answer = context.formTitled("User fields").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("User fields").userQuestions()
+                .ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 USER_FIELDS_FORM), "No field holding the user was found in these indexes (from the call, an AGENTS "
                                    + "doc's ## Fields, a field convention or the index's documentation). Which is "
                                    + "it?", Map.of("type", "object", "properties", properties));
-        McpElicitations.unlessSentInstead(answer, "Which field holds the user", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Which field holds the user", ToolName.ACTIVITY_TIMELINE.id(), "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             return;
         }
@@ -2292,12 +2293,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (properties.isEmpty() || !context.userQuestions().canAsk()) {
             return;
         }
-        final ElicitResult answer = context.formTitled("Field meanings").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Field meanings").userQuestions()
+                .ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 HINTED_FIELDS_FORM), "Nothing names these fields (the call, an AGENTS doc's ## Fields, an index "
                                      + "plan, the index's documentation or a convention). Which are they?",
                 Map.of("type", "object", "properties", properties));
-        McpElicitations.unlessSentInstead(answer, "Which fields hold these", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Which fields hold these", ToolName.ACTIVITY_TIMELINE.id(), "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             return;
         }
@@ -3636,13 +3638,15 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final List<String> lines = new ArrayList<>();
         proposed.forEach(found -> lines.add("- " + found.said() + ", e.g. " + String.join("; ",
                 found.examples())));
-        final ElicitResult answer = context.formTitled("Background noise").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Background noise").userQuestions()
+                .ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 NOISE_FORM), "These look like background noise, not the person's own activity. Leave them out of "
                                  + "this and later timelines (kept, and said in the result)?\n"
                                  + String.join("\n", lines), Map.of("type", "object", "properties",
                 Map.of(EXCLUDE, field)));
-        McpElicitations.unlessSentInstead(answer, "Leave these out of the timeline?", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Leave these out of the timeline?", ToolName.ACTIVITY_TIMELINE.id(),
+                "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             return null;
         }
@@ -3665,14 +3669,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Map<String, Object> field = Map.of("type", "string", "title", "Use this classification?", "enum",
                 List.of(USE_CODES, DONT_USE_CODES), "default", USE_CODES);
         final List<String> lines = EventCodes.lines(asked, CODES_SHOWN);
-        final ElicitResult answer = context.formTitled("Event codes").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Event codes").userQuestions()
+                .ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 CODES_FORM + "-" + doc.getUuid().substring(0, Math.min(8, doc.getUuid().length()))), "The events of "
                 + doc.getName() + " have no Events XML to go by, so the model classified their event codes "
                 + "(kept for this index once you confirm):\n" + String.join("\n", lines) + (asked.size() > lines.size()
                 ? "\nand " + (asked.size() - lines.size()) + " more"
                 : ""), Map.of("type", "object", "properties", Map.of("use", field), "required", List.of("use")));
-        McpElicitations.unlessSentInstead(answer, "Use this classification of the event codes?", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Use this classification of the event codes?",
+                ToolName.ACTIVITY_TIMELINE.id(), "");
         return answer.action() == ElicitResult.Action.ACCEPT
                && USE_CODES.equals(String.valueOf(NullSafe.map(answer.content()).get("use")));
     }
@@ -3969,13 +3975,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     List.of(TimelineAccounts.NOT_SURE, TimelineAccounts.THEIRS, TimelineAccounts.NOT_THEIRS),
                     "default", TimelineAccounts.NOT_SURE));
         }
-        final ElicitResult answer = context.formTitled("Accounts").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Accounts").userQuestions().ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 ACCOUNTS_FORM), "These accounts hold " + entity + "'s name, but nothing shows they are theirs "
                                 + "(no ## Accounts rule, no elevation, not on the same host near in time on "
                                 + "repeated days). Are they " + entity + "'s own? Kept for this chat only.",
                 Map.of("type", "object", "properties", properties));
-        McpElicitations.unlessSentInstead(answer, "Whose accounts these are", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Whose accounts these are", ToolName.ACTIVITY_TIMELINE.id(), "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             return Map.of();
         }
@@ -4112,11 +4118,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final String question = TimelineWindow.question(period);
         final Map<String, Object> field = Map.of("type", "string", "title", "Period", "enum",
                 TimelineWindow.options(period, zone), "default", TimelineWindow.whole(period, zone));
-        final ElicitResult answer = context.formTitled("Time window").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Time window").userQuestions()
+                .ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 TimelineWindow.FORM), question, Map.of("type", "object", "properties", Map.of(TimelineWindow.FORM,
                 field), "required", List.of(TimelineWindow.FORM)));
-        McpElicitations.unlessSentInstead(answer, question, NAME, "");
+        McpElicitations.unlessSentInstead(answer, question, ToolName.ACTIVITY_TIMELINE.id(), "");
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             return null;
         }
@@ -4148,11 +4155,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final Map<String, Object> field = Map.of("type", "string", "title", "Read each event's Events XML?",
                 "enum", List.of(XML_LANES_READ, XML_LANES_HOST), "default", XML_LANES_READ);
-        final ElicitResult answer = context.formTitled("XML lanes").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("XML lanes").userQuestions().ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 XML_LANES_FORM), xmlLanesQuestion(lanes, config) + " Read it?", Map.of("type", "object",
                 "properties", Map.of(XML_LANES_FORM, field), "required", List.of(XML_LANES_FORM)));
-        McpElicitations.unlessSentInstead(answer, "Read each event's Events XML for the lanes?", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Read each event's Events XML for the lanes?",
+                ToolName.ACTIVITY_TIMELINE.id(), "");
         return answer.action() == ElicitResult.Action.ACCEPT
                && XML_LANES_READ.equals(String.valueOf(NullSafe.map(answer.content()).get(XML_LANES_FORM)));
     }
@@ -4537,7 +4545,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (reused != null) {
             return reused;
         }
-        final TimelineSourceChoice.Chosen chosen = sourceChoice.choose(request, context, NAME, from, to, attached,
+        final TimelineSourceChoice.Chosen chosen = sourceChoice.choose(request, context,
+                ToolName.ACTIVITY_TIMELINE.id(), from, to, attached,
                 tableFrom, tableTo);
         TimelineSourceAnswers.keep(workspace, who.label(), chosen.answer(), request.id());
         return chosen;
@@ -4607,7 +4616,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         for (int i = 0; i < sources.size(); i++) {
             final Source source = sources.get(i);
             final StringBuilder sb = new StringBuilder("activity timeline of ").append(entity).append(" (")
-                    .append(NAME).append(")\nuser field: ").append(source.userField());
+                    .append(ToolName.ACTIVITY_TIMELINE.id()).append(")\nuser field: ").append(source.userField());
             for (final RoleRead role : source.roles()) {
                 sb.append("\n").append(role.tag()).append(": ").append(role.filter());
             }
@@ -4615,7 +4624,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     .getTo());
             auditLog.searched(context.session(), source.doc(), sb.toString(), i < read.counts().size()
                     ? read.counts().get(i)
-                    : 0L, "Activity timeline by the " + NAME + " tool");
+                    : 0L, "Activity timeline by the " + ToolName.ACTIVITY_TIMELINE.id() + " tool");
         }
     }
 
@@ -4721,12 +4730,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         form.put("type", "object");
         form.put("properties", properties);
         form.put("required", List.copyOf(properties.keySet()));
-        final ElicitResult answer = context.formTitled("Timeline detail").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Timeline detail").userQuestions()
+                .ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 BEYOND_FORM), withLanes
                 ? levelQuestion(estimate) + " " + laneQuestion.question()
                 : levelQuestion(estimate), form);
-        McpElicitations.unlessSentInstead(answer, LEVEL_TITLE, NAME, "");
+        McpElicitations.unlessSentInstead(answer, LEVEL_TITLE, ToolName.ACTIVITY_TIMELINE.id(), "");
         if (withLanes) {
             laneQuestion.answered(answer);
         }
@@ -4775,10 +4785,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         form.put("type", "object");
         form.put("properties", Map.of(LANES_FIELD, laneQuestion.field()));
         form.put("required", List.of(LANES_FIELD));
-        final ElicitResult answer = context.formTitled("Timeline lanes").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Timeline lanes").userQuestions()
+                .ask(ToolName.ACTIVITY_TIMELINE.id(),
                 UserQuestions.formCallId(request.id(),
                 LANES_FORM), laneQuestion.question(), form);
-        McpElicitations.unlessSentInstead(answer, LANES_TITLE, NAME, "");
+        McpElicitations.unlessSentInstead(answer, LANES_TITLE, ToolName.ACTIVITY_TIMELINE.id(), "");
         laneQuestion.answered(answer);
     }
 

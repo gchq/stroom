@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.workspace.SessionWorkspace;
 
 import java.util.ArrayList;
@@ -59,7 +60,7 @@ final class SurveyOutline {
                                   final String key,
                                   final Map<String, Object> result,
                                   final int limit) {
-        return LargeResults.of(SurveyFeedTool.NAME, key)
+        return LargeResults.of(ToolName.SURVEY_FEED.id(), key)
                 .keep("feed", "format", "coverage", "source_types", "kind_fields", "survey_doc", "scope",
                         "scope_read", "read_again", "saturated", "streams_read", "records_read", "new_kinds",
                         "new_fields", "time_range", "quoted_newlines", "survey", "carried")
@@ -88,7 +89,7 @@ final class SurveyOutline {
         if (untranslated > 0) {
             outlined.put("left_untranslated", untranslated);
         }
-        outlined.put("step_them", StepRecordsTool.NAME + " " + StepRecordsTool.LOCATIONS_FROM_ARG + "='"
+        outlined.put("step_them", ToolName.STEP_RECORDS.id() + " " + StepRecordsTool.LOCATIONS_FROM_ARG + "='"
                                   + room.saved() + "' steps every one of them (the examples of each kind), "
                                   + "read from the saved survey: no need to list them.");
         return outlined;

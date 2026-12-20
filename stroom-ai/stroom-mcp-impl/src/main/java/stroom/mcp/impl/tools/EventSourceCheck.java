@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DumpMode;
@@ -255,7 +256,7 @@ final class EventSourceCheck {
         final String shownFirst = EventSourceForm.shownFirst(rows, table);
         if (shownFirst != null && asksAgent) {
             final Optional<Map<String, Object>> showing = answers.showing(call, context, build, shownFirst, startedMs,
-                    BuildTranslationXsltTool.NAME);
+                    ToolName.BUILD_TRANSLATION_XSLT.id());
             if (showing.isPresent()) {
                 answers.keep(build, answered);
                 return new Finished(null, showing.get());
@@ -269,7 +270,8 @@ final class EventSourceCheck {
         final List<EventSourceForm.Row> blank = new ArrayList<>();
         List<EventSourceForm.Row> toAskInChat = List.of();
         if (!rows.isEmpty() || askOptional && asksAgent) {
-            final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
+            final EventSourceAnswers.Asked asked = answers.ask(call, context, ToolName.BUILD_TRANSLATION_XSLT.id(),
+                    build,
                     rows, Map.of(), both(both(EventSourceStep.validator(eachNamed), validator), sourcesAsFallbacks),
                     askOptional && asksAgent
                             ? optional.size()
@@ -280,7 +282,7 @@ final class EventSourceCheck {
                 // A form put aside by a message in the chat: nothing saved, the next save shows the forms left.
                 answers.keep(build, asked.answers());
                 throw new ToolRefusal("Nothing was saved. " + EventSourceForm.putAside(asked.unanswered(),
-                        BuildTranslationXsltTool.NAME));
+                        ToolName.BUILD_TRANSLATION_XSLT.id()));
             }
             if (!asked.shown()) {
                 // No form: the agent asks in the chat, and the next save takes event_source_choices.
@@ -439,7 +441,7 @@ final class EventSourceCheck {
                               + String.join(", ", headers.headers().stream()
                 .map(EventSourceHeaders.Header::name)
                 .toList()) + ") and no draft of the build has your " + EventSourceForm.HEADERS_ARG + ". Draft "
-                              + "again (" + DraftTranslationMappingTool.NAME + ", build=) with "
+                              + "again (" + ToolName.DRAFT_TRANSLATION_MAPPING.id() + ", build=) with "
                               + EventSourceForm.HEADERS_ARG + "={\"<header>\": \"<element below EventSource>\"} ({} "
                               + "where none fits): its EventSource forms follow, then save.");
     }
@@ -690,13 +692,14 @@ final class EventSourceCheck {
                     askedAgain.put(element, why);
                 }
             });
-            final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
+            final EventSourceAnswers.Asked asked = answers.ask(call, context, ToolName.BUILD_TRANSLATION_XSLT.id(),
+                    build,
                     rows, askedAgain, checks);
             answers.preselected(build, placed, asked.answered());
             if (!asked.unanswered().isEmpty()) {
                 // A form put aside by a message in the chat: the answers of the forms submitted are kept already.
                 throw new ToolRefusal("Nothing was saved. " + EventSourceForm.putAside(asked.unanswered(),
-                        BuildTranslationXsltTool.NAME));
+                        ToolName.BUILD_TRANSLATION_XSLT.id()));
             }
             if (asked.refusal() != null) {
                 throw new ToolRefusal(asked.refusal());

@@ -22,6 +22,7 @@ import stroom.ai.api.ElasticKeyStreams.KeyField;
 import stroom.ai.api.ElasticKeyStreams.KeyRange;
 import stroom.ai.api.ElasticKeyStreams.Row;
 import stroom.ai.api.ElasticKeyStreams.Side;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.query.DataSourceAccess;
@@ -136,7 +137,7 @@ public class TimelineChainCheck {
                 .orElse(null);
         if (user == null) {
             return List.of("'" + source + "' has no field holding the user that can be found, so its Event chains "
-                           + "can't be checked: give one as the skill's " + ActivityTimelineTool.NAME + " call's "
+                           + "can't be checked: give one as the skill's " + ToolName.ACTIVITY_TIMELINE.id() + " call's "
                            + ActivityTimelineTool.USER_FIELD_ARG + " (or its source's " + ActivityTimelineTool.USER_KEY
                            + "), or in the AGENTS doc's ## Fields.");
         }

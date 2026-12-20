@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -49,8 +50,8 @@ class IndexTemplateAgreements {
     /// The description block an agreed template is kept in.
     // The tools that take going on with the user's own committed template, and how: this text reaches other tools'
     // results too (evaluate_pipeline's), so "call again" would name a tool that doesn't take it.
-    private static final String GOING_ON_WITH_THEIRS = CreateProcessorFilterTool.NAME + " or "
-                                                       + ReprocessStreamsTool.NAME + " with "
+    private static final String GOING_ON_WITH_THEIRS = ToolName.CREATE_PROCESSOR_FILTER.id() + " or "
+                                                       + ToolName.REPROCESS_STREAMS.id() + " with "
                                                        + CreateProcessorFilterTool.TEMPLATE_COMMITTED_BY_USER_ARG
                                                        + "=true";
     static final String AGREED_TEMPLATE = "agreed index template";

@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.validation.HeldSchemas;
 import stroom.util.json.JsonUtil;
 
@@ -115,7 +116,7 @@ class TestCatalogueStartFromExisting {
         final String arguments = JsonUtil.writeValueAsString(Map.of("build", BUILD), false);
 
         final Map<String, Object> shown = BuildToolCalls.json(ShownFirst.execute(timed, BuildToolCalls.call(
-                CatalogueEventTypesTool.NAME, arguments), user.context()).text());
+                ToolName.CATALOGUE_EVENT_TYPES.id(), arguments), user.context()).text());
 
         assertThat(shown).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(shown.get("table"))).contains("'ACME-V1.0-Events'",
@@ -124,7 +125,7 @@ class TestCatalogueStartFromExisting {
         assertThat(user.shown()).isEmpty();
 
         final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(timed, BuildToolCalls.call(
-                CatalogueEventTypesTool.NAME, arguments), user.context()).text());
+                ToolName.CATALOGUE_EVENT_TYPES.id(), arguments), user.context()).text());
 
         assertThat(result).containsEntry("status", "start_from_existing");
         assertThat(user.shown()).singleElement().asString().startsWith("An existing pipeline already translates "
@@ -225,7 +226,7 @@ class TestCatalogueStartFromExisting {
     }
 
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(CatalogueEventTypesTool.NAME,
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CATALOGUE_EVENT_TYPES.id(),
                 JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
     }

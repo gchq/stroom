@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -118,8 +119,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CatalogueEventTypesTool.class);
 
-    /// The tool's name.
-    static final String NAME = "catalogue_event_types";
     /// A result's status: the evidence listed.
     static final String LISTED = "listed";
     /// A result's status: proposals checked.
@@ -343,6 +342,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final TranslationBuilds builds,
                             final Provider<BuildRecords> buildRecords,
                             final LongSupplier clock) {
+        super(ToolName.CATALOGUE_EVENT_TYPES);
         this.buildRecords = buildRecords;
         this.notes = notes;
         this.sampleStreamTexts = sampleStreamTexts;
@@ -459,9 +459,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.CATALOGUE_EVENT_TYPES.id())
                              + "Catalogue the event types the source writes, with the user, before the translation "
                              + "is drafted (stroom://guide/mapping). Without proposals: the evidence (fields that "
                              + "tell records apart, record shapes, examples, the draft's seed) and the catalogue so "
@@ -643,7 +642,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // refused as not Verb-Object and the catalogue never made).
         final Optional<BuildPlan.ReadBack> waiting = plan.awaitingReadBack(build);
         if (waiting.isPresent()) {
-            throw new ToolRefusal("Not yet: " + waiting.get().next() + ". Then " + NAME + " build=" + build
+            throw new ToolRefusal("Not yet: " + waiting.get().next() + ". Then " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                    + " build=" + build
                                   + " lists the catalogue read back, to check and put to the user. Nothing was "
                                   + "recorded.");
         }
@@ -723,7 +723,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final ToolCallContext context = calling.context();
         final String given = stringArg(call, START_FROM_ARG);
         final Optional<String> chosen;
-        if (given != null && consent.takesChatAnswer(context, NAME, START_QUESTION)) {
+        if (given != null && consent.takesChatAnswer(context, ToolName.CATALOGUE_EVENT_TYPES.id(), START_QUESTION)) {
             chosen = Optional.of(chatChoice(given, scope.isPresent(), builtByTools));
         } else {
             // The pipeline and each option's detail shown before the form, its message short (form wording short,
@@ -735,12 +735,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (asking.showsFirst()) {
                 return Optional.of(asking.showing());
             }
-            chosen = consent.choose(call, context.formTitled("Start the build"), NAME, asking.message(), options,
+            chosen = consent.choose(call, context.formTitled("Start the build"), ToolName.CATALOGUE_EVENT_TYPES.id(),
+                    asking.message(), options,
                     START_QUESTION);
         }
         final Map<String, Object> result = new LinkedHashMap<>();
         if (chosen.isEmpty()) {
-            consent.askInChat(context, NAME, START_QUESTION);
+            consent.askInChat(context, ToolName.CATALOGUE_EVENT_TYPES.id(), START_QUESTION);
             result.put(STATUS, "needs_choice");
             result.put("existing", described);
             final Map<String, Object> routes = new LinkedHashMap<>();
@@ -754,7 +755,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             routes.put(ExistingTranslations.DRAFT, START_DRAFT + " from the sample, the event types catalogued "
                                                    + "here");
             result.put("routes", routes);
-            result.put(HINT, consent.whyInChat(context, NAME, START_QUESTION) + ": ask the user in the chat. "
+            result.put(HINT, consent.whyInChat(context, ToolName.CATALOGUE_EVENT_TYPES.id(), START_QUESTION)
+                    + ": ask the user in the chat. "
                              + message + " Then call again with " + START_FROM_ARG + "=existing"
                              + (scope.isPresent()
                     ? ", " + START_FROM_ARG + "=in_place"
@@ -789,7 +791,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         result.put("existing", described);
         result.put(HINT, "The user chose to start from " + said + ". Next: copy it as a new version (the user "
                          + "confirms its names), then rebuild_mapping reads the copy's XSLT back into a mapping and "
-                         + "this catalogue; then " + NAME + " build=" + calling.build() + " checks the catalogue "
+                         + "this catalogue; then " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + calling.build()
+                         + " checks the catalogue "
                          + "against the sample and puts it to the user.");
         plan.nextStep(calling.build(), null).ifPresent(next -> result.put("next", next));
         return Optional.of(result);
@@ -876,10 +879,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : Optional.of(all);
         final Map<String, Object> result = new LinkedHashMap<>();
         if (feeds.isEmpty()) {
-            consent.askInChat(calling.context(), NAME, FEEDS_QUESTION);
+            consent.askInChat(calling.context(), ToolName.CATALOGUE_EVENT_TYPES.id(), FEEDS_QUESTION);
             result.put(STATUS, "needs_feeds");
             result.put("feeds", all);
-            result.put(HINT, consent.whyInChat(calling.context(), NAME, FEEDS_QUESTION) + ": ask the user in the "
+            result.put(HINT, consent.whyInChat(calling.context(), ToolName.CATALOGUE_EVENT_TYPES.id(), FEEDS_QUESTION)
+                    + ": ask the user in the "
                              + "chat. " + scope.said(UserTimeZones.preference(calling.context())) + " "
                              + FEEDS_QUESTION + " Then call again with "
                              + SURVEY_FEEDS_ARG + "=[the feeds they chose] (every one, unless they narrow it).");
@@ -895,14 +899,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final Object notRead = result.get(InPlaceInduction.MAPPING_NOT_READ);
             result.put(HINT, notRead == null
                     ? "Described in place, without asking (hidden blocks only; nothing else changed). Next: survey "
-                      + "each feed (" + String.join(", ", feeds.get()) + "), then " + NAME + " build="
+                      + "each feed (" + String.join(", ", feeds.get()) + "), then "
+                      + ToolName.CATALOGUE_EVENT_TYPES.id() + " build="
                       + calling.build() + " checks the catalogue read back against their records and puts it to the "
                       + "user to confirm; once confirmed it is written back beside the pipeline. No new version, no "
                       + "promotion."
                     : "Described in place as far as it can be: its XSLT couldn't be read back into a mapping ("
                       + notRead + "), so no mapping is kept with it, and nothing else changed. Its event types come "
                       + "from the survey instead, as for a new translation. Next: survey each feed ("
-                      + String.join(", ", feeds.get()) + "), then " + NAME + " build=" + calling.build()
+                      + String.join(", ", feeds.get()) + "), then " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build="
+                      + calling.build()
                       + " lists the evidence: propose the event types (proposals=), each checked against the "
                       + "records with its timeline role, then confirm=true puts them to the user; once confirmed "
                       + "the catalogue goes in source notes beside the pipeline, linked from the XSLT's description "
@@ -919,7 +925,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                final List<String> all,
                                                final String intro) {
         final Object given = argsMap(calling.call()).get(SURVEY_FEEDS_ARG);
-        if (given instanceof final List<?> names && consent.takesChatAnswer(calling.context(), NAME,
+        if (given instanceof final List<?> names && consent.takesChatAnswer(calling.context(),
+                ToolName.CATALOGUE_EVENT_TYPES.id(),
                 FEEDS_QUESTION)) {
             final List<String> chosen = scope.users().narrowedTo(names.stream().map(String::valueOf).toList());
             if (chosen.isEmpty()) {
@@ -930,7 +937,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final String everyOne = "All " + all.size() + " feeds";
         final Optional<String> answer = consent.answer(calling.call(), calling.context().formTitled("Feeds to survey"),
-                NAME,
+                ToolName.CATALOGUE_EVENT_TYPES.id(),
                 NullSafe.nonBlankStringElse(intro, scope.said(UserTimeZones.preference(calling.context()))),
                 FEEDS_QUESTION, everyOne);
         if (answer.isEmpty()) {
@@ -1171,7 +1178,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     ? ""
                     : " stream_ids=" + samples) + ". The survey reads the records' formats and any source type "
                                   + "field (an aggregated feed, whose source types are built a group at a time), "
-                                  + "quickly on a small sample; " + NAME + " catalogues the event types of the "
+                                  + "quickly on a small sample; " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                                  + " catalogues the event types of the "
                                   + "build's records.");
         }
         final List<String> said = new ArrayList<>();
@@ -1624,7 +1632,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         result.put(HINT, amendmentSent
                 ? "These proposals leave the catalogue as it was. The user's amendments are taken as sent: "
-                  + NAME + " confirm=true puts the set to the user again."
+                  + ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true puts the set to the user again."
                 : proposedHint(recorded, brought, refused, check, attempt.applied().catalogue()));
         // Never on to the user while any proposal was refused (otherwise, with event types refused as not in the
         // catalogue, the next call could put the drop rule alone to the user).
@@ -2117,7 +2125,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                      + "for those the user says to drop.");
         }
         if (said.isEmpty() || recorded && refused.isEmpty() && !check.refused()) {
-            said.add("When the catalogue is right, " + NAME + " confirm=true puts it to the user a set at a time "
+            said.add("When the catalogue is right, " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                    + " confirm=true puts it to the user a set at a time "
                      + "(the table above is the first set).");
         }
         return String.join(" ", said);
@@ -2176,7 +2185,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (LongValues.recorded(records, calling.build()).isPresent()) {
             return new LongValuesAsked(read(calling), null, null);
         }
-        return new LongValuesAsked(read, LongValues.askedInChat(draft, calling.notesNow(), NAME + " build="
+        return new LongValuesAsked(read, LongValues.askedInChat(draft, calling.notesNow(),
+                ToolName.CATALOGUE_EVENT_TYPES.id() + " build="
                                                                                          + calling.build())
                 .orElse(null), null);
     }
@@ -2371,7 +2381,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 throw new ToolRefusal("The user wrote in this set's form: \"" + amendments + "\". If it asks "
                                       + "for changes, send them first, as proposals (op: change, or add and remove), "
                                       + "in one call; the set is then put to them again. If it is a question, answer "
-                                      + "it in the chat (" + NAME + " build=" + calling.build() + " " + EXPLAIN_ARG
+                                      + "it in the chat (" + ToolName.CATALOGUE_EVENT_TYPES.id() + " build="
+                                      + calling.build() + " " + EXPLAIN_ARG
                                       + "=<TypeIds or action elements>), then call confirm=true " + ANSWERED_ARG
                                       + "=true: the set is put to them again as it is. Ask them in the chat if you "
                                       + "can't tell which.");
@@ -2383,7 +2394,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 // files, then put the set again without ever answering).
                 throw new ToolRefusal("The user wrote in this set's form: \"" + amendments + "\", and nothing has "
                                       + "been said to them since. Answer their question in the chat first, then call "
-                                      + NAME + " build=" + calling.build() + " confirm=true " + ANSWERED_ARG
+                                      + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + calling.build()
+                                      + " confirm=true " + ANSWERED_ARG
                                       + "=true: the set is put to them again as it is.");
             }
             // Their question answered in the chat: the set put to them again as it is, never accepted for them.
@@ -2420,7 +2432,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             } catch (final Consent.SentInstead e) {
                 throw new ToolRefusal(sentInstead(calling.build(), request.summary(), e.sent()));
             } catch (final ToolRefusal e) {
-                if (Consent.notAgreed(request.summary(), NAME, false).equals(e.getMessage())) {
+                if (Consent.notAgreed(request.summary(), ToolName.CATALOGUE_EVENT_TYPES.id(), false)
+                        .equals(e.getMessage())) {
                     throw new ToolRefusal(CatalogueCatchAll.catchAllDeclined(calling.build(), catalogue, check,
                             untranslatedBy, notRecorded.map(mark -> String.valueOf(mark.get(WHY))).orElse(null)));
                 }
@@ -2525,7 +2538,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private String askRoles(final Calling calling, final String message, final String binding) {
         // The answers as buttons, a box under them for the user's own words (as a drop-down, Stroom AI's chat shows a
         // plain form).
-        final Consent.Request request = Consent.Request.confirmation(NAME, message, Map.of())
+        final Consent.Request request = Consent.Request.confirmation(ToolName.CATALOGUE_EVENT_TYPES.id(), message,
+                Map.of())
                 .withSuggested(ROLES_ARG, ROLES_QUESTION, ROLES_ANSWERS)
                 .boundTo(binding);
         try {
@@ -2563,7 +2577,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         result.put(STATUS, NEEDS_SHOWING);
         result.put(TABLE, TimelineRoles.table(set));
         result.put("catalogue", compact(catalogue));
-        final String confirm = NAME + " build=" + calling.build() + " confirm=true";
+        final String confirm = ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + calling.build() + " confirm=true";
         final String form = confirm + ": a short form asks them to accept the proposed timeline roles, leave them "
                             + "for the timeline to decide, or change them (in their own words, if they like).";
         final String accepted = "The user accepted the " + set.size() + " event type(s); they are confirmed with "
@@ -2823,11 +2837,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (asking.showsFirst()) {
                 return Optional.of(asking.showing());
             }
-            chosen = consent.choose(calling.call(), context.formTitled("Event types to keep"), NAME, asking.message(),
+            chosen = consent.choose(calling.call(), context.formTitled("Event types to keep"),
+                    ToolName.CATALOGUE_EVENT_TYPES.id(), asking.message(),
                     List.of(KEEP_SOME, goOn), question);
         } else if (context.session() != null && context.session().isChat()) {
             // The user is away from the chat: never answered for them.
-            throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, empty
+            throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), ToolName.CATALOGUE_EVENT_TYPES.id(), empty
                     ? "translating every record as the catch-all says"
                     : "dropping every record"));
         } else {
@@ -2852,7 +2867,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final String reviewId = Consent.reviewId(message);
             result.put(STATUS, NEEDS_REVIEW);
             result.put("review_id", reviewId);
-            result.put(HINT, message + " Ask the user in the chat. If they want to go on so, call " + NAME
+            result.put(HINT, message + " Ask the user in the chat. If they want to go on so, call "
+                    + ToolName.CATALOGUE_EVENT_TYPES.id()
                              + " build=" + calling.build() + " confirm=true reviewed='" + reviewId + "'; otherwise "
                              + "propose the event types to keep (proposals=[{op: add, ...}]), changing or removing "
                              + "the drop rules that take their records. Nothing goes on to the translation until "
@@ -2928,7 +2944,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         details.put("every row", notesDoc.getName());
         // The acceptance alone (a question beside it makes Stroom AI's chat show a plain form, the acceptance a bare
         // text box); proposed timeline roles are asked in their own form once the set is accepted.
-        final Consent.Request request = Consent.Request.confirmation(NAME, formText(accept, one), details)
+        final Consent.Request request = Consent.Request.confirmation(ToolName.CATALOGUE_EVENT_TYPES.id(),
+                formText(accept, one), details)
                 // The acceptance a button, the user's amendments or question typed under it (a prefilled box isn't a
                 // way to accept). The field's title short, as the form's message, shown above it, asks the question.
                 .withSuggested(AMENDMENTS, "Your answer", accept)
@@ -2968,7 +2985,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         confidenceOf(set))
                         ? " (this summary; every row in the source notes)"
                         : "");
-        final String confirm = NAME + " build=" + calling.build() + " confirm=true";
+        final String confirm = ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + calling.build() + " confirm=true";
         final String roles = rolesProposed(set)
                 ? " Once they accept, the proposed timeline roles are shown and asked."
                 : "";
@@ -3006,7 +3023,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                              final Map<String, Object> confirming) {
         if (calling.context().session() != null && calling.context().session().isChat()) {
             // The user is away from the chat: never confirmed for them.
-            throw new ToolRefusal(FormsRequired.cannotAsk(calling.context().session(), NAME, "the event types put "
+            throw new ToolRefusal(FormsRequired.cannotAsk(calling.context().session(),
+                    ToolName.CATALOGUE_EVENT_TYPES.id(), "the event types put "
                                                                                              + "to the user"));
         }
         final Object reviewed = argsMap(calling.call()).get(REVIEWED_ARG);
@@ -3021,7 +3039,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final String roles = ToolText.str(argsMap(calling.call()).get(ROLES_ARG));
         if (rolesAsked && !ROLES_ACCEPT.equals(roles) && !ROLES_LEAVE.equals(roles)) {
             throw new ToolRefusal("Nothing was confirmed: the table's timeline roles need the user's answer. Call "
-                                  + NAME + " build=" + calling.build() + " confirm=true reviewed='"
+                                  + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + calling.build()
+                                  + " confirm=true reviewed='"
                                   + Consent.reviewId(bound) + "' " + ROLES_ARG
                                   + "="
                                   + ROLES_ACCEPT + " (they accept the proposed roles) or " + ROLES_LEAVE + " (left "
@@ -3062,7 +3081,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : "all " + set.size() + " event type(s)") + " or say what to change; they may ask about any "
                          + "of them (answer from " + EXPLAIN_ARG + "=<TypeIds or action elements>, then show the "
                          + "table again). Once they accept, call "
-                         + NAME + " build=" + calling.build() + " confirm=true reviewed='" + reviewId
+                         + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + calling.build()
+                         + " confirm=true reviewed='" + reviewId
                          + "' (this table's review_id). Amendments they give go back as proposals (op: change), and "
                          + "the set is shown again." + (!rolesProposed(set)
                 ? ""
@@ -3120,7 +3140,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             result.put(HINT, "The user wrote in the form of the " + confidenceOf(set) + "-confidence event types: \""
                              + amendments + "\". Nothing of the set is confirmed. Read it: changes they ask for "
                              + "you send as proposals (op: change; add or remove where they split or reject one; "
-                             + "drop: true only where they said to drop one), in one call, then " + NAME
+                             + "drop: true only where they said to drop one), in one call, then "
+                             + ToolName.CATALOGUE_EVENT_TYPES.id()
                              + " confirm=true: the set is put to them again. A question about any of them (examples, "
                              + "what one means, how it is recognised, why they are grouped so) you answer in the chat "
                              + "(" + EXPLAIN_ARG + "=<TypeIds or action elements>), then confirm=true " + ANSWERED_ARG
@@ -3143,7 +3164,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return "The user answered the timeline roles form of the " + set.size() + " event type(s) they accepted: \""
                + amendments + "\". Nothing is confirmed yet. Timeline roles they give you send as proposals (op: "
                + "change, " + EventType.TIMELINE_ROLE + "; " + CatalogueProposals.ROLE_SAID_BY_USER + ": true for "
-               + "one whose role the schema settles), in one call, then " + NAME + " confirm=true: where only "
+               + "one whose role the schema settles), in one call, then " + ToolName.CATALOGUE_EVENT_TYPES.id()
+               + " confirm=true: where only "
                + "timeline roles changed, their acceptance of the set stands and only the roles are shown and asked "
                + "again; any other change puts the set to them again. Where their words ask for the roles as "
                + "proposed, or are a question you answer in the chat, confirm=true " + ANSWERED_ARG + "=true asks "
@@ -3176,7 +3198,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!(mark.get(AT) instanceof final Number when)) {
             return "";
         }
-        final String confirm = NAME + " build=" + calling.build() + " confirm=true";
+        final String confirm = ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + calling.build() + " confirm=true";
         return ShownAgain.late(when.longValue(), calling.startedMs())
                 .map(elapsed -> ShownAgain.why(elapsed, SHOWN_FRESH_MS, confirm))
                 .orElse("");
@@ -3511,9 +3533,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : ": \"" + sent.strip() + "\"";
         return "The user sent a message instead of answering '" + asked + "'" + quoted + ". Nothing was confirmed. "
                + "Read it first. A question about what was put to them (examples, what an event type means, how it "
-               + "is recognised, why they are grouped so, the uncatalogued records) you answer in the chat: " + NAME
+               + "is recognised, why they are grouped so, the uncatalogued records) you answer in the chat: "
+               + ToolName.CATALOGUE_EVENT_TYPES.id()
                + " build=" + build + " " + EXPLAIN_ARG + "=<TypeIds or action elements> gives what you need; then "
-               + NAME + " build=" + build + " confirm=true puts the set to them again. A change they ask for you "
+               + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build
+               + " confirm=true puts the set to them again. A change they ask for you "
                + "propose (proposals: op change, or add and remove), then confirm=true. If you can't tell which, ask "
                + "them. Only the form accepts the event types: never take their message as acceptance.";
     }
@@ -3596,7 +3620,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         result.put(HINT, "Nothing was changed. Answer the user's question in the chat from this, in their words "
                          + "(event type, record, field, recognised by), quoting a record or two as they are where "
-                         + "they asked for examples. Then " + NAME + " build=" + calling.build() + " confirm=true"
+                         + "they asked for examples. Then " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build="
+                         + calling.build() + " confirm=true"
                          + (wroteInForm
                 ? " " + ANSWERED_ARG + "=true"
                 : "") + " puts the set to them again: only its form accepts. If they asked for a change, propose "
@@ -3674,7 +3699,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         arguments.put(BUILD_ARG, build);
         arguments.putAll(more);
         final Map<String, Object> call = new LinkedHashMap<>();
-        call.put("tool", NAME);
+        call.put("tool", ToolName.CATALOGUE_EVENT_TYPES.id());
         call.put("arguments", arguments);
         final Map<String, Object> next = new LinkedHashMap<>();
         next.put("step", BuildPlan.CATALOGUE);
@@ -3694,7 +3719,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // An example of the call accounting for fields, placed and kept as Data, for the event type named (the element and
     // field an illustration only: which field goes where is the agent's to say).
     private static String typingExample(final String typeId) {
-        return "E.g. " + NAME + " proposals=[{\"op\": \"change\", \"type_id\": \"" + typeId + "\", "
+        return "E.g. " + ToolName.CATALOGUE_EVENT_TYPES.id() + " proposals=[{\"op\": \"change\", \"type_id\": \""
+                + typeId + "\", "
                + "\"placements\": [{\"path\": \"Folder/Path\", \"field\": \"<the field holding the folder's "
                + "path>\"}], \"kept_as_data\": {\"<a field no element means>\": \"<why>\"}}] (the path below "
                + "the action element, or from EventSource/ as EventSource/Client/Name, one placement per field, "

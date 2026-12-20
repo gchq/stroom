@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -64,7 +65,6 @@ import java.util.stream.Collectors;
 /// already promoted is changed through a working copy that promote_build writes back.
 class WriteDocumentationTool extends AbstractBuiltInTool {
 
-    static final String NAME = "write_documentation";
     static final String BUILD_ARG = "build";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String MARKDOWN_ARG = "markdown";
@@ -127,6 +127,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                            final Consent consent,
                            final BuildPlan plan,
                            final PendingDocumentation pendingDocs) {
+        super(ToolName.WRITE_DOCUMENTATION);
         this.docs = docs;
         this.sections = sections;
         this.indexDocumentation = indexDocumentation;
@@ -196,9 +197,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.WRITE_DOCUMENTATION.id())
                              + "Create or update the Documentation doc for a pipeline in the build (same name as the "
                              + "pipeline), or, with index_uuid, for an existing index (same name as its index doc; "
                              + "the user confirms which index doc first). The reply has the doc's link to give the "
@@ -637,7 +637,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                     .map(WriteDocumentationTool::acceptedSaid)
                     .toList());
             consent.require(call, context.formTitled("Benign errors"), Consent.Request.confirmation(
-                    NAME, "Record " + accepting.size() + " kind(s) of error as benign for pipeline '"
+                    ToolName.WRITE_DOCUMENTATION.id(), "Record " + accepting.size()
+                            + " kind(s) of error as benign for pipeline '"
                           + pipeline.getName() + "', so they are not raised again", details));
         }
         final List<AcceptedErrors.Entry> newEntries = new ArrayList<>(accepting.stream()

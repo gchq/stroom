@@ -21,6 +21,7 @@ import stroom.ai.impl.McpEndpointConfig;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -382,13 +383,13 @@ class TestUploadSampleTool {
     }
 
     private ToolResult call(final String arguments) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(UploadSampleTool.NAME, arguments),
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.UPLOAD_SAMPLE.id(), arguments),
                 BuildToolCalls.context());
     }
 
     // A call over /mcp in a session with a workspace.
     private ToolResult call(final String arguments, final ChatWorkspace chats) {
-        return ShownFirst.execute(tool, BuildToolCalls.call(UploadSampleTool.NAME, arguments),
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.UPLOAD_SAMPLE.id(), arguments),
                 ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
                                 new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
                         .userQuestions(UserQuestions.NONE)

@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.documents;
 
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.dictionary.api.WordListProvider;
@@ -265,7 +266,7 @@ class TestFindInContentTool {
         final FindInContentTool tool = new FindInContentTool(fixture.workspace, () -> contentIndex,
                 () -> Set.of(xslts, dictionaries), () -> wordListProvider, fixture.documentAccess(),
                 fixture.agentInstructions(), fixture.auditLog());
-        return tool.run(ToolTestFixture.request(FindInContentTool.NAME, arguments), ToolCalls.inChat(1,
+        return tool.run(ToolTestFixture.request(ToolName.FIND_IN_CONTENT.id(), arguments), ToolCalls.inChat(1,
                 fixture.workspace)).text();
     }
 

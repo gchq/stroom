@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
@@ -79,7 +80,6 @@ class RebuildMappingTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RebuildMappingTool.class);
 
-    static final String NAME = "rebuild_mapping";
     // An Unknown action element in an event's output, with or without a prefix.
     private static final Pattern UNKNOWN = Pattern.compile("<(?:[\\w.-]+:)?Unknown[\\s>/]");
     static final String UUID_ARG = "uuid";
@@ -121,6 +121,7 @@ class RebuildMappingTool extends AbstractBuiltInTool {
                        final SampleStreams sampleStreams,
                        final Provider<DocFinder> docFinderProvider,
                        final DocumentAccess documentAccess) {
+        super(ToolName.REBUILD_MAPPING);
         this.translationDocs = translationDocs;
         this.guard = guard;
         this.eventVersions = eventVersions;
@@ -197,9 +198,8 @@ class RebuildMappingTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.REBUILD_MAPPING.id())
                              + "Rebuild the mapping kept with a translation XSLT, from the XSLT itself: when it was "
                              + "lost (its Documentation tab cleared; build_status says so) or no longer matches the "
                              + "XSLT (changed by hand in Stroom; build_status shows what differs). With the kept "
@@ -434,7 +434,8 @@ class RebuildMappingTool extends AbstractBuiltInTool {
         final Optional<CatalogueReadBack> catalogue = catalogueReadBack(rebuild);
         catalogue.filter(read -> !read.fromMapping().said().isEmpty())
                 .ifPresent(read -> details.put("event types", read.fromMapping().said()));
-        consent.require(call, context.formTitled("Rebuilt mapping"), Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Rebuilt mapping"),
+                Consent.Request.confirmation(ToolName.REBUILD_MAPPING.id(),
                 "Save the mapping rebuilt from XSLT '" + rebuild.ref().getName() + "' (" + mode + "), and the XSLT "
                 + "regenerated from it: " + (differences.isEmpty()
                         ? "it wrote the same output as the XSLT for all " + rebuild.proof().records()
@@ -520,7 +521,8 @@ class RebuildMappingTool extends AbstractBuiltInTool {
         final PipelineStepping.Outputs after = PipelineStepping.withinTimeLimit(context, () ->
                 stepping.outputs(context, loaded, ids, runs.element(), Map.of(runs.element(), regenerated),
                         PROVE_RECORDS));
-        stepping.audit(context, ids, "Stepped stream(s) through " + loaded.name() + " with the " + NAME + " tool");
+        stepping.audit(context, ids, "Stepped stream(s) through " + loaded.name() + " with the "
+                + ToolName.REBUILD_MAPPING.id() + " tool");
         final Map<String, Map<String, Object>> differences = new LinkedHashMap<>();
         before.outputs().forEach((record, oldXml) -> {
             final Map<String, List<String>> old = EventXml.fieldValues(NullSafe.string(oldXml));
@@ -588,7 +590,7 @@ class RebuildMappingTool extends AbstractBuiltInTool {
         }
         out.put("note", "How the existing XSLT translates the sample now: records writing no Event were dropped by "
                         + "a rule or failed (step_records over them says which), Unknown ones are kept as Unknown. "
-                        + "Event types the sample lacks are in " + CatalogueEventTypesTool.NAME + "'s check.");
+                        + "Event types the sample lacks are in " + ToolName.CATALOGUE_EVENT_TYPES.id() + "'s check.");
         return out;
     }
 

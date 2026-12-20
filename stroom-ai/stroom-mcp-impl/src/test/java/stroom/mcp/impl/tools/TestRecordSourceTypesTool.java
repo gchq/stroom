@@ -21,6 +21,7 @@ import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
@@ -1220,7 +1221,7 @@ class TestRecordSourceTypesTool {
         surveyedByPair(List.of());
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "feed", FEED));
         final Map<String, Object> shown = result(ShownFirst.execute(tool,
-                BuildToolCalls.call(RecordSourceTypesTool.NAME,
+                BuildToolCalls.call(ToolName.RECORD_SOURCE_TYPES.id(),
                 JsonUtil.writeValueAsString(args, false)), BuildToolCalls.context()));
         final List<String> given = JsonValues.strings(shown.get("rows"));
         assertThat(given).contains(SourceTypeRows.NO_VALUE, "Teams System = Teams + = System");
@@ -1251,7 +1252,7 @@ class TestRecordSourceTypesTool {
                 "PEGA - Survey", SurveyDoc.render(survey))));
         Mockito.when(registries.registry(BUILD, FEED)).thenReturn(Optional.empty());
         final Map<String, Object> shown = result(ShownFirst.execute(tool,
-                BuildToolCalls.call(RecordSourceTypesTool.NAME,
+                BuildToolCalls.call(ToolName.RECORD_SOURCE_TYPES.id(),
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "feed", FEED), false)), BuildToolCalls.context()));
 
         final Map<String, Object> again = called(BuildToolCalls.context(), Map.of("rows", shown.get("rows"),
@@ -1543,7 +1544,7 @@ class TestRecordSourceTypesTool {
         final Map<String, Object> args = new LinkedHashMap<>(given);
         args.put("build", BUILD);
         args.put("feed", FEED);
-        return result(ShownFirst.execute(tool, BuildToolCalls.call(RecordSourceTypesTool.NAME,
+        return result(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.RECORD_SOURCE_TYPES.id(),
                 JsonUtil.writeValueAsString(args, false)), context));
     }
 
@@ -1562,13 +1563,13 @@ class TestRecordSourceTypesTool {
         args.put("build", BUILD);
         args.put("feed", FEED);
         final Map<String, Object> shown = result(ShownFirst.execute(tool,
-                BuildToolCalls.call(RecordSourceTypesTool.NAME,
+                BuildToolCalls.call(ToolName.RECORD_SOURCE_TYPES.id(),
                 JsonUtil.writeValueAsString(args, false)), context));
         if (shown.containsKey("error")) {
             return shown;
         }
         args.put("reviewed", shown.get("review_id"));
-        return result(ShownFirst.execute(tool, BuildToolCalls.call(RecordSourceTypesTool.NAME,
+        return result(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.RECORD_SOURCE_TYPES.id(),
                 JsonUtil.writeValueAsString(args, false)), context));
     }
 

@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.timeline;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -87,10 +88,10 @@ public final class TimelineOldNames {
     public static List<Renamed> inCall(final String tool, final Map<String, Object> arguments) {
         final Map<String, Object> args = NullSafe.map(arguments);
         final Set<Renamed> found = new LinkedHashSet<>();
-        if (ActivityTimelineTool.NAME.equals(tool)) {
+        if (ToolName.ACTIVITY_TIMELINE.id().equals(tool)) {
             value(args, ActivityTimelineTool.VIEW_ARG, VIEWS, found);
             value(args, ActivityTimelineTool.LANES_ARG, LANES, found);
-        } else if (ProposeTimelineDashboardTool.NAME.equals(tool)) {
+        } else if (ToolName.PROPOSE_TIMELINE_DASHBOARD.id().equals(tool)) {
             value(args, ProposeTimelineDashboardTool.TABLE_ARG, TABLES, found);
         }
         final List<String> texts = new ArrayList<>();
@@ -99,7 +100,7 @@ public final class TimelineOldNames {
         for (final String text : texts) {
             found.addAll(inText(text));
             final Matcher id = OLD_ID.matcher(text.strip());
-            if (readsTable && id.matches() && !ActivityTimelineTool.NAME.equals(tool)) {
+            if (readsTable && id.matches() && !ToolName.ACTIVITY_TIMELINE.id().equals(tool)) {
                 final String old = id.group(1) != null
                         ? id.group(1)
                         : id.group(2);
@@ -135,10 +136,10 @@ public final class TimelineOldNames {
     public static Map<String, Object> normalised(final String tool, final Map<String, Object> arguments) {
         if (arguments == null) {
             return null;
-        } else if (ActivityTimelineTool.NAME.equals(tool)) {
+        } else if (ToolName.ACTIVITY_TIMELINE.id().equals(tool)) {
             return renamed(renamed(arguments, ActivityTimelineTool.VIEW_ARG, VIEWS), ActivityTimelineTool.LANES_ARG,
                     LANES);
-        } else if (ProposeTimelineDashboardTool.NAME.equals(tool)) {
+        } else if (ToolName.PROPOSE_TIMELINE_DASHBOARD.id().equals(tool)) {
             return renamed(arguments, ProposeTimelineDashboardTool.TABLE_ARG, TABLES);
         }
         return arguments;

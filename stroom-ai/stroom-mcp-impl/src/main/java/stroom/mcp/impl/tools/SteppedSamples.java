@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
@@ -540,7 +541,8 @@ class SteppedSamples {
             }
             note.append(". ");
             if (carriesOn) {
-                note.append("Call ").append(WriteDocumentationTool.NAME).append(" again with the same arguments to "
+                note.append("Call ").append(ToolName.WRITE_DOCUMENTATION.id())
+                        .append(" again with the same arguments to "
                                                                               + "carry on: the records stepped are "
                                                                               + "kept for this session");
                 note.append(sessionKept

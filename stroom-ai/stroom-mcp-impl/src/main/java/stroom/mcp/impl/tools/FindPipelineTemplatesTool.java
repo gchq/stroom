@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
@@ -36,7 +37,6 @@ import java.util.List;
 /// wherever it is. Only the pipelines the user can view are searched.
 class FindPipelineTemplatesTool extends AbstractBuiltInTool {
 
-    static final String NAME = "find_pipeline_templates";
     static final String STAGE_ARG = "stage";
     static final List<String> STAGES = List.of("translation", "indexing", "discovery", "reference", "records",
             "forwarding");
@@ -45,6 +45,7 @@ class FindPipelineTemplatesTool extends AbstractBuiltInTool {
 
     @Inject
     FindPipelineTemplatesTool(final PipelineTemplates pipelineTemplates) {
+        super(ToolName.FIND_PIPELINE_TEMPLATES);
         this.pipelineTemplates = pipelineTemplates;
     }
 
@@ -64,9 +65,8 @@ class FindPipelineTemplatesTool extends AbstractBuiltInTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
-                .description(BuildPlan.onboardingLabel(NAME)
+        return ToolDefinition.builder(toolName())
+                .description(BuildPlan.onboardingLabel(ToolName.FIND_PIPELINE_TEMPLATES.id())
                              + "Stroom pipeline templates (pipelines a new pipeline inherits from; not Elasticsearch "
                              + "index templates, which propose_index_template builds): candidates for this stage, "
                              + "best first: configured template folders, then pipelines that working pipelines "

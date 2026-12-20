@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -158,13 +159,13 @@ public class BuildPlan {
                                     + "feed included), and the AGENTS rules their folders give differently, shown to "
                                     + "the user; they confirm one translation for the union, and answer each feed's "
                                     + "zone and each conflict",
-                    CompareFeedsTool.NAME + " build=..."),
+                    ToolName.COMPARE_FEEDS.id() + " build=..."),
             List.of(CATALOGUE, "The source's event types catalogued: you propose each event type and how its "
                                + "records are recognised, from the evidence and what you know of the source; each "
                                + "proposal is checked against every sampled record; the user confirms them a set at "
                                + "a time, then the catch-all for uncatalogued records (into the source notes the "
                                + "draft follows)",
-                    CatalogueEventTypesTool.NAME + " build=... (without proposals, then with them, then "
+                    ToolName.CATALOGUE_EVENT_TYPES.id() + " build=... (without proposals, then with them, then "
                     + "confirm=true)"),
             List.of("translation", "Translation XSLT from a mapping: draft it from the sample, decide the action "
                                    + "elements, generate and save it with the mapping (stroom://guide/mapping)",
@@ -975,13 +976,13 @@ public class BuildPlan {
                 // Confirmed, but keeping no event type: the one answer still to have.
                 return Optional.of("Nothing saved: build '" + build + "''s catalogue is confirmed but keeps no event "
                                    + "type (every record is dropped or becomes the catch-all), and the user hasn't "
-                                   + "agreed to go on with it. Call " + CatalogueEventTypesTool.NAME + " build="
+                                   + "agreed to go on with it. Call " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build="
                                    + build + " confirm=true: a short form asks them. The plan's next step: "
                                    + next.get("step") + " (" + next.get("call") + ").");
             }
             return Optional.of("Nothing saved: build '" + build + "' has no catalogue of event types the user has "
                                + "confirmed, and a translation is saved only from one: its records' event types "
-                               + "are agreed with the user first (" + CatalogueEventTypesTool.NAME + " build="
+                               + "are agreed with the user first (" + ToolName.CATALOGUE_EVENT_TYPES.id() + " build="
                                + build + "), then draft_translation_mapping build=" + build + " follows the "
                                + "catalogue. The plan's next step: " + next.get("step") + " (" + next.get("call")
                                + ").");
@@ -1983,16 +1984,17 @@ public class BuildPlan {
                     + "review_id> and group=<a name you suggest>; they choose in a form which source types go in "
                     + "this build's one source type group (one pipeline) and keep or change its name, the rest "
                     + "parked for later builds, and the registry is written");
-            case FEEDS_COMPARED -> call(CompareFeedsTool.NAME, args("build", build),
+            case FEEDS_COMPARED -> call(ToolName.COMPARE_FEEDS.id(), args("build", build),
                     "show the user its feeds table and differences in the chat; they confirm one translation for "
                     + "the union, and each feed's zone and AGENTS conflict, in its forms; then carry on with the plan "
                     + "(next)");
-            case CATALOGUE -> call(CatalogueEventTypesTool.NAME, args("build", build, "stream_ids", raw),
+            case CATALOGUE -> call(ToolName.CATALOGUE_EVENT_TYPES.id(), args("build", build, "stream_ids", raw),
                     "lists the evidence; propose the event types (proposals=), each checked against the records, "
                     + "then confirm=true puts them to the user a set at a time");
             // A pipeline already translates what the build is to: the user chooses how to start, in the catalogue's
             // first call's form.
-            case CATALOGUE + ":offer" -> call(CatalogueEventTypesTool.NAME, args("build", build, "stream_ids", raw),
+            case CATALOGUE + ":offer" -> call(ToolName.CATALOGUE_EVENT_TYPES.id(), args("build", build, "stream_ids",
+                    raw),
                     "it first asks the user (in a form) how the build starts: from the existing pipeline '"
                     + ToolText.str(NullSafe.map(args.version()).get("name")) + "' (copied as a new version, its "
                     + "XSLT read back into a mapping and catalogue; the original isn't touched), described in place "
@@ -2013,13 +2015,13 @@ public class BuildPlan {
                     + "or unread parts shown to them first: accept_differences=, accept_unread= only on their "
                     + "word); the catalogue is read back with it, and the existing version's run over the sample "
                     + "is listed (existing_run)");
-            case CATALOGUE + ":in_place_confirm" -> call(CatalogueEventTypesTool.NAME, args("build", build,
+            case CATALOGUE + ":in_place_confirm" -> call(ToolName.CATALOGUE_EVENT_TYPES.id(), args("build", build,
                             "stream_ids", raw),
                     "lists the catalogue read back from '" + ToolText.str(NullSafe.map(args.version()).get("name"))
                     + "' (described in place) with its check against the surveyed feeds' records: propose changes "
                     + "only for what is worth a look, then confirm=true puts it to the user; once confirmed it is "
                     + "written back beside the pipeline (no new version)");
-            case CATALOGUE + ":in_place_unread" -> call(CatalogueEventTypesTool.NAME, args("build", build,
+            case CATALOGUE + ":in_place_unread" -> call(ToolName.CATALOGUE_EVENT_TYPES.id(), args("build", build,
                             "stream_ids", raw),
                     "'" + ToolText.str(NullSafe.map(args.version()).get("name")) + "' is described in place, but its "
                     + "XSLT couldn't be read back into a mapping (" + ToolText.str(NullSafe.map(args.version())
@@ -2027,7 +2029,7 @@ public class BuildPlan {
                     + "feeds' records; propose the event types (proposals=), each checked against the records with "
                     + "its timeline role, then confirm=true puts them to the user; once confirmed the catalogue is "
                     + "written beside the pipeline, linked from its XSLT (no new version)");
-            case CATALOGUE + ":existing_confirm" -> call(CatalogueEventTypesTool.NAME, args("build", build,
+            case CATALOGUE + ":existing_confirm" -> call(ToolName.CATALOGUE_EVENT_TYPES.id(), args("build", build,
                             "stream_ids", raw),
                     "lists the catalogue read back from '" + ToolText.str(NullSafe.map(args.version()).get("name"))
                     + "' with its check against the sample (uncatalogued records, event types the sample lacks, "
@@ -2097,7 +2099,8 @@ public class BuildPlan {
                                                                                 + "filter_id, and check_events")
                     : call("create_processor_filter", args("pipeline_uuid", tr, "stream_ids", raw),
                     APPROVE + "; then wait_for_processing with its filter_id, and check_events");
-            case "processed:stale" -> call(ReprocessStreamsTool.NAME, args("pipeline_uuid", tr, "stream_ids", raw),
+            case "processed:stale" -> call(ToolName.REPROCESS_STREAMS.id(), args("pipeline_uuid", tr, "stream_ids",
+                    raw),
                     "its Events were made before the translation's code last changed: " + APPROVE + "; then "
                     + "wait_for_processing with its filter_id, check_events over the new Events, and then the "
                     + "documentation");
@@ -3026,8 +3029,8 @@ public class BuildPlan {
         map.put("profile_sample", "start");
         map.put("build_data_splitter", "converter");
         map.put("survey_feed", SURVEYED);
-        map.put(CompareFeedsTool.NAME, FEEDS_COMPARED);
-        map.put(CatalogueEventTypesTool.NAME, CATALOGUE);
+        map.put(ToolName.COMPARE_FEEDS.id(), FEEDS_COMPARED);
+        map.put(ToolName.CATALOGUE_EVENT_TYPES.id(), CATALOGUE);
         map.put("save_text_converter", "converter");
         map.put("draft_translation_mapping", "translation");
         map.put("build_translation_xslt", "translation");

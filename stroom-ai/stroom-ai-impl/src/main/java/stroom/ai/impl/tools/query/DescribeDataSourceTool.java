@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -66,7 +67,6 @@ import java.util.Set;
 /// as one that doesn't exist. Logged as a View of the data source.
 public class DescribeDataSourceTool extends AbstractWorkspaceTool {
 
-    static final String NAME = "describe_data_source";
     static final String DATA_SOURCE_ARG = "data_source";
     static final String FIELD_ARG = "field";
     /// The most fields given.
@@ -92,7 +92,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
                            final AgentInstructions agentInstructions,
                            final DataSourceDocumentation dataSourceDocumentation,
                            final AiAuditLog auditLog) {
-        super(workspace);
+        super(ToolName.DESCRIBE_DATA_SOURCE, workspace);
         this.dataSourceAccess = dataSourceAccess;
         this.queryServiceProvider = queryServiceProvider;
         this.agentInstructions = agentInstructions;
@@ -114,8 +114,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Gives a data source's fields: each field's type, the conditions it supports and "
                                  + "whether it can be queried, and the data source's time field. Use it to check "
@@ -168,7 +167,8 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
             return ToolResult.text(sb.toString().stripTrailing());
         }
         final DocRef dataSource = found.getFirst();
-        auditLog.documentViewed(context.session(), dataSource, "Fields described by the " + NAME + " tool");
+        auditLog.documentViewed(context.session(), dataSource, "Fields described by the "
+                + ToolName.DESCRIBE_DATA_SOURCE.id() + " tool");
         final ResultPage<QueryField> fields = queryServiceProvider.get().findFields(new FindFieldCriteria(
                 new PageRequest(0, MAX_FIELDS), FindFieldCriteria.DEFAULT_SORT_LIST, dataSource, null, null));
         final List<QueryField> values = NullSafe.list(NullSafe.get(fields, ResultPage::getValues));
@@ -222,7 +222,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
                             final String wanted,
                             final Map<String, VectorFields.VectorField> vectors) {
         final List<DataSourceDocumentation.Documented> docs = dataSourceDocumentation.find(context.session(),
-                dataSource, "Documentation read by the " + NAME + " tool");
+                dataSource, "Documentation read by the " + ToolName.DESCRIBE_DATA_SOURCE.id() + " tool");
         final Map<String, Map<String, String>> rows = DataSourceDocumentation.fieldRows(docs);
         final Map<String, String> descriptions = new LinkedHashMap<>();
         rows.forEach((name, row) -> NullSafe.consume(column(row, "description"), text ->
@@ -357,7 +357,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         final List<String> named = FieldMatches.words(name);
         final List<String> out = new ArrayList<>();
         final AgentInstructions.Standing standing = agentInstructions.load(context.session(),
-                "Standing instructions read by the " + NAME + " tool");
+                "Standing instructions read by the " + ToolName.DESCRIBE_DATA_SOURCE.id() + " tool");
         for (final AgentInstructions.InstructionDoc doc : standing.applyingTo(List.of(
                 agentInstructions.folderOf(dataSource)))) {
             for (final String line : doc.text().split("\n", -1)) {
@@ -493,8 +493,9 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     // holds the acting user). Given even when its fields can't be listed.
     private String contextNote(final ToolCallContext context, final DocRef dataSource) {
         return DataSourceDocumentation.note(context.links(), dataSourceDocumentation.find(context.session(),
-                       dataSource, "Documentation read by the " + NAME + " tool"))
-               + agentInstructions.load(context.session(), "Standing instructions read by the " + NAME + " tool")
+                       dataSource, "Documentation read by the " + ToolName.DESCRIBE_DATA_SOURCE.id() + " tool"))
+               + agentInstructions.load(context.session(), "Standing instructions read by the "
+               + ToolName.DESCRIBE_DATA_SOURCE.id() + " tool")
                        .note(context.links(), List.of(agentInstructions.folderOf(dataSource)));
     }
 

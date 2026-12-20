@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolDescription;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
@@ -138,7 +139,6 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CompareActivityTool.class);
 
-    static final String NAME = "compare_activity";
     static final String PERSON_ARG = "person";
     static final String LOGON_IDS_ARG = "logon_ids";
     static final String LOGON_FORMS_ARG = PersonScope.LOGON_FORMS_ARG;
@@ -274,7 +274,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         final Provider<StreamProvenance> streamProvenanceProvider,
                         final IndexDataCheck indexDataCheck,
                         final Provider<SkillCatalogue> skillCatalogueProvider) {
-        super(workspace);
+        super(ToolName.COMPARE_ACTIVITY, workspace);
         this.skills = ScoringProfile.Skills.of(skillCatalogueProvider);
         this.indexDataCheck = indexDataCheck;
         this.streamProvenanceProvider = streamProvenanceProvider;
@@ -306,7 +306,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         final AiAuditLog auditLog,
                         final StreamProvenance streamProvenance,
                         final IndexDataCheck indexDataCheck) {
-        super(workspace);
+        super(ToolName.COMPARE_ACTIVITY, workspace);
         this.indexDataCheck = indexDataCheck;
         this.streamProvenanceProvider = () -> streamProvenance;
         this.dataSourceAccess = dataSourceAccess;
@@ -394,8 +394,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
 
     @Override
     public ToolDefinition definition() {
-        return ToolDefinition.builder()
-                .name(NAME)
+        return ToolDefinition.builder(toolName())
                 .description(ToolDescription.builder()
                         .general("Compares one person's activity in a window with their own baseline, from "
                                  + "index aggregates only, never the events: volume (events, active hours, sums), "
@@ -1255,7 +1254,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         progress.say("Counting the people in " + usable.size() + " source(s) for " + periods.describe());
         final ScreenEstimate estimate = ScreenEstimate.count(usable.stream().map(source -> source.source().name())
                 .toList(), paged, pages, index, runContext);
-        NullSafe.consume(estimate.confirm(context, request.id(), NAME, booleanArg(request, RUN_ANYWAY_ARG, false),
+        NullSafe.consume(estimate.confirm(context, request.id(), ToolName.COMPARE_ACTIVITY.id(), booleanArg(request,
+                RUN_ANYWAY_ARG, false),
                 config.getScreenAskPeople(), config.getScreenTimeLimit().getDuration(), zone.zone()), notes::add);
 
         stop.reading(folder);
@@ -2965,7 +2965,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         final long rows = tables.stream().mapToLong(table -> table.rows().size()).sum();
         auditLog.searched(context.session(), source.doc(), first + (queries > 1
                 ? "\n(and " + (queries - 1) + " more aggregates of the same person and period)"
-                : ""), rows, "Aggregates of " + source.label() + " by the " + NAME + " tool");
+                : ""), rows, "Aggregates of " + source.label() + " by the " + ToolName.COMPARE_ACTIVITY.id() + " tool");
     }
 
     // Past the cap: asks whether to read the first people's groups; over MCP, or with no form, reads them and says
@@ -2987,12 +2987,13 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         form.put("properties", Map.of("choice", Map.of("type", "string", "title", "Peers", "enum",
                 List.of(READ_FIRST, NO_PEERS), "default", READ_FIRST)));
         form.put("required", List.of("choice"));
-        final ElicitResult answer = context.formTitled("Peer comparison").userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Peer comparison").userQuestions()
+                .ask(ToolName.COMPARE_ACTIVITY.id(),
                 UserQuestions.formCallId(request.id(),
                 PEERS_FORM), active + " people were active in " + source.source().name() + ". Finding the "
                              + "person's peers reads one event of each for their group, at most " + MAX_PEOPLE
                              + " a call.", form);
-        McpElicitations.unlessSentInstead(answer, "Read the peers' groups?", NAME, "");
+        McpElicitations.unlessSentInstead(answer, "Read the peers' groups?", ToolName.COMPARE_ACTIVITY.id(), "");
         final boolean read = answer.action() == ElicitResult.Action.ACCEPT
                              && READ_FIRST.equals(String.valueOf(NullSafe.map(answer.content()).get("choice")));
         notes.add(read
