@@ -47,6 +47,13 @@ import java.util.stream.Collectors;
 class IndexTemplateAgreements {
 
     /// The description block an agreed template is kept in.
+    // The tools that take going on with the user's own committed template, and how: this text reaches other tools'
+    // results too (evaluate_pipeline's), so "call again" would name a tool that doesn't take it (the tool-argument
+    // audit of 2026-12-20).
+    private static final String GOING_ON_WITH_THEIRS = CreateProcessorFilterTool.NAME + " or "
+                                                       + ReprocessStreamsTool.NAME + " with "
+                                                       + CreateProcessorFilterTool.TEMPLATE_COMMITTED_BY_USER_ARG
+                                                       + "=true";
     static final String AGREED_TEMPLATE = "agreed index template";
     /// The destination's key for its Elastic Cluster doc's UUID.
     static final String CLUSTER_UUID = "cluster uuid";
@@ -126,8 +133,8 @@ class IndexTemplateAgreements {
                                + "the same call with reviewed=<its review_id>, nothing left out: the form is still "
                                + "to come. Without an example, ask the user for one first. If the user says "
                                + "they've committed a template of their own and want to go on without agreeing one "
-                               + "here, call again with template_committed_by_user=true: they confirm that in a "
-                               + "form (your word for it isn't theirs). Until a template is agreed (or so "
+                               + "here, call " + GOING_ON_WITH_THEIRS + ": they confirm that in a form (your word "
+                               + "for it isn't theirs). Until a template is agreed (or so "
                                + "confirmed), committed and the sample indexed and verified, the build is not "
                                + "ready for promotion.");
         }
@@ -138,8 +145,8 @@ class IndexTemplateAgreements {
                                + ToolText.list(JsonValues.strings(agreed.get("component_templates")))
                                + ") over the Events streams, so "
                                + "the user confirms it again for the documents the pipeline now writes (or, if the "
-                               + "user says the template on the cluster is theirs and fits, call again with "
-                               + "template_committed_by_user=true, which they confirm in a form). The agreed "
+                               + "user says the template on the cluster is theirs and fits, call "
+                               + GOING_ON_WITH_THEIRS + ", which they confirm in a form). The agreed "
                                + "template:\n" + devTools.substring(0, Math.min(4000, devTools.length())));
         }
         return Optional.empty();

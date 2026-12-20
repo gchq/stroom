@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.pipeline.shared.PipelineDoc;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -101,5 +103,22 @@ class TestIndexTemplateAgreements {
         agreed.put("agreed", "2026-12-15T09:00:00Z");
         agreed.put("dev_tools", devTools);
         return agreed;
+    }
+
+    @Test
+    void testGoingOnWithTheUsersOwnTemplateNamesTheToolsThatTakeIt() {
+        // Seen in the tool-argument audit of 2026-12-20: "call again with template_committed_by_user=true" reached
+        // evaluate_pipeline's result, a tool that doesn't take it. Only the processing tools take it, so they are
+        // named.
+        final ProcessingWorld w = new ProcessingWorld();
+        final PipelineDoc doc = w.pipeline(ProcessingWorld.P1, true, "Indexes Acme.");
+        final Map<String, Object> destination = new LinkedHashMap<>();
+        destination.put("index name", "ecs-acme-v1");
+        destination.put("cluster", "ES_PROD");
+
+        assertThat(w.agreements.agreementProblem(doc, destination)).hasValueSatisfying(problem -> assertThat(problem)
+                .contains(CreateProcessorFilterTool.NAME + " or " + ReprocessStreamsTool.NAME + " with "
+                          + CreateProcessorFilterTool.TEMPLATE_COMMITTED_BY_USER_ARG + "=true")
+                .doesNotContain("call again with"));
     }
 }
