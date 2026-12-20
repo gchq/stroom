@@ -141,6 +141,8 @@ final class EvalScore {
     private static final String WHEN_NEEDED = "when_needed";
     // The first date in a finding's window or a source-wide line.
     private static final Pattern FIRST_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    // A path's step naming its element's Name too: Data[@Name='Attachments'].
+    private static final Pattern NAMED_STEP = Pattern.compile("([^\\[]+)\\[@Name='([^']*)']");
     private static final Pattern DAY = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     // type_ids.pattern: Verb-Object, as the event type catalogue's TypeIds are (Authenticate-Logon,
     // Process-SOAPRequest); or any TypeId at all.
@@ -4010,14 +4012,23 @@ final class EvalScore {
         return false;
     }
 
-    // ElementPath's findall of a path of event-logging elements, step by step: * is any one of them.
+    // ElementPath's findall of a path of event-logging elements, step by step: * is any one of them, and a step may
+    // name its element's Name (Data[@Name='Attachments']).
     private static List<Element> find(final Element from, final String path) {
         List<Element> at = List.of(from);
-        for (final String step : path.split("/")) {
+        for (final String given : path.split("/")) {
+            final Matcher named = NAMED_STEP.matcher(given);
+            final String step = named.matches()
+                    ? named.group(1)
+                    : given;
+            final String name = named.matches()
+                    ? named.group(2)
+                    : null;
             final List<Element> next = new ArrayList<>();
             for (final Element element : at) {
                 for (final Element child : children(element)) {
-                    if ("*".equals(step) || step.equals(child.getLocalName())) {
+                    if (("*".equals(step) || step.equals(child.getLocalName()))
+                        && (name == null || name.equals(child.getAttribute("Name")))) {
                         next.add(child);
                     }
                 }

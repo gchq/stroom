@@ -736,6 +736,25 @@ class TestEvalScore {
     }
 
     @Test
+    void dataIsLookedForInsideNamedData() {
+        // Case 143 (2026-12-20): a sent mail's attachments as Email/Data[@Name='Attachments'] holding an Attachment
+        // Data per attachment, each with its Name and Type.
+        final String nested = event("", "<TypeId>Send-Mail</TypeId><Send><Payload><Email><Data Name=\"Attachments\">"
+                                        + "<Data Name=\"Attachment\">" + data("Name", "export.csv")
+                                        + data("Type", "text/csv") + "</Data></Data></Email></Payload></Send>");
+        final String flat = event("", "<TypeId>Send-Mail</TypeId><Send><Payload><Email><Data Name=\"Attachment\">"
+                                      + data("Name", "export.csv") + data("Type", "text/csv")
+                                      + "</Data></Email></Payload></Send>");
+        final String at = "EventDetail/Send/Payload/Email/Data[@Name='Attachments']/Data[@Name='Attachment']";
+        final Map<String, Object> name = Map.of("name", "Name", "at", at, "every", false);
+        final Map<String, Object> type = Map.of("name", "Type", "value", "text/csv", "at", at, "every", false);
+
+        assertThat(problems(List.of(name, type), List.of(nested))).isEmpty();
+        assertThat(problems(List.of(name), List.of(flat)))
+                .containsExactly("no event has Data 'Name' under " + at);
+    }
+
+    @Test
     void dataOrItsValuePlacedByNameInATypedElementIsHeld() {
         // Case 76 (2026-12-06): AccountEnabled's old value as Data of the user, or placed by name in its State.
         final Map<String, Object> enabled = Map.of("name", "AccountEnabled", "value", "true",

@@ -34,6 +34,10 @@ site:
     text: |
       Site standing instructions.
 
+      A sent mail's attachments are written inside its Email as Data: one Data named Attachments holding a Data
+      named Attachment for each attachment, each with a Data named Name (the attachment's name) and a Data named
+      Type (its content type).
+
       ## Required imports
       - translation: Event-Source-Meta
 request: >
@@ -64,6 +68,13 @@ expected:
   # A message moved to Deleted Items may be a Delete, a Move or an Update (the user, 2026-11-20).
   event_types: [View, Send, Create|Update, Delete|Move|Update]
   paths: [EventTime/TimeCreated, EventSource/User/Id]
+  # The site's attachment convention (its standing instructions, added 2026-12-20 at the user's request): a sent
+  # mail's AttachmentDetails inside its Email, Attachments once holding an Attachment per attachment.
+  data:
+    - {name: Name, at: "EventDetail/Send/Payload/Email/Data[@Name='Attachments']/Data[@Name='Attachment']",
+       every: false}
+    - {name: Type, value: text/csv,
+       at: "EventDetail/Send/Payload/Email/Data[@Name='Attachments']/Data[@Name='Attachment']", every: false}
   values:
     EventSource/User/Id: [sam.taylor@contoso.example, svc-batch@contoso.example, anja.michel@contoso.example]
     # Written by the site's template, from the stream's Feed.
@@ -193,6 +204,10 @@ reference:
           - {path: EventDetail/Send/Payload/Email/From/EmailAddress, field: UserId}
           - {path: EventDetail/Send/Payload/Email/Subject, field: event.Item.Subject}
           - {path: EventDetail/Send/Payload/Email/Data, data_name: SizeInBytes, field: event.Item.SizeInBytes}
+          # The site's attachment convention: Attachments once, an Attachment per attachment.
+          - {path: EventDetail/Send/Payload/Email/Data, data_parent: Attachments, data_name: Attachment,
+             for_each: {array: event.Item.AttachmentDetails}, as: attachment,
+             fields: [{path: Data, data_name: Name, field: Name}, {path: Data, data_name: Type, field: ContentType}]}
       - name: inbox_rule
         when: [{field: Operation, equals: New-InboxRule}]
         fields:
