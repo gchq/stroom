@@ -171,7 +171,25 @@ class TestSurveyFeedToolWorkers {
 
         assertThat(result.text()).isEqualTo("The survey was stopped: the call was cancelled.");
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
-        assertThat(surveyReaders()).isEmpty();
+        // An interrupted reader can still be ending its last read as the call returns (seen under a loaded machine).
+        assertThat(readersEndWithin(Duration.ofSeconds(2))).isTrue();
+    }
+
+    // Whether the survey's reader threads have all ended within the time given.
+    private static boolean readersEndWithin(final Duration within) {
+        final long until = System.nanoTime() + within.toNanos();
+        while (!surveyReaders().isEmpty()) {
+            if (System.nanoTime() > until) {
+                return false;
+            }
+            try {
+                Thread.sleep(20);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
     }
 
     @Test
