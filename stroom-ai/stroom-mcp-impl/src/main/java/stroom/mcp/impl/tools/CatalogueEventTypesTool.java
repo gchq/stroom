@@ -1196,7 +1196,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
 
     private Map<String, Object> listed(final Calling calling) {
-        final CatalogueReading.Records read = read(calling);
+        // The long values answer the question says to send with the build alone is kept, as with proposals, and the
+        // records read as it says.
+        final CatalogueReading.Records read;
+        if (ToolArgs.raw(calling.call(), LongValues.ARG) != null) {
+            final LongValuesAsked asked = readAsking(calling);
+            if (asked.showing() != null) {
+                return asked.showing();
+            }
+            read = asked.read();
+        } else {
+            read = read(calling);
+        }
         final Catalogue none = new Catalogue(List.of(), Catalogue.CatchAll.PROPOSED, calling.catalogue().scope());
         // The records as no event type recognises them, checked once over the reading kept.
         final List<Map<String, Object>> states = calling.build() == null

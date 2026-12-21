@@ -2915,6 +2915,22 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void withoutFormsTheAnswerSentAloneAsTheQuestionSaysIsKeptAndTheRecordsReadWhole() {
+        // The question says to call with the build and long_values alone: that plain call keeps the answer too.
+        withCutSourceType();
+        call(cutSourceTypeProposal(), plain());
+
+        final Map<String, Object> plainCall = new LinkedHashMap<>(cutSourceTypeProposal());
+        plainCall.remove("proposals");
+        plainCall.put("long_values", "whole");
+        final Map<String, Object> listed = call(plainCall, plain());
+
+        assertThat(world.records().longValues(BUILD)).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "whole").containsEntry("how", "given"));
+        assertThat(listed).containsEntry("status", "listed").doesNotContainKey("long_values");
+    }
+
+    @Test
     void aChangedLongValuesAnswerIsTakenWithUserChangedWhichTheCatalogueTakes() {
         // A long_values answer other than the one recorded is refused with "call again with user_changed=true": the
         // catalogue takes it, or the call is refused again and again.
