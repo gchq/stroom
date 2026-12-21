@@ -1388,9 +1388,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
     }
 
     /// The health of this node's shard writers: unhealthy while any shard's work has hung, naming each with
-    /// what is running and what waits behind it, so that an operator can restart the node, while any shard's
-    /// operation has waited for a permit for longer than `maxCommitAge`, or while the
-    /// sweep has not run for longer than `maxCommitAge`, e.g. as its job is disabled.
+    /// what is running and what waits behind it, as only restarting the node ends it. Any shard's operation
+    /// that has waited for a permit for longer than `maxCommitAge`, or a sweep that has not run for longer than
+    /// `maxCommitAge`, e.g. as its job is disabled, is reported while it stays healthy, as a probe that restarts
+    /// the node for it would not fix it.
     ///
     /// @return The result.
     @Override
@@ -1416,10 +1417,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
         final Set<Integer> suspect = new TreeSet<>(getSuspectVolumeIds());
 
         final HealthCheck.ResultBuilder builder = HealthCheck.Result.builder();
-        if (hung.isEmpty() && waitingLong.isEmpty() && !sweepLate) {
+        if (hung.isEmpty()) {
             builder.healthy();
         } else {
             builder.unhealthy();
+        }
+        if (!hung.isEmpty() || !waitingLong.isEmpty() || sweepLate) {
             final List<String> problems = new ArrayList<>();
             if (!hung.isEmpty()) {
                 problems.add("The work of " + hung.size() + " index shard(s) has hung, so no new shards are "

@@ -67,7 +67,7 @@ class TestActiveShardsCacheImpl {
     }
 
     @Test
-    void testHealth_listsThePartitionsThatCantHaveShardsMade() {
+    void testHealth_partitionsThatCantHaveShardsMade_listedButHealthy() {
         final ActiveShards limited = Mockito.mock(ActiveShards.class);
         Mockito.when(limited.describeLimitReached())
                 .thenReturn(Optional.of(new ActiveShards.LimitReached("has 4 shards, the most allowed", true)));
@@ -81,8 +81,9 @@ class TestActiveShardsCacheImpl {
 
         final HealthCheck.Result health = cache.getHealth();
 
-        assertThat(health.isHealthy()).isFalse();
-        assertThat(health.getMessage()).contains("1 index partition(s)");
+        // Healthy, as a probe that restarts the node for it would not fix its cause.
+        assertThat(health.isHealthy()).isTrue();
+        assertThat(health.getMessage()).contains("1 index partition(s) can't have the new shards");
         assertThat(health.getDetails().get("partitions"))
                 .isEqualTo(Map.of(limitedKey.toString(), "has 4 shards, the most allowed"));
     }

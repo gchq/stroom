@@ -498,19 +498,20 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
-    void testHealth_sweepNotRunForLongerThanMaxCommitAge_withAWriterOpen_isUnhealthyUntilItRuns() {
+    void testHealth_sweepNotRunForLongerThanMaxCommitAge_withAWriterOpen_reportedButHealthy() {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         open(writerCache, 1);
-        assertThat(writerCache.getHealth().isHealthy()).isTrue();
+        assertThat(writerCache.getHealth().getMessage()).isNull();
 
         // E.g. its job is disabled.
         clockMs.addAndGet(new IndexWriterConfig().getMaxCommitAge().toMillis() + 1);
 
+        // Reported, but healthy, as a probe that restarts the node for it would not make the job run.
         final HealthCheck.Result health = writerCache.getHealth();
-        assertThat(health.isHealthy()).isFalse();
+        assertThat(health.isHealthy()).isTrue();
         assertThat(health.getMessage()).contains("Index Writer Cache Sweep");
         writerCache.sweep();
-        assertThat(writerCache.getHealth().isHealthy()).isTrue();
+        assertThat(writerCache.getHealth().getMessage()).isNull();
     }
 
     @Test
@@ -2712,7 +2713,8 @@ class TestIndexShardWriterCacheImpl {
             ThreadUtil.sleep(200);
 
             final HealthCheck.Result health = nodeA.writerCache().getHealth();
-            assertThat(health.isHealthy()).isFalse();
+            // Reported, but healthy, as a probe that restarts the node for it would not end the wait's cause.
+            assertThat(health.isHealthy()).isTrue();
             assertThat(health.getMessage()).contains("for a permit");
             @SuppressWarnings("unchecked") final Map<Long, ?> waitingLong =
                     (Map<Long, ?>) health.getDetails().get("shardsWaitingLongForPermits");

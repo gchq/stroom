@@ -118,11 +118,11 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache, HasHealthCheck 
         });
     }
 
-    /// The health of indexing into this node's partitions: unhealthy while any partition's tasks fail as it can't
-    /// have a shard made that it needs, as it is at its cap with no usable shard or past its allowance for field
-    /// type clashes, so that they are tried again until an operator fixes the cause. A partition that goes on
-    /// with fewer shards is listed without making the node unhealthy. Each is named with its CORRUPT shards to
-    /// delete.
+    /// The health of indexing into this node's partitions, which is always healthy, as a probe that restarts the
+    /// node would not fix a partition's cause. It lists each partition whose tasks fail as it can't have a shard
+    /// made that it needs, as it is at its cap with no usable shard or past its allowance for field type clashes,
+    /// so that they are tried again until an operator fixes the cause, and each that goes on with fewer shards,
+    /// naming their CORRUPT shards to delete.
     ///
     /// @return The result.
     @Override
@@ -136,17 +136,13 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache, HasHealthCheck 
                         failing.incrementAndGet();
                     }
                 }));
-        final HealthCheck.ResultBuilder builder = HealthCheck.Result.builder();
-        if (failing.get() == 0) {
-            builder.healthy();
-            if (!limited.isEmpty()) {
-                builder.withMessage(limited.size() + " index partition(s) go on with fewer shards than they "
-                                    + "write to at once, as they have the most allowed");
-            }
-        } else {
-            builder.unhealthy()
-                    .withMessage(failing.get() + " index partition(s) can't have the new shards they need made, "
-                                 + "so their tasks fail and are tried again until the cause is fixed");
+        final HealthCheck.ResultBuilder builder = HealthCheck.Result.builder().healthy();
+        if (failing.get() > 0) {
+            builder.withMessage(failing.get() + " index partition(s) can't have the new shards they need made, "
+                                + "so their tasks fail and are tried again until the cause is fixed");
+        } else if (!limited.isEmpty()) {
+            builder.withMessage(limited.size() + " index partition(s) go on with fewer shards than they "
+                                + "write to at once, as they have the most allowed");
         }
         return builder
                 .withDetail("partitions", limited)
