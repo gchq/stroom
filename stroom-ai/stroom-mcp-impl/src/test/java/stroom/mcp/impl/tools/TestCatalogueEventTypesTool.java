@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueSeed;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
@@ -3591,6 +3592,43 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void theSetsFieldsLeftAsDataWithoutAReasonAreListedAboveItsTable() {
+        // Otherwise a team's added members, unplaced after its action element changed, are confirmed as Data unsaid.
+        final EventType added = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
+                "type_id", "Update-TeamMember", "title", "Team member added", "description", "A member was added.",
+                "event_detail", "Authorise", "recognised_by", List.of(Map.of("when",
+                        List.of(Map.of("field", "Operation", "equals", "TeamMemberAdded")), "names", List.of())),
+                "basis", "agent_knowledge", "confidence", "high"))))
+                .eventTypes().getFirst();
+        final List<String> lines = new ArrayList<>(List.of("event.Members (37/37, e.g. 'li.wei@contoso.example')",
+                "event.Role | odd (5/37)"));
+        for (int n = 0; n < CatalogueEventTypesTool.MOST_UNACCOUNTED_SHOWN; n++) {
+            lines.add("event.F" + n + " (1/37)");
+        }
+        final CatalogueCheckResult check = withToAccount("Update-TeamMember", lines);
+
+        final String section = CatalogueEventTypesTool.unaccounted(List.of(added), check);
+
+        assertThat(section).startsWith("**Fields left as Data without a reason**").endsWith("\n\n")
+                .contains("| `Update-TeamMember` | event.Members | 37 of 37 |")
+                .contains("| `Update-TeamMember` | event.Role \\| odd | 5 of 37 |")
+                .contains("event.F7")
+                .doesNotContain("event.F8")
+                .contains("And 2 more.");
+        assertThat(CatalogueEventTypesTool.unaccounted(List.of(added),
+                withToAccount("Other-Type", List.of("event.X (1/1)")))).isEmpty();
+        assertThat(CatalogueEventTypesTool.unaccounted(List.of(added), null)).isEmpty();
+    }
+
+    private static CatalogueCheckResult withToAccount(final String typeId, final List<String> data) {
+        final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(data, List.of(),
+                List.of(), "Authorise", List.of(), Map.of());
+        return new CatalogueCheckResult(Map.of(), List.of(), CatalogueCheckResult.Uncatalogued.NONE,
+                CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(),
+                Map.of(typeId, new CatalogueCheckResult.Typing(0, data.size(), Map.of(), 0, toAccount)));
+    }
+
+    @Test
     void eachPlacementToCheckSaysHowItStandsNow() {
         // Rows the agent has placed since mustn't still be said to be left as Data. Placed by the agent where the
         // event type now writes its field anywhere.
@@ -4413,4 +4451,5 @@ class TestCatalogueEventTypesTool {
                     : given, 0, 0);
         }
     }
+
 }

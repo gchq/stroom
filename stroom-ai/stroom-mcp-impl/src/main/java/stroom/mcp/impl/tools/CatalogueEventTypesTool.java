@@ -167,6 +167,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String CONFIRM_ARG = "confirm";
     /// A proposals result's key for the placements applied for the agent ([SuggestedPlacements]).
     static final String APPLIED_BY_REVIEW = "applied_by_review";
+    /// The most fields left as Data without a reason listed above a set's table.
+    static final int MOST_UNACCOUNTED_SHOWN = 10;
     // The look's placements the vetting put to the user, by `<TypeId> <path>`, each what it places and why: listed
     // above the set's table, not applied unless the user keeps them.
     static final String PLACEMENTS_TO_CHECK = "placements_to_check";
@@ -3534,7 +3536,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final String notesDoc = notesLink(calling);
         // No roles: the proposed timeline roles are shown before their own form, once the set is accepted.
         // The placements to check above the table.
-        final String summary = placementsToCheck(confirming, set) + CatalogueSummary.summary(set, check, notesDoc,
+        final String summary = placementsToCheck(confirming, set) + unaccounted(set, check)
+                               + CatalogueSummary.summary(set, check, notesDoc,
                 CatalogueSummary.Amendments.fromJson(JsonValues.map(confirming.get(CHANGES))),
                 alreadyConfirmed(catalogue, set));
         return origin(calling)
@@ -3582,6 +3585,63 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         : "s were") + " applied as suggested (at most five are listed a set)."
                 : "")
                + "\n\n";
+    }
+
+    /// The set's Data fields the agent neither placed nor kept as Data with why, put to the user above its table:
+    /// confirmed without them, they stay Data with nothing said (a team's added members, say, after its action element
+    /// changed). At most [#MOST_UNACCOUNTED_SHOWN], the rest counted in one line.
+    ///
+    /// @param set   The event types put to the user, as they stand.
+    /// @param check The catalogue's check.
+    /// @return The section, with the blank line after it; empty where there are none.
+    static String unaccounted(final List<EventType> set, final CatalogueCheckResult check) {
+        if (check == null || check.typing() == null) {
+            return "";
+        }
+        final List<String> rows = new ArrayList<>();
+        int more = 0;
+        for (final EventType type : set) {
+            final CatalogueCheckResult.Typing typing = check.typing().get(type.typeId());
+            if (typing == null || typing.toAccount() == null) {
+                continue;
+            }
+            for (final String line : typing.toAccount().data()) {
+                if (rows.size() >= MOST_UNACCOUNTED_SHOWN) {
+                    more++;
+                    continue;
+                }
+                rows.add("| `" + type.typeId() + "` | " + CatalogueTables.cell(fieldOfLine(line)) + " | "
+                         + CatalogueTables.cell(fillOfLine(line)) + " |");
+            }
+        }
+        if (rows.isEmpty()) {
+            return "";
+        }
+        return "**Fields left as Data without a reason** (none placed at an element, nor kept as Data with why: say "
+               + "in your answer where any belongs, or they stay Data)\n\n"
+               + "| Event type | Field | Records |\n| --- | --- | --- |\n" + String.join("\n", rows)
+               + (more > 0
+                ? "\n\nAnd " + more + " more."
+                : "")
+               + "\n\n";
+    }
+
+    // A to-account line's field: `event.Members (37/37, e.g. '...')` -> `event.Members`.
+    private static String fieldOfLine(final String line) {
+        final int open = line.indexOf(" (");
+        return open < 0
+                ? line
+                : line.substring(0, open);
+    }
+
+    // A to-account line's fill: `event.Members (37/37, e.g. '...')` -> `37 of 37`.
+    private static String fillOfLine(final String line) {
+        final int open = line.indexOf(" (");
+        if (open < 0) {
+            return "";
+        }
+        final String inside = line.substring(open + 2).split("[,)]", 2)[0];
+        return inside.replace("/", " of ");
     }
 
     // How a placement to check stands in its event type now.
