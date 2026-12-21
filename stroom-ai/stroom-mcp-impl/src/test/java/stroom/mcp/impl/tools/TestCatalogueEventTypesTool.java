@@ -1542,12 +1542,24 @@ class TestCatalogueEventTypesTool {
         Mockito.verify(sampleStreamTexts, Mockito.never()).readRecords(Mockito.any());
         assertThat(checked).containsEntry("recorded", false).doesNotContainKey("check");
         assertThat(list(checked.get("refused"))).extracting(one -> String.valueOf(one.get("why"))).containsExactly(
-                "confidence medium needs a doubt: say briefly why you're unsure (e.g. the field's values don't name "
+                "confidence medium needs doubt='<briefly why you're unsure>' (e.g. the field's values don't name "
                 + "the action plainly). If the field's value plainly names what happened and you know the product, "
                 + "it is high.",
-                "confidence low needs a doubt: say briefly why you're unsure (e.g. the field's values don't name "
+                "confidence low needs doubt='<briefly why you're unsure>' (e.g. the field's values don't name "
                 + "the action plainly). If the field's value plainly names what happened and you know the product, "
                 + "it is high.");
+    }
+
+    @Test
+    void theProposalsSchemaAndTheListingsHintNameTheDoubtKey() {
+        // Otherwise a medium one's doubt is sent under another key, and refused again.
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
+
+        assertThat(String.valueOf(listed.get("hint"))).contains("confidence, doubt}")
+                .contains("medium or low only with doubt='<briefly why you're unsure>'");
+        assertThat(JsonUtil.writeValueAsString(tool.definition(), false)).contains("confidence, doubt (with "
+                                                                                    + "medium or low: why you're "
+                                                                                    + "unsure), one_type_because}");
     }
 
     @Test
@@ -1585,7 +1597,7 @@ class TestCatalogueEventTypesTool {
                 "confidence", "medium", "doubt", "login may be a token refresh")));
 
         assertThat(String.valueOf(list(toMedium.get("refused")).getFirst().get("why")))
-                .startsWith("confidence medium needs a doubt");
+                .startsWith("confidence medium needs doubt=");
         assertThat(titled).doesNotContainKey("refused");
         assertThat(doubted).doesNotContainKey("refused");
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").doubt())

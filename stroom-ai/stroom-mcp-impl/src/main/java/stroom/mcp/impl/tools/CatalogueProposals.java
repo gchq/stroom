@@ -596,7 +596,7 @@ final class CatalogueProposals {
         if (!EventType.needsDoubt(confidence) || isDrop(json) || text(json.get(DOUBT)) != null) {
             return null;
         }
-        return "confidence " + confidence + " needs a doubt: say briefly why you're unsure (e.g. the field's values "
+        return "confidence " + confidence + " needs doubt='<briefly why you're unsure>' (e.g. the field's values "
                + "don't name the action plainly). If the field's value plainly names what happened and you know the "
                + "product, it is high.";
     }

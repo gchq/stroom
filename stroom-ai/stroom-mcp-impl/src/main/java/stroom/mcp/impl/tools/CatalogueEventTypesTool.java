@@ -237,8 +237,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final List<String> CONFIDENCES = List.of(HIGH, "medium", "low");
     // The confidences defined in the proposals hint, as the refusal of an undoubted one says them.
     private static final String CONFIDENCE_SAID = "Confidence: high where a field's value plainly names what "
-                                                  + "happened and you know the product; medium or low only with a "
-                                                  + "doubt saying briefly why you're unsure. ";
+                                                  + "happened and you know the product; medium or low only with "
+                                                  + "doubt='<briefly why you're unsure>'. ";
     // The confirmation in progress, in the notes block: the set last shown (its digest, when, and the call that
     // asked its form), a set the user amended (its digest and their words), and the streams the catalogue is of.
     private static final String SHOWN = "shown";
@@ -491,7 +491,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                              + "EventSource/), field or value, "
                                              + "transform, time_format, map, for_each...}: the mapping's fields "
                                              + "entries], kept_as_data, basis (user_named: the user named this "
-                                             + "type in the chat), confidence, one_type_because}. change "
+                                             + "type in the chat), confidence, doubt (with medium or low: "
+                                             + "why you're unsure), one_type_because}. change "
                                              + "gives only the keys that change, placements merged by path and "
                                              + "kept_as_data by field ({path, remove: true} or field: null "
                                              + "removes one); adopt takes another source type group's "
@@ -1253,8 +1254,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return result;
         }
         result.put(HINT, "Propose the source's event types (proposals=[{op: add, type_id, title, description, "
-                         + "event_detail, action, actor, recognised_by, placements, basis, confidence}]) from this "
-                         + "evidence and what you know of the product: a type is what happened, recognised by "
+                         + "event_detail, action, actor, recognised_by, placements, basis, confidence, doubt}]) from "
+                         + "this evidence and what you know of the product: a type is what happened, recognised by "
                          + "conditions on the records' fields; its placements type its fields below the action "
                          + "element (or in EventSource/), whatever is left being Data (stroom://guide/mapping). "
                          + CONFIDENCE_SAID

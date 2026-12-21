@@ -6190,13 +6190,14 @@ when the type is written two ways), `drop`, `basis` (`draft`, `agent_knowledge`,
 user named this type in the chat, needing no documentation kept), `confidence`
 (high, medium, low), `one_type_because` and `doubt` (why the agent is unsure of it: said to the user among those
 worth a look). A medium or low add, or a change that sets the confidence or the doubt, without a non-blank
-`doubt` is refused before any record is read: "confidence medium needs a doubt: say briefly why you're unsure (e.g.
+`doubt` is refused before any record is read: "confidence medium needs doubt='<briefly why you're unsure>' (e.g.
 the field's values don't name the action plainly). If the field's value plainly names what happened and you know the
 product, it is high." (a drop is exempt; an adopt only where it gives the confidence). A confidence not given is high,
 or medium where a doubt is given. The seed's event types are low with the doubt "drafted from the records' values
 only", so one copied from the seed is not refused. The hint asking for proposals defines the levels in one clause
 ("Confidence: high where a field's value plainly names what happened and you know the product; medium or low only
-with a doubt saying briefly why you're unsure."), not in the argument description. A proposal with no TypeId gets the default (`TypeIds.defaultTypeId`: the
+with doubt='<briefly why you're unsure>'."), its key list naming `doubt`; the argument description names it too, with
+medium or low. A proposal with no TypeId gets the default (`TypeIds.defaultTypeId`: the
 event detail as the verb, `affected_as`, else the first `equals` value's last segment, else the title's first word;
 e.g. `Process-SOAPService`). A **drop rule** (`drop: true`) writes no event: its `type_id` is a plain short label
 (`TypeIds.dropProblem`: letters, digits, spaces and `_ . , ( ) / ' -`, at most 60), its title (else its description's
