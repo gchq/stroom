@@ -38,8 +38,9 @@ import stroom.util.logging.LogUtil;
 import com.google.common.base.Preconditions;
 import com.google.inject.assistedinject.Assisted;
 import jakarta.inject.Inject;
-import org.lmdbjava.Cursor;
-import org.lmdbjava.GetOp;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -204,20 +205,16 @@ public class ValueStoreDb extends AbstractLmdbDb<ValueStoreKey, RefDataValue> {
         final ByteBuffer startKey = buildStartKeyBuffer(refDataValue, valueStoreKeyPooledBuffer);
         ByteBuffer lastKeyBufferClone = null;
 
-        try (final Cursor<ByteBuffer> cursor = getLmdbDbi().openCursor(writeTxn)) {
-            // get this key or one greater than it
-            boolean isFound = cursor.get(startKey, GetOp.MDB_SET_RANGE);
-
+        // Every key with our valueHashCode, in id order
+        final KeyRange<ByteBuffer> sameHashCodeRange = KeyRange.prefix(
+                ValueStoreKeySerde.getValueHashCodeSlice(startKey));
+        try (final CursorIterable<ByteBuffer> entries = getLmdbDbi().iterate(writeTxn, sameHashCodeRange)) {
             short lastKeyId = -1;
-            while (isFound) {
-                if (!ValueStoreKeySerde.valueHashCodeEquals(startKey, cursor.key())) {
-                    // cursor key has a different hashcode to ours so we can stop looping
-                    break;
-                }
+            for (final KeyVal<ByteBuffer> entry : entries) {
                 valuesCount.incrementAndGet();
 
-                final ByteBuffer valueFromDbBuf = cursor.val();
-                final ByteBuffer keyFromDbBuf = cursor.key();
+                final ByteBuffer valueFromDbBuf = entry.val();
+                final ByteBuffer keyFromDbBuf = entry.key();
                 final short thisKeyId = ValueStoreKeySerde.extractId(keyFromDbBuf);
 
                 // Because we have removal of entries we can end up with sparse id sequences
@@ -271,8 +268,6 @@ public class ValueStoreDb extends AbstractLmdbDb<ValueStoreKey, RefDataValue> {
                 } else {
                     LOGGER.trace(() -> "Values are not equal, keep looking");
                 }
-                // advance cursor
-                isFound = cursor.next();
             }
         }
 

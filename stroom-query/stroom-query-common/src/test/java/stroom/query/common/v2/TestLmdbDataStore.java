@@ -23,6 +23,7 @@ import stroom.lmdb.LmdbLibraryConfig;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.LmdbEnvDir;
 import stroom.lmdb2.LmdbEnvDirFactory;
+import stroom.lmdb2.ReadTxn;
 import stroom.query.api.Column;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -63,6 +64,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.lmdbjava.Env.EnvInUseException;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -1159,6 +1161,24 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
                 .containsExactlyInAnyOrder(
                         List.of("a", "150", "150", "400"),
                         List.of("b", "1", "1", "200"));
+    }
+
+    // lmdbjava refuses to close an env while a txn is open and leaves it open, so a later close must retry.
+    @Test
+    void closeIsRetriedAfterTheEnvRefusesToClose() {
+        final TableSettings tableSettings = ruleTable(countDistinctTable());
+        final LmdbDataStore store = createRuleStore(new QueryKey("closeRetry"), tableSettings);
+        final LmdbEnv env = store.getEnvForTesting();
+
+        try (final ReadTxn readTxn = env.readTxn()) {
+            readTxn.get();
+            assertThatThrownBy(store::close)
+                    .isInstanceOf(EnvInUseException.class);
+        }
+        assertThat(env.isClosed()).isFalse();
+
+        store.close();
+        assertThat(env.isClosed()).isTrue();
     }
 
     // The row that can't be stored must not keep its buffer.

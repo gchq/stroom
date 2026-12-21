@@ -151,7 +151,7 @@ public class ProcessingInfoDb extends AbstractLmdbDb<RefStreamDefinition, RefDat
         } else {
             LOGGER.debug(() -> LogUtil.message(
                     "Scanning from {}", ByteBufferUtils.byteBufferInfo(startKeyBuffer)));
-            keyRange = KeyRange.atLeast(startKeyBuffer);
+            keyRange = KeyRange.builder().startInclusive(startKeyBuffer).build();
         }
         int i = 0;
 
@@ -183,11 +183,11 @@ public class ProcessingInfoDb extends AbstractLmdbDb<RefStreamDefinition, RefDat
         final LongAccumulator latestLastAccessedTime = new LongAccumulator(Long::max, latestInitialValue);
 
         getLmdbEnvironment().doWithReadTxn(txn ->
-                forEachEntryAsBytes(txn, KeyRange.all(), keyVal -> {
+                forEachEntryAsBytes(txn, (key, val) -> {
                     // It would be quicker to keep a copy of the earliest/latest times in there byte
                     // form and do the comparison on that but as this is only intended for use
                     // in a sys info check it is probably ok as is.
-                    final long lastAccessedTime = valueSerde.extractLastAccessedTimeMs(keyVal.val());
+                    final long lastAccessedTime = valueSerde.extractLastAccessedTimeMs(val);
                     earliestLastAccessedTime.accumulate(lastAccessedTime);
                     latestLastAccessedTime.accumulate(lastAccessedTime);
                 }));

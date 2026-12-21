@@ -17,7 +17,7 @@
 package stroom.planb.impl.dao;
 
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbIterable;
+import stroom.lmdb.LmdbIteration;
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionUtil;
@@ -31,6 +31,7 @@ import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
 
 import org.lmdbjava.Dbi;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -59,7 +60,7 @@ public class PlanBSearchHelper {
         final Predicate<Values> predicate = optionalPredicate.orElse(vals -> true);
 
         // TODO : It would be faster if we limit the iteration to keys based on the criteria.
-        LmdbIterable.iterate(readTxn, dbi, (key, val) -> {
+        LmdbIteration.forEach(readTxn, dbi, KeyRange.all(), (key, val) -> {
             final Values vals = valuesExtractor.apply(readTxn, key, val);
             if (predicate.test(vals)) {
                 consumer.accept(vals.toArray());

@@ -18,8 +18,7 @@ package stroom.planb.impl.dao;
 
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
+import stroom.lmdb.LmdbIteration;
 import stroom.planb.impl.dao.PlanBEnv.EnvInf;
 import stroom.planb.impl.dao.PlanBEnv.Usage;
 import stroom.planb.shared.PlanBDoc;
@@ -33,6 +32,9 @@ import stroom.util.shared.HasPrimitiveValue;
 import org.lmdbjava.CopyFlags;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EntryConsumer;
+import org.lmdbjava.KeyRange;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Stat;
 import org.lmdbjava.Txn;
@@ -56,7 +58,7 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
     private static final String NAME = "db";
     private static final String INFO_NAME = "info_db";
 
-    protected final PutFlags[] putFlags;
+    protected final PutFlagSet putFlags;
 
     protected final PlanBEnv env;
     protected final ByteBuffers byteBuffers;
@@ -119,8 +121,8 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         }
 
         this.putFlags = overwrite
-                ? new PutFlags[]{}
-                : new PutFlags[]{PutFlags.MDB_NOOVERWRITE};
+                ? PutFlagSet.empty()
+                : PutFlags.MDB_NOOVERWRITE;
     }
 
     protected void validateSchema(final SchemaInfo expected,
@@ -156,8 +158,8 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
     }
 
     protected final void iterate(final Txn<ByteBuffer> txn,
-                                 final EntryConsumer consumer) {
-        LmdbIterable.iterate(txn, dbi, consumer);
+                                 final EntryConsumer<ByteBuffer> consumer) {
+        LmdbIteration.forEach(txn, dbi, KeyRange.all(), consumer);
     }
 
     private Optional<SchemaInfo> readSchema(final Txn<ByteBuffer> txn) {
@@ -338,7 +340,7 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
 
     @Override
     public void compact(final Path destination) {
-        env.copy(destination.toFile(), CopyFlags.MDB_CP_COMPACT);
+        env.copy(destination, CopyFlags.MDB_CP_COMPACT);
     }
 
     @Override

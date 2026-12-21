@@ -26,8 +26,10 @@ import stroom.util.shared.ModelStringUtil;
 
 import com.google.common.collect.ImmutableMap;
 import org.lmdbjava.Dbi;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.EnvInfo;
 import org.lmdbjava.Stat;
@@ -40,8 +42,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -57,7 +57,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -74,7 +73,7 @@ public class LmdbEnv implements AutoCloseable {
     private final boolean isDedicatedDir;
     private final String name;
     private final Env<ByteBuffer> env;
-    private final Set<EnvFlags> envFlags;
+    private final EnvFlagSet envFlags;
 
     // Lock to ensure only one thread can hold a write txn at once.
     // If doWritesBlockReads is true then will only one thread can hold an open txn
@@ -100,14 +99,14 @@ public class LmdbEnv implements AutoCloseable {
     LmdbEnv(final Path localDir,
             final String name,
             final Env<ByteBuffer> env,
-            final Set<EnvFlags> envFlags,
+            final EnvFlagSet envFlags,
             final boolean isReaderBlockedByWriter,
             final boolean isDedicatedDir) {
         this.localDir = localDir;
         this.isDedicatedDir = isDedicatedDir;
         this.name = name;
         this.env = env;
-        this.envFlags = Collections.unmodifiableSet(envFlags);
+        this.envFlags = envFlags;
 
         // Limit concurrent readers java side to ensure we don't get a max readers reached error
         final int maxReaders = env.info().maxReaders;
@@ -169,28 +168,36 @@ public class LmdbEnv implements AutoCloseable {
     /**
      * @return This set of {@link EnvFlags} that were used when this env was created.
      */
-    public Set<EnvFlags> getEnvFlags() {
+    public EnvFlagSet getEnvFlags() {
         return envFlags;
     }
 
     /**
-     * Opens a database with the supplied name. If no dbiFlags are supplied then
-     * {@link DbiFlags#MDB_CREATE} is used to create the database if it doesn't exist.
+     * Opens a database with the supplied name, creating it if it doesn't exist.
      */
+    public Dbi<ByteBuffer> openDbi(final String name) {
+        return openDbi(name, DbiFlags.MDB_CREATE);
+    }
+
+    /// Opens a database with the supplied name and flags.
+    ///
+    /// @param name  The name of the database.
+    /// @param flags The flags to open it with. Include [DbiFlags#MDB_CREATE] to create the
+    ///              database if it doesn't exist.
+    /// @return The opened database.
     public Dbi<ByteBuffer> openDbi(final String name,
-                                   final DbiFlags... dbiFlags) {
-
-        final DbiFlags[] flags = (dbiFlags != null && dbiFlags.length > 0)
-                ? dbiFlags
-                : (new DbiFlags[]{DbiFlags.MDB_CREATE});
-
+                                   final DbiFlagSet flags) {
         LOGGER.debug(() ->
                 LogUtil.message("Opening LMDB database with name: {}, flags: {}, path: {}",
                         name,
-                        Arrays.toString(flags),
+                        flags,
                         localDir.toAbsolutePath().normalize()));
         try {
-            return env.openDbi(name, flags);
+            return env.dbiBuilder()
+                    .name(name)
+                    .defaultComparator()
+                    .flags(flags)
+                    .open();
         } catch (final Exception e) {
             final String message = LogUtil.message("Error opening LMDB database '{}' in '{}' ({})",
                     name,
@@ -238,12 +245,9 @@ public class LmdbEnv implements AutoCloseable {
 
         try {
             LOGGER.trace("About to open write tx");
-            try (final Txn<ByteBuffer> writeTxn = env.txnWrite()) {
+            try {
                 LOGGER.trace("Performing work with write txn");
-                final T result = work.apply(writeTxn);
-                LOGGER.trace("Committing the txn");
-                writeTxn.commit();
-                return result;
+                return env.writeValue(work);
             } catch (final RuntimeException e) {
                 throw new RuntimeException(LogUtil.message(
                         "Error performing work in write transaction: {}",
@@ -321,9 +325,9 @@ public class LmdbEnv implements AutoCloseable {
         try {
             acquireReadTxnPermit();
 
-            try (final Txn<ByteBuffer> txn = env.txnRead()) {
+            try {
                 LOGGER.trace("Performing work with read txn");
-                return work.apply(txn);
+                return env.readValue(work);
             } catch (final RuntimeException e) {
                 throw new RuntimeException(LogUtil.message(
                         "Error performing work in read transaction: {}",
@@ -492,14 +496,11 @@ public class LmdbEnv implements AutoCloseable {
     }
 
     public List<String> getDbiNames() {
-        return env.getDbiNames().stream()
-                .map(bytes ->
-                        new String(bytes, StandardCharsets.UTF_8))
-                .collect(Collectors.toList());
+        return env.dbiNames(StandardCharsets.UTF_8);
     }
 
     public int getMaxKeySize() {
-        return env.getMaxKeySize();
+        return env.maxKeySize();
     }
 
     public EnvInfo info() {
@@ -524,7 +525,7 @@ public class LmdbEnv implements AutoCloseable {
             return ImmutableMap.<String, String>builder()
                     .putAll(statMap)
                     .putAll(envInfo)
-                    .put("maxKeySize", Integer.toString(env.getMaxKeySize()))
+                    .put("maxKeySize", Integer.toString(env.maxKeySize()))
                     .put("dbNames", dbNames)
                     .build();
         });

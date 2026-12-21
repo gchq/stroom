@@ -30,10 +30,13 @@ import org.lmdbjava.Cursor;
 import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EntryConsumer;
 import org.lmdbjava.Env;
 import org.lmdbjava.GetOp;
 import org.lmdbjava.KeyRange;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
 
@@ -50,7 +53,6 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
 /**
  * An abstract class representing a generic LMDB table with understanding of how to (de)serialise
@@ -96,10 +98,10 @@ public abstract class AbstractLmdbDb<K, V>
         implements LmdbDb {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AbstractLmdbDb.class);
-    private static final PutFlags[] NO_OVERWRITE = new PutFlags[]{PutFlags.MDB_NOOVERWRITE};
-    private static final PutFlags[] NO_OVERWRITE_AND_APPEND = new PutFlags[]{
+    private static final PutFlagSet NO_OVERWRITE = PutFlags.MDB_NOOVERWRITE;
+    private static final PutFlagSet NO_OVERWRITE_AND_APPEND = PutFlagSet.of(
             PutFlags.MDB_NOOVERWRITE,
-            PutFlags.MDB_APPEND};
+            PutFlags.MDB_APPEND);
 
     private final Serde<K> keySerde;
     private final Serde<V> valueSerde;
@@ -111,21 +113,35 @@ public abstract class AbstractLmdbDb<K, V>
     private final int keyBufferCapacity;
     private final int valueBufferCapacity;
 
+    /// Opens the DB, creating it if it doesn't exist.
+    ///
+    /// @param lmdbEnvironment The LMDB environment to add this DB to.
+    /// @param byteBufferPool  A self loading pool of reusable ByteBuffers.
+    /// @param keySerde        The [Serde] to use for the keys.
+    /// @param valueSerde      The [Serde] to use for the values.
+    /// @param dbName          The name of the database.
+    public AbstractLmdbDb(final LmdbEnv lmdbEnvironment,
+                          final ByteBufferPool byteBufferPool,
+                          final Serde<K> keySerde,
+                          final Serde<V> valueSerde,
+                          final String dbName) {
+        this(lmdbEnvironment, byteBufferPool, keySerde, valueSerde, dbName, DbiFlags.MDB_CREATE);
+    }
+
     /**
      * @param lmdbEnvironment The LMDB {@link Env} to add this DB to.
      * @param byteBufferPool  A self loading pool of reusable ByteBuffers.
      * @param keySerde        The {@link Serde} to use for the keys.
      * @param valueSerde      The {@link Serde} to use for the values.
      * @param dbName          The name of the database.
-     * @param dbiFlags        The dbi flags to use when initialising the DB. If not provided, only MDB_CREATE will
-     *                        be used.
+     * @param dbiFlags        The dbi flags to use when initialising the DB.
      */
     public AbstractLmdbDb(final LmdbEnv lmdbEnvironment,
                           final ByteBufferPool byteBufferPool,
                           final Serde<K> keySerde,
                           final Serde<V> valueSerde,
                           final String dbName,
-                          final DbiFlags... dbiFlags) {
+                          final DbiFlagSet dbiFlags) {
         this.keySerde = keySerde;
         this.valueSerde = valueSerde;
         this.dbName = dbName;
@@ -143,20 +159,6 @@ public abstract class AbstractLmdbDb<K, V>
         }
         this.keyBufferCapacity = Math.min(envMaxKeySize, keySerdeCapacity);
         this.valueBufferCapacity = valueSerde.getBufferCapacity();
-    }
-
-    private static Dbi<ByteBuffer> openDbi(final Env<ByteBuffer> env,
-                                           final String name,
-                                           final DbiFlags... dbiFlags) {
-        LOGGER.debug("Opening LMDB database with name: {}", name);
-        final DbiFlags[] flags = dbiFlags.length > 0
-                ? dbiFlags
-                : (new DbiFlags[]{DbiFlags.MDB_CREATE});
-        try {
-            return env.openDbi(name, flags);
-        } catch (final Exception e) {
-            throw new RuntimeException(LogUtil.message("Error opening LMDB database {}", name), e);
-        }
     }
 
     @Override
@@ -290,30 +292,6 @@ public abstract class AbstractLmdbDb<K, V>
         }
     }
 
-    public KeyRange<ByteBuffer> serialiseKeyRange(final PooledByteBuffer pooledStartKeyBuffer,
-                                                  final PooledByteBuffer pooledStopKeyBuffer,
-                                                  final KeyRange<K> keyRange) {
-
-        final ByteBuffer startKeyBuffer;
-        final ByteBuffer stopKeyBuffer;
-
-        if (keyRange.getStart() != null) {
-            serializeKey(pooledStartKeyBuffer.getByteBuffer(), keyRange.getStart());
-            startKeyBuffer = pooledStartKeyBuffer.getByteBuffer();
-        } else {
-            startKeyBuffer = null;
-        }
-
-        if (keyRange.getStop() != null) {
-            serializeKey(pooledStopKeyBuffer.getByteBuffer(), keyRange.getStop());
-            stopKeyBuffer = pooledStopKeyBuffer.getByteBuffer();
-        } else {
-            stopKeyBuffer = null;
-        }
-
-        return new KeyRange<>(keyRange.getType(), startKeyBuffer, stopKeyBuffer);
-    }
-
     /**
      * Stream all entries found in keyRange in the order they are found in the DB.
      *
@@ -321,26 +299,18 @@ public abstract class AbstractLmdbDb<K, V>
      * @return The result of the stream mapping function.
      */
     public <T> T streamEntries(final Txn<ByteBuffer> txn,
-                               final KeyRange<K> keyRange,
+                               final KeyRange<ByteBuffer> keyRange,
                                final Function<Stream<Entry<K, V>>, T> streamFunction) {
 
-        try (final PooledByteBuffer startKeyPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> serialisedKeyRange = serialiseKeyRange(startKeyPooledBuffer,
-                    stopKeyPooledBuffer,
-                    keyRange);
-
-            return streamEntriesAsBytes(txn, serialisedKeyRange, entryStream -> {
-                final Stream<Entry<K, V>> deSerialisedStream = entryStream.map(keyVal -> {
-                    final K key = deserializeKey(keyVal.key());
-                    final V value = deserializeValue(keyVal.val());
-                    return Map.entry(key, value);
-                });
-
-                return streamFunction.apply(deSerialisedStream);
+        return streamEntriesAsBytes(txn, keyRange, entryStream -> {
+            final Stream<Entry<K, V>> deSerialisedStream = entryStream.map(keyVal -> {
+                final K key = deserializeKey(keyVal.key());
+                final V value = deserializeValue(keyVal.val());
+                return Map.entry(key, value);
             });
-        }
+
+            return streamFunction.apply(deSerialisedStream);
+        });
     }
 
     /**
@@ -349,7 +319,7 @@ public abstract class AbstractLmdbDb<K, V>
      * @return The result of the stream mapping function.
      */
     public SequencedMap<K, V> asSequencedMap(final Txn<ByteBuffer> txn,
-                                             final KeyRange<K> keyRange) {
+                                             final KeyRange<ByteBuffer> keyRange) {
         return streamEntries(txn, keyRange, stream -> stream
                 .collect(Collectors.toMap(
                         Entry::getKey,
@@ -365,26 +335,18 @@ public abstract class AbstractLmdbDb<K, V>
      * is matched.
      */
     public Optional<Entry<K, V>> findFirstMatchingKey(final Txn<ByteBuffer> txn,
-                                                      final KeyRange<K> keyRange,
+                                                      final KeyRange<ByteBuffer> keyRange,
                                                       final Predicate<K> keyPredicate) {
 
-        try (final PooledByteBuffer startKeyPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> serialisedKeyRange = serialiseKeyRange(startKeyPooledBuffer,
-                    stopKeyPooledBuffer,
-                    keyRange);
-
-            return streamEntriesAsBytes(txn, serialisedKeyRange, entryStream ->
-                    entryStream
-                            .map(keyVal ->
-                                    Map.entry(deserializeKey(keyVal.key()), keyVal.val()))
-                            .filter(entry -> keyPredicate.test(entry.getKey()))
-                            .map(entry -> Map.entry(
-                                    entry.getKey(),
-                                    deserializeValue(entry.getValue())))
-                            .findFirst());
-        }
+        return streamEntriesAsBytes(txn, keyRange, entryStream ->
+                entryStream
+                        .map(keyVal ->
+                                Map.entry(deserializeKey(keyVal.key()), keyVal.val()))
+                        .filter(entry -> keyPredicate.test(entry.getKey()))
+                        .map(entry -> Map.entry(
+                                entry.getKey(),
+                                deserializeValue(entry.getValue())))
+                        .findFirst());
     }
 
     /**
@@ -392,33 +354,22 @@ public abstract class AbstractLmdbDb<K, V>
      * Only de-serialises matched entries.
      */
     public Optional<Entry<K, V>> findFirstMatchingKeyBytes(final Txn<ByteBuffer> txn,
-                                                           final KeyRange<K> keyRange,
+                                                           final KeyRange<ByteBuffer> keyRange,
                                                            final Predicate<ByteBuffer> keyPredicate) {
 
-        try (final PooledByteBuffer startKeyPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> serialisedKeyRange = serialiseKeyRange(startKeyPooledBuffer,
-                    stopKeyPooledBuffer,
-                    keyRange);
-
-            return streamEntriesAsBytes(txn, serialisedKeyRange, entryStream ->
-                    entryStream
-                            .filter(keyVal ->
-                                    keyPredicate.test(keyVal.key()))
-                            .map(this::deserializeKeyVal)
-                            .findFirst());
-        }
+        return streamEntriesAsBytes(txn, keyRange, entryStream ->
+                entryStream
+                        .filter(keyVal ->
+                                keyPredicate.test(keyVal.key()))
+                        .map(this::deserializeKeyVal)
+                        .findFirst());
     }
 
     public <T> T streamEntriesAsBytes(final Txn<ByteBuffer> txn,
                                       final KeyRange<ByteBuffer> keyRange,
                                       final Function<Stream<CursorIterable.KeyVal<ByteBuffer>>, T> streamFunction) {
 
-        try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(txn, keyRange)) {
-            final Stream<CursorIterable.KeyVal<ByteBuffer>> stream =
-                    StreamSupport.stream(cursorIterable.spliterator(), false);
-
+        try (final Stream<CursorIterable.KeyVal<ByteBuffer>> stream = getLmdbDbi().stream(txn, keyRange)) {
             return streamFunction.apply(stream);
         }
     }
@@ -427,21 +378,11 @@ public abstract class AbstractLmdbDb<K, V>
      * Apply the passes entryConsumer for each entry found in the keyRange.
      */
     public void forEachEntry(final Txn<ByteBuffer> txn,
-                             final KeyRange<K> keyRange,
+                             final KeyRange<ByteBuffer> keyRange,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
 
-        try (final PooledByteBuffer startKeyPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> serialisedKeyRange = serialiseKeyRange(
-                    startKeyPooledBuffer,
-                    stopKeyPooledBuffer,
-                    keyRange);
-            forEachEntryAsBytes(txn, serialisedKeyRange, keyVal -> {
-                final Entry<K, V> deSerialisedKeyValue = deserializeKeyVal(keyVal);
-                keyValueTupleConsumer.accept(deSerialisedKeyValue);
-            });
-        }
+        forEachEntryAsBytes(txn, keyRange, (key, val) ->
+                keyValueTupleConsumer.accept(Map.entry(deserializeKey(key), deserializeValue(val))));
     }
 
     /**
@@ -450,34 +391,30 @@ public abstract class AbstractLmdbDb<K, V>
     public void forEachEntry(final Txn<ByteBuffer> txn,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
 
-        forEachEntryAsBytes(txn, keyVal -> {
-            final Entry<K, V> deSerialisedKeyValue = deserializeKeyVal(keyVal);
-            keyValueTupleConsumer.accept(deSerialisedKeyValue);
-        });
+        forEachEntryAsBytes(txn, (key, val) ->
+                keyValueTupleConsumer.accept(Map.entry(deserializeKey(key), deserializeValue(val))));
     }
 
-    /**
-     * Apply the passed entryConsumer for each entry found in the keyRange. The consumer works on
-     * the raw bytes of the entry.
-     */
+    /// Passes the raw bytes of each entry in the key range, in the range's order, to the consumer.
+    ///
+    /// @param txn           The transaction to read in.
+    /// @param keyRange      The keys to visit.
+    /// @param entryConsumer Receives each key and value. The buffers are reused for every entry
+    ///                      and only valid during the call, so copy them to keep them.
     public void forEachEntryAsBytes(final Txn<ByteBuffer> txn,
                                     final KeyRange<ByteBuffer> keyRange,
-                                    final Consumer<CursorIterable.KeyVal<ByteBuffer>> entryConsumer) {
-
-        try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(txn, keyRange)) {
-            for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
-                entryConsumer.accept(keyVal);
-            }
-        }
+                                    final EntryConsumer<ByteBuffer> entryConsumer) {
+        getLmdbDbi().forEach(txn, keyRange, entryConsumer);
     }
 
-    /**
-     * Apply the passed entryConsumer for all entries. The consumer works on
-     * the raw bytes of the entry.
-     */
+    /// Passes the raw bytes of every entry, in key order, to the consumer.
+    ///
+    /// @param txn           The transaction to read in.
+    /// @param entryConsumer Receives each key and value. The buffers are reused for every entry
+    ///                      and only valid during the call, so copy them to keep them.
     public void forEachEntryAsBytes(final Txn<ByteBuffer> txn,
-                                    final Consumer<CursorIterable.KeyVal<ByteBuffer>> entryConsumer) {
-        forEachEntryAsBytes(txn, KeyRange.all(), entryConsumer);
+                                    final EntryConsumer<ByteBuffer> entryConsumer) {
+        getLmdbDbi().forEach(txn, entryConsumer);
     }
 
     /**
@@ -664,7 +601,7 @@ public abstract class AbstractLmdbDb<K, V>
             // For use cases with heavy updates to existing entries this two-step put is not ideal,
             // we would need some kind of flag to indicate if we care about what was there before or not.
             // If we know the puts are in key order then using MDB_APPEND speeds up the puts a lot.
-            final PutFlags[] initialPutFlags = isAppending
+            final PutFlagSet initialPutFlags = isAppending
                     ? NO_OVERWRITE_AND_APPEND
                     : NO_OVERWRITE;
             didPutSucceed = lmdbDbi.put(writeTxn, keyBuffer, valueBuffer, initialPutFlags);

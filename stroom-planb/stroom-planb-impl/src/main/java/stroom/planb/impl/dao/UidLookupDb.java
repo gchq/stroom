@@ -17,14 +17,15 @@
 package stroom.planb.impl.dao;
 
 import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.LmdbIteration;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
-import stroom.lmdb.stream.LmdbIterable;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -160,7 +161,7 @@ public class UidLookupDb {
     }
 
     public void forEachUid(final Txn<ByteBuffer> readTxn, final Consumer<ByteBuffer> keyConsumer) {
-        LmdbIterable.iterate(readTxn, uidToKeyDbi, (key, val) -> keyConsumer.accept(key));
+        LmdbIteration.forEach(readTxn, uidToKeyDbi, KeyRange.all(), (key, val) -> keyConsumer.accept(key));
     }
 
     public void deleteByUid(final Txn<ByteBuffer> writeTxn, final ByteBuffer uid) {

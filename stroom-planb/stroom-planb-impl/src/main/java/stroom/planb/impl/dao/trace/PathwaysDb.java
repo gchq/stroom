@@ -17,8 +17,7 @@
 package stroom.planb.impl.dao.trace;
 
 import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
+import stroom.lmdb.LmdbIteration;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
 import stroom.planb.impl.dao.LmdbWriter;
@@ -30,7 +29,9 @@ import stroom.util.logging.LogUtil;
 
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
-import org.lmdbjava.PutFlags;
+import org.lmdbjava.EntryConsumer;
+import org.lmdbjava.KeyRange;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -56,11 +57,11 @@ public class PathwaysDb implements AutoCloseable {
         processingStatus = new SimpleDb(
                 env,
                 env.openDbi("processing-status", DbiFlags.MDB_CREATE),
-                new PutFlags[]{});
+                PutFlagSet.empty());
         pathways = new SimpleDb(
                 env,
                 env.openDbi("pathways", DbiFlags.MDB_CREATE),
-                new PutFlags[]{});
+                PutFlagSet.empty());
     }
 
     public SimpleDb getProcessingStatus() {
@@ -114,11 +115,11 @@ public class PathwaysDb implements AutoCloseable {
 
         private final PlanBEnv env;
         private final Dbi<ByteBuffer> dbi;
-        private final PutFlags[] putFlags;
+        private final PutFlagSet putFlags;
 
         public SimpleDb(final PlanBEnv env,
                         final Dbi<ByteBuffer> dbi,
-                        final PutFlags[] putFlags) {
+                        final PutFlagSet putFlags) {
             this.env = env;
             this.dbi = dbi;
             this.putFlags = putFlags;
@@ -130,7 +131,7 @@ public class PathwaysDb implements AutoCloseable {
             writer.tryCommit();
         }
 
-        public void iterate(final EntryConsumer consumer) {
+        public void iterate(final EntryConsumer<ByteBuffer> consumer) {
             env.read(txn -> {
                 iterate(txn, consumer);
                 return null;
@@ -138,8 +139,8 @@ public class PathwaysDb implements AutoCloseable {
         }
 
         public void iterate(final Txn<ByteBuffer> txn,
-                            final EntryConsumer consumer) {
-            LmdbIterable.iterate(txn, dbi, consumer);
+                            final EntryConsumer<ByteBuffer> consumer) {
+            LmdbIteration.forEach(txn, dbi, KeyRange.all(), consumer);
         }
 
         public <R> R get(final Txn<ByteBuffer> txn,

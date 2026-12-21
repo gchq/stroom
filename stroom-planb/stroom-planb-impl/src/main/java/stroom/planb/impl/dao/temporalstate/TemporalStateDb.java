@@ -16,12 +16,8 @@
 
 package stroom.planb.impl.dao.temporalstate;
 
-import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
@@ -63,11 +59,15 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -352,7 +352,7 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
     /// @param afterPrefix the prefix just handled, or `null` to start at the first entry
     private ByteBuffer nextPrefix(final Txn<ByteBuffer> readTxn, final ByteBuffer afterPrefix) {
         if (afterPrefix == null) {
-            return firstPrefix(readTxn, LmdbKeyRange.all());
+            return firstPrefix(readTxn, KeyRange.all());
         }
         // Pooled and direct: LMDB will not accept a heap buffer as a cursor bound.
         return byteBuffers.use(afterPrefix.remaining() + timeSerde.getSize(), buffer -> {
@@ -361,16 +361,16 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
                 buffer.put((byte) 0xFF);
             }
             buffer.flip();
-            return firstPrefix(readTxn, LmdbKeyRange.builder().start(buffer, false).build());
+            return firstPrefix(readTxn, KeyRange.builder().startExclusive(buffer).build());
         });
     }
 
     /// The key prefix of the first entry in `keyRange`, copied to the heap so it outlives the
     /// cursor, or `null` where the range is empty.
-    private ByteBuffer firstPrefix(final Txn<ByteBuffer> readTxn, final LmdbKeyRange keyRange) {
-        try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-            for (final LmdbEntry entry : iterable) {
-                final ByteBuffer key = entry.getKey();
+    private ByteBuffer firstPrefix(final Txn<ByteBuffer> readTxn, final KeyRange<ByteBuffer> keyRange) {
+        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(readTxn, keyRange)) {
+            for (final KeyVal<ByteBuffer> entry : iterable) {
+                final ByteBuffer key = entry.key();
                 final int prefixLength = key.remaining() - timeSerde.getSize();
                 final ByteBuffer prefix = ByteBuffer.allocate(prefixLength);
                 prefix.put(key.slice(key.position(), prefixLength));
@@ -406,22 +406,27 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
             seekTo.flip();
 
             // Reversed, so `start` is the upper bound: iteration begins at the greatest key at or
-            // below seekTo and walks down. Leaving the prefix means this key had no entry at or
-            // before asAt.
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().start(seekTo).reverse().build();
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-                for (final LmdbEntry entry : iterable) {
-                    if (!ByteBufferUtils.containsPrefix(entry.getKey(), prefix)) {
-                        return;
-                    }
+            // below seekTo and walks down. seekTo starts with the prefix, so every key from the
+            // prefix up to seekTo starts with it too, and the range ends where the prefix does: an
+            // empty range means this key had no entry at or before asAt. The stop is sliced from
+            // seekTo so it is direct, as lmdbjava may seek to it.
+            final ByteBuffer directPrefix = seekTo.slice(0, prefix.remaining());
+            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                    .reverse()
+                    .startInclusive(seekTo)
+                    .stopInclusive(directPrefix)
+                    .build();
+            try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(readTxn, keyRange)) {
+                for (final KeyVal<ByteBuffer> entry : iterable) {
+                    ThreadUtil.checkInterrupt();
                     // Below the caller's floor, and entries only get older from here, so this key
                     // has nothing in scope at all. The time is sliced off the end of the key rather
                     // than decoded through keySerde, which would allocate the key's value to read a
                     // field that is already in hand - and this runs once per key per read.
-                    if (notBefore != null && timeAt(entry.getKey()).isBefore(notBefore)) {
+                    if (notBefore != null && timeAt(entry.key()).isBefore(notBefore)) {
                         return;
                     }
-                    final Values values = valuesExtractor.apply(readTxn, entry.getKey(), entry.getVal());
+                    final Values values = valuesExtractor.apply(readTxn, entry.key(), entry.val());
                     if (predicate.test(values)) {
                         consumer.accept(values.toArray());
                         return;
@@ -443,18 +448,19 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
         return env.read(readTxn ->
                 keySerde.toBufferForGet(readTxn, request.key(), optionalKeyByteBuffer ->
                         optionalKeyByteBuffer.map(keyByteBuffer -> {
+                            // The newest entry for this key at or before the requested time: the
+                            // key starts with the prefix, so the range ends where the prefix does.
                             final ByteBuffer prefix = keyByteBuffer.slice(0,
                                     keyByteBuffer.remaining() - timeSerde.getSize());
-                            final LmdbKeyRange keyRange =
-                                    LmdbKeyRange.builder().start(keyByteBuffer).reverse().build();
-                            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-                                for (final LmdbEntry entry : iterable) {
-                                    if (!ByteBufferUtils.containsPrefix(entry.getKey(), prefix)) {
-                                        return null;
-                                    }
-
-                                    final TemporalKey key = keySerde.read(readTxn, entry.getKey());
-                                    final Val val = valueSerde.read(readTxn, entry.getVal()).val();
+                            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                                    .reverse()
+                                    .startInclusive(keyByteBuffer)
+                                    .stopInclusive(prefix)
+                                    .build();
+                            try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(readTxn, keyRange)) {
+                                for (final KeyVal<ByteBuffer> entry : iterable) {
+                                    final TemporalKey key = keySerde.read(readTxn, entry.key());
+                                    final Val val = valueSerde.read(readTxn, entry.val()).val();
                                     return new TemporalState(key, val);
                                 }
                             }
@@ -543,10 +549,11 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
             long changeCount = 0;
             TemporalState lastState = null;
             TemporalState newState = null;
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi)) {
-                for (final LmdbEntry entry : iterable) {
-                    final TemporalKey key = keySerde.read(readTxn, entry.getKey().duplicate());
-                    final ValTime valTime = valueSerde.read(readTxn, entry.getVal().duplicate());
+            try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(readTxn)) {
+                for (final KeyVal<ByteBuffer> entry : iterable) {
+                    ThreadUtil.checkInterrupt();
+                    final TemporalKey key = keySerde.read(readTxn, entry.key().duplicate());
+                    final ValTime valTime = valueSerde.read(readTxn, entry.val().duplicate());
                     TemporalState state = new TemporalState(key, valTime.val());
                     final Instant time = key.getTime();
 

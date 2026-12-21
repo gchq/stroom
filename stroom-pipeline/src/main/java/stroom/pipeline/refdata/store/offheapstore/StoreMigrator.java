@@ -104,39 +104,46 @@ public class StoreMigrator {
             final Predicate<RefStreamDefinition> refStreamDefinitionPredicate = refStreamDef ->
                     refStreamDef.getStreamId() == refStreamId;
 
-            // Initially we scan the whole range but as we find stuff we move the start key
-            final AtomicReference<KeyRange<RefStreamDefinition>> keyRangeRef = new AtomicReference<>(KeyRange.all());
-            boolean wasMatchFound;
-            do {
-                // Allow for task termination
-                if (Thread.currentThread().isInterrupted() || taskContext.isTerminated()) {
-                    // As we are outside of a txn the interruption is ok and everything will be in
-                    // valid state for when purge is run again. Thus we don't n
-                    throw new TaskTerminatedException();
-                }
+            // Holds the key of the last definition found, for the next search to start after
+            try (final PooledByteBuffer startAfterPooledBuf = processingInfoDb.getPooledKeyBuffer()) {
+                // Initially we scan the whole range but as we find stuff we move the start key
+                final AtomicReference<KeyRange<ByteBuffer>> keyRangeRef = new AtomicReference<>(KeyRange.all());
+                boolean wasMatchFound;
+                do {
+                    // Allow for task termination
+                    if (Thread.currentThread().isInterrupted() || taskContext.isTerminated()) {
+                        // As we are outside of a txn the interruption is ok and everything will be in
+                        // valid state for when purge is run again. Thus we don't n
+                        throw new TaskTerminatedException();
+                    }
 
-                // RefStreamDefinition has variable width serialisation, so we have to scan to find what we are after
-                final Optional<Entry<RefStreamDefinition, RefDataProcessingInfo>> optEntry =
-                        sourceStore.getLmdbEnvironment().getWithReadTxn(readTxn ->
-                                processingInfoDb.findFirstMatchingKey(
-                                        readTxn,
-                                        keyRangeRef.get(),
-                                        refStreamDefinitionPredicate));
+                    // RefStreamDefinition has variable width serialisation, so we have to scan to find
+                    // what we are after
+                    final Optional<Entry<RefStreamDefinition, RefDataProcessingInfo>> optEntry =
+                            sourceStore.getLmdbEnvironment().getWithReadTxn(readTxn ->
+                                    processingInfoDb.findFirstMatchingKey(
+                                            readTxn,
+                                            keyRangeRef.get(),
+                                            refStreamDefinitionPredicate));
 
-                if (optEntry.isPresent()) {
-                    wasMatchFound = true;
-                    final RefStreamDefinition refStreamDefinition = optEntry.get().getKey();
-                    LOGGER.debug("refStreamDefinition: {}", refStreamDefinition);
+                    if (optEntry.isPresent()) {
+                        wasMatchFound = true;
+                        final RefStreamDefinition refStreamDefinition = optEntry.get().getKey();
+                        LOGGER.debug("refStreamDefinition: {}", refStreamDefinition);
 
-                    // Make the next iteration start just after this entry
-                    keyRangeRef.set(KeyRange.greaterThan(refStreamDefinition));
+                        // Make the next iteration start just after this entry
+                        processingInfoDb.serializeKey(startAfterPooledBuf.getByteBuffer(), refStreamDefinition);
+                        keyRangeRef.set(KeyRange.builder()
+                                .startExclusive(startAfterPooledBuf.getByteBuffer())
+                                .build());
 
-                    migrateRefStreamDef(refStreamDefinition, destinationStore);
-                } else {
-                    LOGGER.debug("No matching ref stream found");
-                    wasMatchFound = false;
-                }
-            } while (wasMatchFound);
+                        migrateRefStreamDef(refStreamDefinition, destinationStore);
+                    } else {
+                        LOGGER.debug("No matching ref stream found");
+                        wasMatchFound = false;
+                    }
+                } while (wasMatchFound);
+            }
 
             LOGGER.info("Completed migration of ref stream {} into store {} in {}",
                     refStreamId, destinationStore.getName(), timer);
@@ -260,9 +267,7 @@ public class StoreMigrator {
         LOGGER.debug("Migrating Key/Value entries for {}, {}", mapDefinition, migrationState);
         // Loop over all KV entries for this map name in this stream
         updateTaskContextInfoSupplier("Migrating key/value entries");
-        keyValueStoreDb.forEachEntryAsBytes(readTxn, mapUid, keyValBuffers -> {
-            final ByteBuffer keyValueStoreKeyBuffer = keyValBuffers.key();
-            final ByteBuffer valueStoreKeyBuffer = keyValBuffers.val();
+        keyValueStoreDb.forEachEntryAsBytes(readTxn, mapUid, (keyValueStoreKeyBuffer, valueStoreKeyBuffer) -> {
 
             final Byte typeId = valueStore.getTypeId(readTxn, valueStoreKeyBuffer);
             Objects.requireNonNull(typeId, "Every entry should have a corresponding value meta");
@@ -290,9 +295,7 @@ public class StoreMigrator {
         LOGGER.debug("Migrating Range/Value entries for {}, {}", mapDefinition, migrationState);
         // Loop over all range:value entries for this map name in this stream
         updateTaskContextInfoSupplier("Migrating range/value entries");
-        rangeStoreDb.forEachEntryAsBytes(sourceReadTxn, mapUid, keyValBuffers -> {
-            final ByteBuffer rangeStoreKeyBuffer = keyValBuffers.key();
-            final ByteBuffer valueStoreKeyBuffer = keyValBuffers.val();
+        rangeStoreDb.forEachEntryAsBytes(sourceReadTxn, mapUid, (rangeStoreKeyBuffer, valueStoreKeyBuffer) -> {
 
             final Byte typeId = valueStore.getTypeId(sourceReadTxn, valueStoreKeyBuffer);
             Objects.requireNonNull(typeId, "Every entry should have a corresponding value meta");

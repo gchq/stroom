@@ -30,6 +30,7 @@ import stroom.util.shared.ModelStringUtil;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 
 import java.util.ArrayList;
@@ -78,8 +79,7 @@ public class TestLmdbPerformance extends AbstractDualEnvLmdbTest {
                 Serde.usingNativeOrder(new IntegerSerde()), // Must use native order for MDB_INTEGERKEY
                 new StringSerde(),
                 name,
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_INTEGERKEY);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_INTEGERKEY));
     }
 
     /**

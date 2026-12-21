@@ -34,6 +34,7 @@ import stroom.util.io.FileUtil;
 import stroom.util.io.PathSegmentUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Provider;
@@ -643,7 +644,12 @@ class SnapshotShard implements Shard {
                 try {
                     db.close();
                 } catch (final Exception e) {
-                    LOGGER.error(e::getMessage, e);
+                    // lmdbjava refuses to close an env with a txn open and leaves it open, so the
+                    // files must stay. The dir is unique to this instance, so nothing reuses it,
+                    // and fetched snapshots are all deleted when the node next starts.
+                    LOGGER.error(() -> LogUtil.message("Keeping snapshot dir '{}' as its DB could not be closed: {}",
+                            FileUtil.getCanonicalPath(dbDir), e.getMessage()), e);
+                    return;
                 }
             }
 
