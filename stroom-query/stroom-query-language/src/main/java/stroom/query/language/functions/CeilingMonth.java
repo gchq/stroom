@@ -16,21 +16,24 @@
 
 package stroom.query.language.functions;
 
-import java.time.ZonedDateTime;
+import stroom.query.language.functions.TimeRounder.Mode;
+
+import java.time.Period;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = CeilingMonth.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.CEILING_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
-                description = "Rounds the supplied time up to the start of the next month.",
+                description = "Rounds the supplied time up to the start of the next month, unless it is the start of " +
+                        "one, in the time zone of the query.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The time to round.",
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class CeilingMonth extends AbstractRoundDateTime {
 
     static final String NAME = "ceilingMonth";
@@ -41,12 +44,7 @@ class CeilingMonth extends AbstractRoundDateTime {
 
     @Override
     protected DateTimeAdjuster getAdjuster() {
-        return zonedDateTime -> {
-            ZonedDateTime result = FloorMonth.floor(zonedDateTime);
-            if (zonedDateTime.isAfter(result)) {
-                result = result.plusMonths(1);
-            }
-            return result;
-        };
+        final TimeRounder timeRounder = TimeRounder.ofPeriod(Mode.CEILING, Period.ofMonths(1), null);
+        return timeRounder::round;
     }
 }

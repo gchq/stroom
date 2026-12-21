@@ -18,6 +18,7 @@ package stroom.query.common.v2;
 
 import stroom.query.api.SearchRequestSource.SourceType;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.util.shared.NullSafe;
 
@@ -59,7 +60,7 @@ public class CurrentDbStateFactory {
                     long time = 0;
                     if (timeFieldIndex >= 0 && timeFieldIndex < values.length) {
                         final Val eventTime = values[timeFieldIndex];
-                        time = NullSafe.getOrElse(eventTime, Val::toLong, 0L);
+                        time = NullSafe.getOrElse(eventTime, Millis::cutOff, 0L);
                     }
 
                     final long streamIdLong = Objects.requireNonNull(

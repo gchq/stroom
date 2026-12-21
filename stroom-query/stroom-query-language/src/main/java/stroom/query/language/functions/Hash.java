@@ -39,7 +39,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "value",
                                         description = "Value to hash.",
-                                        argType = ValString.class)
+                                        argType = Val.class)
                         }),
                 @FunctionSignature(
                         description = "Generate a hash of the input string using the supplied hash algorithm.",
@@ -47,7 +47,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "value",
                                         description = "Value to hash.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = "algorithm",
                                         description = "The name of the hash algorithm, e.g. 'SHA-256', 'SHA-512', " +
@@ -60,7 +60,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "value",
                                         description = "Value to hash.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = "algorithm",
                                         description = "The name of the hash algorithm, e.g. 'SHA-256', 'SHA-512', " +
@@ -139,7 +139,7 @@ class Hash extends AbstractManyChildFunction {
             // generator, so we don't need to get it for each row.
             if (paramCount >= 2) {
                 final Param algoParam = params[1];
-                if (algoParam instanceof final Val val) {
+                if (algoParam instanceof final Val val && val.type().isValue()) {
                     final String algo = val.toString();
                     messageDigest = verifyAndGetAlgorithm(algo);
                 }
@@ -159,8 +159,15 @@ class Hash extends AbstractManyChildFunction {
     private static String hash(final String value,
                                final MessageDigest messageDigest,
                                final String salt) {
-        final MessageDigest digest = Objects.requireNonNullElse(messageDigest, DEFAULT_ALGORITHM_DIGEST);
-        digest.reset();
+        // A digest holds the bytes it is given, and rows are hashed on many threads at once, so each hash has its own.
+        final String algorithm = Objects.requireNonNullElse(messageDigest, DEFAULT_ALGORITHM_DIGEST).getAlgorithm();
+        final MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance(algorithm);
+        } catch (final NoSuchAlgorithmException e) {
+            // The algorithm was found when the expression was compiled.
+            throw new IllegalStateException(e.getMessage(), e);
+        }
         if (salt != null) {
             digest.update(salt.getBytes());
         }
@@ -231,7 +238,7 @@ class Hash extends AbstractManyChildFunction {
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerator.eval(storedValues, childDataSupplier);
             if (!val.type().isValue()) {
-                return ValErr.wrap(val, "Unable to convert argument to string");
+                return val;
             }
 
             try {
@@ -248,7 +255,8 @@ class Hash extends AbstractManyChildFunction {
 
     private static final class ManyChildGenerator extends AbstractManyChildGenerator {
 
-        private MessageDigest messageDigest = DEFAULT_ALGORITHM_DIGEST;
+        // Null if the algorithm isn't known until each row is.
+        private final MessageDigest messageDigest;
 
         ManyChildGenerator(final Generator[] childGenerators,
                            final MessageDigest messageDigest) {
@@ -259,31 +267,18 @@ class Hash extends AbstractManyChildFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
 
+            // Every argument is worked out, so that an error comes before a null wherever each is, and a null
+            // algorithm or salt gives null, as a null value does.
             final Val valToHash = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!valToHash.type().isValue()) {
-                return ValErr.wrap(valToHash, "First argument of '" + Hash.NAME + "' is not a value.");
-            }
-
-            final Val algo;
-            if (childGenerators.length > 1) {
-                algo = childGenerators[1].eval(storedValues, childDataSupplier);
-                if (Val.isNull(algo)) {
-                    messageDigest = DEFAULT_ALGORITHM_DIGEST;
-                } else if (!algo.type().isValue()) {
-                    return ValErr.wrap(algo, "Second argument of '" + Hash.NAME + "' is not a value.");
-                }
-            } else {
-                algo = ValNull.INSTANCE;
-            }
-
-            final Val salt;
-            if (childGenerators.length > 2) {
-                salt = childGenerators[2].eval(storedValues, childDataSupplier);
-                if (!salt.type().isValue()) {
-                    return ValErr.wrap(salt, "Third argument of '" + Hash.NAME + "' is not a value.");
-                }
-            } else {
-                salt = ValNull.INSTANCE;
+            final Val algo = childGenerators.length > 1
+                    ? childGenerators[1].eval(storedValues, childDataSupplier)
+                    : ValString.create(DEFAULT_ALGORITHM);
+            final Val salt = childGenerators.length > 2
+                    ? childGenerators[2].eval(storedValues, childDataSupplier)
+                    : ValString.EMPTY;
+            final Val notAValue = ArgTypes.notAValue(valToHash, algo, salt);
+            if (notAValue != null) {
+                return notAValue;
             }
 
             try {

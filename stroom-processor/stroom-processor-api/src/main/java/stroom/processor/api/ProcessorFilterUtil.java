@@ -77,6 +77,11 @@ public final class ProcessorFilterUtil {
                 if (containsIdField(expressionOperator)) {
                     return true;
                 }
+            } else if (item.containsField(MetaFields.ID.getFldName(),
+                    MetaFields.PARENT_ID.getFldName(),
+                    MetaFields.META_INTERNAL_PROCESSOR_ID.getFldName())) {
+                // A condition that uses one of them.
+                return true;
             }
         }
         return false;

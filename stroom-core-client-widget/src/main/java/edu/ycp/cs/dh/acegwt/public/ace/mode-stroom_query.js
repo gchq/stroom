@@ -16,94 +16,194 @@ define("ace/mode/stroom_query_highlight_rules",["require","exports","module","ac
 var oop = require("../lib/oop");
 var TextHighlightRules = require("./text_highlight_rules").TextHighlightRules;
 
+// The tokens follow the lexer of StroomQL, StroomQLLexer.g4 in stroom-query-language, and TestStroomQueryMode
+// there checks these tables against it, so a change to either is made to both. Keywords ignore case and units
+// don't, as in the lexer, so no rule is case insensitive (that flag would apply to all of them) and each word is
+// written to match either case.
+
+// The words that are keywords wherever they are.
+var KEYWORDS = ["from", "where", "filter", "eval", "expand", "select", "sort", "group", "by", "having", "limit",
+    "window", "show", "join", "on", "as"];
+
+// The words that are operators.
+var OPERATOR_WORDS = ["and", "or", "not", "between", "is", "distinct", "in", "in~", "like", "like~", "matches",
+    "regex", "regex~", "contains", "contains_cs", "starts", "ends", "with", "with_cs", "startswith",
+    "startswith_cs", "endswith", "endswith_cs", "has", "has_cs", "!in", "!in~", "!contains", "!contains_cs",
+    "!startswith", "!startswith_cs", "!endswith", "!endswith_cs", "!has", "!has_cs"];
+
+// The words that are values.
+var CONSTANTS = ["true", "false", "null"];
+
+// Words that are names to the lexer but mean something in one place, which the reader of the query checks. Each is
+// coloured as a keyword only in its place, so that a field with its name is coloured as a field elsewhere.
+var CONTEXT_WORDS = ["sql", "within", "before", "after", "asc", "desc", "dictionary", "advance", "offset",
+    "inner", "left", "right", "full", "outer", "semi", "anti"];
+
+// The literals, in the order they are tried, as the lexer takes the longest match: a datetime before a date, a
+// duration or period before a number, and a number with a point before a whole one. A literal with a letter, a digit,
+// '_' or '.' straight after it is refused, so isn't coloured as one; a date that is refused so is coloured as one
+// that is wrong.
+var INTEGER = "(?:0|[1-9](?:_?[0-9])*)";
+var DIGITS = "[0-9](?:_?[0-9])*";
+var EXPONENT = "[eE][+-]?" + DIGITS;
+var END = "(?![\\w.])";
+var LITERALS = [
+    ["DATETIME", "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\\.[0-9]+)?)?"
+        + "(?:Z|[+-][0-9]{2}(?::?[0-9]{2})?)?(?![\\w.:])"],
+    ["DATE", "[0-9]{4}-[0-9]{2}-[0-9]{2}" + END],
+    ["BAD_DATE", "[0-9]{4}-[0-9]{2}-[0-9]{2}[\\w:.+-]*|[0-9]{4}-[0-9]{1,2}(?:-[0-9]{1,2})?" + END],
+    ["DURATION", "(?:" + INTEGER + "(?:\\." + DIGITS + ")?(?:ns|us|ms|s|m|h))+" + END],
+    ["PERIOD", "(?:" + INTEGER + "(?:d|w|M|mon|y))+" + END],
+    ["DOUBLE", "(?:" + INTEGER + "\\." + DIGITS + "(?:" + EXPONENT + ")?|\\." + DIGITS + "(?:" + EXPONENT + ")?|"
+        + INTEGER + EXPONENT + ")" + END],
+    ["LONG", "(?:0x[0-9a-fA-F](?:_?[0-9a-fA-F])*|" + INTEGER + ")" + END]
+];
+
+// What is left of a literal that is refused, as the 7 of 07, which is coloured as wrong rather than as a number.
+var REFUSED_LITERAL = "[0-9][\\w.]*|\\.[0-9][\\w.]*";
+
+// A name of the lexer: letters of any alphabet, digits and '_'. JavaScript's regular expressions here can't name
+// letters, so these are the ranges of letters, less the signs among them, as × and ÷.
+var LETTER = "a-zA-Z_\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u03F5\\u03F7-\\u0481"
+    + "\\u048A-\\u1FFF\\u2C00-\\u2DFF\\u3040-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFEF";
+var NAME = "[" + LETTER + "][" + LETTER + "0-9]*";
+
+// A word in either case, as [fF][rR][oO][mM].
+var anyCase = function(word) {
+    return word.replace(/[~!]/g, "\\$&").replace(/[a-zA-Z]/g, function(c) {
+        return "[" + c.toLowerCase() + c.toUpperCase() + "]";
+    });
+};
+
+// Any of some words, longest first so that 'startswith_cs' isn't read as 'startswith', other than as the name of a
+// function, as `contains(` is.
+var wordsRegex = function(words) {
+    var sorted = words.slice().sort(function(a, b) { return b.length - a.length; });
+    return "(?:" + sorted.map(anyCase).join("|") + ")(?![\\w~])(?!\\s*\\()";
+};
+
+var literalRules = LITERALS.map(function(literal) {
+    return {
+        token : literal[0] === "BAD_DATE" ? "invalid" : "constant.numeric",
+        regex : literal[1]
+    };
+}).concat([{
+    token : "invalid",
+    regex : REFUSED_LITERAL
+}]);
+
 var StroomQueryHighlightRules = function() {
 
     this.$rules = {
         "start" : [ {
             token : "comment",
-            regex : "//.*$",
-            caseInsensitive: true // THIS seems to affect ALL rules https://github.com/ajaxorg/ace/issues/4887
+            regex : "//.*$"
         },  {
             token : "comment",
             start : "/\\*",
             end : "\\*/"
         }, {
-            // """ string, which may span lines, e.g. the SQL of a sql clause. A run of more than
+            // """ text, which may span lines, e.g. the SQL of a sql clause. A run of more than
             // three quotes closes on its last three, so the text can end with a quote.
             token : "string.quoted.triple",
             start : /"""/,
             end : /"{3,}/
         }, {
+            // A condition, whose 'from' isn't that of a query.
+            token : "keyword.operator",
+            regex : "(?:" + anyCase("is") + "\\s+(?:" + anyCase("not") + "\\s+)?)?" + anyCase("distinct") + "\\s+"
+                    + anyCase("from") + "(?!\\w)"
+        }, {
             token : "keyword", // From Dual | From "My View"
-            regex : /(from|show)\b/,
+            regex : "(?:" + anyCase("from") + "|" + anyCase("show") + ")(?!\\w)",
             next : "doc-rule" // All subsequent matching done with doc-rule set
         }, {
-            token : "keyword.operator", // in dictionary
-            regex : /dictionary/,
+            token : "keyword.operator", // in dictionary, !in dictionary
+            regex : "(?<=(?:^|[^\\w])!?" + anyCase("in") + "~?\\s+)" + anyCase("dictionary") + "(?!\\w)",
             next : "doc-rule" // All subsequent matching done with doc-rule set
         }, {
             token : "keyword.operator", // Between
-            regex : /between/,
-            next : "between-rule" // All subsequent matching done with doc-rule set
+            regex : anyCase("between") + "(?!\\w)",
+            next : "between-rule"
         }, {
-            include : "numerics-rule"
+            include : "literals-rule"
         }, {
             token : ["variable", "variable", "text", "variable" ], // ${xxx}
-            regex : '(\\$)(\\{)(.*?)(})'
+            regex : '(\\$)(\\{)([^}\\r\\n]+)(})'
         },  {
             // A join line, e.g. 'left outer join "HR Users"'. Its kind is only a keyword as part of one.
             token : "keyword",
-            regex : "\\b(?:inner|left(?:\\s+(?:outer|semi|anti))?|(?:right|full)(?:\\s+outer)?|semi|anti)\\s+join\\b",
+            regex : "(?:" + anyCase("inner") + "|" + anyCase("left") + "(?:\\s+(?:" + anyCase("outer") + "|"
+                    + anyCase("semi") + "|" + anyCase("anti") + "))?|(?:" + anyCase("right") + "|" + anyCase("full")
+                    + ")(?:\\s+" + anyCase("outer") + ")?|" + anyCase("semi") + "|" + anyCase("anti") + ")\\s+"
+                    + anyCase("join") + "(?!\\w)",
             next : "doc-rule" // The joined data source, as after from
         },  {
             token : "keyword",
-            regex : /join\b/,
+            regex : anyCase("join") + "(?!\\w)",
             next : "doc-rule" // The joined data source, as after from
         },  {
-            token : ["keyword"],
-            regex : "(from|sql|on|within|select|where|filter|eval|and|or|not|sort|group|order|"
-                    + "limit|having|as|by|when|desc|asc|window|show|advance)\\b"
+            // The words of one place: sql before its text, within before a size, before or after after one, asc
+            // or desc after a sort item's field and at its end, and advance or offset before a size.
+            token : "keyword",
+            regex : anyCase("sql") + "(?=\\s*[\"'])"
+                    + "|" + anyCase("within") + "(?=\\s+[0-9])"
+                    + "|(?<=" + anyCase("within") + "\\s+[\\w.]+\\s+)(?:" + anyCase("before") + "|"
+                    + anyCase("after") + ")(?!\\w)"
+                    + "|(?<=[\\w)}\"'`]\\s+)(?:" + anyCase("asc") + "|" + anyCase("desc") + ")"
+                    + "(?=\\s*(?:,|$|//|/\\*|" + KEYWORDS.map(anyCase).join("|") + ")(?!\\w))"
+                    + "|(?:" + anyCase("advance") + "|" + anyCase("offset") + ")(?=\\s+-?[0-9])"
+        },  {
+            token : "keyword",
+            regex : wordsRegex(KEYWORDS)
+        },  {
+            token : "constant.language",
+            regex : wordsRegex(CONSTANTS)
+        },  {
+            token : "keyword.operator",
+            regex : wordsRegex(OPERATOR_WORDS)
         },  {
             token : ["support.function", "text", "paren.lparen" ], // Un-quoted func, 'foo('
-            regex : /(\w+)(\s*)(\()/
-        }, {
-            token : ["support.function", "text", "paren.lparen" ], // Quoted func, '"foo bar"('
-            regex : /("[\w\s]+")(\s*)(\()/
+            regex : "(" + NAME + ")(\\s*)(\\()"
         }, {
             token : "keyword.operator",
-            regex : /in\b|\+|\-|\/|\/\/|%|\^|~|<|>|<=|=>|==|!=|<>|=/
+            regex : /==|=~|!=|!~|<=|>=|<|>|=|\+|-|\*|\/|%|\^/
         }, {
             token : "paren.lparen",
-            regex : /[\(]/
+            regex : /[\(\[]/
         }, {
             token : "paren.rparen",
-            regex : /[\)]/
+            regex : /[\)\]]/
         }, {
             include : "identifiers-rule"
         }, {
-            token : "string.quoted.double",           // " string
-            regex : /"(?:\\"|[^"])*"/
+            token : "string.quoted.double",           // " text
+            regex : /"(?:\\.|[^"\\\r\n])*"/
         }, {
-            token : "string.quoted.single",           // ' string
-            regex : /'(?:\\'|[^'])*'/
+            token : "string.quoted.single",           // ' text
+            regex : /'(?:\\.|[^'\\\r\n])*'/
         },  {
             token : "text",
             regex : /\s+/
         }],
 
         "between-rule" : [ {
-            include : "basic"
-        }, {
             token : "keyword.operator",
-            regex : /and\b/,
+            regex : anyCase("and") + "(?!\\w)",
             next : "start"
         }, {
+            include : "literals-rule"
+        }, {
             include : "identifiers-rule"
+        }, {
+            token : "string.quoted.double",
+            regex : /"(?:\\.|[^"\\\r\n])*"/
+        }, {
+            token : "string.quoted.single",
+            regex : /'(?:\\.|[^'\\\r\n])*'/
         },  {
             token : "text",
-            regex : /\s+/,
-        },  {
-            include : "numerics-rule"
+            regex : /\s+/
         }],
 
         // For highlighting a Doc name, e.g. show/from/dictionary
@@ -114,46 +214,35 @@ var StroomQueryHighlightRules = function() {
             next : "start"
         },  {
             token : "support.type", // e.g. '"My Doc"'
-            regex : /"(?:\\"|[^"])*"/,
+            regex : /"(?:\\.|[^"\\\r\n])*"/,
             next : "start"
         },  {
             token : "support.type", // e.g. ''My Doc''
-            regex : /'(?:\\'|[^'])*'/,
+            regex : /'(?:\\.|[^'\\\r\n])*'/,
+            next : "start"
+        },  {
+            token : "support.type", // e.g. ${My Doc}
+            regex : "\\$\\{[^}\\r\\n]+}",
             next : "start"
         },  {
             token : "support.type", // e.g. MyDoc
-            regex : /\w+\b/,
+            regex : NAME,
             next : "start"
         },  {
             token : "text",
             regex : /\s+/
-        }],
+        }]
 
     };
     // Common regex to include above
     this.addRules( {
-        "numerics-rule" : [{
-            token : "constant.numeric", // date
-            regex : "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z?"
-        }, {
-            token : "constant.numeric", // date
-            regex : "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z?"
-        }, {
-            token : "constant.numeric", // date
-            regex : "[0-9]{4}-[0-9]{2}-[0-9]{2}Z?"
-        }, {
-            token : "constant.numeric", // float
-            regex : "[+-]?\\d+(?:(?:\\.\\d*)?(?:[eE][+-]?\\d+)?)?\\b"
-        }, {
-            token : ["keyword.operator", "constant.numeric"], // Duration
-            regex : /([+-]?)(\d+[yMwdhms])/
-        }],
+        "literals-rule" : literalRules,
 
         "identifiers-rule" : [{
             token : "identifier",
-            regex : /[a-zA-Z_$][a-zA-Z0-9_$]*\b/
+            regex : NAME
         }]
-    })
+    });
 
     this.normalizeRules();
 };

@@ -16,11 +16,20 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.functions.ref.StoredValues;
+import stroom.query.language.functions.ref.ValueReferenceIndex;
+
+import org.junit.jupiter.api.Test;
+
+import java.text.ParseException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 class TestIsWeekend extends AbstractFunctionTest<IsWeekend> {
 
@@ -79,71 +88,113 @@ class TestIsWeekend extends AbstractFunctionTest<IsWeekend> {
                 TestCase.of(
                         "long date UTC",
                         ValBoolean.create(false),
-                        ValDate.create(weekdayUTC.toEpochMilli())),
+                        ValDateTime.create(weekdayUTC.toEpochMilli())),
                 TestCase.of(
                         "string date UTC",
                         ValBoolean.create(true),
-                        ValDate.create(weekendUTC.toEpochMilli())),
+                        ValDateTime.create(weekendUTC.toEpochMilli())),
                 TestCase.of(
                         "long date UTC+5",
                         ValBoolean.create(false),
-                        ValDate.create(weekdayUTCPlus5.toEpochMilli())),
+                        ValDateTime.create(weekdayUTCPlus5.toEpochMilli())),
                 TestCase.of(
                         "string date UTC+5",
                         ValBoolean.create(true),
-                        ValDate.create(weekendUTCPlus5.toEpochMilli())),
+                        ValDateTime.create(weekendUTCPlus5.toEpochMilli())),
                 TestCase.of(
                         "Monday",
                         ValBoolean.create(false),
-                        ValDate.create(mondayUTC.toEpochMilli())),
+                        ValDateTime.create(mondayUTC.toEpochMilli())),
                 TestCase.of(
                         "Tuesday",
                         ValBoolean.create(false),
-                        ValDate.create(tuesdayUTC.toEpochMilli())),
+                        ValDateTime.create(tuesdayUTC.toEpochMilli())),
                 TestCase.of(
                         "Wednesday",
                         ValBoolean.create(false),
-                        ValDate.create(wednesdayUTC.toEpochMilli())),
+                        ValDateTime.create(wednesdayUTC.toEpochMilli())),
                 TestCase.of(
                         "Friday",
                         ValBoolean.create(false),
-                        ValDate.create(fridayUTC.toEpochMilli())),
+                        ValDateTime.create(fridayUTC.toEpochMilli())),
                 TestCase.of(
                         "Saturday",
                         ValBoolean.create(true),
-                        ValDate.create(saturdayUTC.toEpochMilli())),
+                        ValDateTime.create(saturdayUTC.toEpochMilli())),
                 TestCase.of(
                         "Friday night (23:59:59)",
                         ValBoolean.create(false),
-                        ValDate.create(fridayNightUTC.toEpochMilli())),
+                        ValDateTime.create(fridayNightUTC.toEpochMilli())),
                 TestCase.of(
                         "Saturday morning (00:00:00)",
                         ValBoolean.create(true),
-                        ValDate.create(saturdayMorningUTC.toEpochMilli())),
+                        ValDateTime.create(saturdayMorningUTC.toEpochMilli())),
                 TestCase.of(
                         "Sunday night (23:59:59)",
                         ValBoolean.create(true),
-                        ValDate.create(sundayNightUTC.toEpochMilli())),
+                        ValDateTime.create(sundayNightUTC.toEpochMilli())),
                 TestCase.of(
                         "Monday morning (00:00:00)",
                         ValBoolean.create(false),
-                        ValDate.create(mondayMorningUTC.toEpochMilli())),
+                        ValDateTime.create(mondayMorningUTC.toEpochMilli())),
                 TestCase.of(
                         "December 2024 (Saturday)",
                         ValBoolean.create(true),
-                        ValDate.create(decemberWeekend.toEpochMilli())),
+                        ValDateTime.create(decemberWeekend.toEpochMilli())),
                 TestCase.of(
                         "January 2026 (Friday)",
                         ValBoolean.create(false),
-                        ValDate.create(januaryWeekday.toEpochMilli())),
+                        ValDateTime.create(januaryWeekday.toEpochMilli())),
                 TestCase.of(
                         "Saturday in UTC-8",
                         ValBoolean.create(true),
-                        ValDate.create(saturdayUTCMinus8.toEpochMilli())),
+                        ValDateTime.create(saturdayUTCMinus8.toEpochMilli())),
+                TestCase.of(
+                        "Error",
+                        ValErr.create("bad"),
+                        ValErr.create("bad")),
                 TestCase.of(
                         "Null input",
                         ValNull.INSTANCE,
                         ValNull.INSTANCE)
         );
+    }
+
+    @Test
+    void aggregateUsesTheValuesThatAreMerged() throws ParseException {
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create("field");
+        final Expression expression = new ExpressionParser(new ParamFactory(Map.of()))
+                .parse(DateFunctionTestUtil.LONDON, fieldIndex, "isWeekend(max(${field}))");
+        final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
+        expression.addValueReferences(valueReferenceIndex);
+        final Generator generator = expression.createGenerator();
+        final StoredValues friday = valueReferenceIndex.createStoredValues();
+        final StoredValues saturday = valueReferenceIndex.createStoredValues();
+        generator.set(new Val[]{date("2024-07-05T12:00:00Z")}, friday);
+        generator.set(new Val[]{date("2024-07-06T12:00:00Z")}, saturday);
+
+        generator.merge(friday, saturday);
+
+        assertThat(generator.eval(friday, null)).isEqualTo(ValBoolean.TRUE);
+    }
+
+    @Test
+    void needsChildDataIfItsArgumentDoes() throws ParseException {
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create("field");
+        final ExpressionParser parser = new ExpressionParser(new ParamFactory(Map.of()));
+
+        assertThat(parser.parse(DateFunctionTestUtil.LONDON, fieldIndex, "isWeekend(last(${field}))")
+                .requiresChildData())
+                .isEqualTo(parser.parse(DateFunctionTestUtil.LONDON, fieldIndex, "floorDay(last(${field}))")
+                        .requiresChildData())
+                .isTrue();
+        assertThat(parser.parse(DateFunctionTestUtil.LONDON, fieldIndex, "isWeekend(${field})").requiresChildData())
+                .isFalse();
+    }
+
+    private static Val date(final String text) {
+        return ValDateTime.create(Instant.parse(text).toEpochMilli());
     }
 }

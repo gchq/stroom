@@ -16,8 +16,18 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.token.TokenException;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.text.ParseException;
 import java.time.Duration;
 import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
 
@@ -46,22 +56,6 @@ public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
                         ValErr.create(ValDurationUtil.PARSE_ERROR_MESSAGE),
                         Val.create("P1D foo")),
                 TestCase.of(
-                        "1.1", // It is debatable whether this should parse or error
-                        Val.create(Duration.ofMillis(1)),
-                        Val.create(1.1D)),
-                TestCase.of(
-                        "1000 (long)",
-                        Val.create(Duration.ofMillis(1_000)),
-                        Val.create(1000L)),
-                TestCase.of(
-                        "1000 (int)",
-                        Val.create(Duration.ofMillis(1_000)),
-                        Val.create(1000L)),
-                TestCase.of(
-                        "1000 (float)",
-                        Val.create(Duration.ofMillis(1_000)),
-                        Val.create(1000F)),
-                TestCase.of(
                         "1000 (str)",
                         Val.create(Duration.ofMillis(1_000)),
                         Val.create("1000")),
@@ -86,5 +80,124 @@ public class TestParseDuration extends AbstractFunctionTest<ParseDuration> {
                         Val.create(Duration.ofMinutes(5)),
                         Val.create("5m"))
         );
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "'26:03:04'|hh:mm:ss|PT26H3M4S",
+            "'1.02:03:04'|d.hh:mm:ss|PT26H3M4S",
+            "'-01:30'|hh:mm|PT-1H-30M",
+            "'0:00:01.123456'|h:mm:ss.fff|PT1.123S",
+            // The pattern says what a number in the text is of.
+            "'1.5'|m|PT90S",
+            "'-1.5'|m|PT-90S",
+            "'.5'|hh|PT30M",
+            "'2.0'|s|PT2S",
+            // Any part of a millisecond is dropped, as it is in other text.
+            "'0.0019'|s|PT0.001S",
+            "'1.9996'|s|PT1.999S",
+            "'1.9996'|s.fff|PT1.999S",
+            "'-1.9996'|s|PT-1.999S",
+            "'315537897599999.5'|fff|PT315537897599.999S",
+            "'+2'|d|PT48H",
+            "'02'|d|PT48H",
+            "'1E3'|s|PT1000S",
+            "'315537897599999'|fff|PT315537897599.999S",
+            "'315537897599999.0'|fff|PT315537897599.999S",
+            "'15'|f|PT1.5S",
+            "'0'|hh|PT0S",
+            "'90'|m|PT90M"})
+    void patterns(final String value, final String pattern, final Duration expected) throws ParseException {
+        final String function = "parseDuration(" + value + ", '" + pattern + "')";
+        assertThat(eval(function, ValNull.INSTANCE)).isEqualTo(ValDuration.create(expected));
+
+        final Val field = eval(value, ValNull.INSTANCE);
+        assertThat(eval("parseDuration(${field}, '" + pattern + "')", field)).isEqualTo(ValDuration.create(expected));
+        assertThat(eval("parseDuration(max(${field}), '" + pattern + "')", field))
+                .isEqualTo(ValDuration.create(expected));
+    }
+
+    @Test
+    void formattedDurationIsParsed() throws ParseException {
+        assertThat(eval("parseDuration(formatDuration(${field}, 'd.hh:mm:ss.fff'), 'd.hh:mm:ss.fff')",
+                ValDuration.create(-93_784_005L))).isEqualTo(ValDuration.create(-93_784_005L));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "'soon'|Text is not a duration in the pattern 'hh:mm'. Text: 'soon'.",
+            "'1:60'|Text is not a duration in the pattern 'hh:mm'. Text: '1:60'.",
+            "'1h'|Text is not a duration in the pattern 'hh:mm'. Text: '1h'.",
+            "'1M'|Text is not a duration in the pattern 'hh:mm'. Text: '1M'.",
+            "'90'|Text is not a duration in the pattern 'hh:mm'. Text: '90'.",
+            "'9999999999999999:00'|The duration is too long. Text: '9999999999999999:00'."})
+    void valuesThatAreNotInThePattern(final String value, final String message) throws ParseException {
+        assertThat(eval("parseDuration(" + value + ", 'hh:mm')", ValNull.INSTANCE)).isEqualTo(ValErr.create(message));
+        assertThat(eval("parseDuration(${field}, 'hh:mm')", eval(value, ValNull.INSTANCE)))
+                .isEqualTo(ValErr.create(message));
+    }
+
+    // Only text is read: a number is made a duration with its unit, as in x * 1m.
+    @Test
+    void numbersAndOtherTypesAreNotText() throws ParseException {
+        for (final Val val : new Val[]{ValInteger.create(-2), ValLong.create(-2), ValDouble.create(-2),
+                ValFloat.create(-2), ValBoolean.TRUE, ValDuration.create(5), ValPeriod.create(0, 1, 0),
+                ValDateTime.create(0)}) {
+            assertThat(eval("parseDuration(${field}, 'h')", val).toString()).as(val.toString())
+                    .startsWith("ERR: parseDuration() takes text, but is given ");
+            assertThat(eval("parseDuration(${field})", val).toString()).as(val.toString())
+                    .startsWith("ERR: parseDuration() takes text, but is given ");
+        }
+        for (final String constant : new String[]{"90", "1.5", "1M", "1h", "2024-07-01T00:00:00Z"}) {
+            assertThatThrownBy(() -> eval("parseDuration(" + constant + ", 'm')", ValNull.INSTANCE))
+                    .as(constant)
+                    .isInstanceOf(TokenException.class)
+                    .hasMessageContaining("parseDuration() takes a string as its 1st argument");
+        }
+    }
+
+    @Test
+    void numbersInText() throws ParseException {
+        assertThat(eval("parseDuration(${field}, 'm')", ValString.create("0.7"))).isEqualTo(ValDuration.create(42_000));
+        assertThat(eval("parseDuration(${field}, 'h')", ValString.create("1e15")).toString())
+                .contains("The duration is too long");
+        assertThat(eval("parseDuration(${field}, 'h')", ValString.create("99999999999999999999")).toString())
+                .contains("The duration is too long");
+        assertThat(eval("parseDuration(${field}, 'h')", ValString.create(" 2")).type()).isEqualTo(Type.ERR);
+        assertThat(eval("parseDuration(${field}, 'h')", ValString.create("2 h")).type()).isEqualTo(Type.ERR);
+    }
+
+    @Test
+    void textThatIsNotANumberOfTheUnit() throws ParseException {
+        for (final String text : new String[]{"soon", "1h", "2 ", "NaN"}) {
+            assertThat(eval("parseDuration(${field}, 'm')", ValString.create(text))).isEqualTo(ValErr.create(
+                    "Text is not a duration in the pattern 'm'. Text: '" + text + "'."));
+        }
+    }
+
+    @Test
+    void valuesToLeaveWithAPattern() throws ParseException {
+        for (final Val val : new Val[]{ValNull.INSTANCE, ValString.create(""), ValString.create(" ")}) {
+            assertThat(eval("parseDuration(${field}, 'hh:mm')", val)).isEqualTo(ValNull.INSTANCE);
+        }
+        assertThat(eval("parseDuration('', 'hh:mm')", ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("parseDuration(${field}, 'hh:mm')", ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "'HH:mm'|has a letter 'H' that is not a unit",
+            "'mmhh'|has units together that can't be told apart",
+            "''|A duration pattern is needed",
+            "null()|String expected as second argument",
+            "${field}|String expected as second argument"})
+    void badPatternsAreReportedWhenTheExpressionIsParsed(final String pattern, final String message) {
+        assertThatThrownBy(() -> eval("parseDuration('1:30', " + pattern + ")", ValNull.INSTANCE))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
+    }
+
+    private static Val eval(final String expression, final Val field) throws ParseException {
+        return DateFunctionTestUtil.eval(DateFunctionTestUtil.LONDON, expression, field);
     }
 }

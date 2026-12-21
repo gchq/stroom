@@ -26,10 +26,12 @@ import stroom.analytics.shared.ExecutionScheduleResource;
 import stroom.analytics.shared.ReportDoc;
 import stroom.explorer.api.IsSpecialExplorerDataSource;
 import stroom.importexport.api.ImportExportActionHandler;
+import stroom.job.api.ScheduleTimeZones;
 import stroom.job.api.ScheduledJobsBinder;
 import stroom.processor.api.ProcessorTaskExecutorBinder;
 import stroom.processor.shared.ProcessorType;
 import stroom.query.api.datasource.DataSourceProvider;
+import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.common.v2.HasResultStoreInfo;
 import stroom.query.common.v2.SearchProvider;
 import stroom.search.impl.NodeSearchTaskHandlerProvider;
@@ -49,6 +51,9 @@ public class AnalyticsModule extends AbstractModule {
 
     @Override
     protected void configure() {
+        // The schedules of rules and reports are shown to run in their time zones
+        bind(ScheduleTimeZones.class).to(AnalyticScheduleTimeZones.class);
+
         ScheduledJobsBinder.create(binder())
                 .bindJobTo(TableBuilderAnalyticExecutorRunnable.class, builder -> builder
                         .name("Analytic Executor: Table Builder")
@@ -104,6 +109,8 @@ public class AnalyticsModule extends AbstractModule {
 
         GuiceUtil.buildMultiBinder(binder(), Clearable.class)
                 .addBinding(StreamingAnalyticCache.class);
+        GuiceUtil.buildMultiBinder(binder(), SavedQueryContentProvider.class)
+                .addBinding(AnalyticContentProvider.class);
         GuiceUtil.buildMultiBinder(binder(), EntityEvent.Handler.class)
                 .addBinding(StreamingAnalyticCache.class);
 

@@ -23,6 +23,14 @@
       <data name="User">
         <xsl:attribute name="value" select="EventSource/User/Id" />
       </data>
+      <data name="UserId">
+        <xsl:attribute name="value" select="EventSource/User/Id" />
+      </data>
+      <xsl:if test=".//Description">
+        <data name="Description">
+          <xsl:attribute name="value" select="(.//Description)[1]" />
+        </data>
+      </xsl:if>
       <xsl:choose>
         <xsl:when test="EventDetail/Alert">
           <data name="Action">

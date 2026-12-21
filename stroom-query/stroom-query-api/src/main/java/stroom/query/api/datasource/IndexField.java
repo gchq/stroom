@@ -38,5 +38,13 @@ public interface IndexField extends Field {
         return false;
     }
 
+    /// Whether a document can have more than one value of the field, which a search then gives as a list. A field
+    /// that can't gives its first value, and the search warns where a document has more.
+    ///
+    /// @return True if it can.
+    default boolean isManyValues() {
+        return false;
+    }
+
     DenseVectorFieldConfig getDenseVectorFieldConfig();
 }

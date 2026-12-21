@@ -457,7 +457,7 @@ public abstract class TranslationTest extends AbstractCoreIntegrationTest {
                         num = "_" + i;
                     }
 
-                    final Path actualFile = outputDir.resolve(stem + num + ".out_tmp");
+                    final Path actualFile = outputDir.resolve(stem + num + actualSuffix());
                     final Path expectedFile = outputDir.resolve(stem + num + ".out");
 
                     try (final OutputStream outputStream = new BufferedOutputStream(
@@ -788,6 +788,13 @@ public abstract class TranslationTest extends AbstractCoreIntegrationTest {
         try (final Source streamSource = streamStore.openSource(meta.getId())) {
             SourceUtil.read(streamSource, outputStream);
         }
+    }
+
+    // The end of the name of a file of actual output, which names the test class, as classes that share the files
+    // of expected output, such as TestSkeletonSweptStepping and the class it extends, can run at the same time in
+    // different test JVMs, and one would otherwise delete or overwrite the file that the other is comparing.
+    private String actualSuffix() {
+        return "." + getClass().getSimpleName() + ".out_tmp";
     }
 
     /// The file a stepping test writes its actual output to, for comparing with the expected `.out` file.

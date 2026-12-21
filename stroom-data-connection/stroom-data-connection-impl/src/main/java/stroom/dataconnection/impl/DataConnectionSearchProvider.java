@@ -20,7 +20,6 @@ import stroom.dataconnection.shared.DataConnectionDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.query.api.DateTimeSettings;
-import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Query;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchTaskProgress;
@@ -231,7 +230,9 @@ public class DataConnectionSearchProvider implements SearchProvider {
 
     @Override
     public ResultStore createResultStore(final SearchRequest searchRequest) {
-        final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+        // would change if they were written in again.
+        final SearchRequest modifiedSearchRequest = searchRequest;
         final Query query = modifiedSearchRequest.getQuery();
         final DataConnectionDoc doc = getDoc(query.getDataSource());
         final DateTimeSettings dateTimeSettings = modifiedSearchRequest.getDateTimeSettings();

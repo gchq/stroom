@@ -26,9 +26,12 @@ import java.util.function.Supplier;
         name = And.NAME,
         commonCategory = FunctionCategory.LOGIC,
         commonReturnType = ValBoolean.class,
-        commonReturnDescription = "If all supplied arguments evaluate to true then return true, else false.",
+        commonReturnDescription = "True if all are true, false if any is false, and otherwise null.",
         signatures = @FunctionSignature(
-                description = "Logical 'and' operator.",
+                description = "Logical 'and' operator. Every argument is worked out, and an error in any is the " +
+                        "result, even after one that is false, so 'isNumber(x) and toLong(x) > 5' is an error for " +
+                        "text. Use if() to work out a value only when it can be, as in " +
+                        "'if(isNumber(x), toLong(x) > 5, false())'. Can be expressed as 'a and b'.",
                 args = {
                         @FunctionArg(
                                 name = "boolean1",
@@ -37,7 +40,9 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "booleanN",
                                 description = "Additional boolean arguments.",
-                                argType = ValBoolean.class)}))
+                                argType = ValBoolean.class,
+                                isVarargs = true,
+                                minVarargsCount = 1)}))
 class And extends AbstractManyChildFunction {
 
     static final String NAME = "and";
@@ -62,22 +67,11 @@ class And extends AbstractManyChildFunction {
             super(childGenerators);
         }
 
+        // Every condition is worked out, so that an error in any is the result, even after one that is false, as a
+        // mistake is always reported. Then false if any is false, null if any is null, and true if all are true.
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
-            try {
-                for (final Generator generator : childGenerators) {
-                    if (generator == null) {
-                        return ValBoolean.FALSE;
-                    }
-                    final Val val = generator.eval(storedValues, childDataSupplier);
-                    if (val == null || !val.type().isValue() || val.toBoolean() == null || !val.toBoolean()) {
-                        return ValBoolean.FALSE;
-                    }
-                }
-                return ValBoolean.TRUE;
-            } catch (final RuntimeException e) {
-                return ValErr.create(e.getMessage());
-            }
+            return Logic.combine(NAME, childGenerators, storedValues, childDataSupplier, false);
         }
     }
 }

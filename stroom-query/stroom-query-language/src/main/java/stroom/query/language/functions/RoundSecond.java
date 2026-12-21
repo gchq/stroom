@@ -23,14 +23,15 @@ import java.time.ZonedDateTime;
         name = RoundSecond.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.ROUND_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
-                description = "Rounds the supplied time up or down to the nearest start of a second.",
+                description = "Rounds the supplied time up or down to the nearest start of a second. Halfway is " +
+                        "rounded up.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The time to round.",
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class RoundSecond extends AbstractRoundDateTime {
 
     static final String NAME = "roundSecond";
@@ -42,11 +43,8 @@ class RoundSecond extends AbstractRoundDateTime {
     @Override
     protected DateTimeAdjuster getAdjuster() {
         return zonedDateTime -> {
-            ZonedDateTime result = FloorSecond.floor(zonedDateTime);
-            if (zonedDateTime.isAfter(result.plusNanos(500000000))) {
-                result = result.plusSeconds(1);
-            }
-            return result;
+            final ZonedDateTime floor = FloorSecond.floor(zonedDateTime);
+            return TimeRounder.nearest(zonedDateTime, floor, floor.plusSeconds(1));
         };
     }
 }

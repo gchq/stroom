@@ -216,6 +216,8 @@ public class IndexFieldList extends Component {
                 row -> row.getAnalyzerType().getDisplayValue());
         addTextColumn("Case Sensitive", IndexFieldFields.CASE_SENSITIVE,
                 row -> String.valueOf(row.isCaseSensitive()));
+        addTextColumn("Many Values", IndexFieldFields.MANY_VALUES,
+                row -> getYesNoString(row.isManyValues()));
     }
 
     private void addTextColumn(final String name,

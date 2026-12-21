@@ -22,6 +22,7 @@ import stroom.docstore.shared.DocumentType;
 import stroom.docstore.shared.DocumentTypeRegistry;
 import stroom.query.api.Param;
 import stroom.query.api.TimeRange;
+import stroom.query.api.UserTimeZone;
 import stroom.query.shared.QueryTablePreferences;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -70,6 +71,7 @@ public class ReportDoc extends AbstractAnalyticRuleDoc {
                      @JsonProperty("duplicateNotificationConfig")
                          final DuplicateNotificationConfig duplicateNotificationConfig,
                      @JsonProperty("queryTablePreferences") final QueryTablePreferences queryTablePreferences,
+                     @JsonProperty("timeZone") final UserTimeZone timeZone,
                      @JsonProperty("reportSettings") final ReportSettings reportSettings) {
         super(TYPE, uuid,
                 name,
@@ -91,7 +93,8 @@ public class ReportDoc extends AbstractAnalyticRuleDoc {
                 rememberNotifications,
                 suppressDuplicateNotifications,
                 duplicateNotificationConfig,
-                queryTablePreferences);
+                queryTablePreferences,
+                timeZone);
 
         this.reportSettings = Objects.requireNonNullElseGet(reportSettings,
                 () -> ReportSettings.builder().build());
@@ -190,6 +193,7 @@ public class ReportDoc extends AbstractAnalyticRuleDoc {
                     false,
                     duplicateNotificationConfig,
                     queryTablePreferences,
+                    timeZone,
                     reportSettings);
         }
     }

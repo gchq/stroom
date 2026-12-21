@@ -34,6 +34,13 @@ public interface DashboardService {
 
     ValidateExpressionResult validateExpression(String expressionString);
 
+    /// Validates an expression against the types that its data source declares for its fields, as a search does.
+    ///
+    /// @param expressionString The expression.
+    /// @param dataSourceRef    The data source whose fields it uses, or `null` if none is known.
+    /// @return Whether it is valid, with the expression as it is read, or why it isn't.
+    ValidateExpressionResult validateExpression(String expressionString, DocRef dataSourceRef);
+
     ResourceGeneration downloadQuery(DashboardSearchRequest request);
 
     ResourceGeneration downloadSearchResults(DownloadSearchResultsRequest request);

@@ -21,6 +21,8 @@ import stroom.docstore.shared.DocRefUtil;
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.DestroyReason;
+import stroom.query.api.ExpressionCondition;
+import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -37,6 +39,7 @@ import stroom.security.api.SecurityContext;
 import stroom.statistics.impl.sql.entity.StatisticStoreStore;
 import stroom.statistics.impl.sql.exception.StatisticsEventValidationException;
 import stroom.statistics.impl.sql.rollup.RolledUpStatisticEvent;
+import stroom.statistics.impl.sql.search.SearchConfig;
 import stroom.statistics.impl.sql.search.SqlStatisticSearchProvider;
 import stroom.statistics.impl.sql.shared.StatisticField;
 import stroom.statistics.impl.sql.shared.StatisticStoreDoc;
@@ -188,6 +191,59 @@ class TestStatisticsQueryServiceImpl extends AbstractCoreIntegrationTest {
 
             doAsserts(searchResponse, 1, expectedValuesMap);
         }
+    }
+
+    // A typed tag is found with case, by the database narrowing it and Stroom checking it, and a condition item and a
+    // term of the count, which the database can't search, are checked by Stroom.
+    @Test
+    void typedTagsAndConditionItemsAreChecked() throws SQLException {
+        fillStatValSrc(List.of(new StatisticTag(TAG1, TAG1_VAL), new StatisticTag(TAG2, TAG2_VAL)));
+        final Map<String, Set<String>> expectedValuesMap = ImmutableMap.of(
+                TAG1, ImmutableSet.of(TAG1_VAL),
+                TAG2, ImmutableSet.of(TAG2_VAL));
+
+        doAsserts(searchWhere(typed(TAG2, ExpressionTerm.Condition.EQUALS, "'" + TAG2_VAL + "'")),
+                1,
+                expectedValuesMap);
+        doAsserts(searchWhere(typed(TAG2, ExpressionTerm.Condition.EQUALS, "'" + TAG2_VAL.toLowerCase() + "'")),
+                0,
+                Map.of());
+        doAsserts(searchWhere(typed(TAG2, ExpressionTerm.Condition.NOT_EQUALS, "'" + TAG2_VAL.toLowerCase() + "'")),
+                3,
+                expectedValuesMap);
+        doAsserts(searchWhere(ExpressionCondition.builder()
+                        .expression(TAG2 + " =~ '" + TAG2_VAL.toUpperCase() + "'")
+                        .fields(List.of(TAG2))
+                        .build()),
+                1,
+                expectedValuesMap);
+        doAsserts(searchWhere(typed(StatisticStoreDoc.FIELD_NAME_COUNT, ExpressionTerm.Condition.GREATER_THAN, "1000")),
+                0,
+                Map.of());
+    }
+
+    // Rows that Stroom checks are limited to the maximum as they are kept, not as the database finds them, so a check
+    // that leaves out the first row found still gives the maximum.
+    @Test
+    void checkedRowsAreLimitedAsTheyAreKept() throws SQLException {
+        fillStatValSrc(List.of(new StatisticTag(TAG1, TAG1_VAL), new StatisticTag(TAG2, TAG2_VAL)));
+        setConfigValueMapper(SearchConfig.class, config -> new SearchConfig(1, config.getFetchSize()));
+        try {
+            final SearchResponse searchResponse = searchWhere(
+                    typed(TAG2, ExpressionTerm.Condition.NOT_EQUALS, "'" + TAG2_VAL + "'"));
+
+            doAsserts(searchResponse, 1, Map.of());
+            final TableResult tableResult = (TableResult) searchResponse.getResults().getFirst();
+            assertThat(tableResult.getRows().getFirst().getValues()).doesNotContain(TAG2_VAL);
+        } finally {
+            clearConfigValueMapper();
+        }
+    }
+
+    private static ExpressionTerm typed(final String field,
+                                        final ExpressionTerm.Condition condition,
+                                        final String literal) {
+        return ExpressionTerm.builder().field(field).condition(condition).literal(literal).build();
     }
 
     @Test
@@ -390,11 +446,29 @@ class TestStatisticsQueryServiceImpl extends AbstractCoreIntegrationTest {
             operatorBuilder.addTerm(tag.getTag(), ExpressionTerm.Condition.EQUALS, tag.getValue());
         }
 
+        return doSearch(operatorBuilder.build(), isIncremental, queryKey, optTimeout);
+    }
+
+    // Searches the rows of the date range that pass some items.
+    private SearchResponse searchWhere(final ExpressionItem... items) {
+        return doSearch(ExpressionOperator.builder()
+                        .addTerm(StatisticStoreDoc.FIELD_NAME_DATE_TIME, ExpressionTerm.Condition.BETWEEN, DATE_RANGE)
+                        .add(List.of(items))
+                        .build(),
+                false,
+                null,
+                OptionalLong.empty());
+    }
+
+    private SearchResponse doSearch(final ExpressionOperator where,
+                                    final boolean isIncremental,
+                                    final QueryKey queryKey,
+                                    final OptionalLong optTimeout) {
         final SearchRequest.Builder searchBuilder = SearchRequest.builder()
                 .key(queryKey)
                 .incremental(isIncremental)
                 .query(Query.builder()
-                        .expression(operatorBuilder.build())
+                        .expression(where)
                         .dataSource(DocRefUtil.create(statisticStoreDoc))
                         .build())
                 .dateTimeSettings(DateTimeSettings.builder().build());

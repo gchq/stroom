@@ -666,7 +666,8 @@ public class ExecutionSchedulesController extends ContentTabController {
             }
             return operator.copy().children(newChildren).build();
         }
-        return null;
+        // A condition has no times to format.
+        return item;
     }
 
     @Override

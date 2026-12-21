@@ -74,7 +74,7 @@ class TestFloorMapQueryBuilder {
                 ValueFormat.JSON);
 
         assertThat(query).contains(
-                "toLong(EffectiveTime) as \"" + FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN + "\"");
+                "toEpoch(EffectiveTime, 'ms') as \"" + FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN + "\"");
     }
 
     @Test
@@ -95,7 +95,7 @@ class TestFloorMapQueryBuilder {
                 ValueFormat.XML);
 
         assertThat(query).contains(
-                "toLong(EffectiveTime) as \"" + FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN + "\"");
+                "toEpoch(EffectiveTime, 'ms') as \"" + FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN + "\"");
     }
 
     @Test

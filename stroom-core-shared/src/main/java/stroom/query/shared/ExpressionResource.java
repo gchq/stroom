@@ -70,5 +70,19 @@ public interface ExpressionResource extends RestResource, DirectRestService {
     FormatQuickFilterResult formatQuickFilter(
             @Parameter(description = "request", required = true) FormatQuickFilterRequest request);
 
+    /// Reads a condition of an expression tree written in StroomQL, as the editor of an expression gives it,
+    /// giving the names of the fields that it uses, or why it can't be read, as when it names a field that the data
+    /// source hasn't.
+    ///
+    /// @param request The condition and its data source.
+    /// @return Its fields, or why it can't be read.
+    @POST
+    @Path("/readCondition")
+    @Operation(
+            summary = "Read a condition written in StroomQL, giving the fields that it uses",
+            operationId = "readCondition")
+    ReadConditionResult readCondition(
+            @Parameter(description = "request", required = true) ReadConditionRequest request);
+
 
 }

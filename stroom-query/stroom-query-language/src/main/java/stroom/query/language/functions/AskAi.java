@@ -39,7 +39,7 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "message",
                                         description = "The message to ask the model.",
-                                        argType = ValString.class)}),
+                                        argType = Val.class)}),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
@@ -49,12 +49,12 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "message",
                                         description = "The message to ask the model.",
-                                        argType = ValString.class),
+                                        argType = Val.class),
                                 @FunctionArg(
                                         name = "systemPrompt",
                                         description = "The system prompt to send to the model ahead of the " +
                                                       "message, e.g. to tell it what role to play.",
-                                        argType = ValString.class)})})
+                                        argType = Val.class)})})
 class AskAi extends AbstractManyChildFunction {
 
     static final String NAME = "askAi";

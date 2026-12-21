@@ -38,7 +38,7 @@ package stroom.query.language.functions;
                                 @FunctionArg(
                                         name = "windows",
                                         description = "How many windows later, as a whole number from 1.",
-                                        argType = ValInteger.class)}),
+                                        argType = ValLong.class)}),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
@@ -48,7 +48,7 @@ package stroom.query.language.functions;
                                 @FunctionArg(
                                         name = "windows",
                                         description = "How many windows later, as a whole number from 1.",
-                                        argType = ValInteger.class),
+                                        argType = ValLong.class),
                                 @FunctionArg(
                                         name = "default",
                                         description = "The value to give when the later window has none.",
@@ -63,5 +63,11 @@ class Lead extends AbstractWindowShiftFunction {
     /// @param name              The name the function was written with.
     public Lead(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, true);
+    }
+
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
     }
 }

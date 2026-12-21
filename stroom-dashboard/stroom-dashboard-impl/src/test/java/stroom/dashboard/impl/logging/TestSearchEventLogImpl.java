@@ -20,20 +20,30 @@ import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.event.logging.api.StroomEventLoggingService;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Param;
 import stroom.query.api.TimeRange;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.api.datasource.QueryField;
+import stroom.query.common.v2.DataSourceFieldTypes;
+import stroom.query.common.v2.DataSourceProviderRegistry;
 import stroom.security.mock.MockSecurityContext;
+import stroom.util.shared.ResultPage;
 
+import event.logging.And;
 import event.logging.Data;
 import event.logging.EventAction;
 import event.logging.Purpose;
 import event.logging.SearchEventAction;
+import event.logging.Term;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collections;
@@ -68,7 +78,8 @@ class TestSearchEventLogImpl {
         searchEventLog = new SearchEventLogImpl(
                 eventLoggingService,
                 securityContext,
-                docFinder);
+                docFinder,
+                new DataSourceFieldTypes(() -> null));
     }
 
     @Test
@@ -195,6 +206,34 @@ class TestSearchEventLogImpl {
         return dataList.stream()
                 .filter(d -> name.equals(d.getName()))
                 .findFirst();
+    }
+
+    // The query is logged as it was searched, with each parameter alone in a typed term read as the type of its
+    // field.
+    @Test
+    void search_logsParametersAsTheSearchReadsThem() {
+        final DataSourceProviderRegistry registry = Mockito.mock(DataSourceProviderRegistry.class);
+        Mockito.when(registry.getFieldInfo(any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.builder().fldName("EventTime").fldType(FieldType.DATE).build())));
+        final SearchEventLogImpl typedLog = new SearchEventLogImpl(
+                eventLoggingService,
+                securityContext,
+                docFinder,
+                new DataSourceFieldTypes(() -> registry));
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("EventTime")
+                        .condition(Condition.EQUALS)
+                        .literal("${t}")
+                        .build())
+                .build();
+
+        typedLog.search(null, "query1", "Dashboard Search", null, DATA_SOURCE, expression, null, QUERY_INFO,
+                List.of(new Param("t", "2024-07-01T10:00:00.000+01:00")), null, null);
+
+        final SearchEventAction action = captureSearchEventAction();
+        final And and = (And) action.getQuery().getAdvanced().getQueryItems().getFirst();
+        assertThat(((Term) and.getQueryItems().getFirst()).getValue()).isEqualTo("2024-07-01T09:00:00Z");
     }
 
     private void callSearch(final TimeRange timeRange) {

@@ -24,6 +24,7 @@ import stroom.importexport.api.ImportExportDocument;
 import stroom.query.api.datasource.FieldType;
 import stroom.search.solr.shared.SolrIndexDoc;
 import stroom.search.solr.shared.SolrIndexField;
+import stroom.search.solr.shared.SolrNativeTypes;
 import stroom.search.solr.shared.SolrSynchState;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
@@ -212,7 +213,11 @@ public class SolrIndexStoreImpl
                 .map(v -> {
                     final SolrIndexField field = fromAttributes(v);
                     final SolrIndexField.Builder fieldBuilder = field.copy();
-                    fieldBuilder.fldType(FieldType.TEXT);
+                    // A new field is searched as the type of Solr's own type, or as text if it isn't known.
+                    final FieldType nativeType = SolrNativeTypes.fieldType(field.getNativeType());
+                    fieldBuilder.fldType(nativeType != null
+                            ? nativeType
+                            : FieldType.TEXT);
 
                     final SolrIndexField existingField = existingFieldMap.get(field.getFldName());
                     if (existingField != null) {

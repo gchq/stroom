@@ -24,8 +24,8 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.ValueFunctionFactoriesImpl;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.PredicateUtil;
@@ -56,14 +56,13 @@ class NodeInclusionChecker {
     private static final Predicate<FilterableNode> ALWAYS_FALSE_PREDICATE = node -> false;
     private static final Predicate<FilterableNode> ALWAYS_TRUE_PREDICATE = node -> true;
 
-    // TODO: 19/09/2023 FilterFieldMappers ought to support List/Sets of things so it does the test
-    //  on each item in the list/set. This may be ok for now.
+    // A term of the tag matches where it matches any of a node's tags.
     private static final ValueFunctionFactoriesImpl<ExplorerNode> VALUE_FUNCTION_FACTORIES =
             new ValueFunctionFactoriesImpl<ExplorerNode>()
                     .put(ExplorerTreeFilter.FIELD_DEF_NAME, ExplorerNode::getName)
                     .put(ExplorerTreeFilter.FIELD_DEF_TYPE, ExplorerNode::getType)
                     .put(ExplorerTreeFilter.FIELD_DEF_UUID, ExplorerNode::getUuid)
-                    .put(ExplorerTreeFilter.FIELD_DEF_TAG, NodeInclusionChecker::nodeToTagsString);
+                    .putTexts(ExplorerTreeFilter.FIELD_DEF_TAG.getFilterQualifier(), ExplorerNode::getTags);
 
     private static final FieldProvider FIELD_PROVIDER = new FieldProviderImpl(
             ExplorerTreeFilter.DEFAULT_QUERY_FIELDS,
@@ -96,14 +95,6 @@ class NodeInclusionChecker {
         // The predicate is called for potentially every node, so it needs to be efficient.
         // For typical tree use, only the perm check will be active.
         this.combinedPredicate = buildCombinedPredicate(filter);
-    }
-
-    private static String nodeToTagsString(final ExplorerNode explorerNode) {
-        // Don't use NodeTagSerialiser as that sorts, and we don't care about that and
-        // don't want the perf hit.
-        return explorerNode.getTags() == null
-                ? null
-                : String.join(ExplorerNode.TAGS_DELIMITER, explorerNode.getTags());
     }
 
     private Predicate<FilterableNode> buildCombinedPredicate(final ExplorerTreeFilter filter) {

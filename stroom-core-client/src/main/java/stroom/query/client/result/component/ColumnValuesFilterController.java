@@ -27,6 +27,7 @@ import stroom.query.client.result.table.ColumnValueRowStyles;
 import stroom.query.client.result.table.ColumnValuesDataSupplier;
 import stroom.query.client.result.table.FilterCellManager;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.TokenError;
 import stroom.widget.component.client.Controller;
 import stroom.widget.component.client.ControllerDialog;
 import stroom.widget.popup.client.DialogAction;
@@ -185,6 +186,8 @@ public class ColumnValuesFilterController extends Controller {
                         dataSupplier.exec(range, columnValues -> {
                             // A line is drawn above the first value that is not available
                             rowStyles.setAvailableCount(columnValues.getAvailableCount());
+                            // A mistake in what is typed in the list's own filter is said at its box
+                            view.setFilterError(NullSafe.get(columnValues.getFilterError(), TokenError::getText));
                             dataConsumer.accept(columnValues);
                         }, errorHandler);
                     } else {
@@ -202,7 +205,8 @@ public class ColumnValuesFilterController extends Controller {
         if (currentSelection != null) {
             selection
                     .values(new HashSet<>(currentSelection.getValues()))
-                    .invert(currentSelection.isInvert());
+                    .invert(currentSelection.isInvert())
+                    .noValue(currentSelection.isNoValue());
         } else {
             selection.clear().invert(true);
         }

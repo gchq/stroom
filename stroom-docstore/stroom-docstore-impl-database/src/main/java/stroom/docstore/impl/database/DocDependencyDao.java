@@ -27,9 +27,9 @@ import stroom.importexport.shared.Dependency;
 import stroom.importexport.shared.DependencyCriteria;
 import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.api.token.TokenException;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
+import stroom.query.language.filter.FilterReader;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -422,10 +422,9 @@ public class DocDependencyDao {
         final List<Condition> conditions = new ArrayList<>();
         final String filterInput = NullSafe.get(criteria, DependencyCriteria::getQuickFilter);
         try {
-            SimpleStringExpressionParser
-                    .create(FIELD_PROVIDER, filterInput)
+            FilterReader.readQuickFilter(filterInput, FIELD_PROVIDER)
                     .ifPresent(expression ->
-                            conditions.add(createExpressionMapper(pseudoRefUuids).apply(expression)));
+                            conditions.add(createExpressionMapper(pseudoRefUuids).applyQuickFilter(expression)));
         } catch (final TokenException e) {
             // A rejected filter must not look like a filter that matched nothing, so send the
             // reason back with the (empty) results. See ResultPage.filterError.

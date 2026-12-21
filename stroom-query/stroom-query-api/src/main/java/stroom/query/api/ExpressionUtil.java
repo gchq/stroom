@@ -109,7 +109,7 @@ public class ExpressionUtil {
     }
 
     /**
-     * @return True if there are at least one enabled term under the expressionOperator
+     * @return True if there are at least one enabled term or condition under the expressionOperator
      */
     public static boolean hasTerms(final ExpressionOperator expressionOperator) {
         if (expressionOperator != null) {
@@ -119,8 +119,8 @@ public class ExpressionUtil {
                         if (hasTerms(childOperator)) {
                             return true;
                         }
-                    } else if (child instanceof ExpressionTerm) {
-                        // Found an enabled term so our work is done
+                    } else {
+                        // Found an enabled term or condition so our work is done
                         return true;
                     }
                 }
@@ -143,11 +143,31 @@ public class ExpressionUtil {
         return terms(expressionOperator, fieldNames).size();
     }
 
+    /// Gives the fields of the enabled terms and conditions of an expression, as what reads the values of each row
+    /// needs those of every field that the expression tests.
+    ///
+    /// @param expressionOperator The expression, or null.
+    /// @return The fields, in the order of the terms and conditions, with any that more than one tests repeated.
     public static List<String> fields(final ExpressionOperator expressionOperator) {
-        return terms(expressionOperator, null)
-                .stream()
-                .map(ExpressionTerm::getField)
-                .collect(Collectors.toList());
+        final List<String> fields = new ArrayList<>();
+        addFields(expressionOperator, fields);
+        return fields;
+    }
+
+    private static void addFields(final ExpressionOperator expressionOperator, final List<String> fields) {
+        if (ExpressionItem.isEnabled(expressionOperator) && expressionOperator.hasChildren()) {
+            for (final ExpressionItem item : expressionOperator.getChildren()) {
+                if (item.enabled()) {
+                    if (item instanceof final ExpressionTerm term) {
+                        fields.add(term.getField());
+                    } else if (item instanceof final ExpressionCondition condition) {
+                        fields.addAll(NullSafe.list(condition.getFields()));
+                    } else if (item instanceof final ExpressionOperator operator) {
+                        addFields(operator, fields);
+                    }
+                }
+            }
+        }
     }
 
     public static List<String> values(final ExpressionOperator expressionOperator) {
@@ -230,6 +250,9 @@ public class ExpressionUtil {
 
                             } else if (item instanceof ExpressionTerm) {
                                 childCopy = copyTerm((ExpressionTerm) item, effectiveFilter);
+                            } else if (item instanceof final ExpressionCondition condition) {
+                                // A condition can't be changed, so is its own copy.
+                                childCopy = condition;
                             }
                             NullSafe.consume(childCopy, builder::addItem);
                         });
@@ -254,15 +277,8 @@ public class ExpressionUtil {
         }
         final Predicate<ExpressionItem> effectiveFilter = NullSafe.predicate(filter, true);
         if (effectiveFilter.test(term)) {
-            return ExpressionTerm
-                    .builder()
-                    .enabled(term.getEnabled())
-                    .field(term.getField())
-                    .condition(term.getCondition())
-                    .value(term.getValue())
-                    .docRef(term.getDocRef())
-                    .options(term.getOptions())
-                    .build();
+            // A copy keeps a literal value as a literal.
+            return term.copy().build();
         } else {
             return null;
         }
@@ -305,6 +321,45 @@ public class ExpressionUtil {
     public static ExpressionOperator replaceExpressionParameters(final ExpressionOperator operator,
                                                                  final ParamValues paramValues,
                                                                  final boolean keepUnmatched) {
+        return replaceExpressionParameters(operator, paramValues, keepUnmatched, ParamLiterals.TEXT);
+    }
+
+    /// Gives a search request with the parameters in the values of its expression's terms replaced, each value of
+    /// a typed term that is a parameter alone written as a literal of its field's type.
+    ///
+    /// @param searchRequest The search request, which may be null.
+    /// @param literals      How a parameter's value is written as a literal of a field's type.
+    /// @return The search request with its parameters replaced.
+    /// @throws IllegalArgumentException If a parameter's value can't be read as its field's type.
+    public static SearchRequest replaceExpressionParameters(final SearchRequest searchRequest,
+                                                            final ParamLiterals literals) {
+        if (searchRequest == null
+            || searchRequest.getQuery() == null
+            || searchRequest.getQuery().getParams() == null
+            || searchRequest.getQuery().getExpression() == null) {
+            return searchRequest;
+        }
+        final Query query = searchRequest.getQuery();
+        final ParamValues paramValues = ParamUtil.createParamValueFunction(query.getParams());
+        return searchRequest.copy()
+                .query(query.copy()
+                        .expression(replaceExpressionParameters(query.getExpression(), paramValues, false, literals))
+                        .build())
+                .build();
+    }
+
+    /// Gives an expression with the parameters in the values of its terms replaced.
+    ///
+    /// @param operator      The expression.
+    /// @param paramValues   The values of the parameters.
+    /// @param keepUnmatched Whether a parameter with no value is kept as it is, rather than left out.
+    /// @param literals      How a parameter's value is written as a literal of a field's type.
+    /// @return The expression with its parameters replaced.
+    /// @throws IllegalArgumentException If a parameter's value can't be read as its field's type.
+    public static ExpressionOperator replaceExpressionParameters(final ExpressionOperator operator,
+                                                                 final ParamValues paramValues,
+                                                                 final boolean keepUnmatched,
+                                                                 final ParamLiterals literals) {
         final ExpressionOperator.Builder builder = ExpressionOperator
                 .builder()
                 .enabled(operator.getEnabled())
@@ -312,24 +367,115 @@ public class ExpressionUtil {
         if (operator.getChildren() != null) {
             for (final ExpressionItem child : operator.getChildren()) {
                 if (child instanceof final ExpressionOperator childOperator) {
-                    builder.addOperator(replaceExpressionParameters(childOperator, paramValues, keepUnmatched));
+                    builder.addOperator(replaceExpressionParameters(childOperator, paramValues, keepUnmatched,
+                            literals));
 
                 } else if (child instanceof final ExpressionTerm term) {
-                    final String value = term.getValue();
-                    final String replaced = ParamUtil
-                            .replaceTermValueParameters(value, paramValues, keepUnmatched);
-                    builder.addTerm(ExpressionTerm.builder()
-                            .enabled(term.enabled())
-                            .field(term.getField())
-                            .condition(term.getCondition())
-                            .value(replaced)
-                            .docRef(term.getDocRef())
-                            .options(term.getOptions())
-                            .build());
+                    builder.addTerm(replaceTermParameters(term, paramValues, keepUnmatched, literals));
+                } else {
+                    // A condition is given its parameters by param(), so is kept as it is.
+                    builder.addItem(child);
                 }
             }
         }
         return builder.build();
+    }
+
+    /// Gives a term with the parameters in its value replaced, each value of a literal that is a parameter alone
+    /// written as text, as the types of fields aren't known.
+    ///
+    /// @param term          The term.
+    /// @param paramValues   The values of the parameters.
+    /// @param keepUnmatched Whether a parameter with no value is kept as it is, rather than left out.
+    /// @return The term with its parameters replaced.
+    public static ExpressionTerm replaceTermParameters(final ExpressionTerm term,
+                                                       final ParamValues paramValues,
+                                                       final boolean keepUnmatched) {
+        return replaceTermParameters(term, paramValues, keepUnmatched, ParamLiterals.TEXT);
+    }
+
+    /// Gives a term with the parameters in its value replaced. In a literal, each value that is a parameter alone,
+    /// as `${n}` is, is read as the type of the term's field, and written as a literal of it, so that the value
+    /// can't change the literal; for in, a parameter of values separated by commas gives each of them, as it does
+    /// in plain text. A parameter in text, as `'host-${n}'`, is joined to the text, for a field of text only. The
+    /// pattern of `has` is text whatever its field. A term that takes no parameters, as StroomQL writes one whose
+    /// text has `${` in it, is kept as it is.
+    ///
+    /// @param term          The term.
+    /// @param paramValues   The values of the parameters.
+    /// @param keepUnmatched Whether a parameter with no value is kept as it is, rather than left out.
+    /// @param literals      How a parameter's value is written as a literal of the field's type.
+    /// @return The term with its parameters replaced.
+    /// @throws IllegalArgumentException If a parameter's value can't be read as the field's type, or a parameter
+    ///                                  is in text of a field that isn't of text.
+    public static ExpressionTerm replaceTermParameters(final ExpressionTerm term,
+                                                       final ParamValues paramValues,
+                                                       final boolean keepUnmatched,
+                                                       final ParamLiterals literals) {
+        if (!term.takesParams()) {
+            // Its text is as it is written, as StroomQL's is.
+            return term;
+        }
+        final ExpressionTerm.Builder builder = term.copy().enabled(term.enabled());
+        if (!term.hasLiteral()) {
+            return builder
+                    .value(ParamUtil.replaceTermValueParameters(term.getValue(), paramValues, keepUnmatched))
+                    .build();
+        }
+        final boolean in = Condition.IN.equals(term.getCondition());
+        final boolean has = Condition.HAS.equals(term.getCondition())
+                            || Condition.HAS_CASE_SENSITIVE.equals(term.getCondition());
+        final ParamLiterals typed = has
+                ? ParamLiterals.TEXT
+                : literals;
+        final String field = term.getField();
+        return builder.literal(StroomQLLiterals.mapValues(term.getLiteral(), value -> {
+            if (StroomQLLiterals.isText(value) && value.contains("${")) {
+                return List.of(textWithParameters(term, value, paramValues, keepUnmatched, typed));
+            } else if (!isParam(value)) {
+                return List.of(value);
+            }
+            final String replaced = ParamUtil.replaceTermValueParameters(value, paramValues, keepUnmatched);
+            if (value.equals(replaced)) {
+                return List.of(value);
+            } else if (!in) {
+                return List.of(typed.literal(field, replaced));
+            }
+            final List<String> values = new ArrayList<>();
+            for (final String one : typed.split(field, replaced)) {
+                if (!one.trim().isEmpty()) {
+                    values.add(typed.literal(field, one.trim()));
+                }
+            }
+            return values;
+        })).build();
+    }
+
+    // Text with parameters in it, which are joined to it as text, for a field of text only.
+    private static String textWithParameters(final ExpressionTerm term,
+                                             final String value,
+                                             final ParamValues paramValues,
+                                             final boolean keepUnmatched,
+                                             final ParamLiterals literals) {
+        final String text = StroomQLLiterals.text(value);
+        final String replaced = ParamUtil.replaceTermValueParameters(text, paramValues, keepUnmatched);
+        if (text.equals(replaced)) {
+            return value;
+        } else if (!literals.isText(term.getField())) {
+            throw new IllegalArgumentException("The term '" + term + "' has a parameter in text, which is joined to "
+                                               + "it as text, so is only for a field of text. A value that is a "
+                                               + "parameter alone, as ${x}, is read as the field's type");
+        }
+        return StroomQLLiterals.quote(replaced);
+    }
+
+    /// Tells whether a value of a literal is a parameter alone, as `${feed}`, which is a parameter, where one in
+    /// quotes, as `'${feed}'`, is text.
+    ///
+    /// @param value A value of a literal.
+    /// @return Whether it is a parameter alone.
+    public static boolean isParam(final String value) {
+        return value.startsWith("${") && value.endsWith("}") && value.indexOf('}') == value.length() - 1;
     }
 
     public static boolean validateExpressionTerms(final ExpressionItem expressionItem,
@@ -415,9 +561,6 @@ public class ExpressionUtil {
                                 if (!Op.NOT.equals(operator.op()) && !Op.NOT.equals(childOperator.op())) {
                                     // Simplify AND(AND()) or AND(OR()) or OR(AND()) or OR(OR())
                                     simplifiedChildren.add(childOperator.getChildren().get(0));
-                                } else if (Op.NOT.equals(operator.op()) && Op.NOT.equals(childOperator.op())) {
-                                    // Simplify NOT(NOT())
-                                    simplifiedChildren.add(childOperator.getChildren().get(0));
                                 } else {
                                     simplifiedChildren.add(childOperator);
                                 }
@@ -433,6 +576,15 @@ public class ExpressionUtil {
 
             if (simplifiedChildren.isEmpty()) {
                 return null;
+            }
+
+            // Simplify NOT(NOT(x)) to x, as the two cancel out.
+            if (Op.NOT.equals(operator.op())
+                && simplifiedChildren.size() == 1
+                && simplifiedChildren.get(0) instanceof final ExpressionOperator childOperator
+                && Op.NOT.equals(childOperator.op())
+                && childOperator.getChildren().size() == 1) {
+                return childOperator.getChildren().get(0);
             }
 
             return ExpressionOperator.builder().op(operator.op()).children(simplifiedChildren).build();
@@ -485,7 +637,9 @@ public class ExpressionUtil {
                  LESS_THAN_OR_EQUAL_TO,
                  BETWEEN, MATCHES_REGEX,
                  MATCHES_REGEX_CASE_SENSITIVE,
-                 WORD_BOUNDARY -> {
+                 WORD_BOUNDARY,
+                 HAS,
+                 HAS_CASE_SENSITIVE -> {
                 if (allowBlankValues) {
                     yield term.getValue() != null;
                 }

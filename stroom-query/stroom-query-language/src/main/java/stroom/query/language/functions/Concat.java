@@ -32,7 +32,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "arg",
                                 description = "Field, the result of another function or a constant.",
-                                argType = ValString.class,
+                                argType = Val.class,
                                 isVarargs = true,
                                 minVarargsCount = 2)
                 }))

@@ -20,20 +20,14 @@ import stroom.docref.DocRef;
 import stroom.query.api.Column;
 import stroom.query.api.Format;
 import stroom.query.api.TableSettings;
-import stroom.query.api.token.AbstractToken;
-import stroom.query.api.token.KeywordGroup;
 import stroom.query.api.token.TokenException;
-import stroom.query.api.token.TokenType;
 import stroom.query.language.DataSourceResolver;
-import stroom.query.language.token.StructureBuilder;
-import stroom.query.language.token.Tokeniser;
+import stroom.query.language.VisualisationTokenConsumer.ShowClause;
 import stroom.visualisation.shared.VisualisationDoc;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -118,13 +112,8 @@ class TestVisualisationTokenConsumerImpl {
                 .getColumns()).hasSize(2);
     }
 
-    // The 'show' keyword group of a query
-    private static KeywordGroup show(final String query) {
-        final List<AbstractToken> children = StructureBuilder.create(Tokeniser.parse(query)).getChildren();
-        return children.stream()
-                .filter(token -> token.getTokenType() == TokenType.SHOW)
-                .map(KeywordGroup.class::cast)
-                .findFirst()
-                .orElseThrow();
+    // The 'show' clause of a query
+    private static ShowClause show(final String query) {
+        return ShowClause.parse(query);
     }
 }

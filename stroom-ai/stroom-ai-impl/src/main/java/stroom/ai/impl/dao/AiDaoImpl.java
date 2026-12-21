@@ -33,9 +33,9 @@ import stroom.db.util.JooqUtil;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.api.token.TokenException;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
+import stroom.query.language.filter.FilterReader;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.ResultPage;
@@ -120,10 +120,10 @@ public class AiDaoImpl implements AiDao {
                 List.of(AiChatHistoryFields.NAME_FIELD),
                 List.of(AiChatHistoryFields.NAME_FIELD));
         try {
-            final Optional<ExpressionOperator> optionalExpressionOperator = SimpleStringExpressionParser
-                    .create(fieldProvider, criteria.getQuickFilter());
+            final Optional<ExpressionOperator> optionalExpressionOperator = FilterReader
+                    .readQuickFilter(criteria.getQuickFilter(), fieldProvider);
             optionalExpressionOperator.ifPresent(expressionOperator ->
-                    conditions.add(expressionMapper.apply(expressionOperator)));
+                    conditions.add(expressionMapper.applyQuickFilter(expressionOperator)));
         } catch (final TokenException e) {
             // A rejected filter must not look like a filter that matched nothing, so send the
             // reason back with the (empty) results. See ResultPage.filterError.

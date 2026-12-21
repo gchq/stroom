@@ -64,22 +64,18 @@ public class TestCeilingYear extends AbstractFunctionTest<CeilingYear> {
 
         return Stream.of(
                 TestCase.of(
-                        "long date",
-                        ValDate.create(truncated.toEpochMilli()),
-                        ValLong.create(time.toEpochMilli())),
+                        "datetime",
+                        ValDateTime.create(truncated.toEpochMilli()),
+                        ValDateTime.create(time.toEpochMilli())),
                 TestCase.of(
-                        "string date",
-                        ValDate.create(truncated.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli()))),
-                TestCase.of(
-                        "long date New York",
-                        ValDate.create(truncatedNY.toEpochMilli()),
-                        ValLong.create(timeNY.toEpochMilli())),
+                        "datetime New York",
+                        ValDateTime.create(truncatedNY.toEpochMilli()),
+                        ValDateTime.create(timeNY.toEpochMilli())),
 
                 TestCase.of(
-                        "long date Tokyo",
-                        ValDate.create(truncatedTokyo.toEpochMilli()),
-                        ValLong.create(timeTokyo.toEpochMilli()))
+                        "datetime Tokyo",
+                        ValDateTime.create(truncatedTokyo.toEpochMilli()),
+                        ValDateTime.create(timeTokyo.toEpochMilli()))
         );
     }
 }

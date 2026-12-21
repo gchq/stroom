@@ -76,7 +76,9 @@ import com.google.web.bindery.event.shared.HandlerRegistration;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -553,15 +555,16 @@ public class EmbeddedQueryController
             // Destroy any previous query.
             queryModel.reset(DestroyReason.NO_LONGER_NEEDED);
 
-            // Perform parameter substitution on query.
-            final String replaced = ParamUtil
-                    .replaceParameters(query, getDashboardContext(), true);
+            // Write the parameters as param(), and send their values with the query, so that a value is never
+            // read as part of the query.
+            final DashboardContext dashboardContext = getDashboardContext();
+            final Map<String, String> used = new HashMap<>();
+            final String replaced = ParamUtil.replaceQueryParameters(query, dashboardContext, used);
 
             // Start search.
-            final DashboardContext dashboardContext = getDashboardContext();
             queryModel.startNewSearch(getComponentConfig().getId(), getComponentConfig().getName(),
                     replaced,
-                    dashboardContext.getParams(),
+                    ParamUtil.withValues(dashboardContext.getParams(), used),
                     dashboardContext.getResolvedTimeRange(),
                     incremental,
                     storeHistory,

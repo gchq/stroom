@@ -17,6 +17,7 @@
 package stroom.query.api;
 
 import stroom.util.shared.ErrorMessage;
+import stroom.util.shared.TokenError;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -30,9 +31,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
-@JsonPropertyOrder({"componentId", "fields", "rows", "resultRange", "totalResults", "errors", "errorMessages"})
+@JsonPropertyOrder({"componentId", "fields", "rows", "resultRange", "totalResults", "errors", "errorMessages",
+        "columnFilterErrors"})
 @JsonInclude(Include.NON_NULL)
 @Schema(description = "Object for describing a set of results in a table form that supports grouped data")
 public final class TableResult extends Result {
@@ -53,6 +56,30 @@ public final class TableResult extends Result {
     @JsonProperty
     private final Long totalResults;
 
+    @JsonPropertyDescription("The mistake in the filter of each column whose filter has one, by the id of the "
+                             + "column. The table shows no rows while a filter has a mistake.")
+    @JsonProperty
+    private final Map<String, TokenError> columnFilterErrors;
+
+    /// A table result with no mistakes in its column filters.
+    ///
+    /// @param componentId   The id of the component.
+    /// @param fields        The columns.
+    /// @param rows          The rows.
+    /// @param resultRange   The range of the rows.
+    /// @param totalResults  The number of rows in all.
+    /// @param errors        Errors, as text.
+    /// @param errorMessages Errors.
+    public TableResult(final String componentId,
+                       final List<Column> fields,
+                       final List<Row> rows,
+                       final OffsetRange resultRange,
+                       final Long totalResults,
+                       final List<String> errors,
+                       final List<ErrorMessage> errorMessages) {
+        this(componentId, fields, rows, resultRange, totalResults, errors, errorMessages, null);
+    }
+
     @JsonCreator
     public TableResult(@JsonProperty("componentId") final String componentId,
                        @JsonProperty("fields") final List<Column> fields, // Kept as fields for backward compatibility.
@@ -60,12 +87,16 @@ public final class TableResult extends Result {
                        @JsonProperty("resultRange") final OffsetRange resultRange,
                        @JsonProperty("totalResults") final Long totalResults,
                        @JsonProperty("errors") final List<String> errors,
-                       @JsonProperty("errorMessages") final List<ErrorMessage> errorMessages) {
+                       @JsonProperty("errorMessages") final List<ErrorMessage> errorMessages,
+                       @JsonProperty("columnFilterErrors") final Map<String, TokenError> columnFilterErrors) {
         super(componentId, errors, errorMessages);
         this.fields = fields;
         this.rows = rows;
         this.resultRange = resultRange;
         this.totalResults = totalResults;
+        this.columnFilterErrors = columnFilterErrors == null || columnFilterErrors.isEmpty()
+                ? null
+                : columnFilterErrors;
     }
 
     @Deprecated // Kept as fields for backward compatibility.
@@ -90,6 +121,13 @@ public final class TableResult extends Result {
         return totalResults;
     }
 
+    /// Gets the mistake in the filter of each column whose filter has one.
+    ///
+    /// @return The mistakes by the id of the column, or null if there are none.
+    public Map<String, TokenError> getColumnFilterErrors() {
+        return columnFilterErrors;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (this == o) {
@@ -105,12 +143,13 @@ public final class TableResult extends Result {
         return Objects.equals(fields, that.fields) &&
                 Objects.equals(rows, that.rows) &&
                 Objects.equals(resultRange, that.resultRange) &&
-                Objects.equals(totalResults, that.totalResults);
+                Objects.equals(totalResults, that.totalResults) &&
+                Objects.equals(columnFilterErrors, that.columnFilterErrors);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(super.hashCode(), fields, rows, resultRange, totalResults);
+        return Objects.hash(super.hashCode(), fields, rows, resultRange, totalResults, columnFilterErrors);
     }
 
     @Override
@@ -142,6 +181,7 @@ public final class TableResult extends Result {
         private OffsetRange resultRange;
         private Long totalResults;
         private List<ErrorMessage> errorMessages;
+        private Map<String, TokenError> columnFilterErrors;
 
         private TableResultBuilderImpl() {
             rows = new ArrayList<>();
@@ -155,6 +195,7 @@ public final class TableResult extends Result {
             resultRange = tableResult.resultRange;
             totalResults = tableResult.totalResults;
             errorMessages = tableResult.getErrorMessages();
+            columnFilterErrors = tableResult.columnFilterErrors;
         }
 
         public TableResultBuilderImpl componentId(final String componentId) {
@@ -180,6 +221,15 @@ public final class TableResult extends Result {
             return this;
         }
 
+        /// Sets the mistake in the filter of each column whose filter has one.
+        ///
+        /// @param columnFilterErrors The mistakes by the id of the column.
+        /// @return This.
+        public TableResultBuilderImpl columnFilterErrors(final Map<String, TokenError> columnFilterErrors) {
+            this.columnFilterErrors = columnFilterErrors;
+            return this;
+        }
+
         @Override
         public TableResultBuilder resultRange(final OffsetRange resultRange) {
             this.resultRange = resultRange;
@@ -199,7 +249,7 @@ public final class TableResult extends Result {
                 totalResults = (long) rows.size();
             }
             return new TableResult(componentId, columns, rows, resultRange, totalResults,
-                    Collections.emptyList(), errorMessages);
+                    Collections.emptyList(), errorMessages, columnFilterErrors);
         }
     }
 }

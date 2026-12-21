@@ -59,7 +59,7 @@ import javax.xml.transform.sax.SAXSource;
                         @FunctionArg(
                                 name = "xml",
                                 description = "The XML string to evaluate.",
-                                argType = ValString.class),
+                                argType = Val.class),
                         @FunctionArg(
                                 name = "xpath",
                                 description = "The XPath expression to use for extraction.",
@@ -356,7 +356,7 @@ class XPath extends AbstractManyChildFunction {
 
             final Val valXPath = childGenerators[XPATH_ARG].eval(storedValues, childDataSupplier);
             if (!valXPath.type().isValue()) {
-                return ValErr.wrap(valXPath);
+                return valXPath;
             }
             final String xpathPattern = valXPath.toString();
             if (xpathPattern.isEmpty()) {

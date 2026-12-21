@@ -30,6 +30,7 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.language.JoinWhereSplitter;
+import stroom.query.language.functions.GroupValues;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -40,6 +41,7 @@ import jakarta.inject.Inject;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -143,7 +145,7 @@ public class JoinPushdown {
         if (field == null) {
             return joinedQuery;
         }
-        return createInTerm(joinedQuery, field, false, keys.getValues(), findFields(joinedQuery))
+        return createInTerm(joinedQuery, field, false, keys, findFields(joinedQuery))
                 .map(in -> and(joinedQuery, List.of(in)))
                 .orElse(joinedQuery);
     }
@@ -191,7 +193,7 @@ public class JoinPushdown {
         }
         LOGGER.debug(() -> LogUtil.message("Trying to push down the {} of '{}' as {} keys of {}",
                 type.getDisplayValue(), join.getAlias(), keys.getValues().size(), field));
-        return createInTerm(query, field, type == JoinType.ANTI, keys.getValues(), fields);
+        return createInTerm(query, field, type == JoinType.ANTI, keys, fields);
     }
 
     // An 'in' term, or 'not in' for an anti join, for the keys on a field of a source, if the source can
@@ -199,7 +201,7 @@ public class JoinPushdown {
     private static Optional<ExpressionOperator> createInTerm(final Query sourceQuery,
                                                              final String field,
                                                              final boolean anti,
-                                                             final Set<String> values,
+                                                             final Keys keys,
                                                              final Map<String, QueryField> fields) {
         final QueryField queryField = fields.get(field);
         if (queryField == null || !canSearchWithIn(queryField)) {
@@ -208,6 +210,16 @@ public class JoinPushdown {
         if (anti && !isMatchedExactly(queryField.getFldType())) {
             return Optional.empty();
         }
+        // A key matches only a value of its own kind, so a number field is searched only for numbers and any
+        // other only for text.
+        if (!keys.areAllOfKind(queryField.getFldType().isNumeric()
+                ? GroupValues.NUMBER_KEY
+                : GroupValues.TEXT_KEY)) {
+            LOGGER.debug("Not narrowing the search of {} to keys of {}, as a key isn't of its kind",
+                    sourceQuery.getDataSource(), field);
+            return Optional.empty();
+        }
+        final Set<String> values = keys.getValues();
         if (!values.stream().allMatch(value -> isPlainKey(queryField.getFldType(), value))) {
             LOGGER.debug("Not narrowing the search of {} to keys of {}, as a key isn't plain",
                     sourceQuery.getDataSource(), field);
@@ -320,6 +332,8 @@ public class JoinPushdown {
 
         // Null once there are too many, or if not collected.
         private Set<String> values;
+        // The kinds of the keys, as their first characters say.
+        private final Set<Character> kinds = new HashSet<>();
 
         private Keys(final Set<String> values) {
             this.values = values;
@@ -359,10 +373,19 @@ public class JoinPushdown {
             if (key == null || values == null) {
                 return;
             }
+            kinds.add(key.charAt(0));
             values.add(getSingleValue(key));
             if (values.size() > MAX_KEYS) {
                 values = null;
             }
+        }
+
+        /// Finds whether every key is a value of one kind.
+        ///
+        /// @param kind The kind, as [GroupValues#joinKey] marks it, such as [GroupValues#NUMBER_KEY].
+        /// @return True if every key added is of that kind, or none were added.
+        public boolean areAllOfKind(final char kind) {
+            return kinds.isEmpty() || kinds.equals(Set.of(kind));
         }
 
         /// Finds whether the keys were collected, as they are for a join that might be pushed down
@@ -384,7 +407,7 @@ public class JoinPushdown {
             return values;
         }
 
-        // A key of one value is its length, a colon, then the value.
+        // A key of one value is its kind, its length, a colon, then the value.
         private static String getSingleValue(final String key) {
             return key.substring(key.indexOf(':') + 1);
         }

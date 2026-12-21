@@ -18,6 +18,7 @@ package stroom.query.client.component;
 
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.TermLiterals;
 import stroom.query.api.datasource.ConditionSet;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
@@ -112,6 +113,8 @@ public class TermEditor extends Component {
     ToolbarButton optionsButton;
     @UiField
     Label fieldTypeLabel;
+    @UiField
+    Label note;
 
     private final TermValueSuggestions suggestions = new TermValueSuggestions();
     private final List<Widget> activeWidgets = new ArrayList<>();
@@ -141,6 +144,13 @@ public class TermEditor extends Component {
         initValueBox(value, "Value");
         initValueBox(valueFrom, "From");
         initValueBox(valueTo, "To");
+        // Text that can't be read as the type of the field is refused, with the reason, as it is typed
+        value.setInvalidReason(text -> reason(List.of(text)));
+        valueFrom.setInvalidReason(this::reasonOfOne);
+        valueTo.setInvalidReason(this::reasonOfOne);
+        date.setMarkInvalid(this::reasonOfOne);
+        dateFrom.setMarkInvalid(this::reasonOfOne);
+        dateTo.setMarkInvalid(this::reasonOfOne);
         // A time or an expression such as day(); Enter runs the query, Alt+Down opens the dialog
         AccessibleName.set(date, "Date");
         AccessibleName.set(dateFrom, "From");
@@ -223,6 +233,8 @@ public class TermEditor extends Component {
         if (!editing) {
             this.term = term;
             read(term);
+            updateNote();
+            showValidity();
             Scheduler.get().scheduleDeferred(() -> {
                 bind();
                 asWidget().setVisible(true);
@@ -288,50 +300,95 @@ public class TermEditor extends Component {
         }
     }
 
+    // Writes the field, the condition and what is typed into the term, which writes its value as a literal of the
+    // field's type once anything is edited (see Term#write)
     private void write(final Term term) {
         final QueryField selectedField = fieldListBox.getValue();
         final Condition condition = conditionListBox.getValue();
         if (selectedField != null && condition != null) {
             DocRef docRef = null;
-
-            term.setField(selectedField.getFldName());
-            term.setCondition(condition);
-
-            final StringBuilder sb = new StringBuilder();
+            final List<String> boxes = new ArrayList<>();
             for (final Widget widget : activeWidgets) {
-                if (widget instanceof SuggestionBox) {
-                    sb.append(((SuggestionBox) widget).getText());
-                    sb.append(",");
-                } else if (widget instanceof DateTimeBox) {
-                    sb.append(((DateTimeBox) widget).getText());
-                    sb.append(",");
+                if (widget instanceof final SuggestionBox box) {
+                    boxes.add(StringUtil.trimWhitespace(box.getText()));
+                } else if (widget instanceof final DateTimeBox box) {
+                    boxes.add(StringUtil.trimWhitespace(box.getText()));
                 } else if (widget.equals(docRefBox)) {
                     if (pickers != null) {
                         docRef = pickers.getDocRef();
-                        if (docRef != null) {
-                            sb.append(docRef.getName());
-                        }
                     }
-                    sb.append(",");
+                    boxes.add(NullSafe.getOrElse(docRef, DocRef::getName, ""));
                 } else if (widget.equals(userRefBox)) {
                     if (pickers != null) {
                         final UserRef userRef = pickers.getUserRef();
                         if (userRef != null) {
                             docRef = UserDocRefUtil.createDocRef(userRef);
-                            sb.append(docRef.getName());
                         }
                     }
-                    sb.append(",");
+                    boxes.add(NullSafe.getOrElse(docRef, DocRef::getName, ""));
                 }
             }
-
-            if (sb.length() > 0) {
-                sb.setLength(sb.length() - 1);
-            }
-
-            term.setValue(StringUtil.trimWhitespace(sb.toString()));
+            term.write(selectedField.getFldName(), condition, selectedField.getFldType(), boxes);
             term.setDocRef(docRef);
+            updateNote();
+            showValidity();
         }
+    }
+
+    // Why what is typed in the value box can't be read as the field's type, for the condition, or null
+    private String reason(final List<String> boxes) {
+        final QueryField field = fieldListBox.getValue();
+        final Condition condition = conditionListBox.getValue();
+        if (field == null || condition == null) {
+            return null;
+        }
+        // One of a range is checked alone, as the other may not be typed yet
+        final Condition checked = Condition.BETWEEN.equals(condition)
+                ? Condition.EQUALS
+                : condition;
+        return TermLiterals.reason(field.getFldType(), checked, boxes);
+    }
+
+    private String reasonOfOne(final String text) {
+        return reason(List.of(Objects.requireNonNullElse(text, "")));
+    }
+
+    // Marks the boxes, and notes what an old term now means, as text is typed
+    private void onTyped() {
+        showValidity();
+        final QueryField field = fieldListBox.getValue();
+        final Condition condition = conditionListBox.getValue();
+        if (term != null && field != null && condition != null) {
+            final List<String> boxes = new ArrayList<>();
+            for (final Widget widget : activeWidgets) {
+                if (widget instanceof final SuggestionBox box) {
+                    boxes.add(StringUtil.trimWhitespace(box.getText()));
+                }
+            }
+            showNote(term.noteFor(field.getFldName(), condition, field.getFldType(), boxes));
+        }
+    }
+
+    // Marks each box whose text can't be kept, with the reason as its tooltip, as a row has no room for a line
+    // under it
+    private void showValidity() {
+        for (final Widget widget : activeWidgets) {
+            if (widget instanceof final SuggestionBox box) {
+                box.showValidity();
+            } else if (widget instanceof final DateTimeBox box) {
+                box.showValidity();
+            }
+        }
+    }
+
+    private void updateNote() {
+        showNote(NullSafe.get(term, Term::getNote));
+    }
+
+    private void showNote(final String text) {
+        note.setText(Objects.requireNonNullElse(text, ""));
+        note.setTitle(text);
+        note.setVisible(text != null);
     }
 
     private void changeField(final QueryField field, final Condition condition, final boolean useDefaultCondition) {
@@ -495,7 +552,15 @@ public class TermEditor extends Component {
 
     private void enterTextMode() {
         setActiveWidgets(value);
-        value.setText(term.getValue());
+        value.setText(box(0));
+    }
+
+    // The text of one of the term's boxes, or empty if it has none there
+    private String box(final int index) {
+        final List<String> boxes = term.getBoxes();
+        return index < boxes.size()
+                ? boxes.get(index)
+                : "";
     }
 
     private void enterTextRangeMode() {
@@ -539,31 +604,15 @@ public class TermEditor extends Component {
     }
 
     private void updateTextBoxes() {
-        if (term.getValue() != null) {
-            // Set the current data.
-            final String[] vals = term.getValue().split(",");
-            if (vals.length > 0) {
-                value.setValue(vals[0]);
-                valueFrom.setValue(vals[0]);
-            }
-            if (vals.length > 1) {
-                valueTo.setValue(vals[1]);
-            }
-        }
+        value.setValue(box(0));
+        valueFrom.setValue(box(0));
+        valueTo.setValue(box(1));
     }
 
     private void updateDateBoxes() {
-        if (term.getValue() != null) {
-            // Set the current data.
-            final String[] vals = term.getValue().split(",");
-            if (vals.length > 0) {
-                date.setText(vals[0]);
-                dateFrom.setText(vals[0]);
-            }
-            if (vals.length > 1) {
-                dateTo.setText(vals[1]);
-            }
-        }
+        date.setText(box(0));
+        dateFrom.setText(box(0));
+        dateTo.setText(box(1));
     }
 
     private void bind() {
@@ -576,6 +625,10 @@ public class TermEditor extends Component {
         registerHandler(value.addKeyDownHandler(keyDownHandler));
         registerHandler(valueFrom.addKeyDownHandler(keyDownHandler));
         registerHandler(valueTo.addKeyDownHandler(keyDownHandler));
+        // What is typed is checked, and noted, as it is typed, and written when the box is left
+        registerHandler(value.addKeyUpHandler(event -> onTyped()));
+        registerHandler(valueFrom.addKeyUpHandler(event -> onTyped()));
+        registerHandler(valueTo.addKeyUpHandler(event -> onTyped()));
 
         registerHandler(date.addKeyDownHandler(keyDownHandler));
         registerHandler(dateFrom.addKeyDownHandler(keyDownHandler));

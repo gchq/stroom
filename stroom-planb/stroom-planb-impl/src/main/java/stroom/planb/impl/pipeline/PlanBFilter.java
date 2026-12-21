@@ -194,6 +194,16 @@ public class PlanBFilter extends AbstractXMLFilter {
     private static final String TIME_ELEMENT = "time";
     private static final String TIMEOUT_ELEMENT = "timeout";
     private static final String TRACE_ELEMENT = "trace";
+    private static final Set<String> RECORD_ELEMENTS = Set.of(
+            REFERENCE_ELEMENT,
+            STATE_ELEMENT,
+            TEMPORAL_STATE_ELEMENT,
+            RANGE_STATE_ELEMENT,
+            TEMPORAL_RANGE_STATE_ELEMENT,
+            SESSION_ELEMENT,
+            HISTOGRAM_ELEMENT,
+            METRIC_ELEMENT,
+            TRACE_ELEMENT);
 
     private final ErrorReceiverProxy errorReceiverProxy;
 
@@ -231,6 +241,8 @@ public class PlanBFilter extends AbstractXMLFilter {
     private Locator locator;
 
     private Instant time;
+    // True if the record has a time or timeout that can't be read.
+    private boolean badRecord;
     private StroomDuration timeout;
     private PlanBDocumentResolver docResolver;
     private PlanBStreamWriter writer;
@@ -315,6 +327,26 @@ public class PlanBFilter extends AbstractXMLFilter {
         super.setDocumentLocator(locator);
     }
 
+    /// Starts each document with nothing of the one before, which may have broken off in a record, a value or a
+    /// trace.
+    ///
+    /// @throws SAXException The client may throw an exception during processing.
+    @Override
+    public void startDocument() throws SAXException {
+        reset();
+        inTrace = false;
+        spanHandler = null;
+        insideValueElement = false;
+        insideElement = false;
+        isFastInfosetDocStarted = false;
+        depthLevel = 0;
+        contentBuffer.clear();
+        prefixToUriMap.clear();
+        appliedPrefixToUriMap.clear();
+        manuallyAddedLevelToPrefixMap.clear();
+        super.startDocument();
+    }
+
     @Override
     public void startPrefixMapping(final String prefix, final String uri) throws SAXException {
         super.startPrefixMapping(prefix, uri);
@@ -375,6 +407,10 @@ public class PlanBFilter extends AbstractXMLFilter {
                              final Attributes atts)
             throws SAXException {
         final String elementName = localName.toLowerCase(Locale.ROOT);
+        if (!inTrace && !insideValueElement && RECORD_ELEMENTS.contains(elementName)) {
+            // Anything there is came from an element that isn't a record, or a document that broke off in one.
+            reset();
+        }
         if (!inTrace && TRACE_ELEMENT.equals(elementName)) {
             inTrace = true;
         }
@@ -552,8 +588,24 @@ public class PlanBFilter extends AbstractXMLFilter {
                     case RANGE_STATE_ELEMENT -> add(StateType.RANGED_STATE);
                     case TEMPORAL_STATE_ELEMENT -> add(StateType.TEMPORAL_STATE);
                     case TEMPORAL_RANGE_STATE_ELEMENT -> add(StateType.TEMPORAL_RANGED_STATE);
-                    case TIME_ELEMENT -> time = DateUtil.parseNormalDateTimeStringToInstant(contentBuffer.toString());
-                    case TIMEOUT_ELEMENT -> timeout = StroomDuration.parse(contentBuffer.toString());
+                    case TIME_ELEMENT -> {
+                        final String string = contentBuffer.toString();
+                        try {
+                            time = DateUtil.parseNormalDateTimeStringToInstant(string);
+                        } catch (final RuntimeException e) {
+                            badRecord = true;
+                            error("Unable to parse string \"" + string + "\" as datetime" + inMap(), e);
+                        }
+                    }
+                    case TIMEOUT_ELEMENT -> {
+                        final String string = contentBuffer.toString();
+                        try {
+                            timeout = StroomDuration.parse(string);
+                        } catch (final RuntimeException e) {
+                            badRecord = true;
+                            error("Unable to parse string \"" + string + "\" as duration" + inMap(), e);
+                        }
+                    }
                     case "name" -> currentName = contentBuffer.toString();
                     case VALUE_ELEMENT -> currentValue = contentBuffer.toString();
                     case "tag" -> {
@@ -618,6 +670,12 @@ public class PlanBFilter extends AbstractXMLFilter {
     }
 
     private void addReference() {
+        if (badRecord) {
+            // The error has been reported, and the record must not be given the time of the stream instead.
+            reset();
+            return;
+        }
+
         LOGGER.debug(() -> "Adding reference to map: " + mapName);
         final Optional<PlanBDocument> optional = docResolver.resolve(mapName, this::error);
         optional.ifPresent(doc -> {
@@ -635,6 +693,12 @@ public class PlanBFilter extends AbstractXMLFilter {
     }
 
     private void add(final StateType stateType) {
+        if (badRecord) {
+            // The error has been reported, and the record must not be given the time of the stream instead.
+            reset();
+            return;
+        }
+
         LOGGER.debug(() -> "Adding " + stateType.getDisplayValue() + " to map: " + mapName);
         final Optional<PlanBDocument> optional = docResolver.resolve(mapName, this::error);
         optional.ifPresent(doc -> {
@@ -677,6 +741,13 @@ public class PlanBFilter extends AbstractXMLFilter {
         }
     }
 
+    // Names the map for a message, if the record has named it yet.
+    private String inMap() {
+        return mapName == null
+                ? ""
+                : " in map: " + mapName;
+    }
+
     private void reset() {
         mapName = null;
         key = null;
@@ -685,6 +756,7 @@ public class PlanBFilter extends AbstractXMLFilter {
         haveSeenXmlInValueElement = false;
         valueXmlDefaultNamespaceUri = null;
         time = null;
+        badRecord = false;
         timeout = null;
         currentTags = null;
         // Clear all per record value state so a malformed record errors rather than silently storing the
@@ -871,13 +943,15 @@ public class PlanBFilter extends AbstractXMLFilter {
                         .prefix(prefix)
                         .start(time)
                         .end(time);
-                if (timeout != null) {
-                    sessionBuilder.end(time.plus(timeout));
-                }
+                catchLmdbError(() -> {
+                    if (timeout != null) {
+                        sessionBuilder.end(time.plus(timeout));
+                    }
 
-                final Session session = sessionBuilder.build();
-                LOGGER.trace("Putting session {} into table {}", session, mapName);
-                catchLmdbError(() -> writer.addSession(doc, session));
+                    final Session session = sessionBuilder.build();
+                    LOGGER.trace("Putting session {} into table {}", session, mapName);
+                    writer.addSession(doc, session);
+                });
             }
         }
     }

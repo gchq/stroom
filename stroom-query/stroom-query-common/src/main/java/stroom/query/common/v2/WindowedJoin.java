@@ -16,17 +16,21 @@
 
 package stroom.query.common.v2;
 
+import stroom.docref.DocRef;
 import stroom.query.api.JoinKey;
 import stroom.query.api.JoinType;
 import stroom.query.api.JoinWindow;
 import stroom.query.api.Query;
 import stroom.query.api.QueryJoin;
+import stroom.query.api.datasource.QueryField;
 import stroom.query.language.JoinWhereSplitter;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.token.TimeLiteral;
 import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
@@ -42,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /// The plan of an event-to-event join, as in
 /// `join "File events" as export on logon.UserId = export.UserId within 10m after logon.EventTime`.
@@ -121,6 +126,27 @@ public final class WindowedJoin {
                                       final ExpressionContext expressionContext,
                                       final Map<String, String> paramMap,
                                       final String rightTimeField) {
+        return create(query, fieldIndex, expressionContext, paramMap, rightTimeField, dataSource -> List.of());
+    }
+
+    /// Plans a query's event-to-event join, as
+    /// [#create(Query, FieldIndex, ExpressionContext, Map, String)] does, knowing the types of the joined source's
+    /// fields, so that keys of different kinds are refused.
+    ///
+    /// @param query             The query, with one join line that has a window.
+    /// @param fieldIndex        The fields the query names, as its coprocessors' field index holds them.
+    /// @param expressionContext The query's expression context.
+    /// @param paramMap          The query's parameters.
+    /// @param rightTimeField    The time field of the joined source's data source.
+    /// @param fieldsOf          Gives the fields that a data source declares, or none if they can't be found.
+    /// @return The plan.
+    /// @throws IllegalArgumentException If the query's join can't be run as an event-to-event join.
+    public static WindowedJoin create(final Query query,
+                                      final FieldIndex fieldIndex,
+                                      final ExpressionContext expressionContext,
+                                      final Map<String, String> paramMap,
+                                      final String rightTimeField,
+                                      final Function<DocRef, List<QueryField>> fieldsOf) {
         final List<QueryJoin> joins = NullSafe.list(query.getJoins());
         if (joins.size() != 1) {
             throw new IllegalArgumentException("A query with a join that has a time window, as in 'within 10m "
@@ -140,8 +166,10 @@ public final class WindowedJoin {
         final List<String> aliases = JoinPlan.getAliases(query);
 
         // The anchors hold every first source field the query names, those the left keys name and the
-        // window's time field.
-        final FieldIndex leftFieldIndex = new FieldIndex();
+        // window's time field. Their keys know the first source's declared types, so a key of the wrong kind is
+        // refused.
+        final FieldIndex leftFieldIndex = fieldIndex.withTypesOnly();
+        JoinPlan.addAliasTypes(query, leftFieldIndex, fieldsOf);
         for (final String field : fieldIndex.getFields()) {
             if (!alias.equals(JoinWhereSplitter.findAlias(field, aliases))) {
                 leftFieldIndex.create(field);
@@ -174,10 +202,11 @@ public final class WindowedJoin {
         final Set<String> rightFields = new LinkedHashSet<>(
                 JoinPlan.getStoredFields(join, fieldIndex, aliases, expressionContext, paramMap));
         rightFields.add(rightTimeField);
-        final FieldIndex rightFieldIndex = new FieldIndex();
+        final FieldIndex rightFieldIndex = JoinPlan.joinedFieldIndex(join, fieldsOf);
         rightFields.forEach(field -> rightFieldIndex.create(alias + "." + field));
         final List<String> rightExpressions = join.getKeys().stream().map(JoinKey::getRight).toList();
         final JoinKeys rightKeys = JoinKeys.compile(expressionContext, rightExpressions, rightFieldIndex, paramMap);
+        JoinKeys.checkKinds(leftKeys, rightKeys, join.getKeys());
 
         return new WindowedJoin(join, duration, leftFieldIndex, List.copyOf(leftSourceFields), leftKeys,
                 rightFieldIndex, List.copyOf(rightFields), rightKeys, rightTimeField);
@@ -185,10 +214,10 @@ public final class WindowedJoin {
 
     private static SimpleDuration parseDuration(final JoinWindow window) {
         try {
-            return SimpleDuration.parse(window.getDuration());
+            return TimeLiteral.parse(window.getDuration());
         } catch (final RuntimeException e) {
             throw new IllegalArgumentException("The window of a join must be a duration such as 10m, not '"
-                                               + window.getDuration() + "'", e);
+                                               + window.getDuration() + "': " + e.getMessage(), e);
         }
     }
 
@@ -352,6 +381,9 @@ public final class WindowedJoin {
     private static Instant getTime(final Val[] row, final int pos) {
         if (pos >= row.length || row[pos] == null || !row[pos].type().isValue()) {
             return null;
+        }
+        if (row[pos] instanceof final ValDateTime dateTime) {
+            return dateTime.toInstant();
         }
         final Long millis = row[pos].toLong();
         return millis == null

@@ -18,7 +18,7 @@ package stroom.dataconnection.impl;
 
 import stroom.dataconnection.shared.DataColumnType;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 
@@ -144,7 +144,7 @@ final class LdapValues {
         final String trimmed = value.trim();
         if (isGeneralizedTime(trimmed)) {
             try {
-                return ValDate.create(StaticUtils.decodeGeneralizedTime(trimmed).getTime());
+                return ValDateTime.ofStored(StaticUtils.decodeGeneralizedTime(trimmed).getTime());
             } catch (final ParseException e) {
                 throw new IllegalArgumentException(e.getMessage(), e);
             }
@@ -154,7 +154,7 @@ final class LdapValues {
         }
         if (FILETIME.matcher(trimmed).matches()) {
             final long ticks = Long.parseLong(trimmed);
-            return ValDate.create(ticks / FILETIME_TICKS_PER_MILLI - FILETIME_EPOCH_OFFSET_MILLIS);
+            return ValDateTime.ofStored(ticks / FILETIME_TICKS_PER_MILLI - FILETIME_EPOCH_OFFSET_MILLIS);
         }
         return DataValues.read(trimmed, DataColumnType.DATE);
     }

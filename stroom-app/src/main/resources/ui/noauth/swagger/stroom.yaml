@@ -2228,6 +2228,27 @@ paths:
       summary: Validate an expression
       tags:
       - Dashboards
+  /dashboard/v1/validateExpressionOfDataSource:
+    post:
+      operationId: validateDashboardExpressionOfDataSource
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateExpressionRequest"
+        description: request
+        required: true
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidateExpressionResult"
+          description: default response
+      summary: Validate an expression against the types of the fields of its data
+        source
+      tags:
+      - Dashboards
   /dashboard/v1/{uuid}:
     get:
       operationId: fetchDashboard
@@ -3913,6 +3934,26 @@ paths:
                 $ref: "#/components/schemas/ParseQuickFilterResult"
           description: default response
       summary: Parse quick filter text into an expression tree
+      tags:
+      - Expressions
+  /expression/v1/readCondition:
+    post:
+      operationId: readCondition
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReadConditionRequest"
+        description: request
+        required: true
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadConditionResult"
+          description: default response
+      summary: "Read a condition written in StroomQL, giving the fields that it uses"
       tags:
       - Expressions
   /expression/v1/validate:
@@ -7465,6 +7506,26 @@ paths:
       summary: Update a query doc
       tags:
       - Queries
+  /quickFilter/v1/filter:
+    post:
+      operationId: filterQuickFilterRows
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuickFilterRowsRequest"
+        description: request
+        required: true
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuickFilterRowsResult"
+          description: default response
+      summary: Say which of the rows of a list match the text of its quick filter
+      tags:
+      - Quick Filter
   /quickFilterHistory/v1/clear:
     post:
       operationId: clearQuickFilterHistory
@@ -8028,6 +8089,13 @@ paths:
   /ruleset/v2/fetchHashedRules:
     get:
       operationId: fetchHashedReceiveDataRules
+      parameters:
+      - description: "The form of the rules: 'typed' for the form with literals and\
+          \ condition items, or none for the old form"
+        in: query
+        name: form
+        schema:
+          type: string
       responses:
         default:
           content:
@@ -11224,6 +11292,8 @@ components:
           type: boolean
         timeRange:
           $ref: "#/components/schemas/TimeRange"
+        timeZone:
+          $ref: "#/components/schemas/UserTimeZone"
         type:
           type: string
         updateTimeMs:
@@ -11667,18 +11737,28 @@ components:
           type: array
           items:
             type: string
-        argType:
-          type: string
-          enum:
-          - UNKNOWN
-          - BOOLEAN
-          - DOUBLE
-          - ERROR
-          - INTEGER
-          - LONG
-          - "NULL"
-          - NUMBER
-          - STRING
+        argTypes:
+          type: array
+          items:
+            type: string
+            enum:
+            - UNKNOWN
+            - ANY
+            - BOOLEAN
+            - DOUBLE
+            - ERROR
+            - INTEGER
+            - LONG
+            - "NULL"
+            - NUMBER
+            - STRING
+            - DECIMAL
+            - DATE
+            - DATETIME
+            - DURATION
+            - PERIOD
+            - IP
+            - XML
         defaultValue:
           type: string
         description:
@@ -12391,6 +12471,8 @@ components:
       type: object
       properties:
         invert:
+          type: boolean
+        noValue:
           type: boolean
         values:
           type: array
@@ -14317,6 +14399,25 @@ components:
           type: boolean
         suppressDuplicateNotifications:
           type: boolean
+    DurationFormatSettings:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/FormatSettings"
+      - type: object
+        properties:
+          pattern:
+            type: string
+            description: "The pattern to use if the style is PATTERN, such as d.hh:mm:ss,\
+              \ of the units d, h, m, s and f (fractions of a second)"
+          style:
+            type: string
+            description: How the duration is written. Defaults to EXACT
+            enum:
+            - EXACT
+            - ISO
+            - CLOCK
+            - PATTERN
+      description: The string formatting to apply to a duration value
     DurationSetting:
       type: object
       properties:
@@ -14551,6 +14652,11 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
+          - ANY
+          - JSON
         fldName:
           type: string
         fldType:
@@ -14570,7 +14676,14 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
+          - ANY
+          - JSON
         indexed:
+          type: boolean
+        manyValues:
           type: boolean
         mappingParameters:
           type: object
@@ -14599,6 +14712,8 @@ components:
           type: boolean
         fieldName:
           type: string
+        manyValues:
+          type: boolean
         virtualGroups:
           type: array
           items:
@@ -14894,6 +15009,15 @@ components:
           type: boolean
         leaf:
           type: boolean
+    Expansion:
+      type: object
+      properties:
+        expression:
+          type: string
+        indexField:
+          type: string
+        valueField:
+          type: string
     ExplorerNode:
       type: object
       properties:
@@ -15108,6 +15232,24 @@ components:
           items:
             type: string
           uniqueItems: true
+    ExpressionCondition:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/ExpressionItem"
+      - type: object
+        properties:
+          expression:
+            type: string
+            description: "The condition, written in StroomQL, as in lowerCase(UserId)\
+              \ = 'a'"
+          fields:
+            type: array
+            description: The names of the fields that the condition uses
+            items:
+              type: string
+              description: The names of the fields that the condition uses
+      description: "A condition in a query expression tree, written in StroomQL, that\
+        \ isn't a field compared with a value"
     ExpressionCriteria:
       type: object
       properties:
@@ -15127,6 +15269,7 @@ components:
       description: Base type for an item in an expression tree
       discriminator:
         mapping:
+          condition: "#/components/schemas/ExpressionCondition"
           operator: "#/components/schemas/ExpressionOperator"
           term: "#/components/schemas/ExpressionTerm"
         propertyName: type
@@ -15188,12 +15331,14 @@ components:
             - IS_NOT_NULL
             - MATCHES_REGEX
             - WORD_BOUNDARY
+            - HAS
             - CONTAINS_CASE_SENSITIVE
             - EQUALS_CASE_SENSITIVE
             - NOT_EQUALS_CASE_SENSITIVE
             - STARTS_WITH_CASE_SENSITIVE
             - ENDS_WITH_CASE_SENSITIVE
             - MATCHES_REGEX_CASE_SENSITIVE
+            - HAS_CASE_SENSITIVE
             - OF_DOC_REF
             - USER_HAS_PERM
             - USER_HAS_OWNER
@@ -15207,6 +15352,12 @@ components:
             type: string
             description: The name of the field that is being evaluated in this predicate
               term
+          literal:
+            type: string
+            description: "The value that the field value is being evaluated against,\
+              \ written as a literal of StroomQL, so that its type is part of it,\
+              \ as 'text', 10, 2024-01-01T00:00:00Z or 1h, or a list of them in brackets\
+              \ for IN, as ('a', 'b'). Used in place of value"
           options:
             type: object
             additionalProperties:
@@ -15219,10 +15370,17 @@ components:
               \ searches the field, keyed by option id. Only options whose value differs\
               \ from the default are stored. The options a field supports depend on\
               \ its data source."
+          takesParams:
+            type: boolean
+            description: "False if the text of the literal is as it is written, so\
+              \ that a ${x} in it isn't a parameter, as StroomQL writes text with\
+              \ ${ in it. Left out, or true, if the parameters of a dashboard are\
+              \ written into it"
           value:
             type: string
-            description: The value that the field value is being evaluated against.
-              Not required if a dictionary is supplied
+            description: "The value that the field value is being evaluated against,\
+              \ as plain text that is read by the type of the field. Not required\
+              \ if a dictionary is supplied, or if the value is given as a literal"
       description: A predicate term in a query expression tree
     ExtendedUiConfig:
       type: object
@@ -15504,6 +15662,10 @@ components:
           $ref: "#/components/schemas/QueryField"
         filter:
           type: string
+        params:
+          type: array
+          items:
+            $ref: "#/components/schemas/Param"
         timeRange:
           $ref: "#/components/schemas/TimeRange"
       required:
@@ -16383,6 +16545,7 @@ components:
           - GENERAL
           - NUMBER
           - DATE_TIME
+          - DURATION
           - TEXT
           example: NUMBER
         wrap:
@@ -16414,6 +16577,7 @@ components:
       discriminator:
         mapping:
           date: "#/components/schemas/DateTimeFormatSettings"
+          duration: "#/components/schemas/DurationFormatSettings"
           number: "#/components/schemas/NumberFormatSettings"
         propertyName: type
       properties:
@@ -16649,6 +16813,10 @@ components:
     GetScheduledTimesRequest:
       type: object
       properties:
+        owningDoc:
+          $ref: "#/components/schemas/DocRef"
+        runAsUser:
+          $ref: "#/components/schemas/UserRef"
         schedule:
           $ref: "#/components/schemas/Schedule"
         scheduleReferenceTime:
@@ -17188,7 +17356,14 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
+          - ANY
+          - JSON
         indexed:
+          type: boolean
+        manyValues:
           type: boolean
         stored:
           type: boolean
@@ -17942,7 +18117,14 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
+          - ANY
+          - JSON
         indexed:
+          type: boolean
+        manyValues:
           type: boolean
         stored:
           type: boolean
@@ -19789,26 +19971,33 @@ components:
           - "'=', '!='"
           - "'=', '!=', 'between', '>', '>=', '<', '<='"
           - "'=', '!=', 'in', 'in dictionary'"
+          - "'=', '!=', 'in', 'in dictionary', 'has', 'has (CS)'"
           - "'=', '!=', 'in dictionary'"
           - "'is', 'in folder'"
           - "'=', '!=', 'in', 'in dictionary'"
           - "'is', 'is not', 'in folder', '=', '!=', 'in', 'in dictionary'"
           - "'=', '!=', 'in', 'in dictionary'"
+          - "'=', '!=', 'in', 'in dictionary', 'has', 'has (CS)'"
           - "'=', '!=', '==', '!==', 'in', 'in dictionary'"
           - "'==', '!==', 'between', 'in', 'in dictionary'"
           - "'==', '!==', 'in', 'in dictionary', '=', '!=', 'between', 'contains',\
             \ 'contains (CS)', '>', '>=', '<', '<=', 'is null', 'is not null', 'matches\
             \ regex', 'matches regex (CS)', 'starts with', 'starts with (CS)', 'ends\
             \ with', 'ends with (CS)'"
-          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
-          - "'=', '!=', 'in', 'in dictionary', 'matches regex'"
-          - "'=', '!='"
+          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is\
+            \ null', 'is not null'"
+          - "'=', '!=', 'in', 'in dictionary', 'matches regex', 'is null', 'is not\
+            \ null', 'has', 'has (CS)'"
+          - "'=', '!=', 'is null', 'is not null'"
           - "'=', '!=', 'in', 'in dictionary'"
-          - "'=', '!=', 'in', 'in dictionary'"
-          - "'=', '!=', 'in', 'in dictionary'"
-          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
-          - "'=', '!='"
-          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
+          - "'=', '!=', 'in', 'in dictionary', 'is null', 'is not null'"
+          - "'=', '!=', 'in', 'in dictionary', 'is null', 'is not null', 'has', 'has\
+            \ (CS)'"
+          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is\
+            \ null', 'is not null'"
+          - "'=', '!=', 'is null', 'is not null'"
+          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is\
+            \ null', 'is not null'"
           - "'=', '!=', 'in', 'in dictionary'"
           - "'is', '=', '!='"
           - '''between'''
@@ -19820,8 +20009,9 @@ components:
           - "'contains', '=', '!=', 'in', 'in dictionary'"
           - "'contains', 'contains (CS)', '=', '==', '!=', '!==', 'starts with', 'starts\
             \ with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches\
-            \ regex (CS)', 'word boundary', '>', '>=', '<', '<=', 'in', 'in dictionary'"
-          - "'=', '!=', 'in', 'in dictionary'"
+            \ regex (CS)', 'word boundary', '>', '>=', '<', '<=', 'in', 'in dictionary',\
+            \ 'has', 'has (CS)'"
+          - "'=', '!=', 'in', 'in dictionary', 'has', 'has (CS)'"
           - "'=', '!=', 'in', 'in dictionary', 'is'"
           - "'contains', 'contains (CS)', '=', '==', '!=', '!==', 'starts with', 'starts\
             \ with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches\
@@ -19831,6 +20021,7 @@ components:
             \ with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches\
             \ regex (CS)', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
           - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
+          - ""
           - '''is'''
           - '''of'''
           - "'has permissions', 'has owner permission', 'has delete permission', 'has\
@@ -19857,6 +20048,13 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
+          - ANY
+          - JSON
+        manyValues:
+          type: boolean
         name:
           type: string
         queryOptionSet:
@@ -19946,6 +20144,7 @@ components:
             type: string
             enum:
             - UNKNOWN
+            - ANY
             - BOOLEAN
             - DOUBLE
             - ERROR
@@ -19954,6 +20153,13 @@ components:
             - "NULL"
             - NUMBER
             - STRING
+            - DECIMAL
+            - DATE
+            - DATETIME
+            - DURATION
+            - PERIOD
+            - IP
+            - XML
     QueryHelpRequest:
       type: object
       properties:
@@ -20174,6 +20380,37 @@ components:
           type: string
         dataSourceUuid:
           type: string
+    QuickFilterRowsRequest:
+      type: object
+      properties:
+        defaultFields:
+          type: array
+          items:
+            type: string
+        fields:
+          type: array
+          items:
+            type: string
+        filter:
+          type: string
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: array
+              items:
+                type: string
+    QuickFilterRowsResult:
+      type: object
+      properties:
+        filterError:
+          $ref: "#/components/schemas/TokenError"
+        matches:
+          type: array
+          items:
+            type: integer
+            format: int32
     RangeInteger:
       type: object
       properties:
@@ -20232,6 +20469,26 @@ components:
             type: boolean
           valueSchema:
             $ref: "#/components/schemas/StateValueSchema"
+    ReadConditionRequest:
+      type: object
+      properties:
+        dataSource:
+          $ref: "#/components/schemas/DocRef"
+        expression:
+          type: string
+        fieldNames:
+          type: array
+          items:
+            type: string
+    ReadConditionResult:
+      type: object
+      properties:
+        error:
+          type: string
+        fields:
+          type: array
+          items:
+            type: string
     Rec:
       type: object
       properties:
@@ -20495,6 +20752,8 @@ components:
           type: boolean
         timeRange:
           $ref: "#/components/schemas/TimeRange"
+        timeZone:
+          $ref: "#/components/schemas/UserTimeZone"
         type:
           type: string
         updateTimeMs:
@@ -22162,7 +22421,14 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
+          - ANY
+          - JSON
         indexed:
+          type: boolean
+        manyValues:
           type: boolean
         multiValued:
           type: boolean
@@ -22206,6 +22472,11 @@ components:
       type: object
       description: Describes the sorting applied to a field
       properties:
+        caseSensitive:
+          type: boolean
+          description: "True if text is sorted by its characters as they are, so that\
+            \ 'Z' is before 'a', and false or absent if case is ignored, as sorts\
+            \ saved before this property were"
         direction:
           type: string
           description: "The direction to sort in, ASCENDING or DESCENDING"
@@ -22213,6 +22484,13 @@ components:
           - ASCENDING
           - DESCENDING
           example: ASCENDING
+        nulls:
+          type: string
+          description: "Where nulls go, FIRST or LAST, whatever the direction, or\
+            \ absent for first when ascending and last when descending"
+          enum:
+          - FIRST
+          - LAST
         order:
           type: integer
           format: int32
@@ -23116,6 +23394,10 @@ components:
       - $ref: "#/components/schemas/Result"
       - type: object
         properties:
+          columnFilterErrors:
+            type: object
+            additionalProperties:
+              $ref: "#/components/schemas/TokenError"
           fields:
             type: array
             items:
@@ -23171,6 +23453,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ConditionalFormattingRule"
+        expansions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Expansion"
         extractValues:
           type: boolean
         extractionPipeline:
@@ -23587,12 +23873,14 @@ components:
           - IS_NOT_NULL
           - MATCHES_REGEX
           - WORD_BOUNDARY
+          - HAS
           - CONTAINS_CASE_SENSITIVE
           - EQUALS_CASE_SENSITIVE
           - NOT_EQUALS_CASE_SENSITIVE
           - STARTS_WITH_CASE_SENSITIVE
           - ENDS_WITH_CASE_SENSITIVE
           - MATCHES_REGEX_CASE_SENSITIVE
+          - HAS_CASE_SENSITIVE
           - OF_DOC_REF
           - USER_HAS_PERM
           - USER_HAS_OWNER
@@ -24205,15 +24493,21 @@ components:
         mapping:
           boolean: "#/components/schemas/ValBoolean"
           byte: "#/components/schemas/ValByte"
-          date: "#/components/schemas/ValDate"
+          date: "#/components/schemas/ValDateTime"
+          decimal: "#/components/schemas/ValDecimal"
           double: "#/components/schemas/ValDouble"
           duration: "#/components/schemas/ValDuration"
           err: "#/components/schemas/ValErr"
           float: "#/components/schemas/ValFloat"
           integer: "#/components/schemas/ValInteger"
+          ip: "#/components/schemas/ValIp"
+          json: "#/components/schemas/ValJson"
+          list: "#/components/schemas/ValList"
+          localDate: "#/components/schemas/ValDate"
           long: "#/components/schemas/ValLong"
           "null": "#/components/schemas/ValNull"
           number: "#/components/schemas/ValNumber"
+          period: "#/components/schemas/ValPeriod"
           short: "#/components/schemas/ValShort"
           string: "#/components/schemas/ValString"
           xml: "#/components/schemas/ValXml"
@@ -24246,9 +24540,29 @@ components:
       - $ref: "#/components/schemas/Val"
       - type: object
         properties:
+          epochDay:
+            type: integer
+            format: int32
+    ValDateTime:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
           epochMs:
             type: integer
             format: int64
+          nanoOfMilli:
+            type: integer
+            format: int32
+    ValDecimal:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
+          value:
+            type: number
     ValDouble:
       type: object
       allOf:
@@ -24267,6 +24581,9 @@ components:
           milliseconds:
             type: integer
             format: int64
+          nanoOfMilli:
+            type: integer
+            format: int32
     ValErr:
       type: object
       allOf:
@@ -24293,6 +24610,54 @@ components:
           value:
             type: integer
             format: int32
+    ValIp:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
+          value:
+            type: string
+    ValJson:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
+          text:
+            type: string
+    ValList:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
+          elementType:
+            type: string
+            enum:
+            - "null"
+            - boolean
+            - float
+            - double
+            - integer
+            - long
+            - datetime
+            - string
+            - error
+            - duration
+            - byte
+            - short
+            - xml
+            - period
+            - decimal
+            - ip
+            - date
+            - list
+            - json
+          values:
+            type: array
+            items:
+              $ref: "#/components/schemas/Val"
     ValLong:
       type: object
       allOf:
@@ -24310,6 +24675,18 @@ components:
       type: object
       allOf:
       - $ref: "#/components/schemas/Val"
+    ValPeriod:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
+          days:
+            type: integer
+            format: int32
+          months:
+            type: integer
+            format: int32
     ValShort:
       type: object
       allOf:

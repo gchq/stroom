@@ -30,7 +30,7 @@ public class TestRoundYear extends AbstractFunctionTest<RoundYear> {
 
     @Override
     Stream<TestCase> getTestCases() {
-        final Instant time = LocalDateTime.of(2025, 7, 1, 0, 0, 1)
+        final Instant time = LocalDateTime.of(2025, 7, 2, 12, 0, 1)
                 .toInstant(ZoneOffset.UTC);
 
         final Instant truncatedUp = LocalDateTime.ofInstant(time, ZoneOffset.UTC)
@@ -43,7 +43,7 @@ public class TestRoundYear extends AbstractFunctionTest<RoundYear> {
                 .withNano(0)
                 .toInstant(ZoneOffset.UTC);
 
-        final Instant timeT = LocalDateTime.of(2025, 7, 1, 0, 0, 0)
+        final Instant timeT = LocalDateTime.of(2025, 7, 2, 11, 59, 59)
                 .toInstant(ZoneOffset.UTC);
 
         final Instant truncated = LocalDateTime.ofInstant(time, ZoneOffset.UTC)
@@ -55,7 +55,7 @@ public class TestRoundYear extends AbstractFunctionTest<RoundYear> {
                 .withNano(0)
                 .toInstant(ZoneOffset.UTC);
 
-        final Instant timeWithZone = LocalDateTime.of(2025, 7, 1, 0, 0, 1)
+        final Instant timeWithZone = LocalDateTime.of(2025, 7, 2, 12, 0, 1)
                 .toInstant(ZoneOffset.ofHours(-2));
 
         final Instant truncatedUpWithZone = LocalDateTime.ofInstant(timeWithZone, ZoneOffset.ofHours(2))
@@ -70,25 +70,17 @@ public class TestRoundYear extends AbstractFunctionTest<RoundYear> {
 
         return Stream.of(
                 TestCase.of(
-                        "long date",
-                        ValDate.create(truncatedUp.toEpochMilli()),
-                        ValLong.create(time.toEpochMilli())),
+                        "datetime",
+                        ValDateTime.create(truncatedUp.toEpochMilli()),
+                        ValDateTime.create(time.toEpochMilli())),
                 TestCase.of(
-                        "string date",
-                        ValDate.create(truncatedUp.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli()))),
+                        "datetime",
+                        ValDateTime.create(truncated.toEpochMilli()),
+                        ValDateTime.create(timeT.toEpochMilli())),
                 TestCase.of(
-                        "long date",
-                        ValDate.create(truncated.toEpochMilli()),
-                        ValLong.create(timeT.toEpochMilli())),
-                TestCase.of(
-                        "string date",
-                        ValDate.create(truncated.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(timeT.toEpochMilli()))),
-                TestCase.of(
-                        "long date with timezone",
-                        ValDate.create(truncatedUpWithZone.toEpochMilli()),
-                        ValLong.create(timeWithZone.toEpochMilli()))
+                        "datetime with timezone",
+                        ValDateTime.create(truncatedUpWithZone.toEpochMilli()),
+                        ValDateTime.create(timeWithZone.toEpochMilli()))
         );
     }
 }

@@ -63,6 +63,7 @@ dependencies {
     testImplementation project(':stroom-cluster:stroom-cluster-lock-mock')
     testImplementation project(':stroom-security:stroom-security-mock')
     testImplementation project(':stroom-test-common')
+    testImplementation testFixtures(project(':stroom-query:stroom-query-common'))
 
     testImplementation libs.bundles.common.test.implementation
     testRuntimeOnly libs.bundles.common.test.runtime

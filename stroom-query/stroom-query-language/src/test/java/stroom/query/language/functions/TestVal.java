@@ -55,7 +55,7 @@ public class TestVal {
                 .addCase(Tuple.of(ValLong.create(123L), ValLong.class), null)
                 .addCase(Tuple.of(ValString.create("foo"), ValString.class), null)
                 .addCase(Tuple.of(ValDuration.create(123L), ValDuration.class), null)
-                .addCase(Tuple.of(ValDate.create(123L), ValDate.class), null)
+                .addCase(Tuple.of(ValDateTime.create(123L), ValDateTime.class), null)
                 .addCase(Tuple.of(ValXml.create("test".getBytes(StandardCharsets.UTF_8)), ValXml.class), null)
                 .addCase(Tuple.of(ValNull.INSTANCE, ValNull.class), null)
                 .addCase(Tuple.of(ValErr.create("test"), ValErr.class), null)
@@ -68,10 +68,10 @@ public class TestVal {
                 .withInputType(Long.class)
                 .withOutputType(Val.class)
                 .withSingleArgTestFunction(input ->
-                        Val.nullSafeCreate(input, ValDate::create))
+                        Val.nullSafeCreate(input, ValDateTime::create))
                 .withSimpleEqualityAssertion()
                 .addCase(null, ValNull.INSTANCE)
-                .addCase(1234L, ValDate.create(1234L))
+                .addCase(1234L, ValDateTime.create(1234L))
                 .build();
     }
 
@@ -84,11 +84,11 @@ public class TestVal {
                         Val.nullSafeCreate(
                                 input,
                                 this::myLongConverter,
-                                ValDate::create))
+                                ValDateTime::create))
                 .withSimpleEqualityAssertion()
                 .addCase(null, ValNull.INSTANCE)
                 .addCase("", ValNull.INSTANCE)
-                .addCase("1234", ValDate.create(1234L))
+                .addCase("1234", ValDateTime.create(1234L))
                 .build();
     }
 

@@ -63,6 +63,7 @@ class TestDashboardContextImpl {
         Mockito.when(queryToolbar.getTimeRange()).thenReturn(new TimeRange("All", null, null));
         components = Mockito.mock(Panes.class);
         Mockito.when(components.getComponents()).thenReturn(List.of());
+        Mockito.when(components.iterator()).thenAnswer(invocation -> List.<DashboardPane>of().iterator());
         dashboardContext = new DashboardContextImpl(new SimpleEventBus(), components, queryToolbar);
     }
 
@@ -185,6 +186,111 @@ class TestDashboardContextImpl {
         Mockito.when(hasComponentSelection.getColumnRefs()).thenReturn(keys);
         Mockito.when(hasComponentSelection.getSelection()).thenReturn(selection);
         return pane;
+    }
+
+    @Test
+    void replaceExpression_literalKeepsItsValuesApart() {
+        dashboardContext.setLinkParams(List.of(new Param("x", "c")));
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Feed")
+                        .condition(Condition.IN)
+                        .literal("('a, b', ${link.param.x})")
+                        .build())
+                .build();
+
+        final ExpressionOperator replaced = dashboardContext.replaceExpression(operator, false);
+
+        assertThat(replaced.getChildren())
+                .singleElement()
+                .isInstanceOfSatisfying(ExpressionTerm.class, term -> {
+                    assertThat(term.getLiteral()).isEqualTo("('a, b', 'c')");
+                    assertThat(term.getValues()).containsExactly("a, b", "c");
+                });
+    }
+
+    // A search keeps a parameter alone in a typed term, for the server to read as the type of the term's field,
+    // and is given its value; a parameter in text is joined to it, and an untyped term is replaced as it was.
+    @Test
+    void replaceExpressionForSearch_keepsAParameterAloneForTheServer() {
+        dashboardContext.setLinkParams(List.of(new Param("x", "5")));
+        final ExpressionTerm typed = ExpressionTerm.builder()
+                .field("Count")
+                .condition(Condition.IN)
+                .literal("(${link.param.x}, 'host-${link.param.x}')")
+                .build();
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(typed)
+                .addTerm(ExpressionTerm.builder()
+                        .field("Feed")
+                        .condition(Condition.EQUALS)
+                        .value("${link.param.x}")
+                        .build())
+                .build();
+
+        final ExpressionOperator replaced = dashboardContext.replaceExpressionForSearch(operator);
+
+        assertThat(((ExpressionTerm) replaced.getChildren().get(0)).getLiteral())
+                .isEqualTo("(${link.param.x}, 'host-5')");
+        assertThat(((ExpressionTerm) replaced.getChildren().get(1)).getValue()).isEqualTo("5");
+        assertThat(dashboardContext.getSearchParams(replaced))
+                .contains(new Param("link.param.x", "5"));
+        // Elsewhere, as in a rule of a table, the browser writes it as text.
+        assertThat(((ExpressionTerm) dashboardContext.replaceExpression(operator, true).getChildren().get(0))
+                .getLiteral()).isEqualTo("('5', 'host-5')");
+    }
+
+    // A parameter with a default is given its value under its own name, so that the server reads it, or uses the
+    // default if it has no value.
+    @Test
+    void getSearchParams_givesAParameterWithADefaultItsValue() {
+        dashboardContext.setLinkParams(List.of(new Param("x", "5")));
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Count")
+                        .condition(Condition.IN)
+                        .literal("(${link.param.x:-1}, ${link.param.y:-7})")
+                        .build())
+                .build();
+
+        final ExpressionOperator replaced = dashboardContext.replaceExpressionForSearch(operator);
+
+        assertThat(((ExpressionTerm) replaced.getChildren().getFirst()).getLiteral())
+                .isEqualTo("(${link.param.x:-1}, ${link.param.y:-7})");
+        assertThat(dashboardContext.getSearchParams(replaced))
+                .contains(new Param("link.param.x", "5"))
+                .noneMatch(param -> param.getKey().startsWith("link.param.y"));
+    }
+
+    // A term that takes no parameters, as StroomQL writes one whose text has ${ in it, is kept as it is.
+    @Test
+    void replaceExpression_keepsATermThatTakesNoParameters() {
+        dashboardContext.setLinkParams(List.of(new Param("x", "5")));
+        final ExpressionTerm term = ExpressionTerm.builder()
+                .field("Feed")
+                .condition(Condition.EQUALS)
+                .literal("'${link.param.x}'")
+                .takesParams(false)
+                .build();
+        final ExpressionOperator operator = ExpressionOperator.builder().addTerm(term).build();
+
+        assertThat(dashboardContext.replaceExpressionForSearch(operator).getChildren()).containsExactly(term);
+        assertThat(dashboardContext.replaceExpression(operator, false).getChildren()).containsExactly(term);
+    }
+
+    @Test
+    void replaceExpression_literalLeftWithNoValueIsLeftOut() {
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Feed")
+                        .condition(Condition.EQUALS)
+                        .literal("${missing}")
+                        .build())
+                .build();
+
+        final ExpressionOperator replaced = dashboardContext.replaceExpression(operator, false);
+
+        assertThat(replaced.getChildren()).isNullOrEmpty();
     }
 
     @Test

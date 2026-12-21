@@ -19,6 +19,7 @@ package stroom.dashboard.impl.logging;
 import stroom.collection.api.CollectionService;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -49,6 +50,9 @@ public class QueryDataLogUtil {
         if (item.enabled()) {
             if (item instanceof ExpressionOperator) {
                 appendOperator(items, wordListProvider, collectionService, (ExpressionOperator) item);
+            } else if (item instanceof final ExpressionCondition condition) {
+                // A condition is logged as the term that it is true.
+                appendTerm(items, condition.getExpression(), TermCondition.EQUALS, "true");
             } else {
                 final ExpressionTerm expressionTerm = (ExpressionTerm) item;
 

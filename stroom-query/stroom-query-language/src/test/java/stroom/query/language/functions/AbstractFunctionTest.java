@@ -138,6 +138,14 @@ public abstract class AbstractFunctionTest<T extends Function> {
         };
     }
 
+    /// A null as a field's would be, of a type not known until the row, as a comparison with a written null is
+    /// refused when it is compiled.
+    ///
+    /// @return The null.
+    static Param untypedNull() {
+        return new UntypedNull();
+    }
+
     abstract Class<T> getFunctionType();
 
     abstract Stream<TestCase> getTestCases();
@@ -277,6 +285,24 @@ public abstract class AbstractFunctionTest<T extends Function> {
 
         public List<Val> getAggregateValues() {
             return aggregateValues;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A null whose type isn't known until the row, as a field's.
+    @ArchitecturalFunction
+    private static final class UntypedNull extends Null {
+
+        private UntypedNull() {
+            super(Null.NAME);
+        }
+
+        @Override
+        public Type staticType() {
+            return null;
         }
     }
 }

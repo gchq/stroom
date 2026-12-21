@@ -225,7 +225,8 @@ public class JoinSearchRunner {
                         // first source's search will.
                         placeholder.getCoprocessors().getFieldIndex(),
                         placeholder.getCoprocessors().getExpressionContext(),
-                        ParamUtil.createParamMap(query.getParams()));
+                        ParamUtil.createParamMap(query.getParams()),
+                        coprocessorsFactory::fieldsOf);
                 for (final JoinPlan plan : plans) {
                     final JoinPushdown.Keys tableKeys = JoinPushdown.Keys.forJoin(plan.getJoin());
                     tables.add(buildTable(plan, tableKeys));
@@ -404,7 +405,8 @@ public class JoinSearchRunner {
                     placeholder.getCoprocessors().getFieldIndex(),
                     placeholder.getCoprocessors().getExpressionContext(),
                     paramMap,
-                    rightTimeField);
+                    rightTimeField,
+                    coprocessorsFactory::fieldsOf);
             final String leftName = Objects.requireNonNullElse(query.getAlias(), "from");
 
             info = "Searching the first source for the events to join to";

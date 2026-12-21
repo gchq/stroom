@@ -16,21 +16,23 @@
 
 package stroom.query.language.functions;
 
-import java.time.ZonedDateTime;
+import stroom.query.language.functions.TimeRounder.Mode;
+
+import java.time.Period;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = FloorYear.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.FLOOR_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
-                description = "Rounds the supplied time down to the start of the current year.",
+                description = "Rounds the supplied time down to the start of its year, in the time zone of the query.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The time to round.",
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class FloorYear extends AbstractRoundDateTime {
 
     static final String NAME = "floorYear";
@@ -41,15 +43,7 @@ class FloorYear extends AbstractRoundDateTime {
 
     @Override
     protected DateTimeAdjuster getAdjuster() {
-        return FloorYear::floor;
-    }
-
-    public static ZonedDateTime floor(final ZonedDateTime zonedDateTime) {
-        return zonedDateTime
-                .withDayOfYear(1)
-                .withHour(0)
-                .withMinute(0)
-                .withSecond(0)
-                .withNano(0);
+        final TimeRounder timeRounder = TimeRounder.ofPeriod(Mode.FLOOR, Period.ofYears(1), null);
+        return timeRounder::round;
     }
 }

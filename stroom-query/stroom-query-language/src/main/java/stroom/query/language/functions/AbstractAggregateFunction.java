@@ -24,11 +24,15 @@ import java.util.function.Supplier;
 
 abstract class AbstractAggregateFunction extends AbstractManyChildFunction implements AggregateFunction {
 
+    private final ExpressionContext expressionContext;
     private final Calculator calculator;
     private ValReference valReference;
 
-    AbstractAggregateFunction(final String name, final Calculator calculator) {
+    AbstractAggregateFunction(final ExpressionContext expressionContext,
+                              final String name,
+                              final Calculator calculator) {
         super(name, 1, Integer.MAX_VALUE);
+        this.expressionContext = expressionContext;
         this.calculator = calculator;
     }
 
@@ -44,7 +48,8 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
         // mode.
         if (isAggregate()) {
             final Generator childGenerator = functions[0].createGenerator();
-            return new AggregateGen(childGenerator, calculator, valReference);
+            return new AggregateGen(childGenerator, calculator, valReference,
+                    ErrorsLeftOut.of(expressionContext, this));
         }
 
         return super.createGenerator();
@@ -52,7 +57,16 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
 
     @Override
     protected Generator createGenerator(final Generator[] childGenerators) {
-        return new Gen(childGenerators, calculator);
+        return new Gen(childGenerators, calculator, this);
+    }
+
+    /// Prepares the values of a row that are given as arguments, rather than those of a column, before they are worked
+    /// out.
+    ///
+    /// @param vals The values, which can be changed.
+    /// @return An error for the row, or `null` if they can be worked out.
+    ValErr prepare(final Val[] vals) {
+        return null;
     }
 
     @Override
@@ -64,11 +78,14 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
 
         private final Calculator calculator;
         private final ValReference valReference;
+        private final ErrorsLeftOut errors;
 
         AggregateGen(final Generator childGenerator,
                      final Calculator calculator,
-                     final ValReference valReference) {
+                     final ValReference valReference,
+                     final ErrorsLeftOut errors) {
             super(childGenerator);
+            this.errors = errors;
             this.calculator = calculator;
             this.valReference = valReference;
         }
@@ -76,9 +93,14 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
         @Override
         public void set(final Val[] values, final StoredValues storedValues) {
             childGenerator.set(values, storedValues);
+            final Val value = childGenerator.eval(storedValues, null);
+            if (errors.leaveOut(values, value)) {
+                // An error in a row's value is left out, so that one bad row doesn't spoil the total. An error of
+                // the total itself, as a sum that is out of range, is kept.
+                return;
+            }
             final Val current = valReference.get(storedValues);
-            final Val val = calculator.calc(current, childGenerator.eval(storedValues, null));
-            valReference.set(storedValues, val);
+            valReference.set(storedValues, calculator.calc(current, value));
         }
 
         @Override
@@ -98,20 +120,28 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
     private static final class Gen extends AbstractManyChildGenerator {
 
         private final Calculator calculator;
+        private final AbstractAggregateFunction function;
 
-        Gen(final Generator[] childGenerators, final Calculator calculator) {
+        Gen(final Generator[] childGenerators,
+            final Calculator calculator,
+            final AbstractAggregateFunction function) {
             super(childGenerators);
             this.calculator = calculator;
+            this.function = function;
         }
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+            final Val[] vals = new Val[childGenerators.length];
+            for (int i = 0; i < vals.length; i++) {
+                vals[i] = childGenerators[i].eval(storedValues, childDataSupplier);
+            }
+            final ValErr error = function.prepare(vals);
+            if (error != null) {
+                return error;
+            }
             Val value = ValNull.INSTANCE;
-            for (final Generator gen : childGenerators) {
-                final Val val = gen.eval(storedValues, childDataSupplier);
-//                if (!val.type().isValue()) {
-//                    return val;
-//                }
+            for (final Val val : vals) {
                 value = calculator.calc(value, val);
             }
             return value;

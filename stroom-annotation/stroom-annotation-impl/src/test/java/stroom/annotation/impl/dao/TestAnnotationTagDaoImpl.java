@@ -173,6 +173,36 @@ class TestAnnotationTagDaoImpl {
         annotationTagDao.deleteAnnotationTag(beta);
     }
 
+    // A quick filter ignores case and not accents, whatever the column's collation does, so the database gives what
+    // Stroom would; and `*` is itself in contains, as in Stroom
+    @Test
+    void testQuickFilterIgnoresCaseAndNotAccents() {
+        final AnnotationTag accented = createStatus("Café");
+        // Not "Cafe", as names are unique ignoring accents
+        final AnnotationTag plain = createStatus("Cafeteria");
+        final AnnotationTag star = createStatus("C*fe");
+
+        assertThat(find("café")).describedAs("contains").isOne();
+        assertThat(find("cafe")).describedAs("contains").isOne();
+        assertThat(find("CAFÉ")).describedAs("case").isOne();
+        assertThat(find("=café")).describedAs("equals").isOne();
+        assertThat(find("^cAfÉ")).describedAs("starts with").isOne();
+        assertThat(find("$fé")).describedAs("ends with").isOne();
+        assertThat(find("!café")).describedAs("not").isEqualTo(2);
+        assertThat(find("c*fe")).describedAs("star").isOne();
+        // Not "Café", as "é" isn't "e"
+        assertThat(find("=c*fe")).describedAs("wildcard").isOne();
+        assertThat(find("=caf?")).describedAs("one character").isOne();
+        assertThat(find("=c\\*fe")).describedAs("escaped wildcard").isOne();
+        assertThat(find("=c\\*f?")).describedAs("escaped wildcard and one character").isOne();
+        assertThat(find("=caf_")).describedAs("'_' is itself").isZero();
+        assertThat(find("=%")).describedAs("'%' is itself").isZero();
+
+        annotationTagDao.deleteAnnotationTag(accented);
+        annotationTagDao.deleteAnnotationTag(plain);
+        annotationTagDao.deleteAnnotationTag(star);
+    }
+
     /**
      * A filter naming a condition the field cannot honour comes back empty with the reason, not as
      * an error and not as a silent empty grid. See ResultPage.filterError.

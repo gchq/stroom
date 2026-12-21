@@ -30,12 +30,12 @@ class TestModulo extends AbstractFunctionTest<Modulo> {
         return Stream.of(
                 TestCase.of(
                         "100 % 30",
-                        ValDouble.create(10),
+                        ValLong.create(10),
                         ValInteger.create(100),
                         ValInteger.create(30)),
                 TestCase.of(
                         "(100 % 30) % 4",
-                        ValDouble.create(2),
+                        ValLong.create(2),
                         ValInteger.create(100),
                         ValInteger.create(30),
                         ValInteger.create(4))

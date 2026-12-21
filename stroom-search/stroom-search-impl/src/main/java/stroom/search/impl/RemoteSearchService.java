@@ -115,7 +115,7 @@ public class RemoteSearchService {
                         nodeSearchTask.getDateTimeSettings(),
                         nodeSearchTask.getKey(),
                         nodeSearchTask.getSettings(),
-                        query.getParams(),
+                        query,
                         DataStoreSettings.createPayloadProducerSearchResultStoreSettings());
                 remoteSearchResultFactory.setCoprocessors(coprocessors);
 

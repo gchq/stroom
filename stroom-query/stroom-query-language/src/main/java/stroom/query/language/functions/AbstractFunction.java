@@ -43,7 +43,24 @@ abstract class AbstractFunction implements Function, Appendable {
                     (minParams == maxParams ? minParams : (minParams + " to " + maxParams)) +
                     ", got " + params.length, 0);
         }
+        // A constant of a type that the function doesn't take is refused, as its help says.
+        ArgTypes.check(this, name, params);
         this.params = params;
+    }
+
+    @Override
+    public Type staticType() {
+        return params == null
+                ? null
+                : resultType();
+    }
+
+    /// Works out the type that the function gives from its definition, for [#staticType]. A function whose type
+    /// follows the types of its arguments works it out from [#params] instead.
+    ///
+    /// @return The type, or `null` for `any`.
+    Type resultType() {
+        return StaticTypes.declared(getClass().getAnnotation(FunctionDef.class), params.length);
     }
 
     @Override

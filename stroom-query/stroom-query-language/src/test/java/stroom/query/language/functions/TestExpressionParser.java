@@ -16,10 +16,17 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.UserTimeZone;
 import stroom.query.api.token.TokenException;
+import stroom.query.language.cases.CaseTable;
+import stroom.query.language.cases.CaseTable.Case;
+import stroom.query.language.functions.ref.StoredValues;
+import stroom.query.language.functions.ref.ValueReferenceIndex;
 
 import io.vavr.Tuple;
 import org.assertj.core.api.Assertions;
+import org.assertj.core.api.Assumptions;
 import org.assertj.core.data.Offset;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -28,7 +35,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.text.ParseException;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -44,6 +55,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SuppressWarnings("checkstyle:localvariablename")
 class TestExpressionParser extends AbstractExpressionParserTest {
+
+    private static final String CASE_REFUSED = "refused";
+    private static final String CASE_ERROR = "error";
+
+    private static final ExpressionContext CASE_CONTEXT = ExpressionContext.builder()
+            .dateTimeSettings(DateTimeSettings.builder()
+                    .timeZone(UserTimeZone.utc())
+                    .referenceTime(Instant.parse("2024-07-01T12:00:00Z").toEpochMilli())
+                    .build())
+            .build();
 
     @TestFactory
     Stream<DynamicTest> testBasic() {
@@ -209,16 +230,18 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                 ValAssertions.valString("that"));
     }
 
+    // Text is only read as a boolean by toBoolean().
     @Test
     void testIf3() {
         compute("if(${val1}, 'this', 'that')",
                 Val.of("true"),
-                ValAssertions.valString("this"));
+                out -> assertThat(out).isEqualTo(ValErr.create(
+                        "if() takes a boolean, but is given a string. Cast it, as in toBoolean(x)")));
     }
 
     @Test
     void testIf4() {
-        compute("if(${val1}, 'this', 'that')",
+        compute("if(toBoolean(${val1}), 'this', 'that')",
                 Val.of("false"),
                 ValAssertions.valString("that"));
     }
@@ -240,15 +263,16 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     @Test
     void testNotIf() {
         compute("if(not(${val1}), 'this', 'that')",
-                Val.of("false"),
+                Val.of(ValBoolean.FALSE),
                 ValAssertions.valString("this"));
     }
 
     @Test
     void testIf_nullHandling() {
-        compute("if(${val1}=null(), true(), false())",
+        // A null condition is not true, so if() gives its other value.
+        compute("if(${val1}=1, true(), false())",
                 Val.of(ValNull.INSTANCE),
-                ValAssertions.valTrue());
+                ValAssertions.valFalse());
     }
 
     @Test
@@ -317,17 +341,18 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                 ValAssertions.valNull());
     }
 
+    // Text joined to a null is null, as concat() is for leaving nulls out.
     @Test
     void testConcatNullPlus2() {
         compute("${val1}+${val2}+'test'",
                 2,
                 Val.of(ValNull.INSTANCE, ValNull.INSTANCE),
-                ValAssertions.valString("test"));
+                ValAssertions.valNull());
     }
 
     @Test
     void testConcatNullPlus3() {
-        compute("${val1}+${val2}+''",
+        compute("concat(${val1}, ${val2}, '')",
                 2,
                 Val.of(ValNull.INSTANCE, ValNull.INSTANCE),
                 ValAssertions.valString(""));
@@ -362,7 +387,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         compute("${val1}+'test'+${val2}",
                 2,
                 Val.of(ValBoolean.TRUE, ValBoolean.TRUE),
-                ValAssertions.valString("truetesttrue"));
+                out -> assertThat(out).isEqualTo(ValErr.create("'+' joins text only to text. Use concat(), which joins values of any type, or cast the text, as in toLong(x)")));
     }
 
 
@@ -384,7 +409,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testStaticNumber() {
         compute("50",
                 Val.of("this"),
-                ValAssertions.valDouble(50));
+                ValAssertions.valLong(50));
     }
 
     @Test
@@ -684,30 +709,38 @@ class TestExpressionParser extends AbstractExpressionParserTest {
 
     @Test
     void testEqualsNull1() {
-        compute("${val1}=null()",
-                Val.of(ValNull.INSTANCE),
-                ValAssertions.valTrue());
+        // A comparison with a null value is null.
+        compute("${val1}=${val2}",
+                2,
+                Val.of(ValNull.INSTANCE, ValString.create("plop")),
+                ValAssertions.valNull());
     }
 
     @Test
     void testEqualsNull2() {
-        compute("${val1}=null()",
-                Val.of("plop"),
-                ValAssertions.valFalse());
+        compute("${val1}=${val2}",
+                2,
+                Val.of(ValNull.INSTANCE, ValNull.INSTANCE),
+                ValAssertions.valNull());
     }
 
     @Test
     void testEqualsNull3() {
-        compute("null()=null()",
-                Val.of("plop"),
-                ValAssertions.valTrue());
+        // A comparison with a written null is always null, so is refused, with the test to use instead.
+        assertThatThrownBy(() -> compute("${val1}=null()",
+                Val.of(ValNull.INSTANCE),
+                ValAssertions.valNull()))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("Ask whether a value is null with x is null, or isNull(x)");
     }
 
     @Test
     void testEqualsNull4() {
-        compute("if(${val1}=null(), true(), false())",
-                Val.of(ValNull.INSTANCE),
-                ValAssertions.valTrue());
+        // A null condition is not true, so if() gives its other value.
+        compute("if(${val1}=${val2}, true(), false())",
+                2,
+                Val.of(ValNull.INSTANCE, ValString.create("plop")),
+                ValAssertions.valFalse());
     }
 
     @Test
@@ -878,11 +911,12 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         final ValString vStrF = ValString.create("false");
         final ValString vStr_ = ValString.EMPTY;
 
-        // Don't use List.of() as there are so many varargs it kills IJ performance
+        // Don't use List.of() as there are so many varargs it kills IJ performance.
+        // A null gives null, values of two kinds an error, and booleans have no order.
         final QuadList<Val, String, Val, Val> testCases = new QuadList<>();
 
         // null/error, equals
-        testCases.add(vNull, "=", vNull, vTrue);
+        testCases.add(vNull, "=", vNull, vNull);
         testCases.add(vNull, "=", vEror, vEror);
         testCases.add(vEror, "=", vEror, vEror);
 
@@ -892,90 +926,90 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vTrue, "=", vFals, vFals);
 
         // longs, equals
-        testCases.add(vLng1, "=", vNull, vFals);
-        testCases.add(vNull, "=", vLng1, vFals);
+        testCases.add(vLng1, "=", vNull, vNull);
+        testCases.add(vNull, "=", vLng1, vNull);
         testCases.add(vLng1, "=", vLng1, vTrue);
         testCases.add(vLng1, "=", vLng2, vFals);
-        testCases.add(vLng1, "=", vTrue, vTrue); // true() cast to 1
-        testCases.add(vLng1, "=", vFals, vFals);
+        testCases.add(vLng1, "=", vTrue, vEror);
+        testCases.add(vLng1, "=", vFals, vEror);
 
         // integers, equals
-        testCases.add(vInt1, "=", vNull, vFals);
-        testCases.add(vNull, "=", vInt1, vFals);
+        testCases.add(vInt1, "=", vNull, vNull);
+        testCases.add(vNull, "=", vInt1, vNull);
         testCases.add(vInt1, "=", vInt1, vTrue);
         testCases.add(vInt1, "=", vInt2, vFals);
-        testCases.add(vInt1, "=", vTrue, vTrue); // true() cast to 1
-        testCases.add(vInt1, "=", vFals, vFals);
+        testCases.add(vInt1, "=", vTrue, vEror);
+        testCases.add(vInt1, "=", vFals, vEror);
 
         // doubles, equals
-        testCases.add(vDbl1, "=", vNull, vFals);
-        testCases.add(vNull, "=", vDbl1, vFals);
+        testCases.add(vDbl1, "=", vNull, vNull);
+        testCases.add(vNull, "=", vDbl1, vNull);
         testCases.add(vDbl1, "=", vDbl1, vTrue);
         testCases.add(vDbl1, "=", vDbl2, vFals);
-        testCases.add(vDbl1, "=", vTrue, vTrue); // true() cast to 1
-        testCases.add(vDbl1, "=", vFals, vFals);
+        testCases.add(vDbl1, "=", vTrue, vEror);
+        testCases.add(vDbl1, "=", vFals, vEror);
 
         // strings, equals
-        testCases.add(vStrA, "=", vNull, vFals);
-        testCases.add(vNull, "=", vStrA, vFals);
+        testCases.add(vStrA, "=", vNull, vNull);
+        testCases.add(vNull, "=", vStrA, vNull);
         testCases.add(vStrA, "=", vStrA, vTrue);
         testCases.add(vStrA, "=", vStrB, vFals);
-        testCases.add(vStrA, "=", vTrue, vFals);
-        testCases.add(vStrA, "=", vFals, vTrue);
+        testCases.add(vStrA, "=", vTrue, vEror);
+        testCases.add(vStrA, "=", vFals, vEror);
         testCases.add(vStrA, "=", vStra, vFals);
 
         // mixed types, equals
-        testCases.add(vLng1, "=", vStr1, vTrue);
-        testCases.add(vDbl1, "=", vStr1, vTrue);
-        testCases.add(vLng1, "=", vTrue, vTrue); //true cast to 1
-        testCases.add(vInt1, "=", vTrue, vTrue); //true cast to 1
-        testCases.add(vDbl1, "=", vTrue, vTrue);
-        testCases.add(vLng0, "=", vFals, vTrue); // false() cast to 0
-        testCases.add(vInt0, "=", vFals, vTrue); // false() cast to 0
-        testCases.add(vDbl0, "=", vFals, vTrue); // false() cast to 0
+        testCases.add(vLng1, "=", vStr1, vEror);
+        testCases.add(vDbl1, "=", vStr1, vEror);
+        testCases.add(vLng1, "=", vTrue, vEror);
+        testCases.add(vInt1, "=", vTrue, vEror);
+        testCases.add(vDbl1, "=", vTrue, vEror);
+        testCases.add(vLng0, "=", vFals, vEror);
+        testCases.add(vInt0, "=", vFals, vEror);
+        testCases.add(vDbl0, "=", vFals, vEror);
         testCases.add(vDbl1, "=", vLng1, vTrue);
-        testCases.add(vStrT, "=", vTrue, vTrue); // true() cast to "true"
-        testCases.add(vStrF, "=", vFals, vTrue); // false() cast to "false"
+        testCases.add(vStrT, "=", vTrue, vEror);
+        testCases.add(vStrF, "=", vFals, vEror);
 
         // null/error, equals
-        testCases.add(vNull, ">", vNull, vFals);
+        testCases.add(vNull, ">", vNull, vNull);
         testCases.add(vNull, ">", vEror, vEror);
         testCases.add(vEror, ">", vEror, vEror);
 
         // booleans, greater than
-        testCases.add(vTrue, ">", vTrue, vFals);
-        testCases.add(vFals, ">", vFals, vFals);
-        testCases.add(vTrue, ">", vFals, vTrue);
+        testCases.add(vTrue, ">", vTrue, vEror);
+        testCases.add(vFals, ">", vFals, vEror);
+        testCases.add(vTrue, ">", vFals, vEror);
 
         // longs, greater than
-        testCases.add(vLng1, ">", vNull, vFals);
-        testCases.add(vNull, ">", vLng1, vFals);
+        testCases.add(vLng1, ">", vNull, vNull);
+        testCases.add(vNull, ">", vLng1, vNull);
         testCases.add(vLng1, ">", vLng1, vFals);
         testCases.add(vLng1, ">", vLng2, vFals);
         testCases.add(vLng2, ">", vLng1, vTrue);
-        testCases.add(vLng1, ">", vTrue, vFals); //true cast to 1
+        testCases.add(vLng1, ">", vTrue, vEror);
         testCases.add(vLng2, ">", vDbl1, vTrue);
-        testCases.add(vLng2, ">", vStr1, vTrue);
+        testCases.add(vLng2, ">", vStr1, vEror);
 
         // longs, greater than
-        testCases.add(vInt1, ">", vNull, vFals);
-        testCases.add(vNull, ">", vInt1, vFals);
+        testCases.add(vInt1, ">", vNull, vNull);
+        testCases.add(vNull, ">", vInt1, vNull);
         testCases.add(vInt1, ">", vInt1, vFals);
         testCases.add(vInt1, ">", vInt2, vFals);
         testCases.add(vInt2, ">", vInt1, vTrue);
-        testCases.add(vInt1, ">", vTrue, vFals); // true cast to 1
+        testCases.add(vInt1, ">", vTrue, vEror);
         testCases.add(vInt2, ">", vDbl1, vTrue);
-        testCases.add(vInt2, ">", vStr1, vTrue);
+        testCases.add(vInt2, ">", vStr1, vEror);
 
         // doubles, greater than
-        testCases.add(vDbl1, ">", vNull, vFals);
-        testCases.add(vNull, ">", vDbl1, vFals);
+        testCases.add(vDbl1, ">", vNull, vNull);
+        testCases.add(vNull, ">", vDbl1, vNull);
         testCases.add(vDbl1, ">", vDbl1, vFals);
         testCases.add(vDbl1, ">", vDbl2, vFals);
         testCases.add(vDbl2, ">", vDbl1, vTrue);
-        testCases.add(vDbl1, ">", vTrue, vFals); //true() cast to 1
+        testCases.add(vDbl1, ">", vTrue, vEror);
         testCases.add(vDbl2, ">", vDbl1, vTrue);
-        testCases.add(vDbl2, ">", vStr1, vTrue);
+        testCases.add(vDbl2, ">", vStr1, vEror);
 
         // strings, greater than
         testCases.add(vStrA, ">", vStrA, vFals);
@@ -983,51 +1017,51 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vStrB, ">", vStrA, vTrue);
         testCases.add(vStrA, ">", vStr_, vTrue);
         testCases.add(vStrA, ">", vStr1, vTrue);
-        testCases.add(vStrA, ">", vNull, vFals);
+        testCases.add(vStrA, ">", vNull, vNull);
         testCases.add(vStrA, ">", vStra, vFals);
         testCases.add(vStra, ">", vStrA, vTrue);
 
         // null/error, equals
-        testCases.add(vNull, ">=", vNull, vTrue);
+        testCases.add(vNull, ">=", vNull, vNull);
         testCases.add(vNull, ">=", vEror, vEror);
         testCases.add(vEror, ">=", vEror, vEror);
 
         // booleans, greater than or equal to
-        testCases.add(vNull, ">=", vNull, vTrue);
-        testCases.add(vTrue, ">=", vTrue, vTrue);
-        testCases.add(vFals, ">=", vFals, vTrue);
-        testCases.add(vTrue, ">=", vFals, vTrue);
-        testCases.add(vFals, ">=", vTrue, vFals);
+        testCases.add(vNull, ">=", vNull, vNull);
+        testCases.add(vTrue, ">=", vTrue, vEror);
+        testCases.add(vFals, ">=", vFals, vEror);
+        testCases.add(vTrue, ">=", vFals, vEror);
+        testCases.add(vFals, ">=", vTrue, vEror);
 
         // longs, greater than or equal to
-        testCases.add(vLng1, ">=", vNull, vFals);
-        testCases.add(vNull, ">=", vLng1, vFals);
+        testCases.add(vLng1, ">=", vNull, vNull);
+        testCases.add(vNull, ">=", vLng1, vNull);
         testCases.add(vLng1, ">=", vLng1, vTrue);
         testCases.add(vLng1, ">=", vLng2, vFals);
         testCases.add(vLng2, ">=", vLng1, vTrue);
-        testCases.add(vLng1, ">=", vTrue, vTrue); // true() cast to 1
+        testCases.add(vLng1, ">=", vTrue, vEror);
         testCases.add(vLng2, ">=", vDbl1, vTrue);
-        testCases.add(vLng2, ">=", vStr1, vTrue);
+        testCases.add(vLng2, ">=", vStr1, vEror);
 
         // integers, greater than or equal to
-        testCases.add(vInt1, ">=", vNull, vFals);
-        testCases.add(vNull, ">=", vInt1, vFals);
+        testCases.add(vInt1, ">=", vNull, vNull);
+        testCases.add(vNull, ">=", vInt1, vNull);
         testCases.add(vInt1, ">=", vInt1, vTrue);
         testCases.add(vInt1, ">=", vInt2, vFals);
         testCases.add(vInt2, ">=", vInt1, vTrue);
-        testCases.add(vInt1, ">=", vTrue, vTrue); //true() cast to 1
+        testCases.add(vInt1, ">=", vTrue, vEror);
         testCases.add(vInt2, ">=", vDbl1, vTrue);
-        testCases.add(vInt2, ">=", vStr1, vTrue);
+        testCases.add(vInt2, ">=", vStr1, vEror);
 
         // doubles, greater than or equal to
-        testCases.add(vDbl1, ">=", vNull, vFals);
-        testCases.add(vNull, ">=", vDbl1, vFals);
+        testCases.add(vDbl1, ">=", vNull, vNull);
+        testCases.add(vNull, ">=", vDbl1, vNull);
         testCases.add(vDbl1, ">=", vDbl1, vTrue);
         testCases.add(vDbl1, ">=", vDbl2, vFals);
         testCases.add(vDbl2, ">=", vDbl1, vTrue);
-        testCases.add(vDbl1, ">=", vTrue, vTrue); // true() cast to 1
+        testCases.add(vDbl1, ">=", vTrue, vEror);
         testCases.add(vDbl2, ">=", vDbl1, vTrue);
-        testCases.add(vDbl2, ">=", vStr1, vTrue);
+        testCases.add(vDbl2, ">=", vStr1, vEror);
 
         // strings, greater than or equal to
         testCases.add(vStrA, ">=", vStrA, vTrue);
@@ -1035,48 +1069,48 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vStrB, ">=", vStrA, vTrue);
         testCases.add(vStrA, ">=", vStr_, vTrue);
         testCases.add(vStrA, ">=", vStr1, vTrue);
-        testCases.add(vStrA, ">=", vNull, vFals);
+        testCases.add(vStrA, ">=", vNull, vNull);
 
         // null/error, equals
-        testCases.add(vNull, "<", vNull, vFals);
+        testCases.add(vNull, "<", vNull, vNull);
         testCases.add(vNull, "<", vEror, vEror);
         testCases.add(vEror, "<", vEror, vEror);
 
         // booleans, less than
-        testCases.add(vTrue, "<", vTrue, vFals);
-        testCases.add(vFals, "<", vFals, vFals);
-        testCases.add(vTrue, "<", vFals, vFals);
-        testCases.add(vFals, "<", vTrue, vTrue);
+        testCases.add(vTrue, "<", vTrue, vEror);
+        testCases.add(vFals, "<", vFals, vEror);
+        testCases.add(vTrue, "<", vFals, vEror);
+        testCases.add(vFals, "<", vTrue, vEror);
 
         // longs, less than
-        testCases.add(vLng1, "<", vNull, vFals);
-        testCases.add(vNull, "<", vLng1, vFals);
+        testCases.add(vLng1, "<", vNull, vNull);
+        testCases.add(vNull, "<", vLng1, vNull);
         testCases.add(vLng1, "<", vLng1, vFals);
         testCases.add(vLng1, "<", vLng2, vTrue);
         testCases.add(vLng2, "<", vLng1, vFals);
-        testCases.add(vLng1, "<", vTrue, vFals); // true() cast to 1
+        testCases.add(vLng1, "<", vTrue, vEror);
         testCases.add(vLng2, "<", vDbl1, vFals);
-        testCases.add(vLng2, "<", vStr1, vFals);
+        testCases.add(vLng2, "<", vStr1, vEror);
 
         // integers, less than
-        testCases.add(vInt1, "<", vNull, vFals);
-        testCases.add(vNull, "<", vInt1, vFals);
+        testCases.add(vInt1, "<", vNull, vNull);
+        testCases.add(vNull, "<", vInt1, vNull);
         testCases.add(vInt1, "<", vInt1, vFals);
         testCases.add(vInt1, "<", vInt2, vTrue);
         testCases.add(vInt2, "<", vInt1, vFals);
-        testCases.add(vInt1, "<", vTrue, vFals); // true() cast to 1
+        testCases.add(vInt1, "<", vTrue, vEror);
         testCases.add(vInt2, "<", vDbl1, vFals);
-        testCases.add(vInt2, "<", vStr1, vFals);
+        testCases.add(vInt2, "<", vStr1, vEror);
 
         // doubles, less than
-        testCases.add(vDbl1, "<", vNull, vFals);
-        testCases.add(vNull, "<", vDbl1, vFals);
+        testCases.add(vDbl1, "<", vNull, vNull);
+        testCases.add(vNull, "<", vDbl1, vNull);
         testCases.add(vDbl1, "<", vDbl1, vFals);
         testCases.add(vDbl1, "<", vDbl2, vTrue);
         testCases.add(vDbl2, "<", vDbl1, vFals);
-        testCases.add(vDbl1, "<", vTrue, vFals); // true() cast to 1
+        testCases.add(vDbl1, "<", vTrue, vEror);
         testCases.add(vDbl2, "<", vDbl1, vFals);
-        testCases.add(vDbl2, "<", vStr1, vFals);
+        testCases.add(vDbl2, "<", vStr1, vEror);
 
         // strings, less than
         testCases.add(vStrA, "<", vStrA, vFals);
@@ -1084,51 +1118,51 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vStrB, "<", vStrA, vFals);
         testCases.add(vStrA, "<", vStr_, vFals);
         testCases.add(vStrA, "<", vStr1, vFals);
-        testCases.add(vStrA, "<", vNull, vFals);
+        testCases.add(vStrA, "<", vNull, vNull);
 
         // null/error, equals
-        testCases.add(vNull, "<=", vNull, vTrue);
+        testCases.add(vNull, "<=", vNull, vNull);
         testCases.add(vNull, "<=", vEror, vEror);
         testCases.add(vEror, "<=", vEror, vEror);
 
         // booleans, less than or equal to
-        testCases.add(vTrue, "<=", vTrue, vTrue);
-        testCases.add(vFals, "<=", vFals, vTrue);
-        testCases.add(vTrue, "<=", vFals, vFals);
-        testCases.add(vFals, "<=", vTrue, vTrue);
+        testCases.add(vTrue, "<=", vTrue, vEror);
+        testCases.add(vFals, "<=", vFals, vEror);
+        testCases.add(vTrue, "<=", vFals, vEror);
+        testCases.add(vFals, "<=", vTrue, vEror);
 
         // longs, less than or equal to
-        testCases.add(vLng1, "<=", vNull, vFals);
-        testCases.add(vNull, "<=", vLng1, vFals);
+        testCases.add(vLng1, "<=", vNull, vNull);
+        testCases.add(vNull, "<=", vLng1, vNull);
         testCases.add(vLng1, "<=", vLng1, vTrue);
         testCases.add(vLng1, "<=", vLng2, vTrue);
         testCases.add(vLng2, "<=", vLng1, vFals);
-        testCases.add(vLng1, "<=", vTrue, vTrue); // true() cast to 1
+        testCases.add(vLng1, "<=", vTrue, vEror);
         testCases.add(vLng2, "<=", vDbl1, vFals);
         testCases.add(vDbl1, "<=", vLng2, vTrue);
-        testCases.add(vLng2, "<=", vStr1, vFals);
+        testCases.add(vLng2, "<=", vStr1, vEror);
 
         // integers, less than or equal to
-        testCases.add(vInt1, "<=", vNull, vFals);
-        testCases.add(vNull, "<=", vInt1, vFals);
+        testCases.add(vInt1, "<=", vNull, vNull);
+        testCases.add(vNull, "<=", vInt1, vNull);
         testCases.add(vInt1, "<=", vInt1, vTrue);
         testCases.add(vInt1, "<=", vInt2, vTrue);
         testCases.add(vInt2, "<=", vInt1, vFals);
-        testCases.add(vInt1, "<=", vTrue, vTrue); //true() cast to 1
+        testCases.add(vInt1, "<=", vTrue, vEror);
         testCases.add(vInt2, "<=", vDbl1, vFals);
         testCases.add(vInt1, "<=", vDbl2, vTrue);
-        testCases.add(vInt2, "<=", vStr1, vFals);
-        testCases.add(vInt1, "<=", vStr2, vTrue);
+        testCases.add(vInt2, "<=", vStr1, vEror);
+        testCases.add(vInt1, "<=", vStr2, vEror);
 
         // doubles, less than or equal to
-        testCases.add(vDbl1, "<=", vNull, vFals);
-        testCases.add(vNull, "<=", vDbl1, vFals);
+        testCases.add(vDbl1, "<=", vNull, vNull);
+        testCases.add(vNull, "<=", vDbl1, vNull);
         testCases.add(vDbl1, "<=", vDbl1, vTrue);
         testCases.add(vDbl1, "<=", vDbl2, vTrue);
         testCases.add(vDbl2, "<=", vDbl1, vFals);
-        testCases.add(vDbl1, "<=", vTrue, vTrue); // true() caste to 1
-        testCases.add(vDbl2, "<=", vStr1, vFals);
-        testCases.add(vDbl1, "<=", vStr2, vTrue);
+        testCases.add(vDbl1, "<=", vTrue, vEror);
+        testCases.add(vDbl2, "<=", vStr1, vEror);
+        testCases.add(vDbl1, "<=", vStr2, vEror);
 
         // strings, less than or equal to
         testCases.add(vStrA, "<=", vStrA, vTrue);
@@ -1136,7 +1170,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vStrB, "<=", vStrA, vFals);
         testCases.add(vStrA, "<=", vStr_, vFals);
         testCases.add(vStrA, "<=", vStr1, vFals);
-        testCases.add(vStrA, "<=", vNull, vFals);
+        testCases.add(vStrA, "<=", vNull, vNull);
 
         return testCases.stream()
                 .map(tuple4 -> {
@@ -1361,6 +1395,22 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         });
     }
 
+    // Numbers that are equal are one value, whatever their types, as they are one group, but text is not a number.
+    @Test
+    void testCountUniqueEqualNumbers() {
+        createGenerator("countUnique(${val1})", (gen, storedValues) -> {
+            gen.set(new Val[]{ValLong.create(5)}, storedValues);
+            gen.set(new Val[]{ValDouble.create(5.0)}, storedValues);
+            gen.set(new Val[]{ValDecimal.create(new BigDecimal("5.00"))}, storedValues);
+            gen.set(new Val[]{ValInteger.create(5)}, storedValues);
+            ValAssertions.valInteger(1).actual(gen.eval(storedValues, null));
+
+            gen.set(new Val[]{ValString.create("5")}, storedValues);
+            gen.set(new Val[]{ValDouble.create(5.5)}, storedValues);
+            ValAssertions.valInteger(3).actual(gen.eval(storedValues, null));
+        });
+    }
+
     @Test
     void testCountUniqueStaticValue() {
         createGenerator("countUnique('test')", (gen, storedValues) -> {
@@ -1382,14 +1432,14 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testAdd1() {
         compute("3+4",
                 Val.of(1D),
-                ValAssertions.valDouble(7D));
+                ValAssertions.valLong(7));
     }
 
     @Test
     void testAdd2() {
         compute("3+4+5",
                 Val.of(1D),
-                ValAssertions.valDouble(12D));
+                ValAssertions.valLong(12));
     }
 
     @Test
@@ -1399,13 +1449,27 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             gen.set(Val.of(1D), storedValues);
 
             Val out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(4D).actual(out);
+            ValAssertions.valLong(4).actual(out);
 
             gen.set(Val.of(1D), storedValues);
             gen.set(Val.of(1D), storedValues);
 
             out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(6D).actual(out);
+            ValAssertions.valLong(6).actual(out);
+        });
+    }
+
+    // The value of between is worked out once for each row, so an aggregate counts each row once.
+    @Test
+    void testBetweenOfAnAggregate() {
+        createGenerator("count() between 2 and 3", (gen, storedValues) -> {
+            gen.set(Val.of(1D), storedValues);
+            gen.set(Val.of(1D), storedValues);
+            assertThat(gen.eval(storedValues, null)).isEqualTo(ValBoolean.TRUE);
+
+            gen.set(Val.of(1D), storedValues);
+            gen.set(Val.of(1D), storedValues);
+            assertThat(gen.eval(storedValues, null)).isEqualTo(ValBoolean.FALSE);
         });
     }
 
@@ -1413,7 +1477,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testSubtract1() {
         compute("3-4",
                 Val.of(1D),
-                ValAssertions.valDouble(-1D));
+                ValAssertions.valLong(-1));
     }
 
     @Test
@@ -1423,13 +1487,13 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             gen.set(Val.of(1D), storedValues);
 
             Val out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(0D).actual(out);
+            ValAssertions.valLong(0).actual(out);
 
             gen.set(Val.of(1D), storedValues);
             gen.set(Val.of(1D), storedValues);
 
             out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(-2D).actual(out);
+            ValAssertions.valLong(-2).actual(out);
         });
     }
 
@@ -1437,7 +1501,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testMultiply1() {
         compute("3*4",
                 Val.of(1D),
-                ValAssertions.valDouble(12D));
+                ValAssertions.valLong(12));
     }
 
     @Test
@@ -1447,13 +1511,13 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             gen.set(Val.of(1D), storedValues);
 
             Val out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(4D).actual(out);
+            ValAssertions.valLong(4).actual(out);
 
             gen.set(Val.of(1D), storedValues);
             gen.set(Val.of(1D), storedValues);
 
             out = gen.eval(storedValues, null);
-            ValAssertions.valDouble(8D).actual(out);
+            ValAssertions.valLong(8).actual(out);
         });
     }
 
@@ -1699,7 +1763,9 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     void testTime(final String expr, final String input, final String expectedResult) {
         final long expectedMs = DateUtil.parseNormalDateTimeString(expectedResult);
         final String expression = expr + "(${val1})";
-        compute(expression, Val.of(input), ValAssertions.valDate(expectedMs));
+        compute(expression,
+                Val.of(ValDateTime.create(DateUtil.parseNormalDateTimeString(input))),
+                ValAssertions.valDate(expectedMs));
     }
 
     @TestFactory
@@ -1709,25 +1775,25 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of("(4+4)/2+2", ValDouble.create(6)),
                         TestCase.of("(4+4)/(2+2)", ValDouble.create(2)),
                         TestCase.of("4+4/2+2*3", ValDouble.create(12)),
-                        TestCase.of("8%3", ValDouble.create(2)),
+                        TestCase.of("8%3", ValLong.create(2)),
                         // Addition and subtraction are worked out left to right.
-                        TestCase.of("10-3+2", ValDouble.create(9)),
-                        TestCase.of("10+3-2", ValDouble.create(11)),
-                        TestCase.of("10-3-2", ValDouble.create(5)),
-                        TestCase.of("100-10-5+3", ValDouble.create(88)),
-                        TestCase.of("10-3+2-4+1", ValDouble.create(6)),
-                        TestCase.of("10-(3+2)", ValDouble.create(5)),
-                        TestCase.of("10-2*3+4", ValDouble.create(8)),
-                        TestCase.of("10--3+2", ValDouble.create(15)),
-                        TestCase.of("-10-3+2", ValDouble.create(-11)),
+                        TestCase.of("10-3+2", ValLong.create(9)),
+                        TestCase.of("10+3-2", ValLong.create(11)),
+                        TestCase.of("10-3-2", ValLong.create(5)),
+                        TestCase.of("100-10-5+3", ValLong.create(88)),
+                        TestCase.of("10-3+2-4+1", ValLong.create(6)),
+                        TestCase.of("10-(3+2)", ValLong.create(5)),
+                        TestCase.of("10-2*3+4", ValLong.create(8)),
+                        TestCase.of("10--3+2", ValLong.create(15)),
+                        TestCase.of("-10-3+2", ValLong.create(-11)),
                         // Division, multiplication and modulus are worked out left to right.
                         TestCase.of("8/4*2", ValDouble.create(4)),
                         TestCase.of("8*4/2", ValDouble.create(16)),
-                        TestCase.of("10%4*3", ValDouble.create(6)),
-                        TestCase.of("10*4%3", ValDouble.create(1)),
+                        TestCase.of("10%4*3", ValLong.create(6)),
+                        TestCase.of("10*4%3", ValLong.create(1)),
                         TestCase.of("10%6/2", ValDouble.create(2)),
                         TestCase.of("20/6%2", ValDouble.create(20D / 6 % 2)),
-                        TestCase.of("10-7%4+2", ValDouble.create(9)),
+                        TestCase.of("10-7%4+2", ValLong.create(9)),
                         // Order comes before all of them and is worked out left to right.
                         TestCase.of("2^3^2", ValDouble.create(64)),
                         TestCase.of("20-2^3+1", ValDouble.create(13)),
@@ -1739,9 +1805,10 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                                 ValDouble.create(9), Val.of(10, 3, 2))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
-                        compute(testCase.expression,
-                                testCase.inputValues,
-                                ValAssertions.valDouble(testCase.expectedResult.toDouble()))));
+                        assertThatItEvaluatesTo(
+                                testCase.expression,
+                                testCase.expectedResult,
+                                testCase.inputValues)));
     }
 
     @TestFactory
@@ -1749,15 +1816,15 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         return Stream.of(
                         TestCase.of(
                                 "parseDate(${val1})",
-                                ValDate.create(1393071132888L),
+                                ValDateTime.create(1393071132888L),
                                 Val.of("2014-02-22T12:12:12.888Z")),
                         TestCase.of(
                                 "parseDate(${val1}, 'yyyy MM dd')",
-                                ValDate.create(1393027200000L),
+                                ValDateTime.create(1393027200000L),
                                 Val.of("2014 02 22")),
                         TestCase.of(
                                 "parseDate(${val1}, 'yyyy MM dd', '+0400')",
-                                ValDate.create(1393012800000L),
+                                ValDateTime.create(1393012800000L),
                                 Val.of("2014 02 22"))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
@@ -1773,15 +1840,15 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of(
                                 "formatDate(${val1})",
                                 ValString.create("2014-02-22T12:12:12.888Z"),
-                                ValLong.create(1393071132888L)),
+                                ValDateTime.create(1393071132888L)),
                         TestCase.of(
                                 "formatDate(${val1}, 'yyyy MM dd')",
                                 ValString.create("2014 02 22"),
-                                ValLong.create(1393071132888L)),
+                                ValDateTime.create(1393071132888L)),
                         TestCase.of(
                                 "formatDate(${val1}, 'yyyy MM dd', '+1200')",
                                 ValString.create("2014 02 23"),
-                                ValLong.create(1393071132888L))
+                                ValDateTime.create(1393071132888L))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
                         compute(testCase.expression,
@@ -1836,28 +1903,28 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         return Stream.of(
                         "(${val1}=err())",
                         "(err()=${val1})",
-                        "(err()=null())",
-                        "(null()=err())",
+                        "(err()=toLong(null()))",
+                        "(toLong(null())=err())",
 
                         "(${val1}>=err())",
                         "(err()>=${val1})",
-                        "(err()>=null())",
-                        "(null()>=err())",
+                        "(err()>=toLong(null()))",
+                        "(toLong(null())>=err())",
 
                         "(${val1}>err())",
                         "(err()>${val1})",
-                        "(err()>null())",
-                        "(null()>err())",
+                        "(err()>toLong(null()))",
+                        "(toLong(null())>err())",
 
                         "(${val1}<=err())",
                         "(err()<=${val1})",
-                        "(err()<=null())",
-                        "(null()<=err())",
+                        "(err()<=toLong(null()))",
+                        "(toLong(null())<=err())",
 
                         "(${val1}<err())",
                         "(err()<${val1})",
-                        "(err()<null())",
-                        "(null()<err())")
+                        "(err()<toLong(null()))",
+                        "(toLong(null())<err())")
                 .map(expr ->
                         DynamicTest.dynamicTest(expr, () ->
                                 assertThatItEvaluatesToValErr(expr, valLong)));
@@ -1869,7 +1936,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             "typeOf(err())", error
             "typeOf(null())", null
             "typeOf(true())", boolean
-            "typeOf(1+2)", double
+            "typeOf(1+2)", long
             "typeOf(concat('a', 'b'))", string
             "typeOf('xxx')", string
             "typeOf(1.234)", double
@@ -1887,7 +1954,8 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         Tuple.of(ValNull.INSTANCE, "null"),
                         Tuple.of(ValErr.create("Expecting an error"), "error"),
                         Tuple.of(ValLong.create(0L), "long"),
-                        Tuple.of(ValInteger.create(1), "integer"),
+                        // A narrower number is only a way to store a long.
+                        Tuple.of(ValInteger.create(1), "long"),
                         Tuple.of(ValDouble.create(1.1), "double"),
                         Tuple.of(ValString.create("abc"), "string"))
                 .map(tuple2 -> {
@@ -1917,8 +1985,9 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                 k -> new HashSet<>(Collections.singletonList(vDbl)));
         testMap.computeIfAbsent("isInteger",
                 k -> new HashSet<>(Collections.singletonList(vInt)));
+        // A narrower number is only a way to store a long.
         testMap.computeIfAbsent("isLong",
-                k -> new HashSet<>(Collections.singletonList(vLong)));
+                k -> new HashSet<>(Arrays.asList(vLong, vInt)));
         testMap.computeIfAbsent("isString",
                 k -> new HashSet<>(Collections.singletonList(vString)));
         testMap.computeIfAbsent("isNumber",
@@ -1970,28 +2039,29 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         final ValLong val2 = ValLong.create(5);
 
         return Stream.of(
-                        TestCase.of("-20-10", ValDouble.create(-30)),
+                        TestCase.of("-20-10", ValLong.create(-30)),
 
-                        TestCase.of("20-10", ValDouble.create(10)),
+                        TestCase.of("20-10", ValLong.create(10)),
 
-                        TestCase.of("-20--10", ValDouble.create(-10)),
-                        TestCase.of("-20+-10", ValDouble.create(-30)),
-                        TestCase.of("-10", ValDouble.create(-10)),
+                        TestCase.of("-20--10", ValLong.create(-10)),
+                        TestCase.of("-20+-10", ValLong.create(-30)),
+                        TestCase.of("-10", ValLong.create(-10)),
                         TestCase.of("${val1}", val1, val1),
-                        TestCase.of("-${val1}", ValDouble.create(-val1.toDouble()), val1),
+                        // Longs give a long.
+                        TestCase.of("-${val1}", ValLong.create(-val1.toLong()), val1),
 //                        TestCase.of("-'text'", ValErr.INSTANCE),
-                        TestCase.of("add(-10, 20)", ValDouble.create(10)),
+                        TestCase.of("add(-10, 20)", ValLong.create(10)),
                         TestCase.of(
                                 "add(${val1}, ${val2})",
-                                ValDouble.create(val1.toDouble() + val2.toDouble()),
+                                ValLong.create(val1.toLong() + val2.toLong()),
                                 val1, val2),
                         TestCase.of(
                                 "add(${val1}, -${val2})",
-                                ValDouble.create(val1.toDouble() - val2.toDouble()),
+                                ValLong.create(val1.toLong() - val2.toLong()),
                                 val1, val2),
                         TestCase.of(
                                 "-add(${val1}, ${val2})",
-                                ValDouble.create((val1.toDouble() + val2.toDouble()) * -1),
+                                ValLong.create(-(val1.toLong() + val2.toLong())),
                                 val1, val2)
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
@@ -2001,28 +2071,25 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                                 testCase.inputValues)));
     }
 
+    // A comparison of a comparison is refused, and brackets say what is meant.
+    @ParameterizedTest
+    @ValueSource(strings = {"2=2=true()", "true()=2=2", "3=3!=false()", "3<5=true()", "5>3=2<4", "1<2<true()",
+            "3>2>=true()", "1+1=4/2=true()", "${val1}=${val2}=true()"})
+    void testChainedComparisons(final String expression) {
+        assertThatThrownBy(() -> createExpression(expression, exp -> {
+        }))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("A comparison of a comparison, as in a < b < c, is refused");
+    }
+
     @TestFactory
-    Stream<DynamicTest> testChainedComparisons() {
+    Stream<DynamicTest> testBracketedComparisons() {
         return Stream.of(
-                        // Equal and not equal are worked out left to right.
-                        TestCase.of("2=2=true()", ValBoolean.TRUE),
-                        TestCase.of("true()=2=2", ValBoolean.FALSE),
-                        TestCase.of("3=3!=false()", ValBoolean.TRUE),
-                        TestCase.of("3!=3=false()", ValBoolean.TRUE),
-                        TestCase.of("3!=4!=false()", ValBoolean.TRUE),
-                        TestCase.of("2=(2=true())", ValBoolean.FALSE),
-                        // Greater than and less than come before them, on either side.
-                        TestCase.of("3<5=true()", ValBoolean.TRUE),
-                        TestCase.of("true()=3<5", ValBoolean.TRUE),
-                        TestCase.of("5>3=2<4", ValBoolean.TRUE),
-                        TestCase.of("5>=5!=4<=3", ValBoolean.TRUE),
-                        // Greater than and less than are worked out left to right.
-                        TestCase.of("1<2<true()", ValBoolean.FALSE),
-                        TestCase.of("3>2>=true()", ValBoolean.TRUE),
-                        // Arithmetic comes before all of them.
-                        TestCase.of("1+1=4/2=true()", ValBoolean.TRUE),
-                        // The same with fields.
-                        TestCase.of("${val1}=${val2}=true()", ValBoolean.TRUE, Val.of(2, 2))
+                        TestCase.of("(2=2)=true()", ValBoolean.TRUE),
+                        TestCase.of("(3<5)=true()", ValBoolean.TRUE),
+                        TestCase.of("(5>3)=(2<4)", ValBoolean.TRUE),
+                        TestCase.of("(1+1=4/2)=true()", ValBoolean.TRUE),
+                        TestCase.of("(${val1}=${val2})=true()", ValBoolean.TRUE, Val.of(2, 2))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
                         assertThatItEvaluatesTo(
@@ -2032,7 +2099,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"=1", "1=", "1==1", "1=2=", "1<=", "1<>2", "1<2<"})
+    @ValueSource(strings = {"=1", "1=", "1=2=", "1<=", "1<>2", "1<2<"})
     void testBadComparisons(final String expression) {
         assertThatThrownBy(() -> createExpression(expression, exp -> {
         })).hasStackTraceContaining(TokenException.class.getSimpleName());
@@ -2091,13 +2158,14 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         TestCase.of("${val1}+${val2}", ValNull.INSTANCE, Val.of(ValLong.create(1), ValNull.INSTANCE)),
                         // Null can be given a value.
                         TestCase.of("if(isNull(${val1}),0,${val1})+${val2}",
-                                ValDouble.create(1),
+                                ValLong.create(1),
                                 Val.of(ValNull.INSTANCE, ValLong.create(1))),
-                        // Text is still joined without the nulls.
-                        TestCase.of("'a'+null()", ValString.create("a")),
-                        TestCase.of("null()+'a'+'b'", ValString.create("ab")),
+                        // Text joined to a null is null, as concat() is for leaving nulls out.
+                        TestCase.of("'a'+null()", ValNull.INSTANCE),
+                        TestCase.of("null()+'a'+'b'", ValNull.INSTANCE),
+                        TestCase.of("concat('a', null())", ValString.create("a")),
                         // Sum still ignores nulls.
-                        TestCase.of("sum(1,null(),2)", ValDouble.create(3))
+                        TestCase.of("sum(1,null(),2)", ValLong.create(3))
                 )
                 .map(testCase -> DynamicTest.dynamicTest(testCase.toString(), () ->
                         assertThatItEvaluatesTo(
@@ -2106,11 +2174,12 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                                 testCase.inputValues)));
     }
 
+    // Text is only read as a number by a cast, such as toDouble(x).
     @ParameterizedTest
     @ValueSource(strings = {"'5'-3", "3-'5'", "'5'*3", "'5'/3", "'5'%3", "'5'^3", "subtract('5',3)"})
     void testTextInArithmetic(final String expression) {
-        compute(expression, out ->
-                assertThat(out.toString()).isEqualTo("ERR: Expected a number but got '5'"));
+        assertThatThrownBy(() -> TestCalculator.evalTyped(expression))
+                .hasMessageContaining("but is given a string. Cast it, as in toDouble(x)");
     }
 
     @Test
@@ -2121,20 +2190,26 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         .isEqualTo("ERR: Expected a number but got '" + "x".repeat(100) + "...'"));
     }
 
+    // A boolean isn't a number, and text is joined only to text, so each is refused when compiled.
     @ParameterizedTest
-    @ValueSource(strings = {
-            "true()*2",
-            "true()-1",
-            "true()+1",
-            "1+true()",
-            "true()+true()",
-            "add(1,2,true())",
-            "true()+null()",
-            // The boolean is added to the number before the text is joined.
-            "1+true()+'a'"})
-    void testBooleanInArithmetic(final String expression) {
-        compute(expression, out ->
-                assertThat(out.toString()).isEqualTo("ERR: Expected a number but got 'true'"));
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
+            "true()*2|'*' takes a number, a duration or a period as its 1st argument, but is given a boolean",
+            "true()-1|but is given a boolean",
+            "true()+1|but is given a boolean",
+            "1+true()|but is given a boolean",
+            "true()+true()|but is given a boolean",
+            "add(1,2,true())|add() takes a number, a string, a date, a datetime, a duration, a period or a list "
+            + "as its 3rd "
+            + "argument, but is given a boolean",
+            "true()+null()|but is given a boolean",
+            "null()+true()|but is given a boolean",
+            "1+true()+'a'|but is given a boolean",
+            "true()+'a'|but is given a boolean",
+            "'a'+1|'+' joins text only to text",
+            "2=(2=true())|Can't compare a long and a boolean"})
+    void testBooleanInArithmetic(final String expression, final String message) {
+        assertThatThrownBy(() -> compute(expression, out -> {
+        })).hasStackTraceContaining(message);
     }
 
     @Test
@@ -2147,17 +2222,12 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     @TestFactory
     Stream<DynamicTest> testAddValuesOtherThanPlainNumbers() {
         return Stream.of(
-                        // Booleans can still be joined to text.
-                        TestCase.of("true()+'a'", ValString.create("truea")),
-                        TestCase.of("'a'+true()", ValString.create("atrue")),
-                        // As for the other operators, the first value that can't be added gives the result.
-                        TestCase.of("null()+true()", ValNull.INSTANCE),
                         // Booleans can be counted by making them numbers.
-                        TestCase.of("sum(if(true(),1,0),if(false(),1,0),toInteger(true()))", ValDouble.create(2)),
+                        TestCase.of("sum(if(true(),1,0),if(false(),1,0),toInteger(true()))", ValLong.create(2)),
                         // Dates and durations are numbers.
                         TestCase.of("${val1}+${val2}",
-                                ValDate.create(1500),
-                                Val.of(ValDate.create(1000), ValDuration.create(500))),
+                                ValDateTime.create(1500),
+                                Val.of(ValDateTime.create(1000), ValDuration.create(500))),
                         TestCase.of("${val1}+${val2}",
                                 ValDuration.create(1500),
                                 Val.of(ValDuration.create(1000), ValDuration.create(500)))
@@ -2178,5 +2248,89 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         })
                 .isInstanceOf(TokenException.class)
                 .hasMessageContainingAll("Unknown function", "foo");
+    }
+
+    @Test
+    void testUnknownTimeZoneIsReportedWithAPosition() {
+        for (final String expression : new String[]{"floorDay(${field})", "isWeekend(${field})", "day()"}) {
+            Assertions.assertThatThrownBy(() -> DateFunctionTestUtil.eval(
+                    DateFunctionTestUtil.UNKNOWN_ZONE, expression, ValNull.INSTANCE))
+                    .as(expression)
+                    .isInstanceOf(TokenException.class)
+                    .hasMessageContaining("Unknown time zone 'Mars/Base'")
+                    .hasCauseInstanceOf(DateTimeException.class);
+        }
+    }
+
+    @Test
+    void testFaultInMakingAFunctionIsNotShownAsAMistake() {
+        // There are no date time settings, which is not the fault of the query's author.
+        Assertions.assertThatThrownBy(() -> DateFunctionTestUtil.eval(
+                DateFunctionTestUtil.NO_SETTINGS.copy().dateTimeSettings(null).build(), "day()", ValNull.INSTANCE))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("dateTimeSettings not set");
+    }
+
+    /// Runs the table of cases of expressions, `expressions.md`. Each is worked out with no rows, in UTC, on
+    /// 2024-07-01 at 12:00.
+    ///
+    /// @return A test for each case.
+    @TestFactory
+    Stream<DynamicTest> expressionCases() {
+        return CaseTable.read("expressions.md")
+                .stream()
+                .map(c -> DynamicTest.dynamicTest(c.name(), () -> testCase(c)));
+    }
+
+    private static void testCase(final Case c) {
+        Assumptions.assumeThat(c.isDue()).as("Holds from stage %s", c.stage()).isTrue();
+        final String expression = c.get("Expression");
+        final String gives = c.get("Gives");
+        final String type = c.get("Type");
+
+        final Val val;
+        try {
+            val = evaluateCase(expression);
+        } catch (final ParseException | TokenException e) {
+            assertThat(CASE_REFUSED).as("%s: %s is refused: %s", c.where(), expression, e.getMessage()).isEqualTo(type);
+            assertThat(e.getMessage()).as(c.where()).contains(gives);
+            return;
+        }
+
+        final String actualType = typeName(val);
+        assertThat(actualType)
+                .as("%s: The type of %s, which gives %s", c.where(), expression, val)
+                .isEqualTo(type);
+        if (val instanceof final ValErr valErr) {
+            assertThat(valErr.getMessage()).as(c.where()).contains(gives);
+        } else {
+            assertThat(shown(val)).as("%s: What %s gives", c.where(), expression).isEqualTo(gives);
+        }
+    }
+
+    private static Val evaluateCase(final String expression) throws ParseException {
+        final ExpressionParser parser = new ExpressionParser(new ParamFactory(new HashMap<>()));
+        final Expression exp = parser.parse(CASE_CONTEXT, new FieldIndex(), expression);
+        final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
+        exp.addValueReferences(valueReferenceIndex);
+        final StoredValues storedValues = valueReferenceIndex.createStoredValues();
+        return exp.createGenerator().eval(storedValues, null);
+    }
+
+    // The record's name of a type, where it differs from today's.
+    private static String typeName(final Val val) {
+        return switch (val.type()) {
+            case STRING -> "text";
+            case DATETIME -> "datetime";
+            case ERR -> CASE_ERROR;
+            default -> val.type().getName();
+        };
+    }
+
+    // Null is shown as nothing.
+    private static String shown(final Val val) {
+        return val.type().isNull()
+                ? ""
+                : val.toString();
     }
 }

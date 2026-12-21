@@ -16,21 +16,24 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Multiply.NAME,
         aliases = Multiply.ALIAS,
         commonCategory = FunctionCategory.MATHEMATICS,
-        commonReturnType = ValNumber.class,
+        commonReturnType = Val.class,
         commonReturnDescription = "The value of arg1 multiplied by arg2.",
         commonDescription = "The value of arg1 multiplied by arg2. If more than two arguments are supplied then " +
                 "it will multiply by each argument in turn, e.g. multiply(10, 5, 2) returns 100. Can be expressed as " +
-                "'${field1}*${field2}'.",
+                "'${field1}*${field2}'. A duration can be multiplied by a number and a period by a whole number." +
+                " " + NumericFunction.TYPES_HELP,
         signatures = @FunctionSignature(
                 args = @FunctionArg(
                         name = "arg",
                         description = "Field, the result of another function or a constant.",
-                        argType = ValNumber.class,
+                        argType = {ValNumber.class, ValDuration.class, ValPeriod.class},
                         isVarargs = true,
                         minVarargsCount = 2)))
 class Multiply extends NumericFunction {
@@ -51,8 +54,38 @@ class Multiply extends NumericFunction {
     static class Calc extends Calculator {
 
         @Override
+        Val calc(final Val current, final Val value) {
+            if (!current.type().isValue() || !value.type().isValue()) {
+                return super.calc(current, value);
+            }
+            try {
+                final Val result = DateArithmetic.multiply(current, value);
+                return result != null
+                        ? result
+                        : super.calc(current, value);
+            } catch (final RuntimeException e) {
+                return ValErr.create(e.getMessage());
+            }
+        }
+
+        @Override
         double op(final double cur, final double val) {
             return cur * val;
+        }
+
+        @Override
+        Val longOp(final long cur, final long val) {
+            return ValLong.create(Math.multiplyExact(cur, val));
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            return cur.multiply(val);
+        }
+
+        @Override
+        String symbol() {
+            return "*";
         }
     }
 }

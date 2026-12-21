@@ -39,9 +39,12 @@ import org.lmdbjava.EnvFlags;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiConsumer;
@@ -83,6 +86,8 @@ public final class JoinTable implements AutoCloseable {
     // The key held with a row that has none. No row looking for matches has it, as a key made from
     // values is never empty, so these rows are only read by forEachRow.
     private static final String NO_KEY = "";
+    // The most kinds of keys noted, past which a table's keys are of too many kinds to say which a key never meets.
+    private static final int MAX_KEY_KINDS = 16;
 
     private final String name;
     private final List<String> fields;
@@ -101,6 +106,8 @@ public final class JoinTable implements AutoCloseable {
     // uses it.
     private volatile AtomicLongArray matched;
     private long uncommittedRows;
+    // The kinds of the keys held, as JoinKeys.kindsOf gives them, or null if they are of too many.
+    private Set<String> keyKinds = new HashSet<>();
     private volatile boolean complete;
     // Reading a closed LMDB environment can crash the JVM, so lookups hold the read lock and close
     // takes the write lock: it waits for lookups under way, and later lookups find the table closed.
@@ -132,7 +139,7 @@ public final class JoinTable implements AutoCloseable {
     }
 
     /// Adds a row of the bounded side. A row with no key, as [JoinKeys#getKey(Val[])] gives for a
-    /// blank or null key value, can never match, so it is not held.
+    /// null or error key value, can never match, so it is not held.
     ///
     /// @param key The row's join key, or `null` if it has none.
     /// @param row The row's values.
@@ -196,9 +203,43 @@ public final class JoinTable implements AutoCloseable {
         if (!db.put(writeTxn, keyBuffer, valueBuffer)) {
             throw new IllegalStateException("Unable to add a row to the join table for '" + name + "'");
         }
+        noteKinds(key);
         uncommittedRows++;
         if (uncommittedRows >= ROWS_PER_COMMIT) {
             commit();
+        }
+    }
+
+    /// Finds whether the table holds a key whose values are of these kinds, so that a key of other kinds can be
+    /// told never to match any.
+    ///
+    /// @param kinds The kinds of the values of a key, as [JoinKeys#kindsOf(String)] gives them.
+    /// @return True if a key of the table is of these kinds, or the table holds no keys or keys of too many kinds
+    ///         to say.
+    public boolean mayHoldKeysOfKinds(final String kinds) {
+        return keyKinds == null || keyKinds.isEmpty() || keyKinds.contains(kinds);
+    }
+
+    /// Gets the kinds of the keys the table holds.
+    ///
+    /// @return The kinds, as [JoinKeys#kindsOf(String)] gives them, or none if they are of too many.
+    public Set<String> getKeyKinds() {
+        return keyKinds == null
+                ? Set.of()
+                : Collections.unmodifiableSet(keyKinds);
+    }
+
+    private void noteKinds(final String key) {
+        if (keyKinds != null && !NO_KEY.equals(key)) {
+            final String kinds = JoinKeys.kindsOf(key);
+            if (kinds == null) {
+                keyKinds = null;
+            } else {
+                keyKinds.add(kinds);
+                if (keyKinds.size() > MAX_KEY_KINDS) {
+                    keyKinds = null;
+                }
+            }
         }
     }
 

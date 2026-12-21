@@ -25,4 +25,12 @@ public interface FilterCellManager {
     void setColumnFilter(Column column, ColumnFilter columnFilter);
 
     void setValueSelection(Column column, ColumnValueSelection columnValueSelection);
+
+    /// Gets the mistake in a column's filter, which its box shows.
+    ///
+    /// @param column The column.
+    /// @return The mistake, or null if the filter has none.
+    default String getColumnFilterError(final Column column) {
+        return null;
+    }
 }

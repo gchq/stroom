@@ -77,7 +77,7 @@ class TestMatcherConditionSetConformance {
     @Test
     void matcherTextDeclaresContainsSoBareTermsAreNotExact() {
         assertThat(ConditionSet.MATCHER_TEXT.supportsCondition(Condition.CONTAINS))
-                .describedAs("without this, SimpleStringExpressionParser.defaultCondition falls "
+                .describedAs("without this, FilterReader.term falls "
                              + "back to EQUALS and the filter matches exactly")
                 .isTrue();
     }

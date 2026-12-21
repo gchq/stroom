@@ -36,9 +36,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 public class ValFilter {
+
+    /// The warning that the include and exclude of a column that totals are ignored.
+    ///
+    /// @param column The column.
+    /// @return The warning.
+    public static String ignoredMessage(final Column column) {
+        return "The include and exclude of the column '" + column.getName() + "' are ignored, as it totals, so has "
+               + "no value before the rows are grouped. Filter it with the box below its heading, or with having.";
+    }
 
     public static Predicate<Val[]> create(final ExpressionOperator rowExpression,
                                           final CompiledColumns compiledColumns,
@@ -46,18 +56,72 @@ public class ValFilter {
                                           final ExpressionPredicateFactory expressionPredicateFactory,
                                           final Map<String, String> paramMap,
                                           final WordListProvider wordListProvider) {
+        return create(rowExpression, compiledColumns, dateTimeSettings, expressionPredicateFactory, paramMap,
+                wordListProvider, ConditionErrors.logged(String.valueOf(rowExpression)));
+    }
+
+    /// Makes what keeps the rows of a `filter`, from the values of the columns that it uses.
+    ///
+    /// @param rowExpression              The condition, or null for none.
+    /// @param compiledColumns            The columns.
+    /// @param dateTimeSettings           The time zone of the query, and the time that `now()` is.
+    /// @param expressionPredicateFactory Makes what tests a row against the condition.
+    /// @param paramMap                   The parameters of the query, by name.
+    /// @param wordListProvider           Gives the words of a dictionary.
+    /// @param errors                     Is told of each row that is left out because the condition was an
+    ///                                   error for it.
+    /// @return What keeps a row.
+    public static Predicate<Val[]> create(final ExpressionOperator rowExpression,
+                                          final CompiledColumns compiledColumns,
+                                          final DateTimeSettings dateTimeSettings,
+                                          final ExpressionPredicateFactory expressionPredicateFactory,
+                                          final Map<String, String> paramMap,
+                                          final WordListProvider wordListProvider,
+                                          final ConditionErrors errors) {
+        return create(rowExpression, compiledColumns, dateTimeSettings, expressionPredicateFactory, paramMap,
+                wordListProvider, errors, column -> {
+                });
+    }
+
+    /// Makes what keeps the rows of a `filter`, from the values of the columns that it uses, and of the include
+    /// and exclude of each column that doesn't total, as a column that totals, such as `count()`, has no value
+    /// before grouping.
+    ///
+    /// @param rowExpression              The condition, or null for none.
+    /// @param compiledColumns            The columns.
+    /// @param dateTimeSettings           The time zone of the query, and the time that `now()` is.
+    /// @param expressionPredicateFactory Makes what tests a row against the condition.
+    /// @param paramMap                   The parameters of the query, by name.
+    /// @param wordListProvider           Gives the words of a dictionary.
+    /// @param errors                     Is told of each row that is left out because the condition was an
+    ///                                   error for it.
+    /// @param ignored                    Is told of each column that totals whose include and exclude are
+    ///                                   ignored.
+    /// @return What keeps a row.
+    public static Predicate<Val[]> create(final ExpressionOperator rowExpression,
+                                          final CompiledColumns compiledColumns,
+                                          final DateTimeSettings dateTimeSettings,
+                                          final ExpressionPredicateFactory expressionPredicateFactory,
+                                          final Map<String, String> paramMap,
+                                          final WordListProvider wordListProvider,
+                                          final ConditionErrors errors,
+                                          final Consumer<Column> ignored) {
         final ValueFunctionFactories<Values> queryFieldIndex = RowUtil
                 .createColumnNameValExtractor(compiledColumns.getColumns());
         final Optional<Predicate<Values>> optionalRowExpressionMatcher =
-                expressionPredicateFactory.createOptional(rowExpression, queryFieldIndex, dateTimeSettings);
+                expressionPredicateFactory.createOptional(rowExpression, queryFieldIndex, dateTimeSettings, errors);
 
         final Set<String> fieldsUsed = new HashSet<>(ExpressionUtil.fields(rowExpression));
         final List<UsedColumn> usedColumns = new ArrayList<>();
         for (final CompiledColumn compiledColumn : compiledColumns.getCompiledColumns()) {
             final Column column = compiledColumn.getColumn();
             final boolean needsMapping = fieldsUsed.contains(column.getName());
-            final Optional<Predicate<String>> optionalColumnIncludeExcludePredicate =
+            Optional<Predicate<String>> optionalColumnIncludeExcludePredicate =
                     CompiledIncludeExcludeFilter.create(column.getFilter(), paramMap, wordListProvider);
+            if (optionalColumnIncludeExcludePredicate.isPresent() && compiledColumn.hasAggregate()) {
+                ignored.accept(column);
+                optionalColumnIncludeExcludePredicate = Optional.empty();
+            }
 
             Generator generator = null;
             boolean required = false;

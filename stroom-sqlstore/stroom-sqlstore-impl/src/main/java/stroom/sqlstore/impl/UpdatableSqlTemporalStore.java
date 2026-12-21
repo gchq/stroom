@@ -39,7 +39,7 @@ import stroom.query.common.v2.ResultStore;
 import stroom.query.common.v2.ResultStoreFactory;
 import stroom.query.common.v2.SearchProcess;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.security.api.SecurityContext;
@@ -631,8 +631,9 @@ public class UpdatableSqlTemporalStore implements UpdatableTemporalStore {
 
     @Override
     public ResultStore createResultStore(final SearchRequest searchRequest) {
-        // Replace expression parameters.
-        final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+        // would change if they were written in again.
+        final SearchRequest modifiedSearchRequest = searchRequest;
 
         // Get the search.
         final Query query = modifiedSearchRequest.getQuery();
@@ -656,7 +657,7 @@ public class UpdatableSqlTemporalStore implements UpdatableTemporalStore {
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                query.getParams(),
+                query,
                 dataStoreSettings);
 
         final ResultStore resultStore = resultStoreFactory.create(
@@ -766,7 +767,7 @@ public class UpdatableSqlTemporalStore implements UpdatableTemporalStore {
                 final Object o = attributeMap.get(fieldName);
                 if (o != null) {
                     if (UpdatableTemporalStore.TIME_FIELD.getFldName().equals(fieldName)) {
-                        val = ValDate.create((Long) o);
+                        val = ValDateTime.ofStored((Long) o);
                     } else {
                         val = ValString.create(String.valueOf(o));
                     }

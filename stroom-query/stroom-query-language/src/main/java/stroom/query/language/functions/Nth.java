@@ -38,7 +38,7 @@ import java.text.ParseException;
                                 name = "position",
                                 description = "The position of the value in the grouped set to select. " +
                                         "Position is one based.",
-                                argType = ValInteger.class)
+                                argType = ValLong.class)
                 }))
 public class Nth extends AbstractSelectorFunction {
 
@@ -58,6 +58,12 @@ public class Nth extends AbstractSelectorFunction {
             pos--;
         }
         super.setParams(params);
+    }
+
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
     }
 
     @Override

@@ -43,7 +43,7 @@ class TestExpressionResourceImplQuickFilter {
     private static final List<QueryField> DEFAULTS = List.of(NAME);
     private static final List<QueryField> ALL = List.of(NAME, STATUS);
 
-    private final ExpressionResourceImpl resource = new ExpressionResourceImpl();
+    private final ExpressionResourceImpl resource = new ExpressionResourceImpl(() -> null);
 
     @Test
     void testParseThenFormatIsTheIdentityOnCanonicalText() {
@@ -76,7 +76,7 @@ class TestExpressionResourceImplQuickFilter {
                 new ParseQuickFilterRequest("abc and", DEFAULTS, ALL));
         assertThat(parsed.isOk()).isFalse();
         assertThat(parsed.getExpression()).isNull();
-        assertThat(parsed.getError().getText()).contains("AND");
+        assertThat(parsed.getError().getText()).contains("'and' needs a term after it");
         assertThat(parsed.getError().getFrom()).isNotNull();
     }
 

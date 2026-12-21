@@ -17,6 +17,7 @@
 package stroom.search.solr.shared;
 
 import stroom.query.api.datasource.ConditionSet;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 
 import java.util.List;
@@ -35,11 +36,18 @@ public final class SolrIndexDataSourceFieldUtil {
                 .collect(Collectors.toList());
     }
 
+    // A stored field's values are given as Solr gives them, of the type of Solr's own type where it is known, which
+    // expressions are checked against. Its conditions are those of the type it is searched as.
     private static QueryField convert(final SolrIndexField field) {
+        final FieldType nativeType = field.isStored()
+                ? SolrNativeTypes.fieldType(field.getNativeType())
+                : null;
         return QueryField
                 .builder()
                 .fldName(field.getFldName())
-                .fldType(field.getFldType())
+                .fldType(nativeType != null
+                        ? nativeType
+                        : field.getFldType())
                 .conditionSet(ConditionSet.getSolr(field.getFldType()))
                 .queryable(field.isIndexed())
                 .build();

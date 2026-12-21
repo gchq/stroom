@@ -16,16 +16,17 @@
 
 package stroom.query.language.functions;
 
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = ToDouble.NAME,
         commonCategory = FunctionCategory.CAST,
         commonReturnType = ValDouble.class,
-        commonReturnDescription = "The value as the double type.",
+        commonReturnDescription = "The value as a double, or null if it can't be read as one.",
         signatures = @FunctionSignature(
-                description = "Converts the supplied value to a double (if it can be). For example, converting " +
-                        "the text \"1.2\" to the number 1.2",
+                description = "Converts a value to a double, the nearest to the number. Text is a number, such as " +
+                              "'1.2' or '1e-3', and null if it isn't one. A boolean is 1 or 0. A datetime, duration " +
+                              "or period is refused: use toEpoch(x, 'ms') for a datetime, and divide a duration by a " +
+                              "unit, as in x / 1s.",
                 args = @FunctionArg(
                         name = "value",
                         description = "Field, the result of another function or a constant.",
@@ -33,9 +34,11 @@ package stroom.query.language.functions;
 class ToDouble extends AbstractCast {
 
     static final String NAME = "toDouble";
-    private static final ValErr ERROR = ValErr.create("Unable to cast to a double");
-    private static final Cast CAST = new Cast();
+    private static final AbstractCaster CAST = new TypeCaster(Type.DOUBLE, Casts::toDouble);
 
+    /// Creates the function.
+    ///
+    /// @param name The name the function was called by.
     public ToDouble(final String name) {
         super(name);
     }
@@ -43,21 +46,5 @@ class ToDouble extends AbstractCast {
     @Override
     AbstractCaster getCaster() {
         return CAST;
-    }
-
-    private static class Cast extends AbstractCaster {
-
-        @Override
-        Val cast(final Val val) {
-            if (!val.type().isValue()) {
-                return val;
-            }
-
-            final Double value = val.toDouble();
-            if (value != null) {
-                return ValDouble.create(value);
-            }
-            return ERROR;
-        }
     }
 }

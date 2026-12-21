@@ -72,16 +72,20 @@ public enum FieldType implements HasDisplayValue, HasPrimitiveValue {
             "\n" +
             "Decimal value supporting equality and range queries.",
             true),
-    // Dates are held in string form, so need to be parsed
+    // A datetime, an instant. It keeps the name DATE, which is how it is saved and sent, as the browser reads and
+    // writes a type by its name, so older proxies and Stroom still read it. It is still found by the name "Date".
     DATE(6,
-            CIKey.internStaticKey("Date"),
-            "date",
-            "Date field type\n" +
+            CIKey.internStaticKey("Datetime"),
+            "datetime",
+            "Datetime field type\n" +
             "\n" +
             "Accepts a text-based date, in ISO8601 date/time format: yyyy-MM-ddTHH:mm:ss[.SSS][Z].\n" +
             "Relative values are supported, including: now(), year(), month(), day().\n" +
+            "Dates with no offset, and relative values, are in the time zone of the query if it has one, or UTC.\n" +
+            "Units are case-sensitive: ms, s, m (minutes), h, d, w, M (months) and y.\n" +
             "\n" +
             "Examples (omit quotes):\n" +
+            " * Midnight a month ago: 'day() - 1M'\n" +
             " * Current time plus 2 days: 'now() + 2d'\n" +
             " * Current time minus 1 hour: 'now() - 1h'\n" +
             " * Current time plus 2 weeks, minus 1 day 10 hours: 'now() + 2w - 1d10h'",
@@ -115,12 +119,14 @@ public enum FieldType implements HasDisplayValue, HasPrimitiveValue {
             " * Contains: '*cat sat*'\n" +
             " * Substitute a single character: 'Joe.?loggs1'",
             false),
+    // An IPv4 or IPv6 address. It keeps the name it had when it was only IPv4, which is how it is saved and sent.
+    // It is still found by the name "IpV4Address".
     IPV4_ADDRESS(9,
-            CIKey.internStaticKey("IpV4Address"),
+            CIKey.internStaticKey("IP address"),
             "ip",
-            "IPv4 address field type\n" +
+            "IP address field type\n" +
             "\n" +
-            "Supports equality or range queries.\n" +
+            "An IPv4 or IPv6 address. Supports equality or range queries.\n" +
             "\n" +
             "Examples (omit quotes):\n" +
             " * Exact match: '192.168.1.2'\n" +
@@ -160,15 +166,61 @@ public enum FieldType implements HasDisplayValue, HasPrimitiveValue {
             "nested",
             "\n" +
             "A nested inner document, enabling joining queries.",
+            false),
+    DURATION(14,
+            CIKey.internStaticKey("Duration"),
+            "duration",
+            "Duration field type\n" +
+            "\n" +
+            "An exact length of time, to the nanosecond, supporting equality and range queries.\n" +
+            "\n" +
+            "Examples (omit quotes):\n" +
+            " * Ninety minutes: '1h30m'\n" +
+            " * Half a second: '500ms'",
+            false),
+    DECIMAL(15,
+            CIKey.internStaticKey("Decimal"),
+            "decimal",
+            "Decimal field type\n" +
+            "\n" +
+            "An exact decimal, of up to 38 digits, supporting equality and range queries.",
+            false),
+    DAY(16,
+            CIKey.internStaticKey("Day"),
+            "day",
+            "Day field type\n" +
+            "\n" +
+            "A date, a day in no time zone, in ISO 8601 format: yyyy-MM-dd.\n" +
+            "Supports equality and range queries.",
+            false),
+    // Values of any type, which can differ from row to row, as the values of a Plan B store with a variable schema.
+    // An expression that uses one isn't checked when it is compiled, and a term matches its text.
+    ANY(17,
+            CIKey.internStaticKey("Any"),
+            "any",
+            "Any field type\n" +
+            "\n" +
+            "Values of any type, which can differ from row to row.\n" +
+            "A term matches the text of a value.",
+            false),
+    // JSON, as an object of Elasticsearch, whose values can be picked out but which the index can't search.
+    JSON(18,
+            CIKey.internStaticKey("Json"),
+            "json",
+            "JSON field type\n" +
+            "\n" +
+            "An object, or an array of them, held as JSON.\n" +
+            "It can't be used in a where clause, as the index can't search it.\n" +
+            "Pick a value out of it in a filter instead.\n" +
+            "\n" +
+            "Examples:\n" +
+            " * filter user['name'] = 'bob'",
             false);
 
     public static final List<FieldType> TYPES = Arrays.stream(values())
             .collect(Collectors.toList());
 
-    private static final Map<CIKey, FieldType> TYPE_NAME_TO_FIELD_MAP = Arrays.stream(values())
-            .collect(Collectors.toMap(
-                    fieldType -> fieldType.typeName,
-                    Function.identity()));
+    private static final Map<CIKey, FieldType> TYPE_NAME_TO_FIELD_MAP = typeNameToFieldMap();
 
     private static final PrimitiveValueConverter<FieldType> PRIMITIVE_VALUE_CONVERTER =
             PrimitiveValueConverter.create(FieldType.class, values());
@@ -204,6 +256,18 @@ public enum FieldType implements HasDisplayValue, HasPrimitiveValue {
                 typeName,
                 CIKey::of,
                 TYPE_NAME_TO_FIELD_MAP::get);
+    }
+
+    // Each type by its name, and by the names that some types had before, which configuration and pipelines may
+    // still use.
+    private static Map<CIKey, FieldType> typeNameToFieldMap() {
+        final Map<CIKey, FieldType> map = Arrays.stream(values())
+                .collect(Collectors.toMap(
+                        fieldType -> fieldType.typeName,
+                        Function.identity()));
+        map.put(CIKey.internStaticKey("Date"), DATE);
+        map.put(CIKey.internStaticKey("IpV4Address"), IPV4_ADDRESS);
+        return map;
     }
 
     private final int typeId;

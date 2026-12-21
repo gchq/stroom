@@ -54,18 +54,24 @@ class TestSearchRequestFactoryNumber {
             "0.0e5, 0",
             // A number with no exponent is left as it was written.
             "100, 100",
-            "1.50, 1.50",
-            // Text that is like a number is left alone.
-            "host:1e5, host:1e5",
-            "abc1e5, abc1e5",
-            "'\"1e5\"', 1e5"})
+            "1.50, 1.50"})
     void value(final String input, final String expected) {
+        assertThat(where("Size = " + input)).isEqualTo("AND {Size = " + expected + "}");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "1e5-1, 99999",
+            "--1e5, 100000",
+            "2 * 3, 6"})
+    void valueWorkedOutFromNumbersIsItsResult(final String input, final String expected) {
         assertThat(where("Size = " + input)).isEqualTo("AND {Size = " + expected + "}");
     }
 
     @Test
     void valueWithQuotesIsLeftAsWritten() {
-        assertThat(where("Size = '1e5'")).isEqualTo("AND {Size = 1e5}");
+        assertThat(where("Size = '1e5'")).isEqualTo("AND {Size = '1e5'}");
+        assertThat(where("Size = \"1e5\"")).isEqualTo("AND {Size = '1e5'}");
     }
 
     @ParameterizedTest
@@ -76,12 +82,12 @@ class TestSearchRequestFactoryNumber {
 
     @Test
     void between() {
-        assertThat(where("Size between 1e2 and 1e3")).isEqualTo("AND {Size between 100, 1000}");
+        assertThat(where("Size between 1e2 and 1e3")).isEqualTo("AND {Size between (100, 1000)}");
     }
 
     @Test
     void in() {
-        assertThat(where("Size in (1e2, 5, 'a1e5')")).isEqualTo("AND {Size in 100, 5, a1e5}");
+        assertThat(where("Size in (1e2, 5, 'a1e5')")).isEqualTo("AND {Size in (100, 5, 'a1e5')}");
     }
 
     @ParameterizedTest
@@ -100,17 +106,21 @@ class TestSearchRequestFactoryNumber {
             "*1e5*",
             "1e5*",
             "*1e5",
-            "host-1e5",
-            "1e5-abc",
             "/a/1e5",
-            "x%1e5",
-            "1e5-1",
-            "--1e5",
+            "host:1e5",
             // An id that starts like a number has to be in quotes.
             "123e4567-e89b-12d3-a456-426614174000",
             "12345678-e89b-12d3-a456-426614174000"})
     void refused(final String input) {
         assertThatThrownBy(() -> where("Size = " + input)).isInstanceOf(TokenException.class);
+    }
+
+    // A word is a name, so with an operator it is an expression that compares the field with another, which is a
+    // condition item, for the source to work out or refuse. Text is written in quotes.
+    @ParameterizedTest
+    @ValueSource(strings = {"host-1e5", "1e5-abc", "x%1e5", "abc1e5"})
+    void valueWithANameIsAConditionItem(final String input) {
+        assertThat(where("Size = " + input)).isEqualTo("AND {Size = " + input + "}");
     }
 
     @Test

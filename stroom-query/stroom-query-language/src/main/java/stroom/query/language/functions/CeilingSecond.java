@@ -23,14 +23,15 @@ import java.time.ZonedDateTime;
         name = CeilingSecond.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.CEILING_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
-                description = "Rounds the supplied time up to the start of the next second.",
+                description = "Rounds the supplied time up to the start of the next second, unless it is the start " +
+                        "of one.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The time to round.",
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class CeilingSecond extends AbstractRoundDateTime {
 
     static final String NAME = "ceilingSecond";

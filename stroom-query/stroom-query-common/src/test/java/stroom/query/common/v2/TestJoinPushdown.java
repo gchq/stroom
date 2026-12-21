@@ -28,6 +28,7 @@ import stroom.query.api.QueryJoin;
 import stroom.query.api.datasource.ConditionSet;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.functions.GroupValues;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -165,7 +166,7 @@ class TestJoinPushdown {
     @Test
     void antiJoinOnAnIdFieldAddsANotInTerm() {
         final Query pushedDown = joinPushdown.apply(
-                query(JoinType.ANTI, "${StreamId}"), List.of(keys("1", "22")), Map.of());
+                query(JoinType.ANTI, "${StreamId}"), List.of(numberKeys("1", "22")), Map.of());
 
         final ExpressionOperator added = (ExpressionOperator) pushedDown.getExpression().getChildren().getLast();
         assertThat(added.op()).isEqualTo(Op.NOT);
@@ -228,23 +229,33 @@ class TestJoinPushdown {
     void numberFieldNeedsWholeNumberKeys() {
         final Query query = query(JoinType.SEMI, "${Count}");
 
-        assertThat(pushedTerms(joinPushdown.apply(query, List.of(keys("1", "-20")), Map.of())))
+        assertThat(pushedTerms(joinPushdown.apply(query, List.of(numberKeys("1", "-20")), Map.of())))
                 .containsExactly(in("Count", "1,-20"));
         // Not as a long field's value is written, or more digits than a double holds exactly.
         for (final String value : List.of("1.5", "01", "-0", "abc", "1234567890123456")) {
-            assertThat(joinPushdown.apply(query, List.of(keys("1", value)), Map.of()))
+            assertThat(joinPushdown.apply(query, List.of(numberKeys("1", value)), Map.of()))
                     .as(value)
                     .isSameAs(query);
         }
     }
 
     @Test
+    void keysOfAnotherKindAreNotPushedDown() {
+        // Text never matches a number, so a number field isn't searched for text, nor a text field for numbers.
+        final Query numbers = query(JoinType.ANTI, "${StreamId}");
+        assertThat(joinPushdown.apply(numbers, List.of(keys("1", "22")), Map.of())).isSameAs(numbers);
+        final Query text = query(JoinType.SEMI, "${UserId}");
+        assertThat(joinPushdown.apply(text, List.of(numberKeys("1")), Map.of())).isSameAs(text);
+    }
+
+    @Test
     void integerFieldNeedsKeysThatAreIntegers() {
         final Query query = query(JoinType.SEMI, "${Small}");
 
-        assertThat(pushedTerms(joinPushdown.apply(query, List.of(keys("2147483647", "-2147483648")), Map.of())))
+        assertThat(pushedTerms(joinPushdown.apply(
+                query, List.of(numberKeys("2147483647", "-2147483648")), Map.of())))
                 .containsExactly(in("Small", "2147483647,-2147483648"));
-        assertThat(joinPushdown.apply(query, List.of(keys("2147483648")), Map.of())).isSameAs(query);
+        assertThat(joinPushdown.apply(query, List.of(numberKeys("2147483648")), Map.of())).isSameAs(query);
     }
 
     @Test
@@ -258,7 +269,7 @@ class TestJoinPushdown {
                                 List.of(new JoinKey("${Count}", "${hr2.Count}")), null)))
                 .build();
 
-        assertThat(pushedTerms(joinPushdown.apply(query, List.of(keys("a"), keys("1")), Map.of())))
+        assertThat(pushedTerms(joinPushdown.apply(query, List.of(keys("a"), numberKeys("1")), Map.of())))
                 .containsExactly(in("UserId", "a"), in("Count", "1"));
         Mockito.verify(searchProvider, Mockito.times(1)).getFieldInfo(Mockito.any());
     }
@@ -395,8 +406,16 @@ class TestJoinPushdown {
         return keys;
     }
 
-    // A join key of one value, as JoinKeys makes it.
+    private static JoinPushdown.Keys numberKeys(final String... values) {
+        final JoinPushdown.Keys keys = keysOfAJoin();
+        for (final String value : values) {
+            keys.add(GroupValues.NUMBER_KEY + key(value).substring(1));
+        }
+        return keys;
+    }
+
+    // A join key of one text value, as JoinKeys makes it.
     private static String key(final String value) {
-        return value.length() + ":" + value;
+        return GroupValues.TEXT_KEY + "" + value.length() + ":" + value;
     }
 }

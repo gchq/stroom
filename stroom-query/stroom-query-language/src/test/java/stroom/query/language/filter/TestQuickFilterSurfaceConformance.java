@@ -7,7 +7,6 @@ import stroom.query.api.datasource.ConditionSet;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestQuickFilterSurfaceConformance {
 
     /**
-     * Every sigil {@code SimpleStringExpressionParser} recognises, plus the bare case.
+     * Every match type {@code FilterReader} recognises, plus the bare case.
      */
     private static final List<String> INPUTS = List.of(
             "abc", "=abc", "^abc", "$abc", ">abc", ">=abc", "<abc", "<=abc",
@@ -63,7 +62,7 @@ class TestQuickFilterSurfaceConformance {
 
                             final List<ExpressionTerm> terms = new ArrayList<>();
                             try {
-                                SimpleStringExpressionParser.create(provider, input)
+                                FilterReader.readQuickFilter(input, provider)
                                         .ifPresent(operator -> collectTerms(operator, terms));
                             } catch (final TokenException e) {
                                 // Rejected outright, naming the field. Acceptable - the user is
@@ -144,9 +143,9 @@ class TestQuickFilterSurfaceConformance {
     @Test
     void blankInputProducesNoExpression() {
         final FieldProvider provider = provider(textField(ConditionSet.ALL_UI_TEXT));
-        assertThat(SimpleStringExpressionParser.create(provider, null)).isEmpty();
-        assertThat(SimpleStringExpressionParser.create(provider, "")).isEmpty();
-        assertThat(SimpleStringExpressionParser.create(provider, "   ")).isEmpty();
+        assertThat(FilterReader.readQuickFilter(null, provider)).isEmpty();
+        assertThat(FilterReader.readQuickFilter("", provider)).isEmpty();
+        assertThat(FilterReader.readQuickFilter("   ", provider)).isEmpty();
     }
 
     /**
@@ -162,15 +161,15 @@ class TestQuickFilterSurfaceConformance {
                 .conditionSet(ConditionSet.DOC_REF_UUID)
                 .build();
 
-        assertThatThrownBy(() -> SimpleStringExpressionParser.create(provider(field), "abc"))
+        assertThatThrownBy(() -> FilterReader.readQuickFilter("abc", provider(field)))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("docref")
-                .hasMessageContaining("does not support");
+                .hasMessageContaining("can't be matched by");
     }
 
     private static List<ExpressionTerm> parse(final FieldProvider provider, final String input) {
         final List<ExpressionTerm> terms = new ArrayList<>();
-        SimpleStringExpressionParser.create(provider, input).ifPresent(op -> collectTerms(op, terms));
+        FilterReader.readQuickFilter(input, provider).ifPresent(op -> collectTerms(op, terms));
         return terms;
     }
 

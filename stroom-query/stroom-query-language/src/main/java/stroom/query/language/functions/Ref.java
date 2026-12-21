@@ -28,12 +28,28 @@ class Ref extends AbstractFunction {
 
     private final String text;
     private final int fieldIndex;
+    private final Type type;
     private FieldValReference fieldValReference;
 
     public Ref(final String text, final int fieldIndex) {
+        this(text, fieldIndex, null);
+    }
+
+    /// Makes a reference to a field whose values are of a type that the data source declares.
+    ///
+    /// @param text       The name of the field.
+    /// @param fieldIndex The position of the field's values.
+    /// @param type       The type of its values, or `null` for `any`.
+    public Ref(final String text, final int fieldIndex, final Type type) {
         super(text, 0, 0);
         this.text = text;
         this.fieldIndex = fieldIndex;
+        this.type = type;
+    }
+
+    @Override
+    public Type staticType() {
+        return type;
     }
 
     @Override

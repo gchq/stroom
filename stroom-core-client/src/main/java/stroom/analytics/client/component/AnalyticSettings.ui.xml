@@ -5,7 +5,8 @@
              xmlns:form="urn:import:stroom.widget.form.client"
              xmlns:b="urn:import:stroom.widget.button.client"
              xmlns:tickbox="urn:import:stroom.widget.tickbox.client"
-             xmlns:dd="urn:import:stroom.widget.dropdowntree.client">
+             xmlns:dd="urn:import:stroom.widget.dropdowntree.client"
+             xmlns:dp="urn:import:stroom.widget.datepicker.client">
     <g:FlowPanel styleName="max form-padding form">
         <form:FormGroup identity="analyticRuleLevel"
                         label="Level"
@@ -26,6 +27,10 @@
                         screenReaderText="Adds the rule's documentation to its detections, including emails.">
             <tickbox:TickBox ui:field="includeRuleDocumentation" label="Include Rule Documentation"/>
         </form:FormGroup>
+
+        <g:SimplePanel addStyleNames="form-group">
+            <dp:TimeZoneBox ui:field="timeZone"/>
+        </g:SimplePanel>
 
         <form:FormGroup identity="analyticProcessingErrorFeed"
                         label="Feed For Errors"

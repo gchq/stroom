@@ -23,14 +23,14 @@ import java.time.ZonedDateTime;
         name = FloorMinute.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.FLOOR_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
-                description = "Rounds the supplied time down to the start of the current minute.",
+                description = "Rounds the supplied time down to the start of its minute.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The time to round.",
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class FloorMinute extends AbstractRoundDateTime {
 
     static final String NAME = "floorMinute";

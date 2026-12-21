@@ -36,6 +36,9 @@ abstract class ExtractionFunction extends AbstractFunction {
         if (param instanceof Function) {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
+        } else if (param instanceof final Val val && !val.type().isValue()) {
+            // A null gives null and an error that error.
+            gen = new StaticValueFunction(val).createGenerator();
         } else {
             // Optimise replacement of static input in case user does something stupid.
             final String string = param.toString();

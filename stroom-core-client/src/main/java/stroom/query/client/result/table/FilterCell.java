@@ -50,7 +50,8 @@ import java.util.function.Function;
 /// and on. An off filter's box looks disabled but can still be changed.
 ///
 /// What is typed sets the column's filter when the box loses the focus or Enter is pressed (the
-/// field's change). The box keeps the focus after Enter, so the header drawn again keeps it in the
+/// field's change). A filter with a mistake is marked invalid, with the mistake as the box's
+/// title. The box keeps the focus after Enter, so the header drawn again keeps it in the
 /// box (with its caret). Enter and Space on the button press it, and it keeps the focus.
 public class FilterCell extends CompositeCell<Column> {
 
@@ -121,7 +122,11 @@ public class FilterCell extends CompositeCell<Column> {
                               final HasCell<Column, X> hasCell) {
         if (hasCell == fieldPart) {
             final SafeHtmlBuilder fieldHtml = new SafeHtmlBuilder();
-            field.render(context, getFilter(column), "Filter " + NullSafe.string(column.getName()), fieldHtml);
+            final String error = filterCellManager == null
+                    ? null
+                    : filterCellManager.getColumnFilterError(column);
+            field.render(context, getFilter(column), "Filter " + NullSafe.string(column.getName()), error,
+                    fieldHtml);
             sb.append(TEMPLATE.field(fieldHtml.toSafeHtml()));
         } else {
             final SafeHtmlBuilder buttonHtml = new SafeHtmlBuilder();

@@ -40,7 +40,8 @@ public class TaskManagerFields {
     public static final QueryField NAME = QueryField.createText(FIELD_NAME);
     public static final QueryField USER = QueryField.createText(FIELD_USER);
     public static final QueryField SUBMIT_TIME = QueryField.createDate(FIELD_SUBMIT_TIME);
-    public static final QueryField AGE = QueryField.createLong(FIELD_AGE);
+    // How long the task has run, given as a duration, which a whole number in a term gives in milliseconds.
+    public static final QueryField AGE = QueryField.createDuration(FIELD_AGE);
     public static final QueryField INFO = QueryField.createText(FIELD_INFO);
 
     static {

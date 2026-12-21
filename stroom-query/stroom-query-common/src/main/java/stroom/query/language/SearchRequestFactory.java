@@ -18,12 +18,8 @@ package stroom.query.language;
 
 import stroom.docref.DocRef;
 import stroom.query.api.Column;
-import stroom.query.api.ExpressionItem;
+import stroom.query.api.Expansion;
 import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionOperator.Op;
-import stroom.query.api.ExpressionTerm;
-import stroom.query.api.ExpressionTerm.Condition;
-import stroom.query.api.ExpressionUtil;
 import stroom.query.api.GroupSelection;
 import stroom.query.api.HoppingWindow;
 import stroom.query.api.IncludeExcludeFilter;
@@ -37,6 +33,7 @@ import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.Sort;
 import stroom.query.api.Sort.SortDirection;
+import stroom.query.api.Sort.SortNulls;
 import stroom.query.api.SpecialColumns;
 import stroom.query.api.TableSettings;
 import stroom.query.api.TimeRange;
@@ -53,15 +50,47 @@ import stroom.query.api.token.TokenException;
 import stroom.query.api.token.TokenGroup;
 import stroom.query.api.token.TokenType;
 import stroom.query.common.v2.CompiledColumns;
-import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.SearchResultStoreConfig;
+import stroom.query.language.VisualisationTokenConsumer.ShowClause;
 import stroom.query.language.functions.Expression;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.ExpressionParser;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ParamFactory;
+import stroom.query.language.functions.SourceText;
 import stroom.query.language.functions.TimeWindows;
 import stroom.query.language.functions.UserTimeZoneUtil;
+import stroom.query.language.grammar.StroomQLParser.AdditiveContext;
+import stroom.query.language.grammar.StroomQLParser.AllSelectItemContext;
+import stroom.query.language.grammar.StroomQLParser.ClauseContext;
+import stroom.query.language.grammar.StroomQLParser.DirectionOptionContext;
+import stroom.query.language.grammar.StroomQLParser.EvalClauseContext;
+import stroom.query.language.grammar.StroomQLParser.ExpandClauseContext;
+import stroom.query.language.grammar.StroomQLParser.ExpressionSelectItemContext;
+import stroom.query.language.grammar.StroomQLParser.FilterClauseContext;
+import stroom.query.language.grammar.StroomQLParser.FromClauseContext;
+import stroom.query.language.grammar.StroomQLParser.GroupClauseContext;
+import stroom.query.language.grammar.StroomQLParser.HavingClauseContext;
+import stroom.query.language.grammar.StroomQLParser.IgnoringCaseOptionContext;
+import stroom.query.language.grammar.StroomQLParser.JoinClauseContext;
+import stroom.query.language.grammar.StroomQLParser.LimitClauseContext;
+import stroom.query.language.grammar.StroomQLParser.NameSourceContext;
+import stroom.query.language.grammar.StroomQLParser.NullsOptionContext;
+import stroom.query.language.grammar.StroomQLParser.ParamSourceContext;
+import stroom.query.language.grammar.StroomQLParser.QualifiedNameContext;
+import stroom.query.language.grammar.StroomQLParser.QueryContext;
+import stroom.query.language.grammar.StroomQLParser.SelectClauseContext;
+import stroom.query.language.grammar.StroomQLParser.SelectItemContext;
+import stroom.query.language.grammar.StroomQLParser.ShowClauseContext;
+import stroom.query.language.grammar.StroomQLParser.SortClauseContext;
+import stroom.query.language.grammar.StroomQLParser.SortItemContext;
+import stroom.query.language.grammar.StroomQLParser.SortOptionContext;
+import stroom.query.language.grammar.StroomQLParser.SourceContext;
+import stroom.query.language.grammar.StroomQLParser.SqlClauseContext;
+import stroom.query.language.grammar.StroomQLParser.TextSourceContext;
+import stroom.query.language.grammar.StroomQLParser.WhereClauseContext;
+import stroom.query.language.grammar.StroomQLParser.WindowClauseContext;
+import stroom.query.language.grammar.StroomQLParser.WindowPartContext;
 import stroom.query.language.token.StructureBuilder;
 import stroom.query.language.token.Tokeniser;
 import stroom.security.api.SecurityContext;
@@ -74,15 +103,15 @@ import stroom.util.shared.ResultPage;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
+import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.tree.TerminalNode;
 
-import java.math.BigDecimal;
 import java.text.ParseException;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -100,11 +129,14 @@ public class SearchRequestFactory {
     public static final String TABLE_COMPONENT_ID = "table";
     /// The name of the hidden column that the rows of a query with a window clause are grouped by.
     public static final String WINDOW_COLUMN_NAME = "__window__";
-    // The largest exponent, either way, of a number in a condition, which is that of a double.
-    private static final int MAX_NUMBER_EXPONENT = 308;
+    // The names of the clauses that have conditions, as messages give them.
+    private static final String WHERE = "where";
+    private static final String FILTER = "filter";
+    private static final String HAVING = "having";
     private static final String WINDOW_KEY_FUNCTION = "windowKey()";
     private static final String WINDOW_START_FUNCTION = "windowStart()";
     private static final String WINDOW_EXAMPLE = "as in 'window EventTime by 1d advance 1h offset 6h'";
+    private static final String EXPAND_INDEX_EXAMPLE = "as in 'expand Groups with index i'";
     // The most windows one event may be in. A query that would put an event in more is refused.
     public static final String VIS_COMPONENT_ID = "vis";
 
@@ -243,17 +275,18 @@ public class SearchRequestFactory {
         private Map<String, String> paramMap;
         private final Map<String, Expression> expressionMap;
         private final Set<String> addedFields = new HashSet<>();
-        private final List<AbstractToken> additionalFields = new ArrayList<>();
         // The expressions of the select clause's columns, by the names of the columns.
         private final Map<String, Expression> columnExpressions = new HashMap<>();
-        private final HavingExpressions havingExpressions;
-        private boolean inHaving;
         private boolean hasWindow;
-        // The windows of the query's window clause, which are parsed before any other clause so that
-        // a window function can be written in a clause that comes before it.
+        // The windows of the query's window clause, which are read before any other clause so that a window
+        // function can be written in a clause that comes before it.
         private HoppingWindow window;
+        // The lists of the expand clauses, in order.
+        private final List<Expansion> expansions = new ArrayList<>();
 
-        // True if this builder parses a bracketed query inside another query.
+        // The text of the query, which a bracketed query shares.
+        private SourceText source;
+        // True if this builder reads a bracketed query inside another query.
         private final boolean bracketed;
         // The params and time range of the request, which bracketed and joined queries share.
         private List<Param> params;
@@ -279,8 +312,12 @@ public class SearchRequestFactory {
             this.fieldIndex = new FieldIndex();
             this.paramMap = Collections.emptyMap();
             this.expressionMap = new HashMap<>();
-            this.havingExpressions = new HavingExpressions(expressionMap, fieldIndex);
             this.joinClauses = new JoinClauses(this, fieldIndex, bracketed);
+        }
+
+        @Override
+        public SourceText source() {
+            return source;
         }
 
         @Override
@@ -323,17 +360,11 @@ public class SearchRequestFactory {
                 // Set the expression context.
                 this.expressionContext = expressionContext;
 
-                // Get a list of tokens.
-                final List<Token> tokens = Tokeniser.parse(string);
-                if (tokens.isEmpty()) {
+                if (NullSafe.isBlankString(string)) {
                     throw new TokenException(null, "No tokens");
                 }
-
-                // Create structure.
-                final TokenGroup tokenGroup = StructureBuilder.create(tokens);
-
-                // Assume we have a root bracket group.
-                final List<AbstractToken> childTokens = tokenGroup.getChildren();
+                source = SourceText.of(string);
+                final QueryContext queryContext = source.parser().queryEntry().query();
 
                 final Query.Builder queryBuilder = Query.builder();
                 if (in.getQuery() != null) {
@@ -346,12 +377,9 @@ public class SearchRequestFactory {
                     queryBuilder.nativeQuery(in.getQuery().getNativeQuery());
                 }
 
-                // Keep track of consumed tokens to check token order.
-                final List<TokenType> consumedTokens = new ArrayList<>();
-
                 // Create result requests.
                 final List<ResultRequest> resultRequests = addTableSettings(
-                        in.getSearchRequestSource(), childTokens, consumedTokens, queryBuilder);
+                        in.getSearchRequestSource(), queryContext, queryBuilder);
 
                 // Try to make a query.
                 Query query = queryBuilder.build();
@@ -452,386 +480,14 @@ public class SearchRequestFactory {
             return tokens.subList(1, tokens.size());
         }
 
-        private List<AbstractToken> addExpression(final List<AbstractToken> tokens,
-                                                  final List<TokenType> consumedTokens,
-                                                  final Set<TokenType> allowConsumed,
-                                                  final TokenType keyword,
-                                                  final Consumer<ExpressionOperator> expressionConsumer) {
-            final List<AbstractToken> whereGroup = new ArrayList<>();
-            final List<TokenType> localConsumedTokens = new ArrayList<>(consumedTokens);
-            final Set<TokenType> allowFollowing = new HashSet<>(allowConsumed);
-            int i = 0;
-            for (; i < tokens.size(); i++) {
-                final AbstractToken token = tokens.get(i);
-                if (token instanceof final KeywordGroup keywordGroup) {
-                    final TokenType tokenType = keywordGroup.getTokenType();
-                    if (keyword.equals(tokenType)) {
-                        // Make sure we haven't already consumed the keyword token.
-                        checkTokenOrder(token, localConsumedTokens, Set.of(TokenType.FROM), allowConsumed);
-                        localConsumedTokens.add(tokenType);
-                        consumedTokens.add(tokenType);
-                        allowFollowing.add(tokenType);
-                        allowFollowing.addAll(TokenType.ALL_LOGICAL_OPERATORS);
-                        whereGroup.add(keywordGroup);
-                    } else if (TokenType.ALL_LOGICAL_OPERATORS.contains(tokenType)) {
-                        // Check we have already consumed the expected keyword token.
-                        checkTokenOrder(token, localConsumedTokens, Set.of(TokenType.FROM, keyword), allowFollowing);
-                        localConsumedTokens.add(tokenType);
-                        whereGroup.add(keywordGroup);
-                    } else {
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-
-            if (!whereGroup.isEmpty()) {
-                final ExpressionOperator expressionOperator = processLogic(whereGroup);
-                // Simplify expression.
-                final ExpressionOperator simplifiedExpression = ExpressionUtil.simplify(expressionOperator);
-                expressionConsumer.accept(simplifiedExpression);
-            } else {
-                expressionConsumer.accept(ExpressionOperator.builder().build());
-            }
-
-            if (i < tokens.size()) {
-                return tokens.subList(i, tokens.size());
-            }
-            return Collections.emptyList();
-        }
-
-
-        private ExpressionTerm createTerm(
-                final List<AbstractToken> termTokens) {
-            final ExpressionTerm expressionTerm;
-
-            if (NullSafe.isEmptyCollection(termTokens)) {
-                throw new RuntimeException("createTerm called with empty list");
-            } else if (termTokens.size() < 3) {
-                throw new TokenException(termTokens.getFirst(), "Incomplete term");
-            }
-            final List<AbstractToken> tokens;
-            if (inHaving) {
-                // A comparison of two expressions becomes a test of one hidden column.
-                final ExpressionTerm comparison = havingExpressions.createComparisonTerm(termTokens);
-                if (comparison != null) {
-                    return comparison;
-                }
-                tokens = havingExpressions.replaceLeftExpression(termTokens);
-                if (tokens.size() < 3) {
-                    throw new TokenException(termTokens.getLast(), "Incomplete term");
-                }
-            } else {
-                tokens = termTokens;
-            }
-
-            final AbstractToken fieldToken = tokens.get(0);
-            final AbstractToken conditionToken = tokens.get(1);
-
-            if (!TokenType.isString(fieldToken) && !TokenType.PARAM.equals(fieldToken.getTokenType())) {
-                throw new TokenException(fieldToken, "Expected field string");
-            }
-            if (!TokenType.ALL_CONDITIONS.contains(conditionToken.getTokenType())) {
-                throw new TokenException(conditionToken, "Expected condition token");
-            }
-
-            if (TokenType.IN.equals(conditionToken.getTokenType())) {
-                expressionTerm = createInTerm(tokens);
-
-            } else {
-                final String field = fieldToken.getUnescapedText();
-                final StringBuilder value = new StringBuilder();
-                int end = addValue(tokens, value, 2);
-
-                if (TokenType.BETWEEN.equals(conditionToken.getTokenType())) {
-                    if (tokens.size() == end) {
-                        throw new TokenException(tokens.getLast(), "Expected between and");
-                    }
-
-                    final AbstractToken betweenAnd = tokens.get(end);
-                    if (!TokenType.BETWEEN_AND.equals(betweenAnd.getTokenType())) {
-                        throw new TokenException(betweenAnd, "Expected between and");
-                    }
-                    value.append(", ");
-                    end = addValue(tokens, value, end + 1);
-                }
-
-                // Check we consumed all tokens to get the value(s).
-                if (end < tokens.size()) {
-                    throw new TokenException(tokens.get(end), "Unexpected token");
-                }
-
-                // If we have a where clause then we expect the next token to contain an expression.
-                final Condition cond;
-                switch (conditionToken.getTokenType()) {
-                    case EQUALS -> cond = Condition.EQUALS;
-                    case NOT_EQUALS -> cond = Condition.NOT_EQUALS;
-                    case GREATER_THAN -> cond = Condition.GREATER_THAN;
-                    case GREATER_THAN_OR_EQUAL_TO -> cond = Condition.GREATER_THAN_OR_EQUAL_TO;
-                    case LESS_THAN -> cond = Condition.LESS_THAN;
-                    case LESS_THAN_OR_EQUAL_TO -> cond = Condition.LESS_THAN_OR_EQUAL_TO;
-                    case IS_NULL -> cond = Condition.IS_NULL;
-                    case IS_NOT_NULL -> cond = Condition.IS_NOT_NULL;
-                    case BETWEEN -> cond = Condition.BETWEEN;
-                    default -> throw new TokenException(conditionToken, "Unknown condition: " + conditionToken);
-                }
-
-                expressionTerm = ExpressionTerm
-                        .builder()
-                        .field(field)
-                        .condition(cond)
-                        .value(value.toString().trim())
-                        .build();
-            }
-
-            if (inHaving) {
-                // Remember the tokens used for having clauses as we need to ensure they are added.
-                additionalFields.add(fieldToken);
-                if (tokens.size() >= 3) {
-                    final AbstractToken valueToken = tokens.get(2);
-                    if (TokenType.STRING.equals(valueToken.getTokenType()) ||
-                        TokenType.PARAM.equals(valueToken.getTokenType())) {
-                        additionalFields.add(valueToken);
-                    }
-                }
-            }
-
-            return expressionTerm;
-        }
-
-        private ExpressionTerm createInTerm(
-                final List<AbstractToken> tokens) {
-            final ExpressionTerm expressionTerm;
-
-            final AbstractToken fieldToken = tokens.get(0);
-            final AbstractToken conditionToken = tokens.get(1);
-            final AbstractToken valueToken = tokens.get(2);
-
-            if (TokenType.DICTIONARY.equals(valueToken.getTokenType())) {
-                if (tokens.size() < 4) {
-                    throw new TokenException(valueToken, "Expected dictionary name");
-                }
-                if (tokens.size() > 4) {
-                    throw new TokenException(tokens.get(4), "Unexpected token");
-                }
-                final AbstractToken dictionaryNameToken = tokens.get(3);
-                final Set<TokenType> stringTypes = Set.of(
-                        TokenType.SINGLE_QUOTED_STRING,
-                        TokenType.DOUBLE_QUOTED_STRING,
-                        TokenType.STRING);
-                if (!stringTypes.contains(dictionaryNameToken.getTokenType())) {
-                    throw new TokenException(dictionaryNameToken, "Expected dictionary name not " +
-                                                                  dictionaryNameToken.getTokenType() +
-                                                                  " token");
-                }
-                final String field = fieldToken.getUnescapedText();
-                final String dictionaryName = dictionaryNameToken.getUnescapedText().trim();
-                final DocRef dictionaryRef;
-                try {
-                    dictionaryRef = dataSourceResolver.findDictionaryDoc(dictionaryName);
-                } catch (final RuntimeException e) {
-                    throw new TokenException(dictionaryNameToken, e.getMessage());
-                }
-
-                expressionTerm = ExpressionTerm
-                        .builder()
-                        .field(field)
-                        .condition(Condition.IN_DICTIONARY)
-                        .docRef(dictionaryRef)
-                        .build();
-
-            } else if (valueToken instanceof final TokenGroup tokenGroup) {
-                if (tokens.size() > 3) {
-                    throw new TokenException(tokens.get(3), "Unexpected token");
-                }
-
-                final Set<TokenType> allowedTypes = Set.of(
-                        TokenType.SINGLE_QUOTED_STRING,
-                        TokenType.DOUBLE_QUOTED_STRING,
-                        TokenType.STRING,
-                        TokenType.NUMBER,
-                        TokenType.DATE_TIME);
-                final List<AbstractToken> children = tokenGroup.getChildren();
-                final StringBuilder sb = new StringBuilder();
-                AbstractToken lastToken = null;
-                for (final AbstractToken token : children) {
-                    if (TokenType.COMMA.equals(token.getTokenType())) {
-                        if (lastToken == null) {
-                            throw new TokenException(token, "Unexpected leading comma");
-                        } else if (TokenType.COMMA.equals(lastToken.getTokenType())) {
-                            throw new TokenException(token, "Unexpected comma");
-                        }
-                    } else if (allowedTypes.contains(token.getTokenType())) {
-                        if (lastToken != null) {
-                            if (!TokenType.COMMA.equals(lastToken.getTokenType())) {
-                                throw new TokenException(token, "Expected comma delimited");
-                            }
-                            sb.append(", ");
-                        }
-                        sb.append(getValueText(token));
-                    } else {
-                        throw new TokenException(token, "Unexpected token");
-                    }
-                    lastToken = token;
-                }
-                if (lastToken != null && TokenType.COMMA.equals(lastToken.getTokenType())) {
-                    throw new TokenException(lastToken, "Unexpected trailing comma");
-                }
-
-                final String field = fieldToken.getUnescapedText();
-                expressionTerm = ExpressionTerm
-                        .builder()
-                        .field(field)
-                        .condition(Condition.IN)
-                        .value(sb.toString())
-                        .build();
-
-            } else {
-                throw new TokenException(valueToken, "Expected parentheses after IN clause");
-            }
-
-            return expressionTerm;
-        }
-
-        private int addValue(final List<AbstractToken> tokens,
-                             final StringBuilder value,
-                             final int start) {
-            for (int i = start; i < tokens.size(); i++) {
-                final AbstractToken token = tokens.get(i);
-                if (TokenType.BETWEEN_AND.equals(token.getTokenType())) {
-                    final String val = parseValueTokens(tokens.subList(start, i));
-                    if (val != null) {
-                        value.append(val);
-                    }
-                    return i;
-                }
-            }
-
-            final String val = parseValueTokens(tokens.subList(start, tokens.size()));
-            if (val != null) {
-                value.append(val);
-            }
-            return tokens.size();
-        }
-
-        // The text of a value. A number with an exponent is written out in full, as not all fields can read one.
-        private String getValueText(final AbstractToken token) {
-            final String text = token.getUnescapedText();
-            if (!TokenType.NUMBER.equals(token.getTokenType())
-                || !text.toLowerCase(Locale.ROOT).contains("e")) {
-                return text;
-            }
-
-            final BigDecimal number;
-            try {
-                number = new BigDecimal(text);
-            } catch (final NumberFormatException e) {
-                throw new TokenException(token, "Number is out of range. Put it in quotes if it is text");
-            }
-            if (number.signum() == 0) {
-                return "0";
-            }
-            // Check the size before writing the number out, as its digits could be many.
-            final long exponent = (long) number.precision() - number.scale() - 1;
-            if (Math.abs(exponent) > MAX_NUMBER_EXPONENT || Double.isInfinite(number.doubleValue())) {
-                throw new TokenException(token, "Number is out of range. Put it in quotes if it is text");
-            }
-            return number.toPlainString();
-        }
-
-        private String parseValueTokens(final List<AbstractToken> tokens) {
-            if (tokens.isEmpty()) {
-                return "";
-            }
-
-            boolean dateExpression = false;
-            boolean numericExpression = false;
-            final StringBuilder sb = new StringBuilder();
-            for (final AbstractToken token : tokens) {
-                if (TokenType.FUNCTION_GROUP.equals(token.getTokenType())) {
-                    final FunctionGroup functionGroup = (FunctionGroup) token;
-                    if (functionGroup.getName().equalsIgnoreCase("param")) {
-                        return resolveParam(functionGroup);
-
-                    } else if (HavingExpressions.findDatePoint(token.getUnescapedText()) == null) {
-                        throw new TokenException(token, "Unexpected function in value");
-                    } else {
-                        dateExpression = true;
-                    }
-                } else if (TokenType.DURATION.equals(token.getTokenType())) {
-                    dateExpression = true;
-                } else if (TokenType.NUMBER.equals(token.getTokenType())) {
-                    numericExpression = true;
-                }
-
-                sb.append(getValueText(token));
-            }
-
-            final String expression = sb.toString();
-            if (dateExpression) {
-                DateExpressionParser.parse(tokens, expressionContext.getDateTimeSettings());
-
-            } else if (numericExpression) {
-                boolean seenSign = false;
-                boolean seenNumber = false;
-                for (final AbstractToken token : tokens) {
-                    if (TokenType.PLUS.equals(token.getTokenType()) ||
-                        TokenType.MINUS.equals(token.getTokenType())) {
-                        if (seenSign || seenNumber) {
-                            throw new TokenException(token, "Unexpected token");
-                        }
-                        seenSign = true;
-                    } else if (TokenType.NUMBER.equals(token.getTokenType())) {
-                        if (seenNumber) {
-                            throw new TokenException(token, "Unexpected token");
-                        }
-                        seenNumber = true;
-                    } else {
-                        throw new TokenException(token, "Unexpected token");
-                    }
-                }
-            } else if (tokens.size() > 1) {
-                throw new TokenException(tokens.get(1), "Unexpected token");
-            }
-
-            return expression;
-        }
-
-        // The `from` clause accepts param('key') as well as a string literal, so
-        // `from param('EventStore')` resolves here rather than throwing "Expected a token of type
-        // string". The alternative, substituting param() references into the query text on the
-        // client before sending it, is a blind String.replace: it rewrites matches inside quoted
-        // literals and comments, has to escape the value for the literal it lands in, and shifts
-        // every error offset the editor highlights. Resolving here avoids all of that: the value
-        // travels as an ordinary Param and never touches the query text.
-        //
-        // Known gap, deliberately not addressed here: QueryServiceImpl.validateQuery builds its
-        // request with no QueryContext, so paramMap is empty there and a query using param() in a
-        // `from` clause will fail validation while succeeding at search. Closing that means
-        // changing the validateQuery REST signature to carry params.
-
-        /**
-         * The data source name, resolving a {@code param('key')} reference if that is what was
-         * given.
-         *
-         * <p>A {@code ${key}} token is <b>not</b> resolved, and deliberately so: it reaches here as
-         * a {@link TokenType#PARAM} whose unescaped text is the key rather than its value, and
-         * nothing substitutes it on this path — so {@code from ${EventStore}} would look up a data
-         * source literally named {@code EventStore}. That is a pre-existing upstream behaviour and
-         * is left exactly as it was; this method only adds the {@code param('key')} form, which
-         * previously threw.</p>
-         *
-         * @param dataSourceToken the token following {@code from}
-         * @return the data source name; never null
-         */
+        // The name of the data source of a query being typed, which is read by the tokeniser of queries until
+        // completion is read by the grammar of StroomQL. It resolves a param('key') reference if that is what was
+        // given.
         private String resolveDataSourceName(final AbstractToken dataSourceToken) {
             if (dataSourceToken instanceof final FunctionGroup functionGroup
-                && "param".equalsIgnoreCase(functionGroup.getName())) {
+                && ConditionReader.PARAM_FUNCTION.equalsIgnoreCase(functionGroup.getName())) {
                 final String resolved = resolveParam(functionGroup);
                 if (resolved == null) {
-                    // Distinguished from "no such data source", which is what a null name would
-                    // otherwise present as several frames later.
                     throw new TokenException(functionGroup,
                             "No value supplied for the parameter used as the data source");
                 }
@@ -851,13 +507,6 @@ public class SearchRequestFactory {
                 throw new TokenException(functionGroup.getChildren().get(1), "Unexpected token");
             } else {
                 final AbstractToken child = functionGroup.getChildren().getFirst();
-                // Quoted string tokens are accepted as well as a bare TokenType.STRING, because
-                // param('EventStore') — the quoted form every caller actually writes — would
-                // otherwise throw "Expected param name" in every position. A quoted token
-                // unescapes to the same key (QuotedStringToken.getUnescapedText), so accepting the
-                // quoted forms changes nothing but which spellings work. PARAM is deliberately not
-                // accepted: param(${x}) would read as a nested reference and resolve to the inner
-                // key rather than its value.
                 final TokenType childType = child.getTokenType();
                 if (!TokenType.STRING.equals(childType)
                     && !TokenType.SINGLE_QUOTED_STRING.equals(childType)
@@ -868,309 +517,93 @@ public class SearchRequestFactory {
             }
         }
 
+        // Reads the conditions of where, filter and having, with the time zone and windows of the query so far.
+        private ConditionReader conditionReader() {
+            return new ConditionReader(source, expressionContext, paramMap, dataSourceResolver::findDictionaryDoc);
+        }
+
         @Override
-        public ExpressionOperator processLogic(final List<AbstractToken> tokens) {
-            // Replace all term tokens with expression items.
-            List<Object> out = gatherTerms(tokens);
-
-            // Apply NOT operators.
-            out = applyNotOperators(out);
-
-            // Apply AND operators.
-            out = applyAndOrOperators(out, TokenType.AND, Op.AND);
-
-            // Apply OR operators.
-            out = applyAndOrOperators(out, TokenType.OR, Op.OR);
-
-            // Gather final expression items.
-            final List<ExpressionItem> list = new ArrayList<>(out.size());
-            for (final Object object : out) {
-                if (object instanceof final ExpressionItem expressionItem) {
-                    list.add(expressionItem);
-                } else if (object instanceof final AbstractToken token) {
-                    throw new TokenException(token, "Unexpected token");
-                }
-            }
-
-            if (list.size() == 1 && list.getFirst() instanceof final ExpressionOperator expressionOperator) {
-                return expressionOperator;
-            }
-
-            return ExpressionOperator
-                    .builder()
-                    .op(Op.AND)
-                    .children(list)
-                    .build();
-        }
-
-        private List<Object> gatherTerms(final List<AbstractToken> tokens) {
-            final List<Object> out = new ArrayList<>(tokens.size());
-
-            // Gather terms.
-            final List<AbstractToken> termTokens = new ArrayList<>();
-            for (final AbstractToken token : tokens) {
-                // The exists and in forms at the top level of where have already become joins.
-                if (WhereSubqueries.isSubquery(token)) {
-                    throw new TokenException(token, WhereSubqueries.MISPLACED_MESSAGE);
-                }
-                if (termTokens.isEmpty() && token instanceof final KeywordGroup keywordGroup) {
-                    out.add(processLogic(keywordGroup.getChildren()));
-                } else if (termTokens.isEmpty() && token instanceof final TokenGroup tokenGroup
-                           && !(inHaving && HavingExpressions.isExpression(tokenGroup))) {
-                    // Brackets hold conditions, or in a having clause may start an expression.
-                    out.add(processLogic(tokenGroup.getChildren()));
-                } else if (TokenType.AND.equals(token.getTokenType()) ||
-                           TokenType.OR.equals(token.getTokenType()) ||
-                           TokenType.NOT.equals(token.getTokenType())) {
-                    if (!termTokens.isEmpty()) {
-                        out.add(createTerm(termTokens));
-                        termTokens.clear();
-                    }
-                    out.add(token);
-                } else {
-                    termTokens.add(token);
-                }
-            }
-            if (!termTokens.isEmpty()) {
-                out.add(createTerm(termTokens));
-            }
-
-            return out;
-        }
-
-        private List<Object> applyNotOperators(final List<Object> in) {
-            final List<Object> out = new ArrayList<>(in.size());
-            for (int i = 0; i < in.size(); i++) {
-                final Object object = in.get(i);
-                if (object instanceof final AbstractToken token && TokenType.NOT.equals(token.getTokenType())) {
-                    // Get next token.
-                    i++;
-                    if (i < in.size()) {
-                        final Object next = in.get(i);
-                        if (next instanceof final ExpressionItem expressionItem) {
-                            final ExpressionOperator not = ExpressionOperator
-                                    .builder()
-                                    .op(Op.NOT)
-                                    .children(List.of(expressionItem))
-                                    .build();
-                            out.add(not);
-                        } else {
-                            throw new TokenException(token, "Expected term after NOT");
-                        }
-                    } else {
-                        throw new TokenException(token, "Trailing NOT");
-                    }
-
-                } else {
-                    out.add(object);
-                }
-            }
-            return out;
-        }
-
-        private List<Object> applyAndOrOperators(final List<Object> in, final TokenType tokenType, final Op op) {
-            final List<Object> out = new ArrayList<>(in.size());
-            Object previous = null;
-            for (int i = 0; i < in.size(); i++) {
-                final Object object = in.get(i);
-                if (object instanceof final AbstractToken token && tokenType.equals(token.getTokenType())) {
-                    if (previous instanceof final ExpressionItem previousExpressionItem) {
-                        // Get next token.
-                        i++;
-                        if (i < in.size()) {
-                            final Object next = in.get(i);
-                            if (next instanceof final ExpressionItem expressionItem) {
-                                previous = ExpressionOperator
-                                        .builder()
-                                        .op(op)
-                                        .children(List.of(previousExpressionItem, expressionItem))
-                                        .build();
-                            } else {
-                                throw new TokenException(token, "Expected term after " + tokenType.name());
-                            }
-                        } else {
-                            throw new TokenException(token, "Trailing " + tokenType.name());
-                        }
-
-                    } else {
-                        throw new TokenException(token, "Expected term before " + tokenType.name());
-                    }
-                } else {
-                    if (previous != null) {
-                        out.add(previous);
-                    }
-                    previous = object;
-                }
-            }
-            if (previous != null) {
-                out.add(previous);
-            }
-            return out;
+        public ExpressionOperator readConditions(final List<ParserRuleContext> parts) {
+            return conditionReader().read(parts, WHERE, null);
         }
 
         private List<ResultRequest> addTableSettings(final SearchRequestSource searchRequestSource,
-                                                     final List<AbstractToken> tokens,
-                                                     final List<TokenType> consumedTokens,
+                                                     final QueryContext queryContext,
                                                      final Query.Builder queryBuilder) {
             final List<ResultRequest> resultRequests = new ArrayList<>();
+            final List<ClauseContext> clauses = queryContext.clause();
+            checkClauseOrder(clauses);
 
             final Map<String, Sort> sortMap = new HashMap<>();
             final Map<String, Integer> groupMap = new HashMap<>();
             final Map<String, IncludeExcludeFilter> filterMap = new HashMap<>();
             int groupDepth = 0;
+            final ConditionColumns filterColumns = new ConditionColumns(
+                    FILTER, ConditionColumns.FILTER_PREFIX, source, expressionMap);
+            final ConditionColumns havingColumns = new ConditionColumns(
+                    HAVING, ConditionColumns.HAVING_PREFIX, source, expressionMap);
 
             final TableSettings.Builder tableSettingsBuilder = TableSettings.builder();
             TableSettings visTableSettings = null;
 
-            // An eval clause can come before the window clause and use a window function, so the
-            // windows are needed before the clauses are worked through in order.
-            for (final AbstractToken token : tokens) {
-                if (window == null
-                    && token instanceof final KeywordGroup keywordGroup
-                    && TokenType.WINDOW.equals(keywordGroup.getTokenType())) {
-                    window = parseWindow(keywordGroup);
+            // An eval clause can come before the window clause and use a window function, so the windows are
+            // needed before the clauses are worked through in order.
+            for (final ClauseContext clause : clauses) {
+                if (window == null && clause instanceof final WindowClauseContext windowClause) {
+                    window = parseWindow(windowClause);
                     expressionContext = expressionContext.copy().window(window).build();
                 }
             }
 
-            havingExpressions.findSelectNames(tokens);
-
-            List<AbstractToken> remaining = new LinkedList<>(tokens);
-            while (!remaining.isEmpty()) {
-                final AbstractToken token = remaining.getFirst();
-
-                if (token instanceof final KeywordGroup keywordGroup) {
-                    joinClauses.checkJoinHasKeys(keywordGroup);
-                    switch (keywordGroup.getTokenType()) {
-                        case FROM -> {
-                            checkTokenOrder(token, consumedTokens);
-                            joinClauses.processFrom(keywordGroup, queryBuilder);
-                            remaining.removeFirst();
-                        }
-                        case SQL -> {
-                            checkTokenOrder(token, consumedTokens);
-                            joinClauses.processSqlClause(keywordGroup, consumedTokens, queryBuilder);
-                            remaining.removeFirst();
-                        }
-                        case JOIN -> {
-                            checkTokenOrder(token, consumedTokens);
-                            joinClauses.processJoin(keywordGroup);
-                            remaining.removeFirst();
-                        }
-                        case ON -> {
-                            checkTokenOrder(token, consumedTokens);
-                            joinClauses.processOn(keywordGroup);
-                            remaining.removeFirst();
-                        }
-                        case WHERE -> {
-                            checkTokenOrder(token, consumedTokens);
-                            remaining.set(0, joinClauses.addWhereSubqueryJoins(keywordGroup, queryBuilder));
-                            remaining =
-                                    addExpression(remaining,
-                                            consumedTokens,
-                                            Set.of(TokenType.FROM, TokenType.SQL, TokenType.JOIN, TokenType.ON),
-                                            TokenType.WHERE,
-                                            expression -> whereExpression = expression);
-                        }
-                        case EVAL -> {
-                            checkTokenOrder(token, consumedTokens);
-                            processEval(keywordGroup);
-                            remaining.removeFirst();
-                        }
-                        case WINDOW -> {
-                            checkTokenOrder(token, consumedTokens);
-                            processWindow(
-                                    keywordGroup,
-                                    tableSettingsBuilder,
-                                    queryBuilder);
-                            remaining.removeFirst();
-                        }
-                        case FILTER -> {
-                            checkTokenOrder(token, consumedTokens);
-                            remaining =
-                                    addExpression(remaining,
-                                            consumedTokens,
-                                            Set.of(
-                                                    TokenType.FROM,
-                                                    TokenType.SQL,
-                                                    TokenType.JOIN,
-                                                    TokenType.ON,
-                                                    TokenType.WHERE,
-                                                    TokenType.EVAL,
-                                                    TokenType.WINDOW),
-                                            TokenType.FILTER,
-                                            expression -> filterExpression = expression);
-                        }
-                        case SORT -> {
-                            checkTokenOrder(token, consumedTokens);
-                            processSortBy(
-                                    keywordGroup,
-                                    sortMap);
-                            remaining.removeFirst();
-                        }
-                        case GROUP -> {
-                            checkTokenOrder(token, consumedTokens);
-                            processGroupBy(
-                                    keywordGroup,
-                                    groupMap,
-                                    groupDepth);
-                            groupDepth++;
-                            remaining.removeFirst();
-                        }
-                        case HAVING -> {
-                            inHaving = true;
-                            checkTokenOrder(token, consumedTokens);
-                            remaining =
-                                    addExpression(remaining,
-                                            consumedTokens,
-                                            inverse(Set.of(TokenType.LIMIT, TokenType.SELECT, TokenType.SHOW)),
-                                            TokenType.HAVING,
-                                            tableSettingsBuilder::aggregateFilter);
-                            inHaving = false;
-                        }
-                        case SELECT -> {
-                            checkTokenOrder(token, consumedTokens);
-                            processSelect(
-                                    keywordGroup,
-                                    sortMap,
-                                    groupMap,
-                                    filterMap,
-                                    tableSettingsBuilder,
-                                    queryBuilder);
-                            remaining.removeFirst();
-                        }
-                        case LIMIT -> {
-                            checkTokenOrder(token, consumedTokens);
-                            processLimit(
-                                    keywordGroup,
-                                    tableSettingsBuilder);
-                            remaining.removeFirst();
-                        }
-                        case SHOW -> {
-                            checkTokenOrder(token, consumedTokens);
-                            if (bracketed) {
-                                throw new TokenException(token, "A bracketed query can't show a visualisation");
-                            }
-                            final TableSettings parentTableSettings = tableSettingsBuilder.build();
-                            visTableSettings = visualisationTokenConsumer
-                                    .processVis(keywordGroup, parentTableSettings);
-                            remaining.removeFirst();
-                        }
-                        default -> throw new TokenException(token, "Unexpected token");
+            for (final ClauseContext clause : clauses) {
+                switch (clause) {
+                    case final FromClauseContext from -> joinClauses.processFrom(from, queryBuilder);
+                    case final JoinClauseContext join -> joinClauses.processJoin(join);
+                    case final WhereClauseContext where -> {
+                        final List<ParserRuleContext> rest =
+                                joinClauses.addWhereSubqueryJoins(where.expression(), queryBuilder);
+                        whereExpression = conditionReader().read(rest, WHERE, null);
                     }
-                } else {
-                    throw new TokenException(token, "Unexpected token");
+                    case final EvalClauseContext eval -> processEval(eval);
+                    case final ExpandClauseContext expand -> processExpand(expand);
+                    case final WindowClauseContext windowClause -> processWindow(
+                            windowClause, tableSettingsBuilder, queryBuilder);
+                    case final FilterClauseContext filter -> filterExpression =
+                            conditionReader().read(List.of(filter.expression()), FILTER, filterColumns);
+                    case final SortClauseContext sort -> processSortBy(sort, sortMap);
+                    case final GroupClauseContext group -> {
+                        processGroupBy(group, groupMap, groupDepth);
+                        groupDepth++;
+                    }
+                    case final HavingClauseContext having -> tableSettingsBuilder.aggregateFilter(
+                            conditionReader().read(List.of(having.expression()), HAVING, havingColumns));
+                    case final SelectClauseContext select -> processSelect(
+                            select,
+                            sortMap,
+                            groupMap,
+                            filterMap,
+                            tableSettingsBuilder,
+                            queryBuilder);
+                    case final LimitClauseContext limit -> processLimit(limit, tableSettingsBuilder);
+                    case final ShowClauseContext show -> {
+                        if (bracketed) {
+                            throw source.refuse(show, "A bracketed query can't show a visualisation");
+                        }
+                        final TableSettings parentTableSettings = tableSettingsBuilder.build();
+                        visTableSettings = visualisationTokenConsumer
+                                .processVis(ShowClause.of(source, show), parentTableSettings);
+                    }
+                    case final SqlClauseContext ignored -> throw source.refuse(clause, "A sql clause must come "
+                            + "straight after the data source it is for, after from or in a join line");
+                    default -> throw source.refuse(clause, "Unexpected clause");
                 }
-
-                consumedTokens.add(token.getTokenType());
             }
-            joinClauses.checkNoPendingJoin();
 
             // Place the where and filter clauses, now that any joins are known.
             joinClauses.placeConditions(queryBuilder, tableSettingsBuilder, whereExpression, filterExpression);
 
-            // Ensure StreamId and EventId fields exist if there is no grouping. A bracketed query's
-            // rows are not events, so neither it nor a query reading one has them.
+            // Ensure StreamId and EventId fields exist if there is no grouping. A bracketed query's rows are not
+            // events, so neither it nor a query reading one has them.
             if (groupDepth == 0 && !hasWindow && !bracketed && !joinClauses.hasBracketedFrom()) {
                 if (!addedFields.contains(SpecialColumns.RESERVED_STREAM_ID)) {
                     tableSettingsBuilder.addColumns(SpecialColumns.RESERVED_STREAM_ID_COLUMN);
@@ -1190,13 +623,20 @@ public class SearchRequestFactory {
             joinClauses.getPostJoinColumns().forEach((field, columnName) ->
                     tableSettingsBuilder.addColumns(createFieldColumn(columnName, field)));
 
-            // Add missing fields if needed, with the expressions of the having clause.
-            additionalFields.addAll(havingExpressions.resolve(expressionContext, columnExpressions, addedFields));
-            for (final AbstractToken token : additionalFields) {
-                final String fieldName = token.getUnescapedText();
+            // Add the hidden columns that the conditions of having and filter test: the names that they test and
+            // the expressions of both. Those of having can use the names of the columns of select.
+            final Map<String, Expression> filterNames = new HashMap<>(expressionMap);
+            final Map<String, Expression> havingNames = new HashMap<>(expressionMap);
+            havingNames.putAll(columnExpressions);
+            final List<String> hiddenNames = new ArrayList<>(havingColumns.getNamed());
+            hiddenNames.addAll(filterColumns.getNamed());
+            hiddenNames.addAll(havingColumns.resolve(expressionContext, fieldIndex, havingNames, addedFields, true));
+            hiddenNames.addAll(filterColumns.resolve(expressionContext, fieldIndex, filterNames, addedFields, false));
+            final AbstractToken queryToken = source.token(queryContext);
+            for (final String fieldName : hiddenNames) {
                 if (!addedFields.contains(fieldName)) {
                     final String id = "__" + fieldName.replaceAll("\\s", "_") + "__";
-                    tableSettingsBuilder.addColumns(createColumn(token,
+                    tableSettingsBuilder.addColumns(createColumn(queryToken,
                             id,
                             fieldName,
                             fieldName,
@@ -1207,12 +647,16 @@ public class SearchRequestFactory {
                             filterMap));
                 }
             }
+            joinClauses.checkFieldlessAliasesUnused();
 
             final TableSettings tableSettings = tableSettingsBuilder
+                    .expansions(expansions.isEmpty()
+                            ? null
+                            : List.copyOf(expansions))
                     .extractValues(true)
                     .build();
             if (hasWindow) {
-                checkWindowCopies(tokens.getFirst(), tableSettings);
+                checkWindowCopies(source.token(clauses.getFirst()), tableSettings);
             }
 
             final ResultRequest tableResultRequest = ResultRequest.builder()
@@ -1241,15 +685,57 @@ public class SearchRequestFactory {
             return resultRequests;
         }
 
+        // Checks that the clauses come in the order that queries have today. The grammar of StroomQL reads them in
+        // any order, so that what is said of one out of place is the same as it was.
+        private void checkClauseOrder(final List<ClauseContext> clauses) {
+            final List<TokenType> consumed = new ArrayList<>();
+            for (final ClauseContext clause : clauses) {
+                final TokenType type = switch (clause) {
+                    case final FromClauseContext ignored -> TokenType.FROM;
+                    case final JoinClauseContext ignored -> TokenType.JOIN;
+                    case final WhereClauseContext ignored -> TokenType.WHERE;
+                    case final EvalClauseContext ignored -> TokenType.EVAL;
+                    case final ExpandClauseContext ignored -> TokenType.EXPAND;
+                    case final WindowClauseContext ignored -> TokenType.WINDOW;
+                    case final FilterClauseContext ignored -> TokenType.FILTER;
+                    case final SortClauseContext ignored -> TokenType.SORT;
+                    case final GroupClauseContext ignored -> TokenType.GROUP;
+                    case final HavingClauseContext ignored -> TokenType.HAVING;
+                    case final SelectClauseContext ignored -> TokenType.SELECT;
+                    case final LimitClauseContext ignored -> TokenType.LIMIT;
+                    case final ShowClauseContext ignored -> TokenType.SHOW;
+                    case final SqlClauseContext sql -> {
+                        if (!"sql".equalsIgnoreCase(sql.NAME().getText())) {
+                            throw source.refuse(sql, "'" + source.text(sql) + "' is not expected here");
+                        }
+                        yield TokenType.SQL;
+                    }
+                    default -> throw source.refuse(clause, "Unexpected clause");
+                };
+                checkTokenOrder(source.token(clause), type, consumed);
+                consumed.add(type);
+                if (clause instanceof final FromClauseContext from && from.sql() != null) {
+                    consumed.add(TokenType.SQL);
+                } else if (clause instanceof final JoinClauseContext join) {
+                    if (join.sql() != null) {
+                        consumed.add(TokenType.SQL);
+                    }
+                    if (join.ON() != null) {
+                        consumed.add(TokenType.ON);
+                    }
+                }
+            }
+        }
+
         // Adds the windows of a window clause to the table, once the clauses before it are known.
-        private void processWindow(final KeywordGroup keywordGroup,
+        private void processWindow(final WindowClauseContext ctx,
                                    final TableSettings.Builder builder,
                                    final Query.Builder queryBuilder) {
             if (joinClauses.hasWindowedJoin()) {
-                throw new TokenException(keywordGroup, "A window clause can't be used in a query that has a "
-                                                       + "join with a time window, as in 'within 10m after'");
+                throw source.refuse(ctx, "A window clause can't be used in a query that has a join with a time "
+                                         + "window, as in 'within 10m after'");
             }
-            checkWindowFieldIsDate(keywordGroup.getChildren().getFirst(), window.getTimeField(), queryBuilder);
+            checkWindowFieldIsDate(source.token(ctx.windowPart().getFirst()), window.getTimeField(), queryBuilder);
 
             // Make sure the time field is fetched.
             fieldIndex.create(window.getTimeField());
@@ -1257,8 +743,8 @@ public class SearchRequestFactory {
             hasWindow = true;
         }
 
-        // Refuses a query whose lag() and lead() functions would have each row added to its result
-        // store too many times.
+        // Refuses a query whose lag() and lead() functions would have each row added to its result store too many
+        // times.
         private void checkWindowCopies(final AbstractToken token, final TableSettings tableSettings) {
             final int windowShifts;
             try {
@@ -1277,97 +763,103 @@ public class SearchRequestFactory {
             }
         }
 
-        // Parses a window clause, as in `window EventTime by 1d advance 1h offset 6h`.
-        private HoppingWindow parseWindow(final KeywordGroup keywordGroup) {
-            final List<AbstractToken> children = new ArrayList<>(keywordGroup.getChildren());
+        // Reads a window clause, as in `window EventTime by 1d advance 1h offset 6h`.
+        private HoppingWindow parseWindow(final WindowClauseContext ctx) {
+            final List<WindowPartContext> parts = new ArrayList<>(ctx.windowPart());
 
             // Get the time field.
-            if (children.isEmpty()) {
-                throw new TokenException(keywordGroup, "Expected the time field of the window, " + WINDOW_EXAMPLE);
+            if (parts.isEmpty()) {
+                throw source.refuse(ctx, "Expected the time field of the window, " + WINDOW_EXAMPLE);
             }
-            final AbstractToken fieldToken = children.removeFirst();
-            if (!TokenType.isString(fieldToken)) {
-                throw new TokenException(fieldToken, "Expected the time field of the window, " + WINDOW_EXAMPLE);
+            final WindowPartContext fieldPart = parts.removeFirst();
+            if (fieldPart.name() == null) {
+                throw source.refuse(fieldPart, "Expected the time field of the window, " + WINDOW_EXAMPLE);
             }
-            final String field = fieldToken.getUnescapedText();
+            final StringBuilder field = new StringBuilder(ConditionReader.name(fieldPart.name()));
+            while (!parts.isEmpty() && parts.getFirst().DOT() != null) {
+                final WindowPartContext dot = parts.removeFirst();
+                if (parts.isEmpty() || parts.getFirst().name() == null) {
+                    throw source.refuse(dot, "Expected the time field of the window, " + WINDOW_EXAMPLE);
+                }
+                field.append('.').append(ConditionReader.name(parts.removeFirst().name()));
+            }
 
             // Get `by` and the size.
-            if (children.isEmpty() || !TokenType.BY.equals(children.getFirst().getTokenType())) {
-                throw new TokenException(children.isEmpty()
-                        ? fieldToken
-                        : children.getFirst(), "Expected 'by' and the size of the window, " + WINDOW_EXAMPLE);
+            if (parts.isEmpty() || parts.getFirst().BY() == null) {
+                throw source.refuse(parts.isEmpty()
+                        ? fieldPart
+                        : parts.getFirst(), "Expected 'by' and the size of the window, " + WINDOW_EXAMPLE);
             }
-            final AbstractToken byToken = children.removeFirst();
-            final String size = removeWindowDuration(children, byToken, "the size of the window");
+            final WindowPartContext byPart = parts.removeFirst();
+            final String size = removeWindowDuration(parts, byPart, "the size of the window");
 
             // Get `advance` and `offset`, in either order.
             String advance = null;
             String offset = null;
-            while (!children.isEmpty()) {
-                final AbstractToken optionToken = children.removeFirst();
-                final String option = TokenType.isString(optionToken)
-                        ? optionToken.getUnescapedText().toLowerCase(Locale.ROOT)
+            while (!parts.isEmpty()) {
+                final WindowPartContext optionPart = parts.removeFirst();
+                final String option = optionPart.name() != null
+                        ? ConditionReader.name(optionPart.name()).toLowerCase(Locale.ROOT)
                         : "";
                 switch (option) {
                     case "advance" -> {
                         if (advance != null) {
-                            throw new TokenException(optionToken, "The window already has an advance");
+                            throw source.refuse(optionPart, "The window already has an advance");
                         }
-                        advance = removeWindowDuration(children, optionToken, "how far the window advances");
+                        advance = removeWindowDuration(parts, optionPart, "how far the window advances");
                     }
                     case "offset" -> {
                         if (offset != null) {
-                            throw new TokenException(optionToken, "The window already has an offset");
+                            throw source.refuse(optionPart, "The window already has an offset");
                         }
-                        final boolean earlier = !children.isEmpty()
-                                                && TokenType.MINUS.equals(children.getFirst().getTokenType());
+                        final boolean earlier = !parts.isEmpty() && parts.getFirst().MINUS() != null;
                         if (earlier) {
-                            children.removeFirst();
+                            parts.removeFirst();
                         }
                         offset = (earlier
                                 ? "-"
-                                : "") + removeWindowDuration(children, optionToken, "the offset of the window");
+                                : "") + removeWindowDuration(parts, optionPart, "the offset of the window");
                     }
-                    case "using" -> throw new TokenException(optionToken, "A window clause no longer takes "
-                            + "'using'. Write the function where its value is wanted, as in 'count()', and "
-                            + "use lag() for the value of an earlier window, as in 'lag(count(), 1)'");
-                    default -> throw new TokenException(optionToken, "Expected 'advance' or 'offset', "
-                                                                     + WINDOW_EXAMPLE);
+                    case "using" -> throw source.refuse(optionPart, "A window clause no longer takes 'using'. "
+                            + "Write the function where its value is wanted, as in 'count()', and use lag() for the "
+                            + "value of an earlier window, as in 'lag(count(), 1)'");
+                    default -> throw source.refuse(optionPart, "Expected 'advance' or 'offset', " + WINDOW_EXAMPLE);
                 }
             }
 
             final ZoneId zoneId = UserTimeZoneUtil.getZoneId(expressionContext.getDateTimeSettings());
-            final HoppingWindow window = new HoppingWindow(field, size, advance, offset, zoneId.getId());
+            final HoppingWindow hoppingWindow = new HoppingWindow(field.toString(), size, advance, offset,
+                    zoneId.getId());
             final TimeWindows timeWindows;
             try {
-                timeWindows = TimeWindows.create(window);
+                timeWindows = TimeWindows.create(hoppingWindow);
             } catch (final IllegalArgumentException e) {
-                throw new TokenException(keywordGroup, e.getMessage());
+                throw source.refuse(ctx, e.getMessage());
             }
             if (timeWindows.getWindowsPerTime() > maxWindowCopiesPerEvent) {
-                throw new TokenException(keywordGroup, TimeWindows.tooManyCopiesMessage(
+                throw source.refuse(ctx, TimeWindows.tooManyCopiesMessage(
                         timeWindows.getWindowsPerTime(), 0, maxWindowCopiesPerEvent));
             }
-            return window;
+            return hoppingWindow;
         }
 
-        private String removeWindowDuration(final List<AbstractToken> children,
-                                            final AbstractToken before,
+        private String removeWindowDuration(final List<WindowPartContext> parts,
+                                            final WindowPartContext before,
                                             final String what) {
-            if (children.isEmpty()) {
-                throw new TokenException(before, "Expected " + what + ", " + WINDOW_EXAMPLE);
+            if (parts.isEmpty()) {
+                throw source.refuse(before, "Expected " + what + ", " + WINDOW_EXAMPLE);
             }
-            final AbstractToken token = children.removeFirst();
-            if (!TokenType.DURATION.equals(token.getTokenType())) {
-                throw new TokenException(token, "Expected " + what + " as a duration such as 1d or 30m, "
-                                                + WINDOW_EXAMPLE);
+            final WindowPartContext part = parts.removeFirst();
+            if (part.DURATION() == null && part.PERIOD() == null) {
+                throw source.refuse(part, "Expected " + what + " as a duration such as 1d or 30m, "
+                                          + WINDOW_EXAMPLE);
             }
-            return token.getUnescapedText();
+            return part.getText();
         }
 
-        // Refuses a window field that the data source says is not a date. A field the data source
-        // doesn't list is let through, as an extraction pipeline can add fields of its own; rows that
-        // turn out to have no time in it are left out when the query runs.
+        // Refuses a window field that the data source says is not a date. A field the data source doesn't list is
+        // let through, as an extraction pipeline can add fields of its own; rows that turn out to have no time in it
+        // are left out when the query runs.
         private void checkWindowFieldIsDate(final AbstractToken fieldToken,
                                             final String field,
                                             final Query.Builder queryBuilder) {
@@ -1376,8 +868,8 @@ public class SearchRequestFactory {
             if (dataSource == null || joinClauses.hasBracketedFrom()) {
                 return;
             }
-            // The filter matches any field with the name in it, so every match is asked for to be
-            // sure that the field itself is among them.
+            // The filter matches any field with the name in it, so every match is asked for to be sure that the
+            // field itself is among them.
             final FindFieldCriteria criteria = new FindFieldCriteria(
                     PageRequest.unlimited(),
                     FindFieldCriteria.DEFAULT_SORT_LIST,
@@ -1396,10 +888,9 @@ public class SearchRequestFactory {
             }
         }
 
-        // The hidden columns that the rows of a query with a window clause are grouped by. The first
-        // holds the window's key, which is what tells windows apart. The second holds the window's
-        // start under the name that a result store keyed by time, such as a table builder rule's,
-        // takes a row's time from.
+        // The hidden columns that the rows of a query with a window clause are grouped by. The first holds the
+        // window's key, which is what tells windows apart. The second holds the window's start under the name that a
+        // result store keyed by time, such as a table builder rule's, takes a row's time from.
         private List<Column> createWindowColumns(final AbstractToken token) {
             return List.of(
                     createWindowColumn(token, WINDOW_COLUMN_NAME, WINDOW_KEY_FUNCTION),
@@ -1423,199 +914,140 @@ public class SearchRequestFactory {
             }
         }
 
-        private void processEval(final KeywordGroup keywordGroup) {
-            final List<AbstractToken> children = keywordGroup.getChildren();
-
-            // Check we have a variable name.
-            if (children.isEmpty()) {
-                throw new TokenException(keywordGroup, "Expected variable name following eval");
-            }
-            final AbstractToken variableToken = children.getFirst();
-            if (!TokenType.isString(variableToken)) {
-                throw new TokenException(variableToken, "Expected variable name");
-            }
-            final String variable = variableToken.getUnescapedText();
-
-            // Check we have equals operator.
-            if (children.size() == 1) {
-                throw new TokenException(variableToken, "Expected equals");
-            }
-            final AbstractToken equalsToken = children.get(1);
-            if (!TokenType.EQUALS.equals(equalsToken.getTokenType())) {
-                throw new TokenException(equalsToken, "Expected equals");
-            }
-
-            // Check we have a function expression.
-            if (children.size() <= 2) {
-                throw new TokenException(equalsToken, "Expected eval expression");
-            }
-
-            // Parse the expression to check it is valid.
-            final List<AbstractToken> expressionTokens = children.subList(2, children.size());
+        private void processEval(final EvalClauseContext ctx) {
+            final String variable = ConditionReader.name(ctx.name());
             final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(expressionMap));
+            final Expression expression = expressionParser.parse(expressionContext, fieldIndex, source,
+                    ctx.expression());
+            expressionMap.put(variable, expression);
+        }
+
+        // Reads an expand clause, as in `expand Groups` or `expand g = parseJson(Doc)['groups'] with index i`. The
+        // value of each row it makes is held in a field of the table that only it fills, which the name then
+        // stands for in the clauses after it, as an eval's name does; the clauses before it read the whole list.
+        private void processExpand(final ExpandClauseContext ctx) {
+            final String name = ConditionReader.name(ctx.name(0));
+            final String indexName;
+            if (ctx.WITH() == null) {
+                indexName = null;
+            } else if (!"index".equalsIgnoreCase(ctx.NAME().getText())) {
+                throw source.refuse(ctx.NAME().getSymbol(), "Expected 'index' and a name for the position of each "
+                                                            + "value, " + EXPAND_INDEX_EXAMPLE);
+            } else {
+                indexName = ConditionReader.name(ctx.name(1));
+                if (indexName.equals(name)) {
+                    throw source.refuse(ctx.name(1), "The position of each value needs a name of its own, "
+                                                     + EXPAND_INDEX_EXAMPLE);
+                }
+            }
+
+            final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(expressionMap));
+            final Expression list;
             try {
-                final Expression expression = expressionParser.parse(expressionContext, fieldIndex, expressionTokens);
-                expressionMap.put(variable, expression);
+                list = ctx.expression() == null
+                        ? expressionParser.parseName(fieldIndex, name)
+                        : expressionParser.parse(expressionContext, fieldIndex, source, ctx.expression());
             } catch (final ParseException e) {
-                throw new TokenException(keywordGroup, e.getMessage());
+                throw new TokenException(source.token(ctx), e.getMessage());
+            }
+            // A function of the window is an aggregate too, but is refused for what it reads.
+            if (list.usesWindow()) {
+                throw source.refuse(ctx, "expand makes rows before they are put into windows, so it can't use a "
+                                         + "function of the window, such as windowStart()");
+            } else if (list.hasAggregate()) {
+                throw source.refuse(ctx, "expand makes rows of each row's list, so it can't use an aggregate, such "
+                                         + "as count()");
+            }
+
+            final int number = expansions.size() + 1;
+            final String valueField = "__expand_" + number + "__";
+            final String indexField = indexName == null
+                    ? null
+                    : "__expand_" + number + "_index__";
+            expansions.add(new Expansion(list.toString(), valueField, indexField));
+            try {
+                expressionMap.put(name, expressionParser.parseName(fieldIndex, valueField));
+                if (indexName != null) {
+                    expressionMap.put(indexName, expressionParser.parseName(fieldIndex, indexField));
+                }
+            } catch (final ParseException e) {
+                throw new TokenException(source.token(ctx), e.getMessage());
             }
         }
 
-        private void processSelect(final KeywordGroup keywordGroup,
+        private void processSelect(final SelectClauseContext ctx,
                                    final Map<String, Sort> sortMap,
                                    final Map<String, Integer> groupMap,
                                    final Map<String, IncludeExcludeFilter> filterMap,
                                    final TableSettings.Builder tableSettingsBuilder,
                                    final Query.Builder queryBuilder) {
-            final List<AbstractToken> children = keywordGroup.getChildren();
-            AbstractToken fieldToken = null;
-            Expression fieldExpression = null;
-            String columnName = null;
-            boolean afterAs = false;
-            boolean doneAs = false;
             final Map<String, AtomicInteger> columnCount = new HashMap<>();
             final List<Column> columns = new ArrayList<>();
 
-            for (final AbstractToken token : children) {
-
-                if (TokenType.FUNCTION_GROUP.equals(token.getTokenType())) {
-                    // If a function has been used for a column then parse it.
-                    if (fieldExpression != null || fieldToken != null) {
-                        throw new TokenException(token, "Unexpected expression");
-                    }
-
-                    final FunctionGroup functionGroup = (FunctionGroup) token;
-                    columnName = functionGroup.getText();
-                    final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(expressionMap));
-                    try {
-                        fieldExpression = expressionParser
-                                .parse(expressionContext, fieldIndex, Collections.singletonList(token));
-                    } catch (final ParseException e) {
-                        throw new TokenException(keywordGroup, e.getMessage());
-                    }
-
-                } else if (TokenType.isString(token) || TokenType.MULTIPLICATION.equals(token.getTokenType())) {
-                    // If we have a string then it is either a field name or a column name if provided after AS.
-                    // Note that we also allow `*` (TokenType.MULTIPLICATION) to add `all` fields.
-                    if (afterAs) {
-                        if (doneAs) {
-                            throw new TokenException(token, "Syntax exception, unexpected column name");
-                        } else {
-                            columnName = token.getUnescapedText();
-                            doneAs = true;
-                        }
-                    } else if (fieldToken == null) {
-                        if (fieldExpression != null) {
-                            throw new TokenException(token, "Unexpected field");
-                        }
-
-                        fieldToken = token;
-                        columnName = token.getUnescapedText();
-                    } else {
-                        throw new TokenException(token, "Syntax exception, expected AS");
-                    }
-
-                } else if (TokenType.AS.equals(token.getTokenType())) {
-                    // We found AS so prepare for a column name.
-                    if (fieldToken == null && fieldExpression == null) {
-                        throw new TokenException(token, "Syntax exception, expected field name or expression");
-                    }
-                    if (afterAs) {
-                        throw new TokenException(token, "Unexpected AS");
-                    }
-
-                    afterAs = true;
-
-                } else if (TokenType.COMMA.equals(token.getTokenType())) {
-                    addColumn(sortMap,
-                            groupMap,
-                            filterMap,
-                            queryBuilder,
-                            columnCount,
-                            columns,
-                            token,
-                            fieldToken,
-                            columnName,
-                            fieldExpression);
-
-                    fieldToken = null;
-                    fieldExpression = null;
-                    columnName = null;
-                    afterAs = false;
-                    doneAs = false;
+            for (final SelectItemContext item : ctx.selectItem()) {
+                if (item instanceof AllSelectItemContext) {
+                    expandStarredField(sortMap, groupMap, filterMap, queryBuilder, columnCount, columns, "*");
+                    continue;
                 }
-            }
-
-            // Add final field if we have one.
-            if (fieldToken != null || fieldExpression != null) {
-                addColumn(sortMap,
-                        groupMap,
-                        filterMap,
-                        queryBuilder,
-                        columnCount,
-                        columns,
-                        fieldToken,
-                        fieldToken,
-                        columnName,
-                        fieldExpression);
-            }
-
-            // Group the rows by window if we have a time window.
-            if (hasWindow) {
-                columns.addAll(createWindowColumns(keywordGroup));
-            }
-            tableSettingsBuilder.addColumns(columns);
-        }
-
-        private void addColumn(final Map<String, Sort> sortMap,
-                               final Map<String, Integer> groupMap,
-                               final Map<String, IncludeExcludeFilter> filterMap,
-                               final Query.Builder queryBuilder,
-                               final Map<String, AtomicInteger> columnCount,
-                               final List<Column> columns,
-                               final AbstractToken token,
-                               final AbstractToken fieldToken,
-                               final String columnName,
-                               final Expression fieldExpression) {
-
-            if (fieldToken != null) {
-                if (columnName.equals("*") ||
-                    (TokenType.PARAM.equals(fieldToken.getTokenType()) && columnName.contains("*"))) {
-                    expandStarredField(
-                            sortMap,
-                            groupMap,
-                            filterMap,
-                            queryBuilder,
-                            columnCount,
-                            columns,
-                            fieldToken.getUnescapedText());
-
-                } else {
-                    final String columnId = createColumnId(columnCount, columnName);
+                final ExpressionSelectItemContext expressionItem = (ExpressionSelectItemContext) item;
+                final String alias = expressionItem.AS() == null
+                        ? null
+                        : (expressionItem.name() != null
+                                ? ConditionReader.name(expressionItem.name())
+                                : ExpressionParser.quotedText(source, expressionItem.getStop()));
+                final AdditiveContext additive = ConditionReader.additive(expressionItem.expression());
+                final String fieldName = additive == null
+                        ? null
+                        : ConditionReader.fieldName(additive);
+                if (fieldName != null && fieldName.contains("*")) {
+                    if (alias != null) {
+                        throw source.refuse(expressionItem, "'" + source.text(additive) + "' gives a column for "
+                                                            + "each field that it matches, so it can't be given "
+                                                            + "a name with as");
+                    }
+                    expandStarredField(sortMap, groupMap, filterMap, queryBuilder, columnCount, columns, fieldName);
+                } else if (fieldName != null) {
+                    final String columnName = alias != null
+                            ? alias
+                            : fieldName;
                     columns.add(createColumn(
-                            fieldToken,
-                            columnId,
-                            fieldToken.getUnescapedText(),
+                            source.token(expressionItem),
+                            createColumnId(columnCount, columnName),
+                            fieldName,
                             columnName,
                             true,
                             false,
                             sortMap,
                             groupMap,
                             filterMap));
+                } else if (additive != null && ConditionReader.isText(additive)) {
+                    // Old queries selected a field in quotes, with or without a name, which would now be a column
+                    // of the text.
+                    throw source.refuse(additive, ConditionReader.quotedTextMessage(source.text(additive))
+                                                  + ". A column of fixed text is written with a function, as "
+                                                  + "concat('text')");
+                } else {
+                    final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(expressionMap));
+                    final Expression expression = expressionParser.parse(expressionContext, fieldIndex, source,
+                            expressionItem.expression());
+                    final String columnName = alias != null
+                            ? alias
+                            : source.text(expressionItem.expression());
+                    columns.add(createColumn(
+                            createColumnId(columnCount, columnName),
+                            expression,
+                            columnName,
+                            sortMap,
+                            groupMap,
+                            filterMap));
                 }
-
-            } else if (fieldExpression != null) {
-                final String columnId = createColumnId(columnCount, columnName);
-                columns.add(createColumn(
-                        columnId,
-                        fieldExpression,
-                        columnName,
-                        sortMap,
-                        groupMap,
-                        filterMap));
-            } else {
-                throw new TokenException(token, "Syntax exception, expected field name");
             }
+
+            // Group the rows by window if we have a time window.
+            if (hasWindow) {
+                columns.addAll(createWindowColumns(source.token(ctx)));
+            }
+            tableSettingsBuilder.addColumns(columns);
         }
 
         private void expandStarredField(final Map<String, Sort> sortMap,
@@ -1651,13 +1083,11 @@ public class SearchRequestFactory {
                 final List<QueryField> fields = resultPage.getValues();
                 for (final QueryField field : fields) {
                     final String fieldName = field.getFldName();
-                    final char[] chars = fieldName.toCharArray();
                     final String columnId = createColumnId(columnCount, fieldName);
-                    final Token t = new Token(TokenType.STRING, chars, 0, chars.length - 1);
                     columns.add(createColumn(
-                            t,
+                            null,
                             columnId,
-                            t.getUnescapedText(),
+                            fieldName,
                             fieldName,
                             true,
                             false,
@@ -1678,6 +1108,8 @@ public class SearchRequestFactory {
             return cleanName + "-" + id;
         }
 
+        // A column of a name, which is the expression of an eval of that name, or else the field. A name is a name,
+        // whatever it is, such as one with a space that a data source gives.
         private Column createColumn(final AbstractToken token,
                                     final String id,
                                     final String fieldName,
@@ -1687,15 +1119,14 @@ public class SearchRequestFactory {
                                     final Map<String, Sort> sortMap,
                                     final Map<String, Integer> groupMap,
                                     final Map<String, IncludeExcludeFilter> filterMap) {
-            addedFields.add(fieldName);
+            // The name of the column is a name that the query has, which having and filter can test. The field is
+            // not, if the column has another name, so a condition that names the field is given a column of it.
+            addedFields.add(columnName);
             Expression expression = expressionMap.get(fieldName);
             if (expression == null) {
                 final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(expressionMap));
                 try {
-                    expression = expressionParser.parse(
-                            expressionContext,
-                            fieldIndex,
-                            Collections.singletonList(token));
+                    expression = expressionParser.parseName(fieldIndex, fieldName);
                 } catch (final ParseException e) {
                     throw new TokenException(token, e.getMessage());
                 }
@@ -1736,16 +1167,12 @@ public class SearchRequestFactory {
                     .build();
         }
 
-        // A hidden column that holds a field as it is, for a condition to test. The field is named by
-        // its plain name, so a quoted name in the where clause still names the field, not a value.
+        // A hidden column that holds a field as it is, for a condition to test. The field is named by its plain
+        // name, so a quoted name in the where clause still names the field, not a value.
         private Column createFieldColumn(final String columnName, final String field) {
-            final Token fieldToken = new Token(TokenType.STRING, field.toCharArray(), 0, field.length() - 1);
             final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(Collections.emptyMap()));
             try {
-                final Expression expression = expressionParser.parse(
-                        expressionContext,
-                        fieldIndex,
-                        Collections.singletonList(fieldToken));
+                final Expression expression = expressionParser.parseName(fieldIndex, field);
                 return Column.builder()
                         .id(columnName)
                         .name(columnName)
@@ -1754,36 +1181,60 @@ public class SearchRequestFactory {
                         .special(true)
                         .build();
             } catch (final ParseException e) {
-                throw new TokenException(fieldToken, e.getMessage());
+                throw new TokenException(null, e.getMessage());
             }
         }
 
-        // Parses one side of a key as an expression, to check it and to put it in the same form as the
-        // expressions of columns.
+        // Makes one side of a key as an expression, to check it and to put it in the same form as the expressions
+        // of columns.
         @Override
-        public String parseKeyExpression(final List<AbstractToken> tokens) {
+        public String parseKeyExpression(final AdditiveContext side) {
             final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(expressionMap));
-            try {
-                return expressionParser.parse(expressionContext, fieldIndex, tokens).toString();
-            } catch (final ParseException e) {
-                throw new TokenException(tokens.getFirst(), e.getMessage());
-            }
+            return expressionParser.parse(expressionContext, fieldIndex, source, side).toString();
         }
 
         @Override
-        public DocRef resolveDataSource(final AbstractToken dataSourceToken) {
-            final String dataSourceName = resolveDataSourceName(dataSourceToken);
+        public DocRef resolveDataSource(final SourceContext sourceContext) {
+            final String dataSourceName = switch (sourceContext) {
+                case final NameSourceContext name -> ConditionReader.name(name.name());
+                case final TextSourceContext text -> ExpressionParser.quotedText(source, text.getStart());
+                case final ParamSourceContext param -> resolveParamSource(param);
+                default -> throw source.refuse(sourceContext, "Expected a data source");
+            };
             return securityContext.useAsReadResult(() ->
                     dataSourceResolver.resolveDataSourceRef(dataSourceName));
         }
 
-        // Parses a bracketed query, as in 'from (from X where Y group by Z select Z, count())', with its
-        // own fields and eval, but the params and time range of the query it is in.
+        // The data source that a parameter of the request names, as in from param('EventStore'). The value travels
+        // as an ordinary Param and never touches the query text.
+        private String resolveParamSource(final ParamSourceContext ctx) {
+            if (!ConditionReader.PARAM_FUNCTION.equalsIgnoreCase(ctx.NAME().getText())) {
+                throw source.refuse(ctx, "Expected a data source, as a name, a quoted name or a parameter, as in "
+                                         + "param('EventStore')");
+            }
+            final String key;
+            if (ctx.name() != null) {
+                key = ConditionReader.name(ctx.name());
+            } else if (ctx.TEXT() != null || ctx.BAD_TEXT() != null) {
+                key = ExpressionParser.quotedText(source, ctx.getChild(TerminalNode.class, 2).getSymbol());
+            } else {
+                throw source.refuse(ctx, "Expected param name");
+            }
+            final String value = paramMap.get(key);
+            if (value == null) {
+                // Distinguished from "no such data source", which is what a null name would otherwise present as
+                // several frames later.
+                throw source.refuse(ctx, "No value supplied for the parameter used as the data source");
+            }
+            return value;
+        }
+
+        // Reads a bracketed query, as in 'from (from X where Y group by Z select Z, count())', with its own fields
+        // and eval, but the params and time range of the query it is in.
         @Override
-        public ParsedQuery parseBracketedQuery(final TokenGroup tokenGroup) {
-            final List<AbstractToken> children = tokenGroup.getChildren();
-            if (children.isEmpty() || !TokenType.FROM.equals(children.getFirst().getTokenType())) {
-                throw new TokenException(tokenGroup, "A bracketed query must start with from");
+        public ParsedQuery parseBracketedQuery(final QueryContext queryContext, final ParserRuleContext at) {
+            if (!(queryContext.clause().getFirst() instanceof FromClauseContext)) {
+                throw source.refuse(at, "A bracketed query must start with from");
             }
 
             final Builder builder = new Builder(
@@ -1795,6 +1246,7 @@ public class SearchRequestFactory {
                     true);
             // The bracketed query has the windows of its own window clause, if any, and not this query's.
             builder.expressionContext = expressionContext.copy().window(null).build();
+            builder.source = source;
             builder.paramMap = paramMap;
             builder.params = params;
             builder.timeRange = timeRange;
@@ -1802,14 +1254,13 @@ public class SearchRequestFactory {
             final Query.Builder queryBuilder = Query.builder()
                     .params(params)
                     .timeRange(timeRange);
-            final List<ResultRequest> resultRequests = builder.addTableSettings(
-                    null, children, new ArrayList<>(), queryBuilder);
+            final List<ResultRequest> resultRequests = builder.addTableSettings(null, queryContext, queryBuilder);
             Query query = queryBuilder.build();
-            // The query it is in only takes a bracketed query's source, where and table, so its own
-            // joins, alias or bracketed query would be dropped without a word.
+            // The query it is in only takes a bracketed query's source, where and table, so its own joins, alias or
+            // bracketed query would be dropped without a word.
             if (query.needsJoinSupport()) {
-                throw new TokenException(tokenGroup, "A bracketed query can't have joins, an alias or a "
-                                                     + "bracketed query of its own yet");
+                throw source.refuse(at, "A bracketed query can't have joins, an alias or a bracketed query of its "
+                                        + "own yet");
             }
             builder.checkNativeQuery(query);
             if (query.getExpression() == null) {
@@ -1819,118 +1270,103 @@ public class SearchRequestFactory {
             return new ParsedQuery(query, tableSettings);
         }
 
-        private void processLimit(final KeywordGroup keywordGroup,
+        private void processLimit(final LimitClauseContext ctx,
                                   final TableSettings.Builder tableSettingsBuilder) {
-            final List<AbstractToken> children = keywordGroup.getChildren();
-            for (final AbstractToken t : children) {
-                if (TokenType.isString(t) || TokenType.NUMBER.equals(t.getTokenType())) {
-                    try {
-                        tableSettingsBuilder.addMaxResults(Long.parseLong(t.getUnescapedText()));
-                    } catch (final NumberFormatException e) {
-                        throw new TokenException(t, "Syntax exception, expected number");
-                    }
-                } else if (!TokenType.COMMA.equals(t.getTokenType())) {
-                    // We expect numbers and commas.
-                    throw new TokenException(t, "Syntax exception, expected number");
+            for (final TerminalNode limit : ctx.LONG()) {
+                try {
+                    tableSettingsBuilder.addMaxResults(Long.parseLong(limit.getText().replace("_", "")));
+                } catch (final NumberFormatException e) {
+                    throw source.refuse(limit.getSymbol(), "Syntax exception, expected number");
                 }
             }
         }
 
-        private void processSortBy(final KeywordGroup keywordGroup,
+        private void processSortBy(final SortClauseContext ctx,
                                    final Map<String, Sort> sortMap) {
-            String fieldName = null;
-            SortDirection direction = null;
-            final List<AbstractToken> children = keywordGroup.getChildren();
-            boolean first = true;
-            for (final AbstractToken t : children) {
-                // Ignore BY
-                if (!(first && TokenType.BY.equals(t.getTokenType()))) {
-                    if (TokenType.isString(t)) {
-                        if (fieldName == null) {
-                            fieldName = t.getUnescapedText();
-                        } else if (direction == null) {
-                            try {
-                                if (t.getUnescapedText().toLowerCase(Locale.ROOT).equalsIgnoreCase("asc")) {
-                                    direction = SortDirection.ASCENDING;
-                                } else if (t.getUnescapedText().toLowerCase(Locale.ROOT).equalsIgnoreCase("desc")) {
-                                    direction = SortDirection.DESCENDING;
-                                } else {
-                                    direction = SortDirection.valueOf(t.getUnescapedText());
-                                }
-                            } catch (final IllegalArgumentException e) {
-                                throw new TokenException(t,
-                                        "Syntax exception, expected sort direction 'asc' or 'desc'");
-                            }
+            for (final SortItemContext item : ctx.sortItem()) {
+                SortDirection direction = item.direction == null
+                        ? null
+                        : directionOf(item.direction);
+                // A sort made in a query says whether case matters, so text is by its characters as they are
+                // unless it says `ignoring case`.
+                boolean caseSensitive = true;
+                SortNulls nulls = null;
+                boolean ignoringGiven = false;
+                for (final SortOptionContext option : item.sortOption()) {
+                    if (option instanceof final NullsOptionContext nullsOption) {
+                        if (nulls != null) {
+                            throw source.refuse(nullsOption.NAME(0).getSymbol(), "'nulls' is given twice");
                         }
-                    } else if (TokenType.COMMA.equals(t.getTokenType())) {
-                        if (fieldName == null) {
-                            throw new TokenException(t, "Syntax exception, expected field name");
+                        nulls = nullsOf(nullsOption);
+                    } else if (option instanceof final DirectionOptionContext directionOption) {
+                        if (direction != null) {
+                            throw source.refuse(directionOption.NAME().getSymbol(),
+                                    "The sort direction is given twice");
                         }
-                        final Sort sort = new Sort(sortMap.size(),
-                                direction != null
-                                        ? direction
-                                        : SortDirection.ASCENDING);
-                        sortMap.put(fieldName, sort);
-                        fieldName = null;
-                        direction = null;
-                    } else {
-                        throw new TokenException(t, "Syntax exception, expected string");
+                        direction = directionOf(directionOption.NAME().getSymbol());
+                    } else if (option instanceof final IgnoringCaseOptionContext ignoringOption) {
+                        if (ignoringGiven) {
+                            throw source.refuse(ignoringOption.NAME(0).getSymbol(), "'ignoring case' is given twice");
+                        } else if (ignoringOption.caseWord == null
+                                   || !"case".equalsIgnoreCase(ignoringOption.caseWord.getText())) {
+                            throw source.refuse(ignoringOption.caseWord == null
+                                            ? ignoringOption.NAME(0).getSymbol()
+                                            : ignoringOption.caseWord,
+                                    "Syntax exception, expected 'ignoring case'");
+                        }
+                        ignoringGiven = true;
+                        caseSensitive = false;
                     }
                 }
-
-                first = false;
-            }
-
-            if (fieldName != null) {
-                final Sort sort = new Sort(sortMap.size(),
-                        direction != null
-                                ? direction
-                                : SortDirection.ASCENDING);
-                sortMap.put(fieldName, sort);
+                sortMap.put(ConditionReader.name(item.qualifiedName()),
+                        new Sort(sortMap.size(), Objects.requireNonNullElse(direction, SortDirection.ASCENDING),
+                                caseSensitive, nulls));
             }
         }
 
-        private void processGroupBy(final KeywordGroup keywordGroup,
+        // A sort's direction, as `asc` or `desc`, or `ASCENDING` or `DESCENDING`.
+        private SortDirection directionOf(final org.antlr.v4.runtime.Token token) {
+            final String text = token.getText();
+            if ("asc".equalsIgnoreCase(text)) {
+                return SortDirection.ASCENDING;
+            } else if ("desc".equalsIgnoreCase(text)) {
+                return SortDirection.DESCENDING;
+            }
+            try {
+                return SortDirection.valueOf(text);
+            } catch (final IllegalArgumentException e) {
+                throw source.refuse(token, "Syntax exception, expected sort direction 'asc' or 'desc'");
+            }
+        }
+
+        // Where `nulls first` or `nulls last` puts nulls.
+        private SortNulls nullsOf(final NullsOptionContext option) {
+            final String place = option.place == null
+                    ? null
+                    : option.place.getText();
+            if ("first".equalsIgnoreCase(place)) {
+                return SortNulls.FIRST;
+            } else if ("last".equalsIgnoreCase(place)) {
+                return SortNulls.LAST;
+            }
+            throw source.refuse(option.place == null
+                            ? option.NAME(0).getSymbol()
+                            : option.place,
+                    "Syntax exception, expected 'nulls first' or 'nulls last'");
+        }
+
+        private void processGroupBy(final GroupClauseContext ctx,
                                     final Map<String, Integer> groupMap,
                                     final int groupDepth) {
-            String fieldName = null;
-            final List<AbstractToken> children = keywordGroup.getChildren();
-            boolean first = true;
-            for (final AbstractToken t : children) {
-                // Ignore BY
-                if (!(first && TokenType.BY.equals(t.getTokenType()))) {
-                    if (TokenType.isString(t)) {
-                        if (fieldName == null) {
-                            fieldName = t.getUnescapedText();
-                        } else {
-                            throw new TokenException(t, "Syntax exception, expected comma");
-                        }
-                    } else if (TokenType.COMMA.equals(t.getTokenType())) {
-                        if (fieldName == null) {
-                            throw new TokenException(t, "Syntax exception, expected field name");
-                        }
-                        groupMap.put(fieldName, groupDepth);
-                        fieldName = null;
-                    } else {
-                        throw new TokenException(t, "Syntax exception, expected field name");
-                    }
-                }
-
-                first = false;
-            }
-            if (fieldName != null) {
-                groupMap.put(fieldName, groupDepth);
+            for (final QualifiedNameContext name : ctx.qualifiedName()) {
+                groupMap.put(ConditionReader.name(name), groupDepth);
             }
         }
 
         private void checkTokenOrder(final AbstractToken token,
+                                     final TokenType tokenType,
                                      final List<TokenType> consumedTokens) {
-
-            final TokenType tokenType = token.getTokenType();
-
-            final Set<TokenType> keywordsRequiredBefore = TokenType.getKeywordsRequiredBefore(tokenType);
-
-            for (final TokenType requiredType : keywordsRequiredBefore) {
+            for (final TokenType requiredType : TokenType.getKeywordsRequiredBefore(tokenType)) {
                 if (!consumedTokens.contains(requiredType)) {
                     throw new TokenException(token,
                             "Required token " + requiredType + " before " + tokenType);
@@ -1938,37 +1374,12 @@ public class SearchRequestFactory {
             }
 
             final Set<TokenType> keywordsValidBefore = TokenType.getKeywordsValidBefore(tokenType);
-
             for (final TokenType consumedType : consumedTokens) {
                 if (!keywordsValidBefore.contains(consumedType)) {
                     throw new TokenException(token,
                             "Unexpected token " + tokenType + " after " + consumedType);
                 }
             }
-        }
-
-        private void checkTokenOrder(final AbstractToken token,
-                                     final List<TokenType> consumedTokens,
-                                     final Set<TokenType> requireConsumed,
-                                     final Set<TokenType> allowConsumed) {
-            for (final TokenType tokenType : requireConsumed) {
-                if (!consumedTokens.contains(tokenType)) {
-                    throw new TokenException(token,
-                            "Required token " + tokenType + " before " + token.getTokenType());
-                }
-            }
-            for (final TokenType tokenType : consumedTokens) {
-                if (!allowConsumed.contains(tokenType)) {
-                    throw new TokenException(token,
-                            "Unexpected token " + token.getTokenType() + " after " + tokenType);
-                }
-            }
-        }
-
-        private Set<TokenType> inverse(final Set<TokenType> tokenTypes) {
-            final Set<TokenType> set = new HashSet<>(TokenType.ALL);
-            set.removeAll(tokenTypes);
-            return set;
         }
     }
 }

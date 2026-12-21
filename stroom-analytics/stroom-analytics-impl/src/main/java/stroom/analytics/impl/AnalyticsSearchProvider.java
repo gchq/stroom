@@ -20,7 +20,6 @@ import stroom.docref.DocRef;
 import stroom.explorer.api.IsSpecialExplorerDataSource;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Query;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.datasource.FindFieldCriteria;
@@ -82,8 +81,9 @@ public class AnalyticsSearchProvider implements SearchProvider, IsSpecialExplore
     }
 
     public ResultStore createResultStore(final SearchRequest searchRequest) {
-        // Replace expression parameters.
-        final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+        // would change if they were written in again.
+        final SearchRequest modifiedSearchRequest = searchRequest;
 
         // Get the search.
         final Query query = modifiedSearchRequest.getQuery();
@@ -105,7 +105,7 @@ public class AnalyticsSearchProvider implements SearchProvider, IsSpecialExplore
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                query.getParams(),
+                query,
                 dataStoreSettings);
 
         // Create an asynchronous search task.

@@ -16,10 +16,14 @@
 
 package stroom.query.language.functions;
 
+import java.text.ParseException;
+import java.time.ZoneId;
+import java.util.function.Supplier;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Min.NAME,
-        commonReturnType = ValDouble.class,
+        commonReturnType = Val.class,
         commonReturnDescription = "The smallest of all values.",
         signatures = {
                 @FunctionSignature(
@@ -28,24 +32,59 @@ package stroom.query.language.functions;
                         args = @FunctionArg(
                                 name = "values",
                                 description = "Grouped field or the result of another function",
-                                argType = ValNumber.class)),
+                                argType = Val.class)),
                 @FunctionSignature(
                         category = FunctionCategory.MATHEMATICS,
-                        description = "Determines the minimum value from all the arguments.",
+                        description = "Determines the minimum value from all the arguments. Nulls are left out, and " +
+                                      "the result is null only if every value is. " + OneType.HELP,
                         args = @FunctionArg(
                                 name = "arg",
                                 description = "Field, the result of another function or a constant.",
-                                argType = ValNumber.class,
+                                argType = Val.class,
                                 isVarargs = true,
                                 minVarargsCount = 2))})
 class Min extends AbstractAggregateFunction {
 
     static final String NAME = "min";
 
-    public Min(final String name) {
-        super(name, new Calc());
+    private final Supplier<ZoneId> zone;
+
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, whose time zone a date widens to a datetime in.
+    /// @param name              The name the function was called by.
+    public Min(final ExpressionContext expressionContext, final String name) {
+        super(expressionContext, name, new Calc());
+        zone = new QueryZone(expressionContext);
     }
 
+    // Constants given as arguments are of one type, and a whole number written in the expression is a long.
+    @Override
+    public void setParams(final Param[] given) throws ParseException {
+        if (given.length < 2) {
+            super.setParams(given);
+            return;
+        }
+        final OneType oneType = OneType.of(name, given, zone);
+        final Param[] params = new Param[given.length];
+        for (int i = 0; i < given.length; i++) {
+            params[i] = oneType.fitConstant(given[i]);
+        }
+        super.setParams(params);
+    }
+
+    // The values of a row given as arguments are of one type. Those of a column, which has one type, are as they are.
+    @Override
+    ValErr prepare(final Val[] vals) {
+        return OneType.fitAll(name, vals, zone);
+    }
+
+
+    // The one type of what it is given, or for a column the type of the column.
+    @Override
+    Type resultType() {
+        return OneType.staticType(params);
+    }
 
     // --------------------------------------------------------------------------------
 
@@ -53,8 +92,9 @@ class Min extends AbstractAggregateFunction {
     static class Calc extends Calculator {
 
         @Override
-        Val calc(final Val current, final Val value) {
+        Val calc(final Val current, final Val nextValue) {
             try {
+                final Val value = DateArithmetic.toOrdered(nextValue);
                 if (value.type().isError() ||
                         current.type().isNull()) {
                     return value;

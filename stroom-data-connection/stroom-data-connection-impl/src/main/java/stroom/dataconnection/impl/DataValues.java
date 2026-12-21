@@ -20,7 +20,7 @@ import stroom.dataconnection.shared.DataColumnType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -81,7 +81,7 @@ final class DataValues {
         return switch (columnType) {
             case LONG -> ValLong.create(parseLong(trimmed));
             case DOUBLE -> ValDouble.create(parseDouble(trimmed));
-            case DATE -> ValDate.create(parseDate(trimmed));
+            case DATE -> ValDateTime.ofStored(parseDate(trimmed));
             case BOOLEAN -> ValBoolean.create(parseBoolean(trimmed));
             case TEXT -> ValString.create(text);
         };

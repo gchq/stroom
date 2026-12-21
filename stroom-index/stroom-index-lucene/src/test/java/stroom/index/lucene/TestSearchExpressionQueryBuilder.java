@@ -42,6 +42,7 @@ import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
+import org.apache.lucene.analysis.core.KeywordAnalyzer;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field.Store;
 import org.apache.lucene.document.KnnFloatVectorField;
@@ -51,6 +52,7 @@ import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.index.StoredFields;
 import org.apache.lucene.index.VectorSimilarityFunction;
+import org.apache.lucene.index.memory.MemoryIndex;
 import org.apache.lucene.queries.function.FunctionMatchQuery;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanClause.Occur;
@@ -74,7 +76,9 @@ import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1321,5 +1325,237 @@ public class TestSearchExpressionQueryBuilder {
         System.out.println(query2.toString());
 
         assertThat(query2.getQuery()).isEqualTo(query1.getQuery());
+    }
+
+    // Every double below a value is found, the negative ones too, as the lowest double isn't Double.MIN_VALUE.
+    @Test
+    void lessThanFindsNegativeDoubles() {
+        final String query = build(LuceneIndexField.builder().fldName("Size").fldType(FieldType.DOUBLE).build(),
+                ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field("Size")
+                                .condition(Condition.LESS_THAN)
+                                .literal("0")
+                                .build())
+                        .build());
+
+        assertThat(query).contains("-Infinity");
+    }
+
+    // Not of an or, which is a query of only negated clauses, is given every row to take them from, as Lucene finds
+    // nothing for such a query.
+    @Test
+    void notOfAnOrFindsTheRowsOfNeither() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.KEYWORD),
+                ExpressionOperator.builder()
+                        .addOperator(ExpressionOperator.builder()
+                                .op(Op.NOT)
+                                .addOperator(ExpressionOperator.builder()
+                                        .op(Op.OR)
+                                        .addTerm(ExpressionTerm.equals("Name", "a"))
+                                        .addTerm(ExpressionTerm.equals("Name", "b"))
+                                        .build())
+                                .build())
+                        .build());
+
+        assertThat(query).contains("*:*");
+    }
+
+    // A typed = on an analysed field is narrowed by the words of its text, which Stroom then checks.
+    @Test
+    void typedEqualsOnAnAnalysedFieldIsSearchedByItsWords() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.ALPHA_NUMERIC),
+                ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field("Name")
+                                .condition(Condition.EQUALS)
+                                .literal("'apple pie'")
+                                .build())
+                        .build());
+
+        assertThat(query).contains("apple").contains("pie");
+    }
+
+    // A typed != on an analysed field can't be searched by the index, as not of the rows with a word is fewer rows
+    // than the right ones, so every row is found for Stroom to check.
+    @Test
+    void typedNotEqualsOnAnAnalysedFieldIsLeftToStroom() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.ALPHA_NUMERIC),
+                ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field("Name")
+                                .condition(Condition.NOT_EQUALS)
+                                .literal("'apple'")
+                                .build())
+                        .build());
+
+        assertThat(query).isEqualTo("*:*");
+    }
+
+    // Not of several children is none of them, with a child that is a not unwrapped, as not of not X is X, and a
+    // child that is an and negated whole.
+    @Test
+    void notOfSeveralChildrenIsNoneOfThem() {
+        final LuceneIndexField field = LuceneIndexField.createField("Name", AnalyzerType.KEYWORD);
+        // Not (not a, b) is a and not b.
+        final ExpressionOperator notOfNot = ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addOperator(ExpressionOperator.builder()
+                                .op(Op.NOT)
+                                .addTerm(ExpressionTerm.equals("Name", "a"))
+                                .build())
+                        .addTerm(ExpressionTerm.equals("Name", "b"))
+                        .build())
+                .build();
+        assertThat(matches(field, notOfNot, "a")).isTrue();
+        assertThat(matches(field, notOfNot, "b")).isFalse();
+        assertThat(matches(field, notOfNot, "c")).isFalse();
+
+        // Not (a and b, c) leaves out a only with b, and c.
+        final ExpressionOperator notOfAnd = ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addOperator(ExpressionOperator.builder()
+                                .addTerm(ExpressionTerm.equals("Name", "a"))
+                                .addTerm(ExpressionTerm.equals("Name", "b"))
+                                .build())
+                        .addTerm(ExpressionTerm.equals("Name", "c"))
+                        .build())
+                .build();
+        assertThat(matches(field, notOfAnd, "a")).isTrue();
+        assertThat(matches(field, notOfAnd, "a", "b")).isFalse();
+        assertThat(matches(field, notOfAnd, "c")).isFalse();
+        assertThat(matches(field, notOfAnd, "d")).isTrue();
+    }
+
+    // Has of an analysed field is the index's own search: every word that the analyser makes, and each phrase at
+    // its positions.
+    @Test
+    void hasFindsEachWordAndEachPhrase() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.ALPHA_NUMERIC, false, false,
+                        true, true),
+                hasWhere("Name", Condition.HAS, "'Failed \"user login\"'"));
+
+        assertThat(query).isEqualTo("+Name:failed +Name:\"user login\"");
+    }
+
+    // A field without positions of words finds each word of a phrase, which Stroom checks.
+    @Test
+    void hasOfAPhraseWithoutPositionsFindsEachWord() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.ALPHA_NUMERIC),
+                hasWhere("Name", Condition.HAS, "'\"user login\"'"));
+
+        assertThat(query).isEqualTo("+Name:user +Name:login");
+    }
+
+    // A word that the analyser drops is left out, but a pattern of which it keeps none is refused.
+    @Test
+    void hasLeavesOutWordsTheAnalyserDropsAndRefusesAPatternOfNone() {
+        final LuceneIndexField field = LuceneIndexField.createField("Name", AnalyzerType.ALPHA);
+
+        assertThat(build(field, hasWhere("Name", Condition.HAS, "'error 10'"))).isEqualTo("+Name:error");
+        assertThatThrownBy(() -> build(field, hasWhere("Name", Condition.HAS, "'10 20'")))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("keeps no word of the pattern '10 20'");
+    }
+
+    // A keyword field has has checked by Stroom, so every row is found.
+    // Stroom's check of has of an analysed field finds what the index does: the words of the analyser, each phrase
+    // at the positions of its words, and with has_cs, has's own words with their case too.
+    @Test
+    void hasTestFindsTheAnalysersWords() {
+        final LuceneIndexField words = LuceneIndexField.createField("Name", AnalyzerType.ALPHA_NUMERIC);
+        final Predicate<String> fox = SearchExpressionQueryBuilder.hasTest(hasTerm(Condition.HAS, "'fox'"),
+                LuceneIndexField.createField("Name", AnalyzerType.WHITESPACE));
+        final Predicate<String> phrase = SearchExpressionQueryBuilder.hasTest(
+                hasTerm(Condition.HAS, "'jumps \"quick brown fox\"'"), words);
+        final Predicate<String> stopped = SearchExpressionQueryBuilder.hasTest(
+                hasTerm(Condition.HAS, "'\"fox in the box\"'"),
+                LuceneIndexField.createField("Name", AnalyzerType.STOP));
+        final Predicate<String> cased = SearchExpressionQueryBuilder.hasTest(
+                hasTerm(Condition.HAS_CASE_SENSITIVE, "'Fox'"), words);
+
+        assertThat(fox.test("a fox jumps")).isTrue();
+        assertThat(fox.test("a fox, jumps")).isFalse();
+        assertThat(phrase.test("The quick brown fox jumps")).isTrue();
+        assertThat(phrase.test("The brown quick fox jumps")).isFalse();
+        assertThat(stopped.test("a fox on a box")).isTrue();
+        assertThat(stopped.test("a fox box")).isFalse();
+        assertThat(cased.test("a Fox")).isTrue();
+        assertThat(cased.test("a fox")).isFalse();
+        assertThatThrownBy(() -> SearchExpressionQueryBuilder.hasTest(hasTerm(Condition.HAS, "'10 20'"),
+                LuceneIndexField.createField("Name", AnalyzerType.ALPHA)))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("keeps no word of the pattern '10 20'");
+    }
+
+    @Test
+    void hasOfAKeywordFieldIsLeftToStroom() {
+        assertThat(build(LuceneIndexField.createField("Name", AnalyzerType.KEYWORD),
+                hasWhere("Name", Condition.HAS, "'apple'"))).isEqualTo("*:*");
+    }
+
+    // Options of has are only Elasticsearch's.
+    @Test
+    void hasWithOptionsIsRefused() {
+        final ExpressionOperator where = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Name")
+                        .condition(Condition.HAS)
+                        .literal("'apple'")
+                        .options(Map.of("fuzziness", "AUTO"))
+                        .build())
+                .build();
+
+        assertThatThrownBy(() -> build(LuceneIndexField.createField("Name", AnalyzerType.ALPHA_NUMERIC), where))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("has no options of has");
+    }
+
+    private static ExpressionTerm hasTerm(final Condition condition, final String literal) {
+        return ExpressionTerm.builder().field("Name").condition(condition).literal(literal).build();
+    }
+
+    private static ExpressionOperator hasWhere(final String field, final Condition condition, final String literal) {
+        return ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field(field).condition(condition).literal(literal).build())
+                .build();
+    }
+
+    // Whether a document with the given values of a field matches a where.
+    private static boolean matches(final LuceneIndexField field,
+                                   final ExpressionOperator where,
+                                   final String... values) {
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        indexFieldCache.put(field.getFldName(), field);
+        final Query query = new SearchExpressionQueryBuilder(
+                new DocRef("test", "test"),
+                indexFieldCache,
+                null,
+                DateTimeSettings.builder().build().withoutReferenceTime(),
+                null)
+                .buildQuery(where)
+                .getQuery();
+        final MemoryIndex memoryIndex = new MemoryIndex();
+        for (final String value : values) {
+            memoryIndex.addField(new StringField(field.getFldName(), value, Store.NO), new KeywordAnalyzer());
+        }
+        return memoryIndex.search(query) > 0;
+    }
+
+    // The query that a where is searched by, of an index with one field.
+    private static String build(final LuceneIndexField field, final ExpressionOperator where) {
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        indexFieldCache.put(field.getFldName(), field);
+        return new SearchExpressionQueryBuilder(
+                new DocRef("test", "test"),
+                indexFieldCache,
+                null,
+                DateTimeSettings.builder().build().withoutReferenceTime(),
+                null)
+                .buildQuery(where)
+                .getQuery()
+                .toString();
     }
 }

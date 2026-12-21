@@ -16,21 +16,24 @@
 
 package stroom.query.language.functions;
 
-import java.time.ZonedDateTime;
+import stroom.query.language.functions.TimeRounder.Mode;
+
+import java.time.Duration;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = RoundHour.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.ROUND_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
-                description = "Rounds the supplied time up or down to the nearest start of a hour.",
+                description = "Rounds the supplied time up or down to the nearest start of an hour, in the time zone " +
+                        "of the query. Halfway is rounded up.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The time to round.",
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class RoundHour extends AbstractRoundDateTime {
 
     static final String NAME = "roundHour";
@@ -41,12 +44,7 @@ class RoundHour extends AbstractRoundDateTime {
 
     @Override
     protected DateTimeAdjuster getAdjuster() {
-        return zonedDateTime -> {
-            ZonedDateTime result = FloorHour.floor(zonedDateTime);
-            if (zonedDateTime.isAfter(result.plusMinutes(30))) {
-                result = result.plusHours(1);
-            }
-            return result;
-        };
+        final TimeRounder timeRounder = TimeRounder.ofDuration(Mode.ROUND, Duration.ofHours(1), null);
+        return timeRounder::round;
     }
 }

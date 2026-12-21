@@ -39,6 +39,7 @@ public abstract class AbstractResultStoreConfig extends AbstractConfig {
     // The hashes of a group are read and written together, so there must be some limit.
     static final int HIGHEST_MAX_COUNT_DISTINCT_VALUES = 1_000_000;
     static final int DEFAULT_MAX_COUNT_DISTINCT_VALUES = ExpressionContext.DEFAULT_MAX_COUNT_DISTINCT_VALUES;
+    static final int DEFAULT_MAX_EXPANDED_ROWS_PER_EVENT = RowExpander.DEFAULT_MAX_ROWS_PER_EVENT;
 
     private final int maxPutsBeforeCommit;
     private final boolean offHeapResults;
@@ -48,6 +49,7 @@ public abstract class AbstractResultStoreConfig extends AbstractConfig {
     private final int maxStringFieldLength;
     private final int maxSortedItems;
     private final int maxCountDistinctValues;
+    private final int maxExpandedRowsPerEvent;
 
     private final ResultStoreLmdbConfig lmdbConfig;
 
@@ -59,6 +61,7 @@ public abstract class AbstractResultStoreConfig extends AbstractConfig {
                               final int valueQueueSize,
                               final int maxSortedItems,
                               final int maxCountDistinctValues,
+                              final int maxExpandedRowsPerEvent,
                               final ResultStoreLmdbConfig lmdbConfig) {
         this.maxPutsBeforeCommit = maxPutsBeforeCommit;
         this.offHeapResults = offHeapResults;
@@ -68,6 +71,7 @@ public abstract class AbstractResultStoreConfig extends AbstractConfig {
         this.valueQueueSize = valueQueueSize;
         this.maxSortedItems = maxSortedItems;
         this.maxCountDistinctValues = maxCountDistinctValues;
+        this.maxExpandedRowsPerEvent = maxExpandedRowsPerEvent;
         this.lmdbConfig = lmdbConfig;
     }
 
@@ -130,6 +134,18 @@ public abstract class AbstractResultStoreConfig extends AbstractConfig {
         return maxCountDistinctValues;
     }
 
+    /// Gets the most rows that a StroomQL expand clause may make of one event.
+    ///
+    /// @return The most rows.
+    @Min(1)
+    @JsonPropertyDescription("The most rows that the expand clauses of a StroomQL query may make of one " +
+            "event, one for each value of a list, counting each copy that a window clause makes. An event with " +
+            "more gives its first rows, and the search warns that some were left out.")
+    @JsonProperty("maxExpandedRowsPerEvent")
+    public int getMaxExpandedRowsPerEvent() {
+        return maxExpandedRowsPerEvent;
+    }
+
     @JsonProperty("lmdb")
     public ResultStoreLmdbConfig getLmdbConfig() {
         return lmdbConfig;
@@ -146,6 +162,7 @@ public abstract class AbstractResultStoreConfig extends AbstractConfig {
                 ", maxStringFieldLength=" + maxStringFieldLength +
                 ", maxSortedItems=" + maxSortedItems +
                 ", maxCountDistinctValues=" + maxCountDistinctValues +
+                ", maxExpandedRowsPerEvent=" + maxExpandedRowsPerEvent +
                 ", lmdbConfig=" + lmdbConfig +
                 '}';
     }

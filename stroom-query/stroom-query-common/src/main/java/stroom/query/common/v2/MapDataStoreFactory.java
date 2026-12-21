@@ -59,6 +59,7 @@ public class MapDataStoreFactory implements DataStoreFactory {
                 dataStoreSettings,
                 errorConsumer,
                 resultStoreConfig.getMapConfig(),
+                resultStoreConfig.getMaxExpandedRowsPerEvent(),
                 executorProvider);
     }
 

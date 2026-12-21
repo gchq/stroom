@@ -127,7 +127,7 @@ class TestReport extends AbstractAnalyticsTest {
 
     private static final String QUERY = """
             from index_view
-            where UserId = user5
+            where UserId = 'user5'
             select StreamId, EventId, UserId""";
 
     /**
@@ -135,7 +135,7 @@ class TestReport extends AbstractAnalyticsTest {
      */
     private static final String EMPTY_QUERY = """
             from index_view
-            where UserId = nosuchuser
+            where UserId = 'nosuchuser'
             select StreamId, EventId, UserId""";
 
     @Test

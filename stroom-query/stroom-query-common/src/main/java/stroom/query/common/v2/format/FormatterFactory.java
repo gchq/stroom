@@ -19,6 +19,7 @@ package stroom.query.common.v2.format;
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeFormatSettings;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.DurationFormatSettings;
 import stroom.query.api.Format.Type;
 import stroom.query.api.NumberFormatSettings;
 
@@ -40,10 +41,14 @@ public class FormatterFactory {
         final Type type = column.getFormat().getType();
         return switch (type) {
             case TEXT -> StringFormatter.create();
-            case NUMBER -> NumberFormatter.create((NumberFormatSettings) column.getFormat().getSettings());
-            case DATE_TIME -> DateTimeFormatter.create((DateTimeFormatSettings) column.getFormat().getSettings(),
-                    dateTimeSettings);
-            default -> Unformatted.create();
+            case NUMBER -> ListFormatter.of(
+                    NumberFormatter.create((NumberFormatSettings) column.getFormat().getSettings()));
+            case DATE_TIME -> ListFormatter.of(
+                    DateTimeFormatter.create((DateTimeFormatSettings) column.getFormat().getSettings(),
+                            dateTimeSettings));
+            case DURATION -> ListFormatter.of(
+                    DurationFormatter.create((DurationFormatSettings) column.getFormat().getSettings()));
+            case GENERAL -> Unformatted.create();
         };
     }
 }

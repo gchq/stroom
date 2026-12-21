@@ -274,12 +274,8 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
                 fieldAnalyzers.put(indexField.getFldName(), analyzer);
             }
 
-            final org.apache.lucene553.document.Field field = FieldFactory.create(fieldValue);
-
-            // Add the current field to the document if it is not null.
-            if (field != null) {
-                document.add(field);
-            }
+            // Add the fields of the value, which are none if it is null.
+            FieldFactory.create(fieldValue).forEach(document::add);
         }
         if (!document.getFields().isEmpty()) {
             addDocument(document);

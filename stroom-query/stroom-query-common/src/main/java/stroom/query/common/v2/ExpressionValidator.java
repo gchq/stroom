@@ -17,6 +17,7 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -55,6 +56,7 @@ public class ExpressionValidator {
         switch (expressionItem) {
             case final ExpressionOperator expressionOperator -> validate(expressionOperator);
             case final ExpressionTerm expressionTerm -> validate(expressionTerm);
+            case final ExpressionCondition condition -> validate(condition);
             case null -> throw new IllegalArgumentException("Null expressionItem");
             default ->
                     throw new IllegalArgumentException("Unexpected type " + expressionItem.getClass().getSimpleName());
@@ -68,6 +70,31 @@ public class ExpressionValidator {
                     validate((ExpressionOperator) item);
                 } else if (item instanceof ExpressionTerm) {
                     validate((ExpressionTerm) item);
+                } else if (item instanceof final ExpressionCondition condition) {
+                    validate(condition);
+                }
+            }
+        }
+    }
+
+    /// Checks that a condition is written and that each field that it uses is known.
+    ///
+    /// @param condition The condition.
+    /// @throws ExpressionValidationException If it isn't written, or uses a field that isn't known.
+    public void validate(final ExpressionCondition condition) throws ExpressionValidationException {
+        if (condition.enabled()) {
+            if (condition.getExpression() == null || condition.getExpression().isBlank()) {
+                throw new ExpressionValidationException("Expression condition has nothing written in it");
+            }
+            try {
+                ConditionFields.check(condition);
+            } catch (final IllegalArgumentException e) {
+                throw new ExpressionValidationException(e.getMessage());
+            }
+            for (final String field : NullSafe.list(condition.getFields())) {
+                if (!fieldMap.containsKey(field)) {
+                    throw new ExpressionValidationException("Expression condition '" + condition.getExpression()
+                                                            + "' has an unknown field '" + field + "'");
                 }
             }
         }
@@ -169,7 +196,8 @@ public class ExpressionValidator {
                                                     term.getField() +
                                                     "'");
         }
-        final String[] parts = value.split(",");
+        // Not split at the commas of a function, as in `floorTime(now(), 1d), now()`.
+        final String[] parts = DateExpressionParser.splitValues(value);
         if (parts.length < min || parts.length > max) {
             throw new ExpressionValidationException("" +
                                                     "Expression term has unexpected number of values '" +

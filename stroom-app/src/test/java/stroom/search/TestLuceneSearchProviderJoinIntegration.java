@@ -38,6 +38,8 @@ import stroom.query.common.v2.JoinPushdown;
 import stroom.query.common.v2.ResultStoreManager;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
+import stroom.query.language.functions.GroupValues;
+import stroom.query.language.functions.ValLong;
 import stroom.test.AbstractCoreIntegrationTest;
 import stroom.util.date.DateUtil;
 
@@ -102,7 +104,7 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
         final List<List<String>> rows = search("""
                 from "Test index"
                 left join "%s" as u on User = u.Name
-                where UserId = user5 and Description = e0567
+                where UserId = 'user5' and Description contains 'e0567'
                   and EventTime >= 2000-01-01T00:00:00.000Z
                   and EventTime <= 2016-01-02T00:00:00.000Z
                 select User, u.Team""".formatted(users), 2);
@@ -146,11 +148,13 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
 
     @Test
     void semiJoinOnAnIdFieldIsPushedDownToTheIndex() {
+        // The CSV's columns are text, which never matches a number, so its ids are cast.
         final Map<String, Long> all = eventsPerStream("");
         assertThat(all).as("streams indexed").isNotEmpty();
         final String streamId = all.keySet().iterator().next();
-        final String kept = "semi join \"" + createStreamsCsv(streamId) + "\" as s on StreamId = s.Id";
-        final String noneKept = "semi join \"" + createStreamsCsv(UNKNOWN_STREAM_ID) + "\" as s on StreamId = s.Id";
+        final String kept = "semi join \"" + createStreamsCsv(streamId) + "\" as s on StreamId = toLong(s.Id)";
+        final String noneKept = "semi join \"" + createStreamsCsv(UNKNOWN_STREAM_ID)
+                                + "\" as s on StreamId = toLong(s.Id)";
 
         assertThat(getPushedDownTerms(kept, streamId)).contains("StreamId in " + streamId);
         assertThat(eventsPerStream(kept)).containsExactlyEntriesOf(Map.of(streamId, all.get(streamId)));
@@ -162,8 +166,9 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
         final Map<String, Long> all = eventsPerStream("");
         assertThat(all).as("streams indexed").isNotEmpty();
         final String streamId = all.keySet().iterator().next();
-        final String dropped = "anti join \"" + createStreamsCsv(streamId) + "\" as s on StreamId = s.Id";
-        final String noneDropped = "anti join \"" + createStreamsCsv(UNKNOWN_STREAM_ID) + "\" as s on StreamId = s.Id";
+        final String dropped = "anti join \"" + createStreamsCsv(streamId) + "\" as s on StreamId = toLong(s.Id)";
+        final String noneDropped = "anti join \"" + createStreamsCsv(UNKNOWN_STREAM_ID)
+                                   + "\" as s on StreamId = toLong(s.Id)";
 
         assertThat(getPushedDownTerms(dropped, streamId)).contains("NOT {StreamId in " + streamId + "}");
         final Map<String, Long> expected = new HashMap<>(all);
@@ -203,21 +208,21 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
         final List<List<String>> rows = search("""
                 from "Test index" as first
                 join "Test index" as later on first.User = later.User within 1d after first.EventTime
-                where first.UserId = user5 and first.Description = e0567
+                where first.UserId = 'user5' and first.Description contains 'e0567'
                 %s
                 select first.User, first.EventTime, later.EventTime""".formatted(eventTimes), 3);
 
         // Every event of the user, to work out what the join should give.
         final List<Long> userEventTimes = search("""
                 from "Test index"
-                where UserId = user5
+                where UserId = 'user5'
                 select EventTime""", 1)
                 .stream()
                 .map(row -> DateUtil.parseNormalDateTimeString(row.getFirst()))
                 .toList();
         final List<List<String>> anchors = search("""
                 from "Test index" as first
-                where first.UserId = user5 and first.Description = e0567
+                where first.UserId = 'user5' and first.Description contains 'e0567'
                 %s
                 select first.User, first.EventTime""".formatted(eventTimes), 2);
         final List<List<String>> expected = new ArrayList<>();
@@ -259,7 +264,7 @@ class TestLuceneSearchProviderJoinIntegration extends AbstractCoreIntegrationTes
                 %s
                 select StreamId""".formatted(joinLine));
         final JoinPushdown.Keys keys = JoinPushdown.Keys.forJoin(request.getQuery().getJoins().getFirst());
-        keys.add(key.length() + ":" + key);
+        keys.add(GroupValues.joinKey(ValLong.create(Long.parseLong(key))));
         return joinPushdown.apply(request.getQuery(), List.of(keys), Map.of()).getExpression().toString();
     }
 

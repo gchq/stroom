@@ -56,11 +56,11 @@ class TestDCount {
         assertThat(compiled.eval()).isEqualTo(ValLong.create(2));
         compiled.set(ValString.create(""));
         assertThat(compiled.eval()).isEqualTo(ValLong.create(3));
-        // Values of different types are different, as they are to countDistinct().
+        // Numbers that are equal are one value, whatever their types, as they are one group, but text is not a number
         compiled.set(ValInteger.create(1));
         compiled.set(ValLong.create(1));
         compiled.set(ValString.create("1"));
-        assertThat(compiled.eval()).isEqualTo(ValLong.create(6));
+        assertThat(compiled.eval()).isEqualTo(ValLong.create(5));
     }
 
     @Test
@@ -208,7 +208,7 @@ class TestDCount {
             "dcount(${val}, 2.9) | Accuracy from 0 to 2 expected as second argument",
             "dcount(${val}, -0.5) | Accuracy from 0 to 2 expected as second argument",
             "dcount('a', 3) | Accuracy from 0 to 2 expected as second argument",
-            "dcount(${val}, 'x') | Number expected as second argument",
+            "dcount(${val}, 'x') | dcount() takes a number as its 2nd argument, but is given a string",
             "dcount(${val}, ${val}) | Number expected as second argument",
             "dcount(count()) | dcount cannot be applied to aggregating function"})
     void testBadParams(final String expression, final String message) {

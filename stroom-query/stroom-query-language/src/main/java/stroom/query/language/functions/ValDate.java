@@ -1,5 +1,5 @@
 /*
- * Copyright 2020 Crown Copyright
+ * Copyright 2026 Crown Copyright
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,88 +16,111 @@
 
 package stroom.query.language.functions;
 
-import stroom.util.concurrent.LazyValue;
-
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.Objects;
 
+/// A day, in no time zone, from 0001-01-01 to 9999-12-31. It isn't a number, and it is an instant only in a time
+/// zone, so is a [ValDateTime] only by a cast.
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public final class ValDate implements ValNumber {
-
-    private static final Comparator<Val> COMPARATOR = ValComparators.asGenericComparator(
-            ValDate.class, ValComparators.AS_LONG_COMPARATOR);
+public final class ValDate implements Val {
 
     public static final Type TYPE = Type.DATE;
+
+    /// The first day there can be.
+    public static final LocalDate MIN = LocalDate.of(1, 1, 1);
+    /// The last day there can be.
+    public static final LocalDate MAX = LocalDate.of(9999, 12, 31);
+
+    private static final Comparator<Val> COMPARATOR = ValComparators.asGenericComparator(
+            ValDate.class, ValComparators.AS_DATE_COMPARATOR);
+
     @JsonProperty
-    private final long epochMs;
+    private final int epochDay;
     @JsonIgnore
-    private final transient LazyValue<String> lazyStringValue;
+    private final LocalDate date;
 
     @JsonCreator
-    private ValDate(@JsonProperty("epochMs") final Long epochMs) {
-        this.epochMs = Objects.requireNonNullElse(epochMs, 0L);
-        this.lazyStringValue = LazyValue.initialisedBy(this::deriveStringValue);
+    private ValDate(@JsonProperty("epochDay") final Integer epochDay) {
+        // As other values that hold a number, nothing is its zero, 1970-01-01.
+        this.epochDay = Objects.requireNonNullElse(epochDay, 0);
+        this.date = inRange(LocalDate.ofEpochDay(this.epochDay));
     }
 
-    public static ValDate create(final long value) {
-        return new ValDate(value);
+    private static LocalDate inRange(final LocalDate date) {
+        Objects.requireNonNull(date, "Date is null");
+        if (date.isBefore(MIN) || date.isAfter(MAX)) {
+            throw new ArithmeticException("The date " + date + " is not in the years 1 to 9999");
+        }
+        return date;
     }
 
-    public static ValDate create(final String date) {
-        return new ValDate(DateUtil.parseNormalDateTimeString(date));
+    /// Creates a day.
+    ///
+    /// @param date The day.
+    /// @return The day.
+    /// @throws ArithmeticException If it is before 0001-01-01 or after 9999-12-31.
+    public static ValDate create(final LocalDate date) {
+        return new ValDate(Math.toIntExact(inRange(date).toEpochDay()));
     }
 
-    public static ValDate create(final Instant instant) {
-        return new ValDate(Objects.requireNonNull(instant).toEpochMilli());
+    /// Creates a day of the days since 1970-01-01, as it is stored.
+    ///
+    /// @param epochDay The days since 1970-01-01, which are negative before it.
+    /// @return The day.
+    /// @throws ArithmeticException If it is before 0001-01-01 or after 9999-12-31.
+    public static ValDate ofEpochDay(final long epochDay) {
+        return create(LocalDate.ofEpochDay(epochDay));
     }
 
-    @Override
-    public Integer toInteger() {
-        return (int) epochMs;
+    /// Gets the day.
+    ///
+    /// @return The day.
+    @JsonIgnore
+    public LocalDate getDate() {
+        return date;
     }
 
-    @Override
-    public Long toLong() {
-        return epochMs;
-    }
-
-    @Override
-    public Float toFloat() {
-        return (float) epochMs;
-    }
-
-    @Override
-    public Double toDouble() {
-        return (double) epochMs;
-    }
-
-    @Override
-    public Boolean toBoolean() {
-        return epochMs != 0;
+    /// Gets the days since 1970-01-01, as it is stored.
+    ///
+    /// @return The days, which are negative before 1970.
+    public int getEpochDay() {
+        return epochDay;
     }
 
     @Override
     public String toString() {
-        return lazyStringValue.getValueWithoutLocks();
+        return date.toString();
     }
 
     @Override
-    public Number toNumber() {
-        return epochMs;
+    public Integer toInteger() {
+        return null;
     }
 
-    private String deriveStringValue() {
-        try {
-            return DateUtil.createNormalDateTimeString(epochMs);
-        } catch (final RuntimeException e) {
-            return null;
-        }
+    @Override
+    public Long toLong() {
+        return null;
+    }
+
+    @Override
+    public Float toFloat() {
+        return null;
+    }
+
+    @Override
+    public Double toDouble() {
+        return null;
+    }
+
+    @Override
+    public Boolean toBoolean() {
+        return null;
     }
 
     @Override
@@ -118,13 +141,12 @@ public final class ValDate implements ValNumber {
         if (o == null || getClass() != o.getClass()) {
             return false;
         }
-        final ValDate valDate = (ValDate) o;
-        return epochMs == valDate.epochMs;
+        return date.equals(((ValDate) o).date);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(epochMs);
+        return date.hashCode();
     }
 
     @Override
@@ -134,6 +156,6 @@ public final class ValDate implements ValNumber {
 
     @Override
     public Object unwrap() {
-        return epochMs;
+        return date;
     }
 }

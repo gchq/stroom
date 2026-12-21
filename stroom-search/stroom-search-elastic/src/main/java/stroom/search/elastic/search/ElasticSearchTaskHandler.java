@@ -19,14 +19,25 @@ package stroom.search.elastic.search;
 import stroom.ai.api.AiService;
 import stroom.ai.api.OpenAIModelStore;
 import stroom.openai.shared.OpenAIModelDoc;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.Coprocessors;
+import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.ResultStore;
+import stroom.query.common.v2.WhereCheck;
+import stroom.query.common.v2.WhereCheck.Outcome;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValString;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValIp;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.types.TextReader;
 import stroom.search.elastic.ElasticClientCache;
 import stroom.search.elastic.ElasticClusterStore;
 import stroom.search.elastic.shared.ElasticClusterDoc;
@@ -77,6 +88,8 @@ import jakarta.json.JsonValue;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -98,6 +111,8 @@ import java.util.stream.Collectors;
 public class ElasticSearchTaskHandler {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticSearchTaskHandler.class);
+    // The format of a date that Elasticsearch gives as milliseconds since the epoch.
+    private static final String EPOCH_MILLIS = "epoch_millis";
     // Each rerank text costs a model call per batch of hits, so a long dictionary is not reranked.
     static final int MAX_RERANK_TEXTS = 10;
     private static final char FIELD_PATH_SEPARATOR = '.';
@@ -162,6 +177,16 @@ public class ElasticSearchTaskHandler {
                 return;
             }
             final ElasticConnectionConfig connectionConfig = elasticCluster.getConnection();
+            try {
+                queryBuilder.setCheck(createCheck(elasticIndex, queryBuilder, coprocessors), coprocessors.getLeftOut());
+                if (queryBuilder.getPlan() != null) {
+                    queryBuilder.getPlan().nearestMatchesWarnings(queryBuilder.getWhere()).forEach(warning ->
+                            errorConsumer.add(Severity.WARNING, () -> warning));
+                }
+            } catch (final RuntimeException e) {
+                error(errorConsumer, e);
+                return;
+            }
             // A failed rerank call is reported once for the whole search, not once for each batch.
             final Set<String> rerankFailureReported = ConcurrentHashMap.newKeySet();
 
@@ -190,6 +215,92 @@ public class ElasticSearchTaskHandler {
                 searchFuture.join();
             }
         }
+    }
+
+    /// Makes Stroom's check of each hit, of what the index only narrowed, which reads every value of a field that a
+    /// hit has more than once, as Elasticsearch finds a hit if any of them matches. A field that the check needs and
+    /// that has no values to give, as it is disabled or virtual, refuses the search. Package-private for testing.
+    ///
+    /// @param elasticIndex The index doc.
+    /// @param queryParams  The query, with the plan it was built by.
+    /// @param coprocessors The coprocessors of the search, told of the hits left out as the `where` was an error.
+    /// @return The check, or null if every hit is kept.
+    static WhereCheck createCheck(final ElasticIndexDoc elasticIndex,
+                                  final ElasticQueryParams queryParams,
+                                  final Coprocessors coprocessors) {
+        final IndexSearchPlan plan = queryParams.getPlan();
+        if (plan == null) {
+            return null;
+        }
+        final ExpressionOperator where = queryParams.getWhere();
+        final WhereCheck check = WhereCheck.create(
+                        where,
+                        plan::isChecked,
+                        new FieldIndex(),
+                        plan::fieldType,
+                        coprocessors.getExpressionContext().getDateTimeSettings(),
+                        new ExpressionPredicateFactory(),
+                        ConditionErrors.where(coprocessors, where))
+                .orElse(null);
+        if (check != null) {
+            final List<String> vectors = check.getFields().stream()
+                    .filter(field -> FieldType.DENSE_VECTOR.equals(plan.fieldType(field)))
+                    .toList();
+            if (!vectors.isEmpty()) {
+                throw new SearchException(LogUtil.message(
+                        "A nearest neighbour search of {} can't be checked by Stroom, so can't be in an 'or' or a " +
+                        "'not' with a condition that the index can only narrow",
+                        vectors.stream().map(name -> "'" + name + "'").collect(Collectors.joining(", "))));
+            }
+            final Set<String> unavailable = getUnavailableFieldNames(elasticIndex, Set.copyOf(check.getFields()));
+            if (!unavailable.isEmpty()) {
+                throw new SearchException(LogUtil.message(
+                        "The index can only narrow the conditions on {}, so Stroom checks each hit, but they have " +
+                        "no values to give, as they are disabled or virtual",
+                        unavailable.stream().sorted().map(name -> "'" + name + "'").collect(Collectors.joining(", "))));
+            }
+        }
+        return check;
+    }
+
+    /// Gives every value of a field of a hit, as Stroom reads it, for the check.
+    ///
+    /// @param searchHitMap   The fields of the hit.
+    /// @param fieldName      The name of the field.
+    /// @param dateFieldNames The names of the fields of dates.
+    /// @param ipFieldNames   The names of the fields of IP addresses.
+    /// @return The values, empty if it has none, or an error for a value that no type can hold, as an
+    ///         `unsigned_long` above the largest long, so that the hit's other fields and the batch's other hits
+    ///         are kept.
+    static List<Val> valuesOf(final Map<String, JsonData> searchHitMap,
+                              final String fieldName,
+                              final Set<String> dateFieldNames,
+                              final Set<String> ipFieldNames) {
+        final Object fieldValue;
+        try {
+            fieldValue = getFieldValue(searchHitMap, fieldName);
+        } catch (final IllegalArgumentException e) {
+            return List.of(ValErr.create(e.getMessage()));
+        }
+        if (fieldValue == null) {
+            return List.of();
+        }
+        final Collection<?> values = fieldValue instanceof final Collection<?> collection
+                ? collection
+                : List.of(fieldValue);
+        final List<Val> vals = new ArrayList<>(values.size());
+        for (final Object value : values) {
+            if (value == null) {
+                vals.add(ValNull.INSTANCE);
+            } else if (dateFieldNames.contains(fieldName)) {
+                vals.add(toDateTime(fieldName, value));
+            } else if (ipFieldNames.contains(fieldName)) {
+                vals.add(toIp(value));
+            } else {
+                vals.add(Val.create(value));
+            }
+        }
+        return vals;
     }
 
     /// Works out which kNN-queried `dense_vector` fields have their hits reranked, from each field's settings.
@@ -412,6 +523,11 @@ public class ElasticSearchTaskHandler {
                 }
             }
 
+            // The fields of Stroom's check of each hit, which was refused if any of them has no values.
+            if (queryParams.getCheck() != null) {
+                fieldNames.addAll(queryParams.getCheck().getFields());
+            }
+
             // Insert fields representing the rerank score, if enabled.
             // Limit the returned fields to what the values consumers require, plus any knn query text fields.
             // These need to be added, as the original text field values are needed for computing relevance scores.
@@ -428,8 +544,27 @@ public class ElasticSearchTaskHandler {
                 rerankScoreFieldNames.add(target.scoreField());
             }
 
+            // Dates are asked for as milliseconds since the epoch, whatever the format of the mapping, so that
+            // they can be given as datetimes.
+            final ElasticHitValues hitValues = ElasticHitValues.of(elasticIndex, fieldIndex, queryParams,
+                    errorConsumer);
+            final Set<String> dateFieldNames = hitValues.getDateFieldNames();
+
+            // Elasticsearch's fields hold only the leaves of an object, so a JSON field comes from the source,
+            // which is cut to just those fields.
+            final List<String> jsonFieldNames = fieldNames.stream()
+                    .filter(hitValues::isJson)
+                    .sorted()
+                    .toList();
+            if (!jsonFieldNames.isEmpty()) {
+                fieldNames.removeAll(jsonFieldNames);
+                searchRequestBuilder.source(SourceConfig.of(sc -> sc
+                        .filter(f -> f.includes(jsonFieldNames))));
+            }
             searchRequestBuilder.fields(fieldNames.stream().toList().stream()
-                    .map(fieldName -> FieldAndFormat.of(f -> f.field(fieldName)))
+                    .map(fieldName -> dateFieldNames.contains(fieldName)
+                            ? FieldAndFormat.of(f -> f.field(fieldName).format(EPOCH_MILLIS))
+                            : FieldAndFormat.of(f -> f.field(fieldName)))
                     .toList()
             );
 
@@ -446,7 +581,7 @@ public class ElasticSearchTaskHandler {
                 // Continue requesting results until we have all results
                 while (!taskContext.isTerminated() && !searchHits.isEmpty()) {
                     totalHitCount += searchHits.size();
-                    processResultBatch(fieldIndex, rerankTargets, leftOutVectorFields, queryParams,
+                    processResultBatch(fieldIndex, hitValues, rerankTargets, leftOutVectorFields, queryParams,
                             resultStore, valuesConsumer, errorConsumer, hitCount, searchHits,
                             rerankFailureReported);
 
@@ -548,6 +683,7 @@ public class ElasticSearchTaskHandler {
      * Receive a batch of search hits and send each one to the values consumer
      */
     void processResultBatch(final FieldIndex fieldIndex,
+                            final ElasticHitValues hitValues,
                             final List<RerankTarget> rerankTargets,
                             final Set<String> leftOutVectorFields,
                             final ElasticQueryParams queryParams,
@@ -593,6 +729,17 @@ public class ElasticSearchTaskHandler {
 
                 hitCount.incrementAndGet();
 
+                // Only the hits that pass Stroom's check of what the index narrowed go on.
+                final WhereCheck check = queryParams.getCheck();
+                if (check != null) {
+                    final Outcome outcome = check.testAny(field -> hitValues.valuesOf(searchHit.fields(), field));
+                    if (outcome == Outcome.LEFT_OUT) {
+                        continue;
+                    } else if (outcome == Outcome.NOT_CHECKED) {
+                        queryParams.countNotChecked("Hit " + searchHit.id());
+                    }
+                }
+
                 // Add highlights
                 if (elasticSearchConfigProvider.get().getHighlight()) {
                     for (final List<String> highlightField : searchHit.highlight().values()) {
@@ -601,33 +748,33 @@ public class ElasticSearchTaskHandler {
                 }
 
                 final Map<String, JsonData> mapSearchHit = searchHit.fields();
+                // The source holds only the JSON fields the search asked for, if it asked for any
+                final ObjectNode source = searchHit.source();
                 Val[] values = null;
                 for (final String fieldName : fieldIndex.getFields()) {
                     final Integer insertAt = fieldIndex.getPos(fieldName);
 
-                    final Object fieldValue;
+                    final Val value;
                     if (fieldToDocIdScores.containsKey(fieldName)) {
                         // If this is a rerank score field, obtain the score from the rerank content map and insert
                         // into the values returned to the consumer.
-                        fieldValue = fieldToDocIdScores.get(fieldName).get(searchHit.id());
+                        final Double score = fieldToDocIdScores.get(fieldName).get(searchHit.id());
+                        value = score == null
+                                ? null
+                                : Val.create(score);
+                    } else if (hitValues.isJson(fieldName)) {
+                        value = ElasticHitValues.jsonOf(source, fieldName);
                     } else {
-                        fieldValue = getFieldValue(mapSearchHit, fieldName);
+                        // A field with many values, including those gathered from across nested objects, is a
+                        // list if it can have many, and else its first value.
+                        value = hitValues.valueOf(mapSearchHit, fieldName);
                     }
 
-                    if (fieldValue != null) {
+                    if (value != null) {
                         if (values == null) {
                             values = new Val[fieldIndex.size()];
                         }
-
-                        if (fieldValue instanceof final Collection<?> collectionValue) {
-                            // Multivalued fields (including values gathered from across nested objects) are
-                            // flattened to a single, comma-delimited string.
-                            values[insertAt] = ValString.create(collectionValue.stream()
-                                    .map(Object::toString)
-                                    .collect(Collectors.joining(", ")));
-                        } else {
-                            values[insertAt] = Val.create(fieldValue);
-                        }
+                        values[insertAt] = value;
                     }
                 }
 
@@ -642,6 +789,57 @@ public class ElasticSearchTaskHandler {
                 throw e;
             }
             error(errorConsumer, e);
+        }
+    }
+
+    /// Gives the names of the fields of the index that hold dates.
+    ///
+    /// @param elasticIndex the index doc, holding the fields in the index mapping
+    /// @return the names of the date fields
+    static Set<String> getDateFieldNames(final ElasticIndexDoc elasticIndex) {
+        return NullSafe.list(elasticIndex.getFields())
+                .stream()
+                .filter(field -> FieldType.DATE.equals(field.getFldType()))
+                .map(ElasticIndexField::getFldName)
+                .collect(Collectors.toSet());
+    }
+
+    /// Gives the names of the fields of the index that hold IP addresses.
+    ///
+    /// @param elasticIndex the index doc, holding the fields in the index mapping
+    /// @return the names of the IP address fields
+    static Set<String> getIpFieldNames(final ElasticIndexDoc elasticIndex) {
+        return NullSafe.list(elasticIndex.getFields())
+                .stream()
+                .filter(field -> FieldType.IPV4_ADDRESS.equals(field.getFldType()))
+                .map(ElasticIndexField::getFldName)
+                .collect(Collectors.toSet());
+    }
+
+    /// Makes an IP address of the text that Elasticsearch gives for one, IPv4 or IPv6.
+    ///
+    /// @param value the value that Elasticsearch gives
+    /// @return the address, or null if it can't be read as one, as search extraction gives it
+    static Val toIp(final Object value) {
+        final String text = value.toString();
+        return NullSafe.getOrElse(TextReader.readIp(text), ValIp::create, ValNull.INSTANCE);
+    }
+
+    /// Makes a datetime of a date that Elasticsearch gives in milliseconds since the epoch. A `date_nanos` field
+    /// gives a fraction of a millisecond, as in `1704067200000.123456`.
+    ///
+    /// @param fieldName the name of the field, for the error
+    /// @param value     the value that Elasticsearch gives, text or a number
+    /// @return the datetime, or an error if the value is not a number of milliseconds
+    static Val toDateTime(final String fieldName, final Object value) {
+        try {
+            final BigDecimal millis = new BigDecimal(value.toString());
+            final BigDecimal whole = millis.setScale(0, RoundingMode.FLOOR);
+            final int nanoOfMilli = millis.subtract(whole).movePointRight(6).intValue();
+            return ValDateTime.ofStored(whole.longValueExact(), nanoOfMilli);
+        } catch (final NumberFormatException | ArithmeticException e) {
+            return ValErr.create(LogUtil.message("The value '{}' of date field '{}' is not a number of milliseconds",
+                    value, fieldName));
         }
     }
 

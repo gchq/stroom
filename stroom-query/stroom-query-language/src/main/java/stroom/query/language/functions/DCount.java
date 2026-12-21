@@ -59,7 +59,7 @@ import java.util.function.Supplier;
                                         description = "The accuracy of the estimate: 0 (1.6% standard error, up to " +
                                                 "3 kilobytes per row), 1 (0.8%, up to 12 kilobytes) or 2 (0.4%, up " +
                                                 "to 48 kilobytes).",
-                                        argType = ValInteger.class,
+                                        argType = ValNumber.class,
                                         defaultValue = "1")
                         })
         })
@@ -75,12 +75,23 @@ class DCount extends AbstractFunction implements AggregateFunction {
     private Generator gen;
     private Function function;
     private HllReference hllReference;
+    private final ExpressionContext expressionContext;
 
     /// Create the function.
     ///
     /// @param name The name the function was called by.
     public DCount(final String name) {
+        this(null, name);
+    }
+
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, whose counts of what the search leaves out the
+    ///                          errors this leaves out are added to, or null.
+    /// @param name              The name the function was called by.
+    public DCount(final ExpressionContext expressionContext, final String name) {
         super(name, 1, 2);
+        this.expressionContext = expressionContext;
     }
 
     /// Set the values to count and, optionally, the accuracy.
@@ -142,7 +153,7 @@ class DCount extends AbstractFunction implements AggregateFunction {
         }
 
         final Generator childGenerator = function.createGenerator();
-        return new Gen(childGenerator, hllReference);
+        return new Gen(childGenerator, hllReference, ErrorsLeftOut.of(expressionContext, this));
     }
 
     /// Find out if this function aggregates values.
@@ -179,10 +190,13 @@ class DCount extends AbstractFunction implements AggregateFunction {
     private static final class Gen extends AbstractSingleChildGenerator {
 
         private final HllReference hllReference;
+        private final ErrorsLeftOut errors;
 
         private Gen(final Generator childGenerator,
-                    final HllReference hllReference) {
+                    final HllReference hllReference,
+                    final ErrorsLeftOut errors) {
             super(childGenerator);
+            this.errors = errors;
             this.hllReference = hllReference;
         }
 
@@ -194,6 +208,7 @@ class DCount extends AbstractFunction implements AggregateFunction {
         public void set(final Val[] values, final StoredValues storedValues) {
             childGenerator.set(values, storedValues);
             final Val val = childGenerator.eval(storedValues, null);
+            errors.leaveOut(values, val);
             if (val.type().isValue()) {
                 final HyperLogLogPlusPlus sketch = hllReference.get(storedValues);
                 sketch.addHash(UniqueValHasher.hash(val));

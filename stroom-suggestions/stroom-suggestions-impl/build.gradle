@@ -18,6 +18,8 @@ ext.moduleName = 'stroom.suggestions.impl'
 
 dependencies {
     implementation project(':stroom-core-shared')
+    implementation project(':stroom-query:stroom-query-api')
+    implementation project(':stroom-query:stroom-query-common')
     implementation project(':stroom-docref')
     implementation project(':stroom-event-logging-rs:stroom-event-logging-rs-api')
     implementation project(':stroom-suggestions:stroom-suggestions-api')
@@ -29,7 +31,6 @@ dependencies {
     implementation libs.restygwt
     implementation libs.slf4j.api
 
-    testImplementation project(':stroom-query:stroom-query-api')
     testImplementation project(':stroom-security:stroom-security-mock')
     testImplementation libs.bundles.common.test.implementation
 }

@@ -33,6 +33,7 @@ import stroom.gwt.workbench.framework.client.play.TextMatch;
 import stroom.gwt.workbench.framework.client.story.StoryContext;
 import stroom.gwt.workbench.framework.client.story.StoryLayout;
 import stroom.gwt.workbench.framework.client.story.StoryRegistry;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -54,6 +55,7 @@ import com.google.gwt.user.client.ui.FlowPanel;
 import com.google.gwt.user.client.ui.Widget;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 /// Stories for Stroom's [ExpressionEditorController] (an [ExpressionTreeController] under a toolbar):
 /// the editor of a query expression, a tree of operators and terms, each term edited (when
@@ -83,6 +85,11 @@ public final class ExpressionEditorStories {
     private static final String STATUS = ".draggable-tree__status";
     private static final String USER_ID = "UserId contains admin";
     private static final String EVENT_TIME = "EventTime between 2024-01-01T00:00:00.000Z,2024-02-01T00:00:00.000Z";
+    private static final String LITERAL = "Feed in ('a, b', 'c')";
+    private static final String CONDITION = "lowerCase(UserId) = 'x'";
+    private static final String CONDITION_NAME = CONDITION + ", condition";
+    // The box of the condition being edited
+    private static final String CONDITION_BOX = "Condition, in StroomQL";
 
     private ExpressionEditorStories() {
         // Static utility
@@ -196,7 +203,7 @@ public final class ExpressionEditorStories {
 
                     // Tab past the last field: back to the item, shown as its text, the change kept
                     play.keyboard("{Tab}");
-                    final Query admins = item(play, "UserId contains admins");
+                    final Query admins = item(play, "UserId contains 'admins'");
                     play.waitFor(() -> play.expect(admins).toHaveFocus());
                     play.expect(play.querySelector(FIELD_PICKER)).toBeNull();
 
@@ -568,10 +575,10 @@ public final class ExpressionEditorStories {
                     play.click(screen.getByRole("button", "OK"));
                     play.waitFor(() -> play.expect(screen.queryByText("Set Date And Time")).toBeNull());
                     play.expect(from).toHaveValue("2024-01-01T12:00:00.000Z");
-                    // Escape leaves the term, keeping the time chosen
+                    // Escape leaves the term, keeping the time chosen, written as a literal of dates
                     play.keyboard("{Escape}");
                     play.waitFor(() -> play.expect(item(play,
-                            "EventTime between 2024-01-01T12:00:00.000Z,2024-02-01T00:00:00.000Z"))
+                            "EventTime between (2024-01-01T12:00:00.000Z, 2024-02-01T00:00:00.000Z)"))
                             .toBeInTheDocument());
                 })
                 // A term's document is kept if checking it fails (e.g. the server can't be reached),
@@ -614,6 +621,154 @@ public final class ExpressionEditorStories {
                     play.waitFor(() -> play.expect(play.querySelector(FIELD_PICKER)).not().toBeNull());
                     play.click(play.getByText(USER_ID, ".expression-item__label"));
                     play.waitFor(() -> play.expect(item(play, "Feed is TEST_FEED")).toBeInTheDocument());
+                })
+                // A term whose value is a literal of StroomQL shows it as it is written, so that the
+                // values of in are told apart, and a condition item that isn't a field compared with a
+                // value (written by StroomQL's where) shows its text. A click edits a condition's text,
+                // and both are written back as they were when nothing is changed
+                .story("ConditionsAndLiterals", context -> editor(context, conditionsExpression(), false))
+                .withPlay(play -> {
+                    play.expect(item(play, LITERAL)).toBeInTheDocument();
+                    play.expect(item(play, CONDITION_NAME)).toBeInTheDocument();
+                    play.expect(item(play, "lowerCase(Feed) = 'y', condition, disabled")).toBeInTheDocument();
+
+                    // A click edits a condition, in one box of StroomQL
+                    play.click(play.getByText(CONDITION, ".expression-item__label"));
+                    play.waitFor(() -> play.expect(conditionBox(play)).toHaveValue(CONDITION));
+                    play.expect(play.querySelector(FIELD_PICKER)).toBeNull();
+                    // Escape in its box leaves it, keeping it
+                    play.click(conditionBox(play));
+                    play.keyboard("{Escape}");
+                    play.waitFor(() -> play.expect(play.screen().queryByRole("textbox", CONDITION_BOX)).toBeNull());
+
+                    // Deleting the term after it writes the literal and the condition as they were
+                    play.click(play.getByText(USER_ID, ".expression-item__label"));
+                    play.waitFor(() -> play.expect(play.querySelector(FIELD_PICKER)).not().toBeNull());
+                    play.keyboard("{Escape}");
+                    play.waitFor(() -> play.expect(item(play, USER_ID)).toHaveFocus());
+                    play.keyboard("{Delete}");
+                    play.waitFor(() -> play.expect(play.queryByText(USER_ID)).toBeNull());
+                    play.waitFor(() -> play.expect(play.spy(ON_CHANGE))
+                            .toHaveBeenCalledWith("AND {" + LITERAL + ", " + CONDITION + "}"));
+                })
+                // A condition's text, once edited, is read by Stroom, which gives the fields that it uses
+                .story("EditCondition", context -> editor(context, conditionsExpression(), false))
+                .withPlay(play -> {
+                    play.click(play.getByText(CONDITION, ".expression-item__label"));
+                    final Query box = conditionBox(play);
+                    play.waitFor(() -> play.expect(box).toHaveValue(CONDITION));
+                    play.clear(box);
+                    play.type(box, "lowerCase(Description) = 'z'");
+                    play.click(play.getByText(LITERAL, ".expression-item__label"));
+                    play.waitFor(() -> play.expect(item(play, "lowerCase(Description) = 'z', condition"))
+                            .toBeInTheDocument());
+                    play.waitFor(() -> play.expect(play.spy(ON_CHANGE)).toHaveBeenCalledWith(
+                            "AND {" + LITERAL + ", lowerCase(Description) = 'z', " + USER_ID + "}"));
+                })
+                // A condition that Stroom can't read is kept as typed, marked, and says why in its name
+                // and its box, and the query can't be run or saved until it is put right
+                .story("ConditionCantBeRead", context -> editor(context, conditionsExpression(), false))
+                .withPlay(play -> {
+                    play.click(play.getByText(CONDITION, ".expression-item__label"));
+                    final Query box = conditionBox(play);
+                    play.waitFor(() -> play.expect(box).toHaveValue(CONDITION));
+                    play.clear(box);
+                    play.type(box, "lowerCase(Nope) = 'z'");
+                    play.click(play.getByText(LITERAL, ".expression-item__label"));
+                    final String reason = "The condition uses the field 'Nope', which the data source hasn't";
+                    final Query refused = play.getByRole("treeitem", TextMatch.containing("can't be kept: " + reason));
+                    play.waitFor(() -> play.expect(refused).toBeInTheDocument());
+                    play.expect(play.querySelector(".expression-item--invalid")).not().toBeNull();
+                    // Its box says why too, while the text is what was read
+                    play.click(play.getByText("lowerCase(Nope) = 'z'", ".expression-item__label"));
+                    play.waitFor(() -> play.expect(conditionBox(play)).toHaveAttribute("aria-invalid", "true"));
+                })
+                // A screen whose sources can search by a condition offers Add Condition, which adds an
+                // empty one to write; one that can't, as this editor's default, doesn't
+                .story("AddCondition", context -> editor(context, populatedExpression(), false, true))
+                .withPlay(play -> {
+                    play.click(play.getByTitle("Add Condition"));
+                    final Query box = conditionBox(play);
+                    play.waitFor(() -> play.expect(box).toHaveValue(""));
+                    play.click(box);
+                    play.type(box, "UserId != RunAsUser");
+                    play.keyboard("{Escape}");
+                    play.waitFor(() -> play.expect(item(play, "UserId != RunAsUser, condition"))
+                            .toBeInTheDocument());
+                })
+                // A condition duplicated as soon as it is typed, while Stroom reads it, is read itself,
+                // so both can be kept
+                .story("DuplicateConditionBeingRead", context -> editor(context, conditionsExpression(), false))
+                .withPlay(play -> {
+                    play.click(play.getByText(CONDITION, ".expression-item__label"));
+                    final Query box = conditionBox(play);
+                    play.waitFor(() -> play.expect(box).toHaveValue(CONDITION));
+                    play.clear(box);
+                    play.type(box, "UserId != RunAsUser");
+                    play.click(play.getByTitle(DUPLICATE));
+                    play.waitFor(() -> play.expect(play.getAllByRole("treeitem",
+                            TextMatch.exact("UserId != RunAsUser, condition"))).toHaveLength(2));
+                    play.expect(play.querySelector(".expression-item--invalid")).toBeNull();
+                })
+                .story("AddConditionNotOffered", context -> editor(context, populatedExpression(), false))
+                .withPlay(play -> play.expect(play.getByTitle("Add Condition")).not().toBeVisible())
+                // An edited term is written as a literal of its field's type: a number for an ID
+                .story("TypedTermEdit", context -> editor(context, complexExpression(), false))
+                .withPlay(play -> {
+                    play.click(play.getByText("StreamId > 1000", ".expression-item__label"));
+                    final Query value = play.screen().getByRole("combobox", "Value");
+                    play.waitFor(() -> play.expect(value).toHaveValue("1000"));
+                    play.clear(value);
+                    play.type(value, "0x10");
+                    play.keyboard("{Escape}");
+                    play.waitFor(() -> play.expect(item(play, "StreamId > 0x10")).toBeInTheDocument());
+                })
+                // Text that can't be read as the field's type is refused in its box and marked on its
+                // item, and kept as typed so that it can be put right
+                .story("TermValueRefused", context -> editor(context, complexExpression(), false))
+                .withPlay(play -> {
+                    play.click(play.getByText("StreamId > 1000", ".expression-item__label"));
+                    final Query value = play.screen().getByRole("combobox", "Value");
+                    play.waitFor(() -> play.expect(value).toHaveValue("1000"));
+                    play.clear(value);
+                    play.type(value, "lots");
+                    // Marked as it is typed, with the reason as its tooltip
+                    play.waitFor(() -> play.expect(value).toHaveAttribute("aria-invalid", "true"));
+                    play.expect(value).toHaveAttribute("title", "Must be a whole number, as 10");
+                    play.keyboard("{Escape}");
+                    play.waitFor(() -> play.expect(play.getByRole("treeitem", TextMatch.containing(
+                            "can't be kept: Must be a whole number, as 10"))).toBeInTheDocument());
+                    // Shown again, still marked; put right, it is kept
+                    play.click(play.getByText("StreamId > lots", ".expression-item__label"));
+                    final Query again = play.screen().getByRole("combobox", "Value");
+                    play.waitFor(() -> play.expect(again).toHaveAttribute("aria-invalid", "true"));
+                    play.clear(again);
+                    play.type(again, "5");
+                    play.waitFor(() -> play.expect(again).not().toHaveAttribute("aria-invalid"));
+                    play.keyboard("{Escape}");
+                    play.waitFor(() -> play.expect(item(play, "StreamId > 5")).toBeInTheDocument());
+                })
+                // An old term's = had wildcards and ignored case; once its value is edited it is exact,
+                // which a note under it says, pointing to what does what it did
+                .story("OldTermNote", context -> editor(context, complexExpression(), false))
+                .withPlay(play -> {
+                    play.click(play.getByText("Description = sample", ".expression-item__label"));
+                    final Query value = play.screen().getByRole("combobox", "Value");
+                    play.waitFor(() -> play.expect(value).toHaveValue("sample"));
+                    final Query note = play.querySelector(".term-editor__label--note");
+                    play.expect(note).not().toBeVisible();
+                    play.type(value, "*");
+                    play.waitFor(() -> play.expect(note).toBeVisible());
+                    play.expect(note).toHaveTextContent(TextMatch.containing("* and ? are characters"));
+                })
+                // Read only, with a literal and condition items
+                .story("ConditionsAndLiteralsReadOnly", context -> readOnly(context, conditionsExpression()))
+                .withPlay(play -> {
+                    play.expect(item(play, LITERAL)).toBeInTheDocument();
+                    play.expect(item(play, CONDITION_NAME)).toBeInTheDocument();
+                    for (final String title : TOOLBAR) {
+                        play.expect(play.queryByTitle(title)).toBeNull();
+                    }
                 })
                 // A new, empty expression (just the root AND)
                 .story("NewExpression", context -> editor(context, emptyExpression(), false))
@@ -761,6 +916,33 @@ public final class ExpressionEditorStories {
                 .build();
     }
 
+    /// `Feed in ('a, b', 'c')`, whose value is a literal, the condition item `lowerCase(UserId) = 'x'`,
+    /// `UserId contains admin`, and the disabled condition item `lowerCase(Feed) = 'y'`.
+    private static ExpressionOperator conditionsExpression() {
+        return ExpressionOperator.builder()
+                .op(Op.AND)
+                .addTerm(ExpressionTerm.builder()
+                        .field("Feed")
+                        .condition(Condition.IN)
+                        .literal("('a, b', 'c')")
+                        .build())
+                .addItem(ExpressionCondition.builder()
+                        .expression(CONDITION)
+                        .fields(List.of("UserId"))
+                        .build())
+                .addTerm(ExpressionTerm.builder()
+                        .field("UserId")
+                        .condition(Condition.CONTAINS)
+                        .value("admin")
+                        .build())
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(Feed) = 'y'")
+                        .fields(List.of("Feed"))
+                        .enabled(false)
+                        .build())
+                .build();
+    }
+
     /// `UserId contains admin AND (EventTime > … OR Feed is TEST_FEED) AND RunAsUser is Alice`, the
     /// last disabled: one term for each kind of value editor.
     private static ExpressionOperator populatedExpression() {
@@ -871,6 +1053,10 @@ public final class ExpressionEditorStories {
         return play.getByRole("treeitem", TextMatch.exact(name));
     }
 
+    private static Query conditionBox(final Play play) {
+        return play.screen().getByRole("textbox", CONDITION_BOX);
+    }
+
     // An operator of the expression tree, by the start of its name (which says how many items it
     // has, and whether it can take an item being moved)
     private static Query operator(final Play play, final String start) {
@@ -915,6 +1101,9 @@ public final class ExpressionEditorStories {
     private static ScreenHarness harness(final StoryContext context, final RestHandler decorate) {
         final UserFixture users = UserFixture.fixtureUsers();
         final FieldFixture fieldFixture = new FieldFixture(fields());
+        final ConditionFixture conditions = new ConditionFixture(fields().stream()
+                .map(QueryField::getFldName)
+                .collect(Collectors.toSet()));
         final ScreenHarness[] holder = new ScreenHarness[1];
         final ScreenHarness harness = ScreenHarness.create(context, TreeFixtures.explorerRoutes(
                         TreeFixtures.fixtureTree())
@@ -922,6 +1111,7 @@ public final class ExpressionEditorStories {
                 .post(UserFixture.FIND, request -> RestReply.json(users.find(request.getBody())))
                 // Typing a value asks for suggestions
                 .post("/suggest/v1", RestReply.json("{\"list\": []}"))
+                .post(ConditionFixture.READ_CONDITION, request -> conditions.read(request.getBody()))
                 .post(FieldFixture.FIND_FIELDS, request -> {
                     holder[0].spy(FIELD_SOURCE, FieldFixture.describe(request.getBody()));
                     return RestReply.json(fieldFixture.find(request.getBody()));
@@ -940,17 +1130,34 @@ public final class ExpressionEditorStories {
         return editor(context, expression, dynamicFields, ContentStorySupport::decorate);
     }
 
+    /// The editor in the stories' frame, offering Add Condition if `conditionsAllowed`.
+    private static Widget editor(final StoryContext context,
+                                 final ExpressionOperator expression,
+                                 final boolean dynamicFields,
+                                 final boolean conditionsAllowed) {
+        return editor(context, expression, dynamicFields, ContentStorySupport::decorate, conditionsAllowed);
+    }
+
     /// The editor in the stories' frame, with Stroom's check that a document exists answered as
     /// given.
     private static Widget editor(final StoryContext context,
                                  final ExpressionOperator expression,
                                  final boolean dynamicFields,
                                  final RestHandler decorate) {
+        return editor(context, expression, dynamicFields, decorate, false);
+    }
+
+    private static Widget editor(final StoryContext context,
+                                 final ExpressionOperator expression,
+                                 final boolean dynamicFields,
+                                 final RestHandler decorate,
+                                 final boolean conditionsAllowed) {
         final ScreenHarness harness = harness(context, decorate);
         final ExpressionTreeController tree = treeController(harness);
         final ExpressionEditorController controller = new ExpressionEditorController(harness.getEventBus(), tree)
                 .attach(new ExpressionEditor());
         harness.own(controller);
+        controller.setConditionsAllowed(conditionsAllowed);
         controller.init(DATA_SOURCE, fieldModel(harness, dynamicFields));
         controller.read(expression);
         final Spy onChange = context.fn(ON_CHANGE);
@@ -960,13 +1167,17 @@ public final class ExpressionEditorStories {
     }
 
     private static Widget readOnly(final StoryContext context) {
+        return readOnly(context, populatedExpression());
+    }
+
+    private static Widget readOnly(final StoryContext context, final ExpressionOperator expression) {
         final ScreenHarness harness = harness(context);
         final ExpressionTreeController tree = treeController(harness).attach(new ExpressionTree());
         harness.own(tree);
         // As Stroom's read only views of an expression (e.g. ProcessorsController) do
         tree.setSelectionModel(null);
         tree.init(DATA_SOURCE, fieldModel(harness, false));
-        tree.read(populatedExpression());
+        tree.read(expression);
         harness.add(frame(tree.asWidget()));
         return harness.asWidget();
     }
@@ -990,8 +1201,7 @@ public final class ExpressionEditorStories {
     }
 
     private static ExpressionTreeController treeController(final ScreenHarness harness) {
-        return new ExpressionTreeController(harness.getEventBus(), () ->
-                QueryWidgets.termEditorController(harness));
+        return QueryWidgets.treeController(harness);
     }
 
     private static FieldSelectionListModel fieldModel(final ScreenHarness harness, final boolean dynamic) {

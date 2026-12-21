@@ -42,7 +42,7 @@ import java.text.ParseException;
                         @FunctionArg(
                                 name = "limit",
                                 description = "The maximum number of values to included in the selection.",
-                                argType = ValInteger.class)
+                                argType = ValLong.class)
                 }))
 public class Top extends AbstractSelectorFunction {
 

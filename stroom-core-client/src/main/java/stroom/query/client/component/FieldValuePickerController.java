@@ -19,6 +19,8 @@ package stroom.query.client.component;
 import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.Param;
+import stroom.query.api.TermLiterals;
 import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
@@ -43,6 +45,7 @@ import com.google.gwt.dom.client.Element;
 import com.google.inject.Inject;
 import com.google.web.bindery.event.shared.EventBus;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -67,6 +70,7 @@ public class FieldValuePickerController extends Controller {
     private boolean multiSelect;
     private TimeRange timeRange;
     private ExpressionOperator expression;
+    private List<Param> params;
     private Supplier<Set<String>> termValues;
     private Consumer<String> onPick;
     private String lastFilter;
@@ -130,13 +134,14 @@ public class FieldValuePickerController extends Controller {
         this.multiSelect = multiSelect;
         this.timeRange = NullSafe.get(scope, FieldValuesScope::getTimeRange);
         this.expression = NullSafe.get(scope, FieldValuesScope::getExpression);
+        this.params = NullSafe.get(scope, FieldValuesScope::getParams);
         this.termValues = termValues;
         this.onPick = Objects.requireNonNull(onPick, "onPick");
 
         view.setFilterShown(isFilterable(field));
         view.setPickable(value -> !multiSelect || !value.getValue().contains(COMMA));
         view.setTicked(multiSelect
-                ? value -> getTermValues().contains(getTermValue(value))
+                ? value -> getTermValues().contains(TermLiterals.textOf(getTermValue(value)))
                 : null);
 
         ControllerDialog.showOnce(opener, this)
@@ -175,7 +180,8 @@ public class FieldValuePickerController extends Controller {
                 filter,
                 timeRange,
                 expression,
-                dateTimeSettingsFactory.getDateTimeSettings());
+                dateTimeSettingsFactory.getDateTimeSettings(),
+                params);
         restFactory
                 .create(SUGGESTIONS_RESOURCE)
                 .method(res -> res.fetchFieldValues(request))

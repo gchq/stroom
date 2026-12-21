@@ -35,9 +35,11 @@ import stroom.processor.shared.ProcessorFilter;
 import stroom.processor.shared.ProcessorFilterTracker;
 import stroom.processor.shared.ProcessorType;
 import stroom.processor.shared.QueryData;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.StroomQLLiterals;
 import stroom.task.api.SimpleTaskContext;
 import stroom.test.AbstractCoreIntegrationTest;
 import stroom.test.CommonTestScenarioCreator;
@@ -59,6 +61,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.LongAdder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestProcessorTaskCreator extends AbstractCoreIntegrationTest {
 
@@ -78,6 +81,8 @@ class TestProcessorTaskCreator extends AbstractCoreIntegrationTest {
     private ProcessorFilterService processorFilterService;
     @Inject
     private ProcessorConfig processorConfig;
+    @Inject
+    private ProcessorFilterDao processorFilterDao;
 
     @Test
     void testBasic() {
@@ -160,6 +165,106 @@ class TestProcessorTaskCreator extends AbstractCoreIntegrationTest {
         createTasks(filter);
 
         assertThat(taskCount()).isEqualTo(1);
+    }
+
+    // A filter of typed terms chooses exactly the streams that they match, by the database, and one with a condition
+    // item, which the database can't work out, is refused when it is saved.
+    @Test
+    void typedFilterMakesTasksForTheStreamsItChoosesAndAConditionItemIsRefused() {
+        final DocRef pipeline = DocRef
+                .builder()
+                .type(PipelineDoc.TYPE)
+                .uuid(UUID.randomUUID().toString())
+                .name("test")
+                .build();
+        final String chosenFeed = FileSystemTestUtil.getUniqueTestString();
+        final String otherFeed = FileSystemTestUtil.getUniqueTestString();
+        final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
+        commonTestScenarioCreator.createSample2LineRawFile(chosenFeed, StreamTypeNames.RAW_EVENTS, refTime);
+        commonTestScenarioCreator.createSample2LineRawFile(otherFeed, StreamTypeNames.RAW_EVENTS, refTime);
+        assertThat(taskCount()).isZero();
+
+        final ExpressionOperator typed = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field(MetaFields.FEED.getFldName())
+                        .condition(Condition.IN)
+                        .literal(StroomQLLiterals.list(List.of(
+                                StroomQLLiterals.quote(chosenFeed),
+                                StroomQLLiterals.quote("NO_SUCH_FEED"))))
+                        .build())
+                .addTerm(ExpressionTerm.builder()
+                        .field(MetaFields.TYPE.getFldName())
+                        .condition(Condition.EQUALS)
+                        .literal(StroomQLLiterals.quote(StreamTypeNames.RAW_EVENTS))
+                        .build())
+                .build();
+        createTasks(processorFilterService.create(filterRequest(pipeline, typed)));
+
+        assertThat(taskCount()).isEqualTo(1);
+
+        final ExpressionOperator withCondition = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(Feed) = 'a'")
+                        .fields(List.of(MetaFields.FEED.getFldName()))
+                        .build())
+                .build();
+        assertThatThrownBy(() -> processorFilterService.create(filterRequest(pipeline, withCondition)))
+                .hasMessageContaining("A processor filter can't have the condition 'lowerCase(Feed) = 'a''");
+    }
+
+    // A filter saved with a condition item before they were refused can still be disabled and re-prioritised, but
+    // its expression can't be changed to another with one.
+    @Test
+    void storedFilterWithAConditionItemCanStillBeDisabled() {
+        final DocRef pipeline = DocRef
+                .builder()
+                .type(PipelineDoc.TYPE)
+                .uuid(UUID.randomUUID().toString())
+                .name("test")
+                .build();
+        final ProcessorFilter filter = processorFilterService.create(filterRequest(pipeline,
+                ExpressionOperator.builder().build()));
+        final ExpressionOperator withCondition = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(Feed) = 'a'")
+                        .fields(List.of(MetaFields.FEED.getFldName()))
+                        .build())
+                .build();
+        // Saved as before condition items were refused.
+        final ProcessorFilter stored = processorFilterDao.update(filter.copy()
+                .queryData(filter.getQueryData().copy().expression(withCondition).build())
+                .build());
+
+        processorFilterService.setEnabled(stored.getId(), false);
+        processorFilterService.setPriority(stored.getId(), 5);
+
+        final ProcessorFilter disabled = processorFilterService.fetch(stored.getId()).orElseThrow();
+        assertThat(disabled.isEnabled()).isFalse();
+        assertThat(disabled.getPriority()).isEqualTo(5);
+        final ExpressionOperator changed = withCondition.copy()
+                .addTerm(ExpressionTerm.equals(MetaFields.FEED.getFldName(), "B"))
+                .build();
+        assertThatThrownBy(() -> processorFilterService.update(disabled.copy()
+                .queryData(disabled.getQueryData().copy().expression(changed).build())
+                .build()))
+                .hasMessageContaining("A processor filter can't have the condition");
+    }
+
+    private static CreateProcessFilterRequest filterRequest(final DocRef pipeline,
+                                                            final ExpressionOperator expression) {
+        return CreateProcessFilterRequest
+                .builder()
+                .processorType(ProcessorType.PIPELINE)
+                .pipeline(pipeline)
+                .queryData(QueryData.builder()
+                        .dataSource(MetaFields.STREAM_STORE_DOC_REF)
+                        .expression(expression)
+                        .build())
+                .autoPriority(true)
+                .enabled(true)
+                .minMetaCreateTimeMs(0L)
+                .maxMetaCreateTimeMs(Long.MAX_VALUE)
+                .build();
     }
 
     @Test

@@ -52,6 +52,7 @@ public class SearchResultStoreConfig extends AbstractResultStoreConfig implement
                 DEFAULT_VALUE_QUEUE_SIZE,
                 DEFAULT_MAX_SORTED_ITEMS,
                 DEFAULT_MAX_COUNT_DISTINCT_VALUES,
+                DEFAULT_MAX_EXPANDED_ROWS_PER_EVENT,
                 DEFAULT_LMDB_CONFIG);
         this.mapConfig = DEFAULT_MAP_CONFIG;
         this.joinMaxRows = DEFAULT_JOIN_MAX_ROWS;
@@ -96,6 +97,7 @@ public class SearchResultStoreConfig extends AbstractResultStoreConfig implement
                 joinMaxRows,
                 joinMaxSize,
                 null,
+                null,
                 null);
     }
 
@@ -113,6 +115,8 @@ public class SearchResultStoreConfig extends AbstractResultStoreConfig implement
                                    @JsonProperty("joinMaxSize") final ByteSize joinMaxSize,
                                    @JsonProperty("maxWindowCopiesPerEvent")
                                    final Integer maxWindowCopiesPerEvent,
+                                   @JsonProperty("maxExpandedRowsPerEvent")
+                                   final Integer maxExpandedRowsPerEvent,
                                    @JsonProperty("maxCountDistinctValues") final Integer maxCountDistinctValues) {
         super(Objects.requireNonNullElse(maxPutsBeforeCommit, DEFAULT_MAX_PUTS_BEFORE_COMMIT),
                 Objects.requireNonNullElse(offHeapResults, DEFAULT_OFF_HEAP_RESULTS),
@@ -122,6 +126,7 @@ public class SearchResultStoreConfig extends AbstractResultStoreConfig implement
                 Objects.requireNonNullElse(valueQueueSize, DEFAULT_VALUE_QUEUE_SIZE),
                 Objects.requireNonNullElse(maxSortedItems, DEFAULT_MAX_SORTED_ITEMS),
                 Objects.requireNonNullElse(maxCountDistinctValues, DEFAULT_MAX_COUNT_DISTINCT_VALUES),
+                Objects.requireNonNullElse(maxExpandedRowsPerEvent, DEFAULT_MAX_EXPANDED_ROWS_PER_EVENT),
                 Objects.requireNonNullElse(lmdbConfig, DEFAULT_LMDB_CONFIG));
         this.mapConfig = Objects.requireNonNullElse(mapConfig, DEFAULT_MAP_CONFIG);
         this.joinMaxRows = Objects.requireNonNullElse(joinMaxRows, DEFAULT_JOIN_MAX_ROWS);

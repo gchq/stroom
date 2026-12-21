@@ -17,31 +17,46 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.Column;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.Format;
 import stroom.query.api.OffsetRange;
 import stroom.query.api.ParamUtil;
+import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.ResultRequest;
 import stroom.query.api.Row;
+import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.Sort;
 import stroom.query.api.Sort.SortDirection;
 import stroom.query.api.TableResult;
 import stroom.query.api.TableSettings;
+import stroom.query.api.datasource.QueryField;
+import stroom.query.language.MockDataSourceResolver;
+import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDecimal;
+import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
+import stroom.security.mock.MockSecurityContext;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.SimpleMetrics;
 import stroom.util.shared.ModelStringUtil;
+import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -277,6 +292,148 @@ abstract class AbstractDataStoreTest {
     }
 
     /// Check that the estimated and exact counts of unique values are the same for few values.
+    // In a column of any, equal numbers are one group whatever their types, and a sort puts values in order of kind,
+    // nulls first and errors last.
+    void groupedAnyTest() {
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Value")
+                        .name("Value")
+                        .expression(ParamUtil.create("Value"))
+                        .group(0)
+                        .sort(new Sort(0, SortDirection.ASCENDING))
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Count")
+                        .name("Count")
+                        .expression("count()")
+                        .build())
+                .build();
+
+        final DataStore dataStore = create(tableSettings);
+        for (final Val value : List.of(
+                ValErr.create("bad"),
+                ValString.create("b"),
+                ValLong.create(5),
+                ValDouble.create(5.0),
+                ValDecimal.create(new BigDecimal("5.00")),
+                ValString.create("A"),
+                ValDouble.create(2.5),
+                ValNull.INSTANCE,
+                ValString.create("5"))) {
+            dataStore.accept(Val.of(value));
+        }
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+
+        final ResultRequest tableResultRequest = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(tableSettings)
+                .requestedRange(new OffsetRange(0, 50))
+                .build();
+        final TableResult result = (TableResult) new TableResultCreator().create(dataStore, tableResultRequest);
+        assertThat(result.getRows())
+                .extracting(row -> row.getValues().get(0) + " x" + row.getValues().get(1))
+                .containsExactly("null x1", "2.5 x1", "5 x3", "5 x1", "A x1", "b x1", "ERR: bad x1");
+    }
+
+    /// Checks that a sort follows its column when a fetch asks for the columns in another order.
+    void sortedMovedColumnTest() {
+        final Column number = Column.builder()
+                .id("Number")
+                .name("Number")
+                .expression(ParamUtil.create("Number"))
+                .sort(new Sort(0, SortDirection.ASCENDING))
+                .build();
+        final Column text = Column.builder()
+                .id("Text")
+                .name("Text")
+                .expression(ParamUtil.create("Text"))
+                .build();
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(number)
+                .addColumns(text)
+                .build();
+
+        final DataStore dataStore = create(tableSettings);
+        dataStore.accept(Val.of(ValLong.create(2), ValString.create("y")));
+        dataStore.accept(Val.of(ValLong.create(3), ValString.create("x")));
+        dataStore.accept(Val.of(ValLong.create(1), ValString.create("z")));
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+
+        // The columns are asked for in another order, still sorted by the number.
+        final TableSettings moved = tableSettings.copy()
+                .columns(List.of(text, number))
+                .build();
+        final ResultRequest tableResultRequest = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(moved)
+                .requestedRange(new OffsetRange(0, 50))
+                .build();
+        final TableResult result = (TableResult) new TableResultCreator().create(dataStore, tableResultRequest);
+        assertThat(result.getRows())
+                .extracting(row -> row.getValues().get(1) + " " + row.getValues().get(0))
+                .containsExactly("1 z", "2 y", "3 x");
+    }
+
+    /// Checks that a column asked for with a new id and a stored column's expression shows that column's values, in
+    /// the order its sort reads them.
+    void sortedCopiedColumnTest() {
+        final Column number = Column.builder()
+                .id("Number")
+                .name("Number")
+                .expression(ParamUtil.create("Number"))
+                .sort(new Sort(0, SortDirection.ASCENDING))
+                .build();
+        final Column text = Column.builder()
+                .id("Text")
+                .name("Text")
+                .expression(ParamUtil.create("Text"))
+                .build();
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(number)
+                .addColumns(text)
+                .build();
+
+        final DataStore dataStore = create(tableSettings);
+        dataStore.accept(Val.of(ValLong.create(2), ValString.create("y")));
+        dataStore.accept(Val.of(ValLong.create(3), ValString.create("x")));
+        dataStore.accept(Val.of(ValLong.create(1), ValString.create("z")));
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+
+        // A copy of the number column, as a dashboard makes before the search is run again.
+        final Column copy = number.copy()
+                .id("Copy")
+                .name("Copy")
+                .build();
+        final TableSettings copied = tableSettings.copy()
+                .columns(List.of(copy, text))
+                .build();
+        final ResultRequest tableResultRequest = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(copied)
+                .requestedRange(new OffsetRange(0, 50))
+                .build();
+        final TableResult result = (TableResult) new TableResultCreator().create(dataStore, tableResultRequest);
+        assertThat(result.getRows())
+                .extracting(row -> row.getValues().get(0) + " " + row.getValues().get(1))
+                .containsExactly("1 z", "2 y", "3 x");
+    }
+
     void countDistinctTest() {
         final TableSettings tableSettings = countDistinctTable();
         final DataStore dataStore = createUnlimitedDataStore(tableSettings);
@@ -309,6 +466,43 @@ abstract class AbstractDataStoreTest {
             }
         }
         assertThat(lastErrorConsumer.getErrorMessages()).isEmpty();
+    }
+
+    /// Check that an expand clause gives a row for each value of a list, with its position, and one row with null for
+    /// an empty list, so that every event is counted.
+    void expandTest() {
+        final TableSettings tableSettings = parseTable("""
+                from events
+                expand Groups with index i
+                group by Groups
+                select Groups, count() as Events, max(i) as Last""");
+        final DataStore dataStore = createUnlimitedDataStore(tableSettings);
+        dataStore.accept(Val.of(ValList.ofAny(List.of(ValString.create("a"), ValString.create("b")))));
+        dataStore.accept(Val.of(ValList.ofAny(List.of(ValString.create("b")))));
+        dataStore.accept(Val.of(ValList.ofAny(List.of())));
+
+        assertThat(countDistinctRows(dataStore, tableSettings)).containsExactlyInAnyOrder(
+                List.of("a", "1", "0"),
+                List.of("b", "2", "1"),
+                Arrays.asList(null, "1", null));
+        assertThat(lastErrorConsumer.getErrorMessages()).isEmpty();
+    }
+
+    // The table of a StroomQL query.
+    private static TableSettings parseTable(final String stroomQl) {
+        final SearchRequestFactory factory = new SearchRequestFactory(
+                (keywordGroup, parentTableSettings) -> null,
+                MockDataSourceResolver.getInstance(),
+                () -> criteria -> ResultPage.createUnboundedList(List.of(QueryField.createText("Groups"))),
+                MockSecurityContext.getInstance());
+        final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(0L).build();
+        final SearchRequest in = new SearchRequest(
+                null, null, Query.builder().build(), new ArrayList<ResultRequest>(0), dateTimeSettings, false);
+        final SearchRequest request = factory.create(stroomQl, in, ExpressionContext.builder()
+                .dateTimeSettings(dateTimeSettings)
+                .maxStringLength(100)
+                .build());
+        return request.getResultRequests().getFirst().getMappings().getFirst();
     }
 
     /// Create a table of the unique values in each group, estimated and exact, and how many rows there are.

@@ -39,13 +39,9 @@ class TestCeilingMinute extends AbstractFunctionTest<CeilingMinute> {
 
         return Stream.of(
                 TestCase.of(
-                        "long date",
-                        ValDate.create(truncated.toEpochMilli()),
-                        ValLong.create(time.toEpochMilli())),
-                TestCase.of(
-                        "string date",
-                        ValDate.create(truncated.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli())))
+                        "datetime",
+                        ValDateTime.create(truncated.toEpochMilli()),
+                        ValDateTime.create(time.toEpochMilli()))
         );
     }
 }

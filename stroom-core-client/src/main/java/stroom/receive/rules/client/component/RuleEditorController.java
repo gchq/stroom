@@ -61,6 +61,8 @@ public class RuleEditorController extends Controller {
         super(eventBus);
         this.view = view;
         this.expressionEditor = own(expressionEditor).attach(view.getExpressionEditor());
+        // A proxy of this version, and Stroom, work out a receipt rule's conditions
+        expressionEditor.setConditionsAllowed(true);
         this.uiConfigCache = uiConfigCache;
         initWidget(view);
         view.setActions(List.of(ReceiveAction.RECEIVE, ReceiveAction.REJECT, ReceiveAction.DROP));

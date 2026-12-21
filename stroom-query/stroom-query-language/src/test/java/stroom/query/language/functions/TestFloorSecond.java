@@ -40,11 +40,6 @@ public class TestFloorSecond extends AbstractFunctionTest<FloorSecond> {
         final String formattedInput = DateUtil.createNormalDateTimeString(inputMillis);
 
         return Stream.of(
-                TestCase.of(
-                        "string date (formatted)",
-                        ValDate.create(expectedMillis),
-                        ValString.create(formattedInput)
-                )
         );
     }
 }

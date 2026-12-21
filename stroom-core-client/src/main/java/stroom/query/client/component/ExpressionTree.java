@@ -24,6 +24,7 @@ import stroom.query.client.model.FieldSelectionListModel;
 import stroom.widget.component.client.Component;
 import stroom.widget.contextmenu.client.event.ContextMenuEvent.Handler;
 import stroom.widget.contextmenu.client.event.HasContextMenuHandlers;
+import stroom.widget.form.client.HasInvalidInput;
 import stroom.widget.htree.client.Box;
 import stroom.widget.htree.client.DraggableTree;
 import stroom.widget.htree.client.TreeKeyboard;
@@ -57,7 +58,7 @@ import java.util.function.Predicate;
 /// back to the item, which stops editing it (keeping what was entered), as Escape does. Its items
 /// can be dragged to another operator, or moved with the keyboard (Ctrl+X and Ctrl+V) or the context
 /// menu (see [#detach]).
-public class ExpressionTree extends Component implements HasContextMenuHandlers {
+public class ExpressionTree extends Component implements HasContextMenuHandlers, HasInvalidInput {
 
     private static final Binder BINDER = GWT.create(Binder.class);
 
@@ -159,6 +160,11 @@ public class ExpressionTree extends Component implements HasContextMenuHandlers 
     /// attach to.
     public List<TermEditor> getTermEditors() {
         return Arrays.asList(treePanel.getTermEditor(), subTreePanel.getTermEditor());
+    }
+
+    /// @return Its condition editors (the tree's, and the dragged copy's), for its controller to attach to.
+    public List<ConditionEditor> getConditionEditors() {
+        return Arrays.asList(treePanel.getConditionEditor(), subTreePanel.getConditionEditor());
     }
 
     // Edits an item, and focuses its first field once its editor is shown
@@ -299,6 +305,44 @@ public class ExpressionTree extends Component implements HasContextMenuHandlers 
     /// Writes what is entered in the editor into the item being edited.
     public void write() {
         treePanel.write();
+    }
+
+    /// @return Why what was typed in the first item that can't keep it can't, with the item, as "Count = abc:
+    /// Must be a whole number, as 10", or null if all can. A disabled item is checked too, as it is saved.
+    @Override
+    public String getInvalidReason() {
+        final Item item = findInvalidItem();
+        return item == null
+                ? null
+                : item + ": " + item.getInvalidReason();
+    }
+
+    /// Edits the first item that can't keep what was typed in it, focusing its first field.
+    @Override
+    public void focusInvalidInput() {
+        final Item item = findInvalidItem();
+        if (item != null && selectionModel != null) {
+            startEditing(item);
+        }
+    }
+
+    // The first item, in the order shown, that can't keep what was typed in it, or null
+    private Item findInvalidItem() {
+        final DefaultTreeForTreeLayout<Item> tree = treePanel.getTree();
+        if (tree == null || tree.getRoot() == null) {
+            return null;
+        }
+        write();
+        final List<Item> items = new ArrayList<>();
+        items.add(tree.getRoot());
+        for (int i = 0; i < items.size(); i++) {
+            final Item item = items.get(i);
+            if (item.getInvalidReason() != null) {
+                return item;
+            }
+            items.addAll(i + 1, tree.getChildrenList(item));
+        }
+        return null;
     }
 
     /// Stops editing the item being edited, keeping what was entered.

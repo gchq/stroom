@@ -19,6 +19,7 @@ package stroom.query.shared;
 import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.Param;
 import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.QueryField;
 
@@ -29,6 +30,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import jakarta.validation.constraints.NotNull;
 
+import java.util.List;
 import java.util.Objects;
 
 /// A request for the most common values of a field in a data source, for the value picker of an
@@ -51,6 +53,8 @@ public class FetchFieldValuesRequest {
     private final ExpressionOperator expression;
     @JsonProperty
     private final DateTimeSettings dateTimeSettings;
+    @JsonProperty
+    private final List<Param> params;
 
     /// @param dataSource       The data source to read values from.
     /// @param field            The field to read values of.
@@ -60,13 +64,35 @@ public class FetchFieldValuesRequest {
     /// @param expression       The query's expression, with parameters replaced, or null. The data source may
     ///                         use parts of it to narrow the values counted, e.g. conditions on its time field.
     /// @param dateTimeSettings The settings used to resolve relative times in the time range.
+    public FetchFieldValuesRequest(final DocRef dataSource,
+                                   final QueryField field,
+                                   final String filter,
+                                   final TimeRange timeRange,
+                                   final ExpressionOperator expression,
+                                   final DateTimeSettings dateTimeSettings) {
+        this(dataSource, field, filter, timeRange, expression, dateTimeSettings, null);
+    }
+
+    /// @param dataSource       The data source to read values from.
+    /// @param field            The field to read values of.
+    /// @param filter           Text the values must contain, or null for all values. How the text is matched,
+    ///                         e.g. whether case is ignored, is up to the data source.
+    /// @param timeRange        The time range to count values in, or null for all time.
+    /// @param expression       The query's expression, with parameters replaced other than those alone in a typed
+    ///                         term, or null. The data source may use parts of it to narrow the values counted,
+    ///                         e.g. conditions on its time field.
+    /// @param dateTimeSettings The settings used to resolve relative times in the time range.
+    /// @param params           The values of the parameters left in the expression, which the server reads as
+    ///                         the types of their fields, or null.
     @JsonCreator
     public FetchFieldValuesRequest(@JsonProperty("dataSource") final DocRef dataSource,
                                    @JsonProperty("field") final QueryField field,
                                    @JsonProperty("filter") final String filter,
                                    @JsonProperty("timeRange") final TimeRange timeRange,
                                    @JsonProperty("expression") final ExpressionOperator expression,
-                                   @JsonProperty("dateTimeSettings") final DateTimeSettings dateTimeSettings) {
+                                   @JsonProperty("dateTimeSettings") final DateTimeSettings dateTimeSettings,
+                                   @JsonProperty("params") final List<Param> params) {
+        this.params = params;
         this.dataSource = dataSource;
         this.field = field;
         this.filter = filter;
@@ -105,6 +131,20 @@ public class FetchFieldValuesRequest {
         return dateTimeSettings;
     }
 
+    /// @return The values of the parameters left in the expression, or null.
+    public List<Param> getParams() {
+        return params;
+    }
+
+    /// Gives the request with another expression.
+    ///
+    /// @param expression The expression.
+    /// @return The request.
+    public FetchFieldValuesRequest withExpression(final ExpressionOperator expression) {
+        return new FetchFieldValuesRequest(dataSource, field, filter, timeRange, expression, dateTimeSettings,
+                params);
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (this == o) {
@@ -119,12 +159,13 @@ public class FetchFieldValuesRequest {
                && Objects.equals(filter, that.filter)
                && Objects.equals(timeRange, that.timeRange)
                && Objects.equals(expression, that.expression)
-               && Objects.equals(dateTimeSettings, that.dateTimeSettings);
+               && Objects.equals(dateTimeSettings, that.dateTimeSettings)
+               && Objects.equals(params, that.params);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(dataSource, field, filter, timeRange, expression, dateTimeSettings);
+        return Objects.hash(dataSource, field, filter, timeRange, expression, dateTimeSettings, params);
     }
 
     @Override

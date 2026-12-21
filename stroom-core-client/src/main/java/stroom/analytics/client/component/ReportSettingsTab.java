@@ -18,9 +18,11 @@ package stroom.analytics.client.component;
 
 import stroom.analytics.shared.ReportSettings;
 import stroom.dashboard.shared.DownloadSearchResultFileType;
+import stroom.query.api.UserTimeZone;
 import stroom.util.shared.NullSafe;
 import stroom.widget.button.client.Button;
 import stroom.widget.component.client.Component;
+import stroom.widget.datepicker.client.TimeZoneBox;
 import stroom.widget.dropdowntree.client.DropDownBox;
 import stroom.widget.form.client.TextArea;
 import stroom.widget.selection.client.SelectionBox;
@@ -32,7 +34,7 @@ import com.google.gwt.uibinder.client.UiField;
 import com.google.gwt.user.client.ui.Widget;
 
 /// A report's Settings tab: the type of file it sends, whether it is sent when empty, its AI
-/// summary's model and prompt, and its error feed. Its controller ([ReportSettingsTabController])
+/// summary's model and prompt, its time zone, and its error feed. Its controller ([ReportSettingsTabController])
 /// attaches the pickers.
 public class ReportSettingsTab extends Component {
 
@@ -52,6 +54,8 @@ public class ReportSettingsTab extends Component {
     DropDownBox errorFeed;
     @UiField
     Button setDefaultErrorFeed;
+    @UiField
+    TimeZoneBox timeZone;
 
     private Runnable onChange = () -> {
     };
@@ -67,6 +71,22 @@ public class ReportSettingsTab extends Component {
         sendEmptyReports.addValueChangeHandler(event -> onChange.run());
         aiSummaryEnabled.addValueChangeHandler(event -> onChange.run());
         aiSummaryPrompt.addValueChangeHandler(event -> onChange.run());
+        timeZone.offerRunAsUser("Time Zone",
+                "Time zone that this report runs in. Its query's dates, day() and periods are read in it, "
+                + "its schedule is read in it, and the dates in its file, its file's name and its email "
+                + "are written in it. User it runs as is the time zone in the preferences of the user "
+                + "the report runs as, or UTC if that user's is Local.");
+        timeZone.setOnChange(() -> onChange.run());
+    }
+
+    /// @return The report's time zone, or null for that of the user it runs as.
+    public UserTimeZone getTimeZone() {
+        return timeZone.getUserTimeZone();
+    }
+
+    /// @param userTimeZone The report's time zone, or null for that of the user it runs as.
+    public void setTimeZone(final UserTimeZone userTimeZone) {
+        timeZone.setUserTimeZone(userTimeZone);
     }
 
     /// @return The AI summary model's picker, for the controller to attach to.
@@ -142,6 +162,7 @@ public class ReportSettingsTab extends Component {
         sendEmptyReports.setReadOnly(readOnly);
         aiSummaryEnabled.setReadOnly(readOnly);
         aiSummaryPrompt.setReadOnly(readOnly);
+        timeZone.setReadOnly(readOnly);
         // Setting the default from a document the user can't change would be odd, so it is
         // disabled too
         setDefaultErrorFeed.setEnabled(!readOnly);

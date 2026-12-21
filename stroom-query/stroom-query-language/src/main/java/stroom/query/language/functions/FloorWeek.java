@@ -16,22 +16,24 @@
 
 package stroom.query.language.functions;
 
-import java.time.DayOfWeek;
-import java.time.ZonedDateTime;
+import stroom.query.language.functions.TimeRounder.Mode;
+
+import java.time.Period;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = FloorWeek.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.FLOOR_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
-                description = "Rounds the supplied time down to the start of the current week.",
+                description = "Rounds the supplied time down to the start of its week, in the time zone of the " +
+                        "query. Weeks start on a Monday.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The time to round.",
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class FloorWeek extends AbstractRoundDateTime {
 
     static final String NAME = "floorWeek";
@@ -42,15 +44,7 @@ class FloorWeek extends AbstractRoundDateTime {
 
     @Override
     protected DateTimeAdjuster getAdjuster() {
-        return FloorWeek::floor;
-    }
-
-    public static ZonedDateTime floor(final ZonedDateTime zonedDateTime) {
-        final DayOfWeek day = zonedDateTime.getDayOfWeek();
-        return zonedDateTime.minusDays(day.getValue() - 1)
-                .withHour(0)
-                .withMinute(0)
-                .withSecond(0)
-                .withNano(0);
+        final TimeRounder timeRounder = TimeRounder.ofPeriod(Mode.FLOOR, Period.ofWeeks(1), null);
+        return timeRounder::round;
     }
 }

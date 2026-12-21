@@ -16,12 +16,16 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.functions.TimeRounder.Mode;
+
+import java.math.RoundingMode;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Ceiling.NAME,
         commonCategory = FunctionCategory.MATHEMATICS,
         commonSubCategories = AbstractRoundingFunction.ROUND_SUB_CATEGORY,
-        commonReturnType = ValDouble.class,
+        commonReturnType = Val.class,
         commonReturnDescription = "The rounded value.",
         signatures = {
                 @FunctionSignature(
@@ -29,7 +33,7 @@ package stroom.query.language.functions;
                                 "returns 2.",
                         args = @FunctionArg(
                                 name = "value",
-                                argType = ValNumber.class,
+                                argType = {ValNumber.class, ValDuration.class, ValDate.class, ValDateTime.class},
                                 description = "The number to round up to the next whole number.")),
                 @FunctionSignature(
                         description = "Rounds the supplied value up to the next digit keeping the specified " +
@@ -37,19 +41,86 @@ package stroom.query.language.functions;
                         args = {
                                 @FunctionArg(
                                         name = "value",
-                                        argType = ValNumber.class,
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
                                         description = "The number to round up."),
                                 @FunctionArg(
                                         name = "decimalPlaces",
-                                        argType = ValInteger.class,
+                                        argType = ValLong.class,
                                         description = "The maximum number of decimal places to round to.")}
-                )})
+                ),
+                @FunctionSignature(
+                        description = "Rounds the supplied date or duration up to a multiple of a duration or " +
+                                "period. " +
+                                "Multiples of a date are counted in the time zone of the query. Weeks start on a " +
+                                "Monday, as does any whole number of weeks, such as 7d.",
+                        args = {
+                                @FunctionArg(
+                                        name = "value",
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
+                                        description = "The date or duration to round. " + DateReader.DAY_HELP),
+                                @FunctionArg(
+                                        name = "by",
+                                        argType = {ValDuration.class, ValPeriod.class},
+                                        description = "The duration or period to round to a multiple of, e.g. " +
+                                                "15m, 1d or 3M.")}),
+                @FunctionSignature(
+                        description = "Rounds the supplied date up to a multiple of a duration or period, " +
+                                "counted from the " +
+                                "origin in the time zone of the query. " + DateReader.ORIGIN_HELP,
+                        args = {
+                                @FunctionArg(
+                                        name = "value",
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
+                                        description = "The date to round. " + DateReader.DAY_HELP),
+                                @FunctionArg(
+                                        name = "by",
+                                        argType = {ValDuration.class, ValPeriod.class},
+                                        description = "The duration or period to round to a multiple of, e.g. " +
+                                                "15m, 1d or 3M."),
+                                @FunctionArg(
+                                        name = "origin",
+                                        argType = {ValDate.class, ValDateTime.class},
+                                        description = "The date to count multiples from, or null() for the " +
+                                                "default.")}),
+                @FunctionSignature(
+                        description = "Rounds the supplied date up to a multiple of a duration or period, " +
+                                "counted from the " +
+                                "origin in the supplied time zone.",
+                        args = {
+                                @FunctionArg(
+                                        name = "value",
+                                        argType = {ValNumber.class, ValDuration.class, ValDate.class,
+                                                ValDateTime.class},
+                                        description = "The date to round. " + DateReader.DAY_HELP),
+                                @FunctionArg(
+                                        name = "by",
+                                        argType = {ValDuration.class, ValPeriod.class},
+                                        description = "The duration or period to round to a multiple of, e.g. " +
+                                                "15m, 1d or 3M."),
+                                @FunctionArg(
+                                        name = "origin",
+                                        argType = {ValDate.class, ValDateTime.class},
+                                        description = "The date to count multiples from, or null() for the default. " +
+                                                DateReader.ORIGIN_HELP),
+                                @FunctionArg(
+                                        name = "timezone",
+                                        argType = ValString.class,
+                                        description = "The time zone to count multiples in, e.g. " +
+                                                "'Europe/London'.")})})
 class Ceiling extends AbstractRoundingFunction {
 
     static final String NAME = "ceiling";
 
-    public Ceiling(final String name) {
-        super(name);
+    public Ceiling(final ExpressionContext expressionContext, final String name) {
+        super(expressionContext, name);
+    }
+
+    @Override
+    Mode getMode() {
+        return Mode.CEILING;
     }
 
     @Override
@@ -58,8 +129,13 @@ class Ceiling extends AbstractRoundingFunction {
             return new NumericCeiling();
         }
 
-        final double multiplier = Math.pow(10D, decimalPlaces);
-        return new DecimalPlaceCeiling(multiplier);
+        return new DecimalPlaceCeiling(decimalPlaces.intValue());
+    }
+
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
     }
 
     private static class NumericCeiling implements RoundCalculator {
@@ -77,10 +153,10 @@ class Ceiling extends AbstractRoundingFunction {
 
     private static class DecimalPlaceCeiling implements RoundCalculator {
 
-        private final double multiplier;
+        private final int decimalPlaces;
 
-        DecimalPlaceCeiling(final double multiplier) {
-            this.multiplier = multiplier;
+        DecimalPlaceCeiling(final int decimalPlaces) {
+            this.decimalPlaces = decimalPlaces;
         }
 
         @Override
@@ -90,7 +166,9 @@ class Ceiling extends AbstractRoundingFunction {
                 return ValNull.INSTANCE;
             }
 
-            return ValDouble.create(Math.ceil(val * multiplier) / multiplier);
+            return ValDouble.create(Double.isFinite(val)
+                    ? round(val, decimalPlaces, RoundingMode.CEILING)
+                    : val);
         }
     }
 }

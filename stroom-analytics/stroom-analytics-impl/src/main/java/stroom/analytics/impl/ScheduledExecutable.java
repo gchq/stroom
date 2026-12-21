@@ -27,6 +27,8 @@ import stroom.util.scheduler.Trigger;
 import stroom.util.shared.Severity;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.function.Function;
 
@@ -124,6 +126,12 @@ public interface ScheduledExecutable<T> {
      * @return The process type.
      */
     String getProcessType();
+
+    /// @param doc The document, being run as the user it runs as.
+    /// @return The time zone that the times of its cron schedules are read in.
+    default ZoneId getZoneId(final T doc) {
+        return ZoneOffset.UTC;
+    }
 
     /**
      * Logs an execution related message.

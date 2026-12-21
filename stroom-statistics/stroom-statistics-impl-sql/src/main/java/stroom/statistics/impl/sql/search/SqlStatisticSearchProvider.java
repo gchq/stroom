@@ -18,7 +18,7 @@ package stroom.statistics.impl.sql.search;
 
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
-import stroom.query.api.ExpressionUtil;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchTaskProgress;
 import stroom.query.api.datasource.ConditionSet;
@@ -29,11 +29,13 @@ import stroom.query.common.v2.CoprocessorsFactory;
 import stroom.query.common.v2.CoprocessorsImpl;
 import stroom.query.common.v2.DataStoreSettings;
 import stroom.query.common.v2.FieldInfoResultPageFactory;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.ResultStore;
 import stroom.query.common.v2.ResultStoreFactory;
 import stroom.query.common.v2.SearchProcess;
 import stroom.query.common.v2.SearchProvider;
 import stroom.query.common.v2.Sizes;
+import stroom.query.language.functions.ValuesConsumer;
 import stroom.statistics.impl.sql.Statistics;
 import stroom.statistics.impl.sql.entity.StatisticStoreCache;
 import stroom.statistics.impl.sql.entity.StatisticStoreStore;
@@ -60,6 +62,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.Collectors;
 
 @SuppressWarnings("unused")
@@ -178,10 +181,12 @@ public class SqlStatisticSearchProvider implements SearchProvider {
         fields.add(QueryField.createLong(StatisticStoreDoc.FIELD_NAME_COUNT, false));
 
         if (entity.getStatisticType().equals(StatisticType.VALUE)) {
-            fields.add(QueryField.createLong(StatisticStoreDoc.FIELD_NAME_VALUE, false));
+            // The average of the values in each bucket.
+            fields.add(QueryField.createDouble(StatisticStoreDoc.FIELD_NAME_VALUE, false));
         }
 
-        fields.add(QueryField.createLong(StatisticStoreDoc.FIELD_NAME_PRECISION_MS, false));
+        // The length of a bucket, given as a duration.
+        fields.add(QueryField.createDuration(StatisticStoreDoc.FIELD_NAME_PRECISION_MS, false));
 
         // Filter fields.
         if (entity.getConfig() != null) {
@@ -221,17 +226,26 @@ public class SqlStatisticSearchProvider implements SearchProvider {
 
         final String searchKey = searchRequest.getKey().toString();
 
-        // convert the search into something stats understands
-        final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+        // would change if they were written in again.
+        final SearchRequest modifiedSearchRequest = searchRequest;
+        // The database searches the parts of the `where` that it can, and Stroom checks each row it finds for the
+        // rest.
+        final ExpressionOperator where = modifiedSearchRequest.getQuery().getExpression();
+        final IndexSearchPlan plan = StatisticSearchPlan.create(buildFields(statisticStoreDoc), where);
         final FindEventCriteria criteria = StatStoreCriteriaBuilder.buildCriteria(
                 statisticStoreDoc,
-                modifiedSearchRequest.getQuery().getExpression(),
+                plan.searchedOrEvery(where),
                 modifiedSearchRequest.getDateTimeSettings());
 
         // Create coprocessors.
         final CoprocessorsImpl coprocessors =
                 coprocessorsFactory.create(modifiedSearchRequest,
                         DataStoreSettings.createBasicSearchResultStoreSettings());
+        // The rows that pass the check, which the search stops at the maximum of.
+        final LongAdder passed = new LongAdder();
+        final ValuesConsumer consumer =
+                plan.checking(where, coprocessors, modifiedSearchRequest.getDateTimeSettings(), passed);
         final ResultStore resultStore = resultStoreFactory.create(
                 searchRequest.getSearchRequestSource(),
                 coprocessors);
@@ -277,8 +291,11 @@ public class SqlStatisticSearchProvider implements SearchProvider {
                     // Execute the search asynchronously.
                     // We have to create a wrapped runnable so that the task context references a managed task.
                     statisticsSearchService.search(
-                            taskContext, statisticStoreDoc, criteria, coprocessors.getFieldIndex(), coprocessors,
-                            coprocessors.getErrorConsumer());
+                            taskContext, statisticStoreDoc, criteria, coprocessors.getFieldIndex(), consumer,
+                            coprocessors.getErrorConsumer(),
+                            consumer == coprocessors
+                                    ? null
+                                    : passed::sum);
                 }
 
                 coprocessors.getCompletionState().signalComplete();

@@ -49,6 +49,7 @@ public class ExpressionEditorController extends Controller implements Focus {
     private final ExpressionTreeController expressionTree;
     private final SingleItemSelectionModel<stroom.query.client.Item> selectionModel;
     private ExpressionEditor view;
+    private boolean conditionsAllowed;
     private boolean readOnly;
 
     private Runnable onChange = () -> {
@@ -81,6 +82,7 @@ public class ExpressionEditorController extends Controller implements Focus {
 
         view.setOnAddTerm(this::addTerm);
         view.setOnAddOperator(this::addOperator);
+        view.setOnAddCondition(this::addCondition);
         view.setOnCopy(this::copy);
         view.setOnDisable(this::disable);
         view.setOnDelete(this::delete);
@@ -182,6 +184,19 @@ public class ExpressionEditorController extends Controller implements Focus {
         expressionTree.addTerm();
     }
 
+    private void addCondition() {
+        expressionTree.addCondition();
+    }
+
+    /// Offers Add Condition, for a screen whose sources can search by a condition written in StroomQL, as receipt
+    /// rules' can. A condition that is in the expression can be edited wherever it is shown.
+    ///
+    /// @param conditionsAllowed Whether a condition can be added.
+    public void setConditionsAllowed(final boolean conditionsAllowed) {
+        this.conditionsAllowed = conditionsAllowed;
+        view.setConditionsAllowed(conditionsAllowed);
+    }
+
     private void copy() {
         expressionTree.copy();
     }
@@ -212,15 +227,23 @@ public class ExpressionEditorController extends Controller implements Focus {
                 .text("Add Operator")
                 .command(this::addOperator)
                 .build());
+        if (conditionsAllowed) {
+            menuItems.add(new IconMenuItem.Builder()
+                    .priority(3)
+                    .icon(SvgImage.FUNCTION)
+                    .text("Add Condition")
+                    .command(this::addCondition)
+                    .build());
+        }
         menuItems.add(new IconMenuItem.Builder()
-                .priority(3)
+                .priority(4)
                 .icon(SvgImage.DISABLE)
                 .text(getEnableDisableText())
                 .enabled(hasSelection)
                 .command(this::disable)
                 .build());
         menuItems.add(new IconMenuItem.Builder()
-                .priority(4)
+                .priority(5)
                 .icon(SvgImage.DELETE)
                 .text("Delete")
                 .enabled(hasSelection)

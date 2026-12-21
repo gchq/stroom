@@ -22,11 +22,13 @@ dependencies {
     implementation project(':stroom-explorer:stroom-collection-api')
     implementation project(':stroom-query:stroom-query-api')
     implementation project(':stroom-query:stroom-query-common')
+    implementation project(':stroom-query:stroom-query-language')
     implementation project(':stroom-util-shared')
 
     implementation libs.jakarta.inject
 
     testImplementation project(':stroom-core-shared')
+    testImplementation testFixtures(project(':stroom-query:stroom-query-common'))
 
     testImplementation libs.bundles.common.test.implementation
     testRuntimeOnly libs.bundles.common.test.runtime

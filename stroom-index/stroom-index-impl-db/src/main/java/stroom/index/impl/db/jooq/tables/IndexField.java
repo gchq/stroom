@@ -99,6 +99,11 @@ public class IndexField extends TableImpl<IndexFieldRecord> {
      */
     public final TableField<IndexFieldRecord, JSON> DENSE_VECTOR = createField(DSL.name("dense_vector"), SQLDataType.JSON, this, "");
 
+    /**
+     * The column <code>stroom.index_field.many_values</code>.
+     */
+    public final TableField<IndexFieldRecord, Boolean> MANY_VALUES = createField(DSL.name("many_values"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.inline("0", SQLDataType.BOOLEAN)), this, "");
+
     private IndexField(Name alias, Table<IndexFieldRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

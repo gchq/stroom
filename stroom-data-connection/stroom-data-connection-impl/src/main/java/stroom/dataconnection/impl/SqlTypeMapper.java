@@ -20,12 +20,17 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
+import stroom.util.shared.NullSafe;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -33,12 +38,15 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// Maps JDBC column types to Stroom field types, and reads column values as Stroom values.
 ///
@@ -53,6 +61,8 @@ public final class SqlTypeMapper {
 
     // The most decimal digits that always fit in a long.
     private static final int MAX_LONG_DIGITS = 18;
+    // An SQL time: a sign, hours, minutes, seconds and a fraction, as `-838:59:59.5` or `09:30:00`.
+    private static final Pattern SQL_TIME = Pattern.compile("([+-])?(\\d+):([0-5]\\d):([0-5]\\d)(?:\\.(\\d+))?");
 
     private SqlTypeMapper() {
     }
@@ -66,9 +76,14 @@ public final class SqlTypeMapper {
             case Types.TINYINT, Types.SMALLINT, Types.INTEGER -> FieldType.INTEGER;
             case Types.BIGINT -> FieldType.LONG;
             case Types.REAL, Types.FLOAT -> FieldType.FLOAT;
-            case Types.DOUBLE, Types.DECIMAL, Types.NUMERIC -> FieldType.DOUBLE;
+            case Types.DOUBLE -> FieldType.DOUBLE;
+            // Exact, as SQL holds them.
+            case Types.DECIMAL, Types.NUMERIC -> FieldType.DECIMAL;
             case Types.BOOLEAN, Types.BIT -> FieldType.BOOLEAN;
-            case Types.DATE, Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE -> FieldType.DATE;
+            // A date is a day, and a time of day is the duration since midnight.
+            case Types.DATE -> FieldType.DAY;
+            case Types.TIME -> FieldType.DURATION;
+            case Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE -> FieldType.DATE;
             default -> FieldType.TEXT;
         };
     }
@@ -122,6 +137,11 @@ public final class SqlTypeMapper {
             case DOUBLE -> ValDouble.create(resultSet.getDouble(columnIndex));
             case BOOLEAN -> ValBoolean.create(resultSet.getBoolean(columnIndex));
             case DATE -> readDate(resultSet, columnIndex, column.sqlType());
+            case DECIMAL -> readDecimal(resultSet.getBigDecimal(columnIndex));
+            case DAY -> NullSafe.get(resultSet.getObject(columnIndex, LocalDate.class), SqlTypeMapper::readDay);
+            // Read as text, as MySQL's TIME is an elapsed time, from -838:59:59 to 838:59:59, which a LocalTime
+            // can't hold.
+            case DURATION -> NullSafe.get(resultSet.getString(columnIndex), SqlTypeMapper::readTime);
             default -> readText(resultSet, columnIndex);
         };
         // The primitive getters return 0 or false for NULL, so ask afterwards.
@@ -146,6 +166,58 @@ public final class SqlTypeMapper {
         };
     }
 
+    /// Reads an exact decimal, or the nearest double if it has more than the 38 digits that a decimal can hold.
+    ///
+    /// @param value The decimal, or `null`.
+    /// @return The value, or `null` for `null`.
+    static Val readDecimal(final BigDecimal value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return ValDecimal.create(value);
+        } catch (final ArithmeticException e) {
+            return ValDouble.create(value.doubleValue());
+        }
+    }
+
+    /// Reads an SQL time as a duration: a time of day as the duration since midnight, or an elapsed time, as
+    /// MySQL's `TIME` can be, with a sign and any number of hours, such as `-838:59:59.5`.
+    ///
+    /// @param text The time, as the driver writes it.
+    /// @return The duration, or an error for that value if it can't be read.
+    static Val readTime(final String text) {
+        final Matcher matcher = SQL_TIME.matcher(text.trim());
+        if (!matcher.matches()) {
+            return ValErr.create("The time '" + text + "' can't be read as a duration");
+        }
+        final String fraction = matcher.group(5) == null
+                ? ""
+                : matcher.group(5);
+        final Duration duration = Duration.ofHours(Long.parseLong(matcher.group(2)))
+                .plusMinutes(Long.parseLong(matcher.group(3)))
+                .plusSeconds(Long.parseLong(matcher.group(4)))
+                // Digits past a nanosecond are cut off.
+                .plusNanos(fraction.isEmpty()
+                        ? 0
+                        : Long.parseLong((fraction + "000000000").substring(0, 9)));
+        return ValDuration.create("-".equals(matcher.group(1))
+                ? duration.negated()
+                : duration);
+    }
+
+    /// Reads a day, which is an error for that value if it is outside the years 1 to 9999.
+    ///
+    /// @param date The date.
+    /// @return The day, or an error.
+    static Val readDay(final LocalDate date) {
+        try {
+            return ValDate.create(date);
+        } catch (final ArithmeticException e) {
+            return ValErr.create(e.getMessage());
+        }
+    }
+
     private static Val readDate(final ResultSet resultSet,
                                 final int columnIndex,
                                 final int sqlType) throws SQLException {
@@ -154,19 +226,19 @@ public final class SqlTypeMapper {
                 final LocalDate date = resultSet.getObject(columnIndex, LocalDate.class);
                 yield date == null
                         ? null
-                        : ValDate.create(date.atStartOfDay(ZoneOffset.UTC).toInstant());
+                        : ValDateTime.ofStored(date.atStartOfDay(ZoneOffset.UTC).toInstant());
             }
             case Types.TIMESTAMP_WITH_TIMEZONE -> {
                 final OffsetDateTime dateTime = resultSet.getObject(columnIndex, OffsetDateTime.class);
                 yield dateTime == null
                         ? null
-                        : ValDate.create(dateTime.toInstant());
+                        : ValDateTime.ofStored(dateTime.toInstant());
             }
             default -> {
                 final LocalDateTime dateTime = resultSet.getObject(columnIndex, LocalDateTime.class);
                 yield dateTime == null
                         ? null
-                        : ValDate.create(dateTime.toInstant(ZoneOffset.UTC));
+                        : ValDateTime.ofStored(dateTime.toInstant(ZoneOffset.UTC));
             }
         };
     }

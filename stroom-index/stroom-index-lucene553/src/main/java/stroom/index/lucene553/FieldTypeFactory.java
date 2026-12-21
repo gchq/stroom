@@ -57,7 +57,7 @@ final class FieldTypeFactory {
         }
         fieldType.setIndexOptions(indexOptions);
 
-        // We always tokenize fields.
+        // We tokenise every field but an IP address.
         fieldType.setTokenized(true);
 
         // Set stored property.
@@ -84,9 +84,21 @@ final class FieldTypeFactory {
         } else if (stroom.query.api.datasource.FieldType.DOUBLE.equals(indexField.getFldType())) {
             fieldType.setNumericPrecisionStep(DEFAULT_PRECISION_STEP);
             fieldType.setNumericType(NumericType.DOUBLE);
-        } else if (stroom.query.api.datasource.FieldType.DATE.equals(indexField.getFldType())) {
+        } else if (stroom.query.api.datasource.FieldType.DATE.equals(indexField.getFldType())
+                   || stroom.query.api.datasource.FieldType.DURATION.equals(indexField.getFldType())) {
             fieldType.setNumericPrecisionStep(DEFAULT_PRECISION_STEP);
             fieldType.setNumericType(NumericType.LONG);
+        } else if (stroom.query.api.datasource.FieldType.DAY.equals(indexField.getFldType())) {
+            fieldType.setNumericPrecisionStep(DEFAULT_PRECISION_STEP);
+            fieldType.setNumericType(NumericType.INT);
+        } else if (stroom.query.api.datasource.FieldType.DECIMAL.equals(indexField.getFldType())) {
+            // Found by the nearest double; the exact text is stored on its own.
+            fieldType.setNumericPrecisionStep(DEFAULT_PRECISION_STEP);
+            fieldType.setNumericType(NumericType.DOUBLE);
+            fieldType.setStored(false);
+        } else if (stroom.query.api.datasource.FieldType.IPV4_ADDRESS.equals(indexField.getFldType())) {
+            // Found by its key as one term of hexadecimal digits, which sort as the addresses do.
+            fieldType.setTokenized(false);
         } else if (stroom.query.api.datasource.FieldType.LONG.equals(indexField.getFldType())) {
             fieldType.setNumericPrecisionStep(DEFAULT_PRECISION_STEP);
             fieldType.setNumericType(NumericType.LONG);

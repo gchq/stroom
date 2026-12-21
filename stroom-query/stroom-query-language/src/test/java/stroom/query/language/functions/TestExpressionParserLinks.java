@@ -16,11 +16,50 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.functions.ref.StoredValues;
+
 import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestExpressionParserLinks extends AbstractExpressionParserTest {
+
+    // Each part of a link is worked out once a row, though its errors are looked for before the link is made.
+    @Test
+    void eachPartIsWorkedOutOnce() {
+        final AtomicInteger count = new AtomicInteger();
+        final Generator part = new StaticValueGen(ValString.create("part")) {
+            @Override
+            public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+                count.incrementAndGet();
+                return super.eval(storedValues, childDataSupplier);
+            }
+        };
+        final AbstractLink.AbstractLinkGen gen = new AbstractLink.AbstractLinkGen(new Generator[]{part, part}) {
+            @Override
+            Val link(final Val[] values) {
+                return makeLink(values[0], values[1], ValNull.INSTANCE);
+            }
+        };
+
+        assertThat(gen.eval(null, null).toString()).isEqualTo("[part](part)");
+        assertThat(count).hasValue(2);
+    }
+
+    // An error in any part is the result, and a null part is left out.
+    @Test
+    void anErrorInAPartIsTheResult() {
+        createGenerator("data('text', ${val1}, ${val2})", 2, (gen, storedValues) -> {
+            gen.set(new Val[]{ValLong.create(1), ValErr.create("bad part")}, storedValues);
+            assertThat(gen.eval(storedValues, null)).isEqualTo(ValErr.create("bad part"));
+
+            gen.set(new Val[]{ValLong.create(1), ValNull.INSTANCE}, storedValues);
+            assertThat(gen.eval(storedValues, null).toString()).isEqualTo("[text](%3Fid%3D1){data}");
+        });
+    }
 
     @Test
     void testLink1() {
@@ -93,7 +132,7 @@ class TestExpressionParserLinks extends AbstractExpressionParserTest {
     @Test
     @SuppressWarnings("checkstyle:lineLength")
     void testDashboard() {
-        createGenerator("dashboard('blah', 'abcdefg', 'dt='+formatDate(roundDay(${val1}))+'+1h')",
+        createGenerator("dashboard('blah', 'abcdefg', 'dt='+formatDate(roundDay(toDateTime(${val1})))+'+1h')",
                 (gen, storedValues) -> {
                     final String expectedText = "blah";
                     final String expectedUrl = "?uuid=abcdefg&params=dt%3D2014-02-23T00%3A00%3A00.000Z%2B1h";

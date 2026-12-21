@@ -32,6 +32,9 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.api.datasource.IndexField;
+import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.query.common.v2.MockIndexFieldCache;
 import stroom.query.language.functions.FieldIndex;
@@ -69,6 +72,37 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TestLuceneSearcher {
+
+    private static final IndexField GROUPS = LuceneIndexField.builder()
+            .fldName("Groups")
+            .fldType(FieldType.TEXT)
+            .stored(true)
+            .build();
+
+    // The field cache can be older than the query's types, which its expressions were checked against.
+    @Test
+    void aStoredFieldHasManyValuesAsTheQuerysTypesSay() {
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.setFieldTypes(List.of(QueryField.createText("Groups").copy().manyValues(true).build()));
+
+        final IndexField marked = LuceneSearcher.withManyValuesOf(fieldIndex, GROUPS);
+        assertThat(marked.isManyValues()).isTrue();
+        assertThat(marked.getFldName()).isEqualTo("Groups");
+        assertThat(marked.isStored()).isTrue();
+
+        final FieldIndex unmarking = new FieldIndex();
+        unmarking.setFieldTypes(List.of(QueryField.createText("Groups")));
+        assertThat(LuceneSearcher.withManyValuesOf(unmarking, marked).isManyValues()).isFalse();
+    }
+
+    @Test
+    void aStoredFieldIsKeptWhereTheyAgreeOrTheQueryHasNoType() {
+        assertThat(LuceneSearcher.withManyValuesOf(new FieldIndex(), GROUPS)).isSameAs(GROUPS);
+
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.setFieldTypes(List.of(QueryField.createText("Groups")));
+        assertThat(LuceneSearcher.withManyValuesOf(fieldIndex, GROUPS)).isSameAs(GROUPS);
+    }
 
     private static final DocRef INDEX_DOC_REF = new DocRef(LuceneIndexDoc.TYPE, "index", "index");
     private static final String FIELD = "id";

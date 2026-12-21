@@ -79,6 +79,7 @@ appConfig:
         maxStoreSize: "10G"
         readAheadEnabled: true
       maxCountDistinctValues: 10000
+      maxExpandedRowsPerEvent: 1000
       maxPayloadSize: "1G"
       maxPutsBeforeCommit: 10000
       maxSortedItems: 500000
@@ -92,7 +93,6 @@ appConfig:
       maximumSize: 1000
       refreshAfterWrite: "PT10M"
       statisticsMode: "INTERNAL"
-    timezone: "UTC"
   annotation:
     annotationFeedCache:
       expireAfterAccess: "PT10M"
@@ -1100,7 +1100,7 @@ appConfig:
       Compression: "Text"
       ContextEncoding: "Text"
       ContextFormat: "Text"
-      EffectiveTime: "Date"
+      EffectiveTime: "Datetime"
       Encoding: "Text"
       Environment: "Text"
       Feed: "Text"
@@ -1108,10 +1108,10 @@ appConfig:
       ReceiptId: "Text"
       ReceiptIdPath: "Text"
       ReceivedPath: "Text"
-      ReceivedTime: "Date"
+      ReceivedTime: "Datetime"
       ReceivedTimeHistory: "Text"
       RemoteAddress: "Text"
-      RemoteCertExpiry: "Date"
+      RemoteCertExpiry: "Datetime"
       RemoteDN: "Text"
       RemoteHost: "Text"
       Schema: "Text"
@@ -1219,6 +1219,7 @@ appConfig:
         minUntrimmedSize: 100000
         trimmedSizeLimit: 500000
       maxCountDistinctValues: 10000
+      maxExpandedRowsPerEvent: 1000
       maxPayloadSize: "1G"
       maxPutsBeforeCommit: 10000
       maxSortedItems: 500000

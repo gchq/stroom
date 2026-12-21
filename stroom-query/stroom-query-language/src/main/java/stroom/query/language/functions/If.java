@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
+import java.time.ZoneId;
 import java.util.function.Supplier;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
@@ -27,10 +28,11 @@ import java.util.function.Supplier;
         commonCategory = FunctionCategory.LOGIC,
         commonReturnType = Val.class,
         commonReturnDescription = "If condition is true, the value of the 2nd parameter else the value of the 3rd " +
-                "parameter. The type will match that of the selected parameter.",
+                "parameter, of the one type of both.",
         signatures = @FunctionSignature(
                 description = "Tests if the 1st parameter is true and if so returns parameter 2 else it returns " +
-                        "parameter 3.",
+                        "parameter 3, as it does if the 1st is null. Only the one it returns is worked out. " +
+                OneType.HELP,
                 args = {
                         @FunctionArg(
                                 name = "condition",
@@ -47,15 +49,27 @@ import java.util.function.Supplier;
 class If extends AbstractManyChildFunction {
 
     static final String NAME = "if";
+    private final Supplier<ZoneId> zone;
     private Generator gen;
     private boolean simple;
+    private OneType oneType;
 
-    public If(final String name) {
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, whose time zone a date widens to a datetime in.
+    /// @param name              The name the function was called by.
+    public If(final ExpressionContext expressionContext, final String name) {
         super(name, 3, 3);
+        zone = new QueryZone(expressionContext);
     }
 
     @Override
-    public void setParams(final Param[] params) throws ParseException {
+    public void setParams(final Param[] given) throws ParseException {
+        Param[] params = given;
+        if (params.length == 3) {
+            oneType = OneType.of(name, new Param[]{params[1], params[2]}, zone);
+            params = new Param[]{params[0], oneType.fitConstant(params[1]), oneType.fitConstant(params[2])};
+        }
         super.setParams(params);
 
         // See if this is a static computation.
@@ -67,22 +81,22 @@ class If extends AbstractManyChildFunction {
             }
         }
 
-        if (params[0] instanceof Val) {
-            final Boolean condition = ((Val) params[0]).toBoolean();
-            if (condition == null) {
-                throw new ParseException("Expecting a condition for first argument of '" + name + "' function", 0);
-            }
-        }
-
         if (simple) {
-            // Static computation.
-            final Boolean condition = ((Val) params[0]).toBoolean();
-            if (condition) {
-                gen = new StaticValueFunction((Val) params[1]).createGenerator();
-            } else {
-                gen = new StaticValueFunction((Val) params[2]).createGenerator();
-            }
+            // Static computation, in which a null condition gives the third. A constant of another type than a
+            // boolean or a number has been refused.
+            final Val condition = (Val) params[0];
+            gen = new StaticValueGen((Val) (condition.type().isValue() && ArgTypes.condition(name, condition)
+                    ? params[1]
+                    : params[2]));
         }
+    }
+
+    // The one type of what it gives.
+    @Override
+    Type resultType() {
+        return params.length == 3
+                ? OneType.staticType(params[1], params[2])
+                : null;
     }
 
     @Override
@@ -95,7 +109,7 @@ class If extends AbstractManyChildFunction {
 
     @Override
     protected Generator createGenerator(final Generator[] childGenerators) {
-        return new Gen(childGenerators);
+        return new Gen(childGenerators, oneType);
     }
 
     @Override
@@ -108,28 +122,28 @@ class If extends AbstractManyChildFunction {
 
     private static final class Gen extends AbstractManyChildGenerator {
 
+        private final OneType oneType;
 
-        Gen(final Generator[] childGenerators) {
+        Gen(final Generator[] childGenerators, final OneType oneType) {
             super(childGenerators);
+            this.oneType = oneType;
         }
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
+            if (val.type().isError()) {
                 return val;
+            } else if (val.type().isNull()) {
+                // A null condition isn't true, so gives the third.
+                return oneType.fit(childGenerators[2].eval(storedValues, childDataSupplier));
             }
 
             try {
-                final Boolean condition = val.toBoolean();
-                if (condition == null) {
-                    return ValErr.create("Expecting a condition");
-                }
-                if (condition) {
-                    return childGenerators[1].eval(storedValues, childDataSupplier);
-                } else {
-                    return childGenerators[2].eval(storedValues, childDataSupplier);
-                }
+                // Only the branch that is given is worked out.
+                return oneType.fit(childGenerators[ArgTypes.condition(NAME, val)
+                        ? 1
+                        : 2].eval(storedValues, childDataSupplier));
             } catch (final RuntimeException e) {
                 return ValErr.create(e.getMessage());
             }

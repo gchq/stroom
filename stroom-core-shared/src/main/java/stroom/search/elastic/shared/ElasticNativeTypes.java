@@ -59,6 +59,10 @@ public class ElasticNativeTypes {
         NATIVE_TYPE_MAP.put("dense_vector", FieldType.DENSE_VECTOR);
 
         NATIVE_TYPE_MAP.put("nested", FieldType.NESTED);
+
+        // An object, or one held whole as keywords, which a search gives as JSON from the document's source
+        NATIVE_TYPE_MAP.put("object", FieldType.JSON);
+        NATIVE_TYPE_MAP.put("flattened", FieldType.JSON);
     }
 
     /**

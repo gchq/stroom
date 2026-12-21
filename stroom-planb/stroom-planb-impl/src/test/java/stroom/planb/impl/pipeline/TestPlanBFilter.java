@@ -30,9 +30,11 @@ import stroom.pathways.shared.otel.trace.SpanLink;
 import stroom.pathways.shared.otel.trace.SpanStatus;
 import stroom.pathways.shared.otel.trace.StatusCode;
 import stroom.pipeline.LocationFactoryProxy;
+import stroom.pipeline.errorhandler.ErrorReceiver;
 import stroom.pipeline.errorhandler.ErrorReceiverProxy;
 import stroom.pipeline.errorhandler.FatalErrorReceiver;
 import stroom.pipeline.errorhandler.LoggingErrorReceiver;
+import stroom.pipeline.errorhandler.ProcessException;
 import stroom.pipeline.filter.TestFilter;
 import stroom.pipeline.filter.TestSAXEventFilter;
 import stroom.pipeline.state.MetaHolder;
@@ -40,7 +42,9 @@ import stroom.pipeline.util.ProcessorUtil;
 import stroom.planb.impl.PlanBDocCache;
 import stroom.planb.impl.dao.PlanBStreamWriter;
 import stroom.planb.impl.dao.PlanBStreamWriterFactory;
+import stroom.planb.impl.data.value.Session;
 import stroom.planb.impl.data.value.SpanKV;
+import stroom.planb.impl.data.value.TemporalState;
 import stroom.planb.impl.data.value.TemporalValue;
 import stroom.planb.impl.serde.trace.SpanKey;
 import stroom.planb.impl.serde.trace.SpanValue;
@@ -51,6 +55,8 @@ import stroom.util.shared.ElementId;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -73,17 +79,20 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import javax.xml.transform.stream.StreamSource;
 import javax.xml.validation.Schema;
 import javax.xml.validation.SchemaFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(MockitoExtension.class)
 public class TestPlanBFilter {
@@ -399,13 +408,251 @@ public class TestPlanBFilter {
         assertThat(errorReceiver.getTotal(Severity.ERROR)).isEqualTo(1);
     }
 
+    @Test
+    void badTimeIsARecordErrorNotFatal() {
+        Mockito.when(shardWriters.createWriter(Mockito.any()))
+                .thenReturn(shardWriter);
+        Mockito.when(planBDocCache.get(Mockito.eq("smap")))
+                .thenReturn(PlanBDoc.builder()
+                        .uuid(UUID.randomUUID().toString())
+                        .stateType(StateType.TEMPORAL_STATE)
+                        .build());
+        final StringBuilder sb = new StringBuilder();
+        for (final String element : new String[]{"temporal-state", "reference"}) {
+            for (final String time : new String[]{
+                    "2024-02-29T10:00:00Z", "2024-02-30T10:00:00Z", "soon", "2024-03-01T10:00:00Z"}) {
+                sb.append("""
+                        <%s>
+                           <map>smap</map>
+                           <key>k1</key>
+                           <time>%s</time>
+                           <value>v</value>
+                        </%s>
+                        """.formatted(element, time, element));
+            }
+        }
+
+        final LoggingErrorReceiver errorReceiver = process("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plan-b xmlns="plan-b:2" version="2.0">
+                """ + sb + "</plan-b>");
+
+        // Not at the time of another record, nor that of the stream.
+        final ArgumentCaptor<TemporalState> captor = ArgumentCaptor.forClass(TemporalState.class);
+        Mockito.verify(shardWriter, Mockito.times(4)).addTemporalState(Mockito.any(), captor.capture());
+        assertThat(captor.getAllValues())
+                .extracting(state -> state.key().getTime())
+                .containsExactly(
+                        Instant.parse("2024-02-29T10:00:00Z"),
+                        Instant.parse("2024-03-01T10:00:00Z"),
+                        Instant.parse("2024-02-29T10:00:00Z"),
+                        Instant.parse("2024-03-01T10:00:00Z"));
+        assertThat(errorReceiver.getTotal(Severity.ERROR)).isEqualTo(4);
+        assertThat(errorReceiver.getTotal(Severity.FATAL_ERROR)).isZero();
+    }
+
+    // Nothing of what came before is in a record, even if it was not a record or the document broke off in it.
+    @Test
+    void recordStartsWithNothing() {
+        Mockito.when(shardWriters.createWriter(Mockito.any()))
+                .thenReturn(shardWriter);
+        Mockito.when(planBDocCache.get(Mockito.eq("smap")))
+                .thenReturn(PlanBDoc.builder()
+                        .uuid(UUID.randomUUID().toString())
+                        .stateType(StateType.TEMPORAL_STATE)
+                        .build());
+        final LoggingErrorReceiver errorReceiver = process("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plan-b xmlns="plan-b:2" version="2.0">
+                   <other>
+                      <map>smap</map>
+                      <key>other</key>
+                      <time>soon</time>
+                   </other>
+                   <temporal-state>
+                      <map>smap</map>
+                      <key>k1</key>
+                      <time>2024-03-01T10:00:00Z</time>
+                      <value>v</value>
+                   </temporal-state>
+                   <other>
+                      <map>smap</map>
+                      <key>other</key>
+                      <time>2024-03-02T10:00:00Z</time>
+                   </other>
+                   <temporal-state>
+                      <map>smap</map>
+                      <key>k2</key>
+                      <value>v</value>
+                   </temporal-state>
+                   <other>
+                      <map>smap</map>
+                      <key>other</key>
+                   </other>
+                   <temporal-state>
+                      <map>smap</map>
+                      <time>2024-03-03T10:00:00Z</time>
+                      <value>v</value>
+                   </temporal-state>
+                </plan-b>
+                """);
+
+        final ArgumentCaptor<TemporalState> captor = ArgumentCaptor.forClass(TemporalState.class);
+        Mockito.verify(shardWriter, Mockito.times(2)).addTemporalState(Mockito.any(), captor.capture());
+        // The second has no time, so is given that of the stream.
+        assertThat(captor.getAllValues())
+                .extracting(state -> state.key().getTime())
+                .containsExactly(Instant.parse("2024-03-01T10:00:00Z"), Instant.EPOCH);
+        // A bad time, and a record with no key.
+        assertThat(errorReceiver.getTotal(Severity.ERROR)).isEqualTo(2);
+        assertThat(errorReceiver.getTotal(Severity.FATAL_ERROR)).isZero();
+    }
+
+    // A document that breaks off in a value or a trace leaves nothing behind for the next one.
+    @Test
+    void documentStartsWithNothing() {
+        Mockito.when(shardWriters.createWriter(Mockito.any()))
+                .thenReturn(shardWriter);
+        Mockito.when(planBDocCache.get(Mockito.eq("smap")))
+                .thenReturn(PlanBDoc.builder()
+                        .uuid(UUID.randomUUID().toString())
+                        .stateType(StateType.TEMPORAL_STATE)
+                        .build());
+        final LoggingErrorReceiver errorReceiver = new LoggingErrorReceiver();
+        final PlanBFilter filter = createFilter(errorReceiver);
+        final String start = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plan-b xmlns="plan-b:2" version="2.0">
+                """;
+        final String record = """
+                   <temporal-state>
+                      <map>smap</map>
+                      <key>k1</key>
+                      <time>2024-03-01T10:00:00Z</time>
+                      <value>v</value>
+                   </temporal-state>
+                </plan-b>
+                """;
+
+        // The parser reports where the documents break off.
+        final AtomicInteger parserErrors = new AtomicInteger();
+        final ErrorReceiverProxy parserErrorReceiver = new ErrorReceiverProxy(
+                (severity, location, elementId, message, errorType, e) -> parserErrors.incrementAndGet());
+        for (final String brokenOff : new String[]{
+                "<temporal-state><map>smap</map><key>k0</key><value><a>",
+                "<trace><map>smap</map><span><name>"}) {
+            assertThatThrownBy(() -> processXml(filter, parserErrorReceiver, start + brokenOff))
+                    .isInstanceOf(ProcessException.class);
+            processXml(filter, parserErrorReceiver, start + record);
+        }
+
+        final ArgumentCaptor<TemporalState> captor = ArgumentCaptor.forClass(TemporalState.class);
+        Mockito.verify(shardWriter, Mockito.times(2)).addTemporalState(Mockito.any(), captor.capture());
+        assertThat(captor.getAllValues())
+                .extracting(state -> state.key().getTime())
+                .containsExactly(Instant.parse("2024-03-01T10:00:00Z"), Instant.parse("2024-03-01T10:00:00Z"));
+        assertThat(errorReceiver.getTotal(Severity.ERROR)).isZero();
+        assertThat(parserErrors.get()).isPositive();
+    }
+
+    // A time before the map is named is reported without a map.
+    @Test
+    void badTimeBeforeTheMap() {
+        final List<String> messages = new ArrayList<>();
+        final ErrorReceiver errorReceiver = (severity, location, elementId, message, errorType, e) ->
+                messages.add(message);
+        processXml(createFilter(errorReceiver), new ErrorReceiverProxy(errorReceiver), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plan-b xmlns="plan-b:2" version="2.0">
+                   <temporal-state>
+                      <time>soon</time>
+                      <map>smap</map>
+                      <key>k1</key>
+                      <value>v</value>
+                   </temporal-state>
+                </plan-b>
+                """);
+
+        assertThat(messages)
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .startsWith("Unable to parse string \"soon\" as datetime")
+                .doesNotContain("map");
+    }
+
+    @Test
+    void valueThatHasARecordsNameIsNotARecord() {
+        Mockito.when(shardWriters.createWriter(Mockito.any()))
+                .thenReturn(shardWriter);
+        Mockito.when(planBDocCache.get(Mockito.eq("smap")))
+                .thenReturn(PlanBDoc.builder()
+                        .uuid(UUID.randomUUID().toString())
+                        .stateType(StateType.TEMPORAL_STATE)
+                        .build());
+        final LoggingErrorReceiver errorReceiver = process("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plan-b xmlns="plan-b:2" version="2.0">
+                   <temporal-state>
+                      <map>smap</map>
+                      <key>k1</key>
+                      <time>2024-03-01T10:00:00Z</time>
+                      <value><state>on</state></value>
+                   </temporal-state>
+                </plan-b>
+                """);
+
+        Mockito.verify(shardWriter, Mockito.times(1)).addTemporalState(Mockito.any(), Mockito.any());
+        assertThat(errorReceiver.getTotal(Severity.ERROR)).isZero();
+    }
+
+    @Test
+    void badTimeoutIsARecordErrorNotFatal() {
+        Mockito.when(shardWriters.createWriter(Mockito.any()))
+                .thenReturn(shardWriter);
+        Mockito.when(planBDocCache.get(Mockito.eq("sessions")))
+                .thenReturn(PlanBDoc.builder()
+                        .uuid(UUID.randomUUID().toString())
+                        .stateType(StateType.SESSION)
+                        .build());
+        final StringBuilder sb = new StringBuilder();
+        for (final String times : new String[]{
+                "<time>2024-03-01T10:00:00Z</time><timeout>PT15M</timeout>",
+                "<time>2024-03-01T10:00:00Z</time><timeout>soon</timeout>",
+                "<time>+999999999-12-31T23:59:00Z</time><timeout>P400D</timeout>",
+                "<time>2024-03-01T11:00:00Z</time>"}) {
+            sb.append("<session><map>sessions</map><key>k</key>").append(times).append("</session>\n");
+        }
+
+        final LoggingErrorReceiver errorReceiver = process("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plan-b xmlns="plan-b:2" version="2.0">
+                """ + sb + "</plan-b>");
+
+        final ArgumentCaptor<Session> captor = ArgumentCaptor.forClass(Session.class);
+        Mockito.verify(shardWriter, Mockito.times(2)).addSession(Mockito.any(), captor.capture());
+        assertThat(captor.getAllValues())
+                .extracting(Session::getStart, Session::getEnd)
+                .containsExactly(
+                        Tuple.tuple(Instant.parse("2024-03-01T10:00:00Z"), Instant.parse("2024-03-01T10:15:00Z")),
+                        Tuple.tuple(Instant.parse("2024-03-01T11:00:00Z"), Instant.parse("2024-03-01T11:00:00Z")));
+        assertThat(errorReceiver.getTotal(Severity.ERROR)).isEqualTo(2);
+        assertThat(errorReceiver.getTotal(Severity.FATAL_ERROR)).isZero();
+    }
+
     /**
      * Process xml through the filter, capturing record errors rather than failing on them.
      */
     private LoggingErrorReceiver process(final String xml) {
         final LoggingErrorReceiver errorReceiver = new LoggingErrorReceiver();
-        final ByteArrayInputStream input = new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
+        processXml(createFilter(errorReceiver), new ErrorReceiverProxy(errorReceiver), xml);
+        return errorReceiver;
+    }
 
+    private void processXml(final PlanBFilter filter, final ErrorReceiverProxy errorReceiverProxy, final String xml) {
+        final ByteArrayInputStream input = new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
+        ProcessorUtil.processXml(input, errorReceiverProxy, filter, new LocationFactoryProxy());
+    }
+
+    private PlanBFilter createFilter(final ErrorReceiver errorReceiver) {
         final MetaHolder metaHolder = new MetaHolder();
         metaHolder.setMeta(new Meta());
         final PlanBFilter filter = new PlanBFilter(
@@ -416,10 +663,7 @@ public class TestPlanBFilter {
                 shardWriters,
                 planBDocCache);
         filter.setElementId(new ElementId("planBFilter"));
-
-        ProcessorUtil.processXml(input, new ErrorReceiverProxy(errorReceiver), filter,
-                new LocationFactoryProxy());
-        return errorReceiver;
+        return filter;
     }
 
     private long countLines(final String text, final String prefix) {

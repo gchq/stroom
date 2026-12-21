@@ -22,7 +22,7 @@ import stroom.query.language.functions.ref.ValReference;
 @FunctionDef(
         name = WindowEnd.NAME,
         commonCategory = FunctionCategory.DATE,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The time the row's window ends.",
         signatures = @FunctionSignature(
                 description = "The end of the time window that a row is in, for a query with a window "
@@ -57,7 +57,7 @@ class WindowEnd extends AbstractWindowFunction {
 
         @Override
         Val eval(final long windowKey) {
-            return ValDate.create(timeWindows.getWindowEnd(windowKey));
+            return ValDateTime.create(timeWindows.getWindowEnd(windowKey));
         }
     }
 }

@@ -27,10 +27,11 @@ import java.util.Locale;
         name = Week.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Variable",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The current date and time truncated to the start of the week.",
         signatures = @FunctionSignature(
-                description = "Returns the current date and time truncated to the start of the week.",
+                description = "Returns the current date and time truncated to the start of the week, in the time " +
+                        "zone of the query. Weeks start on a Monday.",
                 args = {}))
 class Week extends AbstractCurrentDateTimeFunction {
 
@@ -44,7 +45,7 @@ class Week extends AbstractCurrentDateTimeFunction {
         final TemporalField fieldISO = WeekFields.of(Locale.UK).dayOfWeek();
         ZonedDateTime time = referenceTime.with(fieldISO, 1);
         time = time.truncatedTo(ChronoUnit.DAYS);
-        generator = new StaticValueGen(ValDate.create(time.toInstant().toEpochMilli()));
+        generator = new StaticValueGen(ValDateTime.create(time.toInstant().toEpochMilli()));
     }
 
     @Override

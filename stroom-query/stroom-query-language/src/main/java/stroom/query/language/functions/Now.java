@@ -21,7 +21,7 @@ package stroom.query.language.functions;
         name = Now.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Variable",
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The current date and time.",
         signatures = @FunctionSignature(
                 description = "Returns the current date and time.",
@@ -34,7 +34,7 @@ class Now extends AbstractCurrentDateTimeFunction {
 
     public Now(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name);
-        generator = new StaticValueGen(ValDate.create(expressionContext.getDateTimeSettings().getReferenceTime()));
+        generator = new StaticValueGen(ValDateTime.create(expressionContext.getDateTimeSettings().getReferenceTime()));
     }
 
     @Override

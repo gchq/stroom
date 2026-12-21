@@ -16,21 +16,26 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Divide.NAME,
         aliases = Divide.ALIAS,
         commonCategory = FunctionCategory.MATHEMATICS,
-        commonReturnType = ValDouble.class,
+        commonReturnType = Val.class,
         commonReturnDescription = "The value of arg1 divided by arg2.",
         commonDescription = "The value of arg1 divided by arg2. If more than two arguments are supplied then " +
                 "it will divide by each argument in turn, e.g. divide(1000, 10, 5, 2) returns 10. " +
-                "Can be expressed as '${field1}/${field2}'.",
+                "Can be expressed as '${field1}/${field2}'. A duration divided by a number is a duration and a " +
+                "duration divided by a duration is a number, e.g. '${elapsed}/1h' is a number of hours." +
+                " Longs give a double, so 5 / 2 is 2.5: use div() for whole division. A decimal with a decimal " +
+                "or a whole number gives a decimal, to 38 digits.",
         signatures = @FunctionSignature(
                 args = @FunctionArg(
                         name = "arg",
                         description = "Field, the result of another function or a constant.",
-                        argType = ValNumber.class,
+                        argType = {ValNumber.class, ValDuration.class},
                         isVarargs = true,
                         minVarargsCount = 2)))
 class Divide extends NumericFunction {
@@ -51,12 +56,40 @@ class Divide extends NumericFunction {
     static class Calc extends Calculator {
 
         @Override
-        double op(final double cur, final double val) {
-            final double retVal = cur / val;
-            if (Double.isNaN(retVal) || Double.isInfinite(retVal)) {
-                throw new ArithmeticException(String.format("Result of %s / %s is not a number", cur, val));
+        Val calc(final Val current, final Val value) {
+            if (!current.type().isValue() || !value.type().isValue()) {
+                return super.calc(current, value);
             }
-            return retVal;
+            try {
+                final Val result = DateArithmetic.divide(current, value);
+                return result != null
+                        ? result
+                        : super.calc(current, value);
+            } catch (final RuntimeException e) {
+                return ValErr.create(e.getMessage());
+            }
+        }
+
+        // Longs give a double, so 5 / 2 is 2.5. div() is whole division.
+        @Override
+        double op(final double cur, final double val) {
+            if (val == 0) {
+                throw new ArithmeticException("Can't divide by zero");
+            }
+            return cur / val;
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            if (val.signum() == 0) {
+                throw new ArithmeticException("Can't divide by zero");
+            }
+            return cur.divide(val, DECIMAL_CONTEXT);
+        }
+
+        @Override
+        String symbol() {
+            return "/";
         }
     }
 }

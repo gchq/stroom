@@ -16,7 +16,12 @@
 
 package stroom.query.language.functions;
 
+import org.junit.jupiter.api.Test;
+
+import java.text.ParseException;
 import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class TestCase extends AbstractFunctionTest<Case> {
     @Override
@@ -35,7 +40,7 @@ public class TestCase extends AbstractFunctionTest<Case> {
                         ValLong.create(100),
                         ValLong.create(2),
                         ValLong.create(200),
-                        ValString.create("NO MATCH")),
+                        ValLong.create(-1)),
                 TestCase.of(
                         "matchString",
                         ValString.create("two"),
@@ -54,14 +59,13 @@ public class TestCase extends AbstractFunctionTest<Case> {
                         ValLong.create(2),
                         ValString.create("two"),
                         ValString.create("NO MATCH FOUND")),
+                // A null input matches nothing, so gives what is given otherwise.
                 TestCase.of(
-                        "doNotMatchStringToLong",
+                        "nullMatchesNothing",
                         ValString.create("NO MATCH FOUND"),
-                        ValString.create("2"),
+                        untypedNull(),
                         ValLong.create(1),
                         ValString.create("one"),
-                        ValLong.create(2),
-                        ValString.create("two"),
                         ValString.create("NO MATCH FOUND")),
                 TestCase.of(
                         "matchWithChildFunctions",
@@ -87,5 +91,15 @@ public class TestCase extends AbstractFunctionTest<Case> {
                         ValString.create("two"),
                         ValString.create("NO MATCH FOUND"))
         );
+    }
+
+    // A test is `=` with the input, so text and a number are refused when the expression is compiled.
+    @Test
+    void textIsNotComparedWithANumber() {
+        final Case function = new Case(ExpressionContext.builder().build(), Case.NAME);
+        assertThatThrownBy(() -> function.setParams(new Param[]{
+                ValString.create("2"), ValLong.create(1), ValString.create("one"), ValString.create("none")}))
+                .isInstanceOf(ParseException.class)
+                .hasMessageContaining("Can't compare a string and a long");
     }
 }

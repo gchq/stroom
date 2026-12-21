@@ -46,10 +46,6 @@ public class TestParseISODuration extends AbstractFunctionTest<ParseISODuration>
                         ValErr.create(ValDurationUtil.PARSE_ERROR_MESSAGE),
                         Val.create("P1D foo")),
                 TestCase.of(
-                        "1000 (long)",
-                        ValErr.create(ValDurationUtil.PARSE_ERROR_MESSAGE),
-                        Val.create(1000L)),
-                TestCase.of(
                         "PT1H",
                         ValDuration.create(Duration.ofHours(1).toMillis()),
                         ValString.create("PT1H")),

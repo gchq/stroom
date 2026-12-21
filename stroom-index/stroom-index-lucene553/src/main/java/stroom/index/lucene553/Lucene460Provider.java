@@ -28,6 +28,7 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.QueryKey;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -63,6 +64,13 @@ class Lucene460Provider implements LuceneProvider {
                 expression,
                 dateTimeSettings,
                 queryKey);
+    }
+
+    @Override
+    public IndexSearchPlan createSearchPlan(final DocRef indexDocRef, final IndexFieldCache indexFieldCache) {
+        return IndexSearchPlan.create(field -> indexFieldCache.get(indexDocRef, field),
+                SearchExpressionQueryBuilder::analysesToWords,
+                SearchExpressionQueryBuilder::hasTest);
     }
 
     @Override

@@ -19,12 +19,13 @@ package stroom.search.extraction;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.types.FieldValueReader;
 import stroom.util.date.DateUtil;
 
 public class IndexFieldUtil {
@@ -53,10 +54,23 @@ public class IndexFieldUtil {
             }
             case DATE -> {
                 final long val = DateUtil.parseNormalDateTimeString(value);
-                return ValDate.create(val);
+                return ValDateTime.ofStored(val);
             }
             case TEXT, DENSE_VECTOR -> {
                 return ValString.create(value);
+            }
+            case IPV4_ADDRESS, DURATION, DECIMAL, DAY -> {
+                // Text that can't be read is an error, as it is for the other types, so a pipeline reports it.
+                final Val val = FieldValueReader.read(indexField.getFldType(), value);
+                if (val == null && value != null) {
+                    throw new IllegalArgumentException("'" + value + "' can't be read as a value of type "
+                                                       + indexField.getFldType().getDisplayValue()
+                                                       + " for the field '" + indexField.getFldName() + "'");
+                }
+                return val;
+            }
+            default -> {
+                // A type that holds no value that can be read from text.
             }
         }
         return null;

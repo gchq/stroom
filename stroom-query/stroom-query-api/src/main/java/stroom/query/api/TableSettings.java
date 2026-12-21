@@ -63,6 +63,10 @@ public final class TableSettings {
     @JsonProperty
     private final Window window;
 
+    // The lists of a StroomQL query's expand clauses, each giving a row for each of its values, in order.
+    @JsonProperty
+    private final List<Expansion> expansions;
+
     /**
      * A filter to apply to raw values.
      */
@@ -122,6 +126,7 @@ public final class TableSettings {
             final String queryId,
             final List<Column> columns,
             final Window window,
+            final List<Expansion> expansions,
             final ExpressionOperator valueFilter,
             final ExpressionOperator aggregateFilter,
             final Boolean extractValues,
@@ -135,6 +140,7 @@ public final class TableSettings {
             final Boolean overrideMaxStringFieldLength) {
         this.queryId = queryId;
         this.window = window;
+        this.expansions = expansions;
         this.valueFilter = valueFilter;
         this.aggregateFilter = aggregateFilter;
         this.extractValues = extractValues;
@@ -157,6 +163,7 @@ public final class TableSettings {
             @JsonProperty("queryId") final String queryId,
             @JsonProperty("fields") final List<Column> fields, // Kept as fields for backward compatibility.
             @JsonProperty("window") final Window window,
+            @JsonProperty("expansions") final List<Expansion> expansions,
             @JsonProperty("valueFilter") final ExpressionOperator valueFilter,
             @JsonProperty("aggregateFilter") final ExpressionOperator aggregateFilter,
             @JsonProperty("extractValues") final Boolean extractValues,
@@ -171,6 +178,7 @@ public final class TableSettings {
             @JsonProperty("overrideMaxStringFieldLength") final Boolean overrideMaxStringFieldLength) {
         this.queryId = queryId;
         this.window = window;
+        this.expansions = expansions;
         this.valueFilter = valueFilter;
         this.aggregateFilter = aggregateFilter;
         this.extractValues = extractValues;
@@ -227,6 +235,13 @@ public final class TableSettings {
 
     public Window getWindow() {
         return window;
+    }
+
+    /// Gets the lists of a StroomQL query's expand clauses, each giving a row for each of its values, in order.
+    ///
+    /// @return The expansions, or `null` if there are none.
+    public List<Expansion> getExpansions() {
+        return expansions;
     }
 
     public ExpressionOperator getValueFilter() {
@@ -298,6 +313,7 @@ public final class TableSettings {
         return Objects.equals(queryId, that.queryId) &&
                Objects.equals(fields, that.fields) &&
                Objects.equals(window, that.window) &&
+               Objects.equals(expansions, that.expansions) &&
                Objects.equals(valueFilter, that.valueFilter) &&
                Objects.equals(aggregateFilter, that.aggregateFilter) &&
                Objects.equals(extractValues, that.extractValues) &&
@@ -318,6 +334,7 @@ public final class TableSettings {
                 queryId,
                 fields,
                 window,
+                expansions,
                 valueFilter,
                 aggregateFilter,
                 extractValues,
@@ -338,6 +355,7 @@ public final class TableSettings {
                "queryId='" + queryId + '\'' +
                ", columns=" + fields +
                ", window=" + window +
+               ", expansions=" + expansions +
                ", filter=" + aggregateFilter +
                ", extractValues=" + extractValues +
                ", extractionPipeline=" + extractionPipeline +
@@ -367,6 +385,7 @@ public final class TableSettings {
         private String queryId;
         private List<Column> columns;
         private Window window;
+        private List<Expansion> expansions;
         private ExpressionOperator valueFilter;
         private ExpressionOperator aggregateFilter;
         private Boolean extractValues;
@@ -388,6 +407,9 @@ public final class TableSettings {
                     ? null
                     : new ArrayList<>(tableSettings.getColumns());
             this.window = tableSettings.window;
+            this.expansions = tableSettings.expansions == null
+                    ? null
+                    : new ArrayList<>(tableSettings.expansions);
             this.valueFilter = tableSettings.valueFilter;
             this.aggregateFilter = tableSettings.aggregateFilter;
             this.extractValues = tableSettings.getExtractValues();
@@ -416,6 +438,15 @@ public final class TableSettings {
 
         public Builder window(final Window window) {
             this.window = window;
+            return this;
+        }
+
+        /// Sets the lists of a StroomQL query's expand clauses, each giving a row for each of its values, in order.
+        ///
+        /// @param expansions The expansions, or `null` for none.
+        /// @return The builder.
+        public Builder expansions(final List<Expansion> expansions) {
+            this.expansions = expansions;
             return this;
         }
 
@@ -557,6 +588,7 @@ public final class TableSettings {
                     queryId,
                     columns,
                     window,
+                    expansions,
                     valueFilter,
                     aggregateFilter,
                     extractValues,

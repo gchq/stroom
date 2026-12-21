@@ -25,13 +25,16 @@ import stroom.query.api.ParamUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.TableSettings;
 import stroom.query.common.v2.CompiledColumns;
+import stroom.query.common.v2.DataSourceFieldTypes;
 import stroom.query.common.v2.ExpressionContextFactory;
 import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.LeftOutLog;
 import stroom.query.common.v2.StringFieldValue;
 import stroom.query.common.v2.ValFilter;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.search.extraction.AnalyticFieldListConsumer;
 import stroom.search.extraction.FieldListConsumerHolder;
 import stroom.search.extraction.FieldValue;
@@ -65,6 +68,8 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
     private final FieldValueExtractorFactory fieldValueExtractorFactory;
     private final ExpressionPredicateFactory expressionPredicateFactory;
     private final WordListProvider wordListProvider;
+    private final DataSourceFieldTypes dataSourceFieldTypes;
+    private final RuleTimeZones ruleTimeZones;
 
     private AnalyticFieldListConsumer fieldListConsumer;
 
@@ -79,7 +84,9 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
                                                    final FieldListConsumerHolder fieldListConsumerHolder,
                                                    final FieldValueExtractorFactory fieldValueExtractorFactory,
                                                    final ExpressionPredicateFactory expressionPredicateFactory,
-                                                   final WordListProvider wordListProvider) {
+                                                   final WordListProvider wordListProvider,
+                                                   final DataSourceFieldTypes dataSourceFieldTypes,
+                                                   final RuleTimeZones ruleTimeZones) {
         this.streamingAnalyticCache = streamingAnalyticCache;
         this.expressionContextFactory = expressionContextFactory;
         this.memoryIndex = memoryIndex;
@@ -89,6 +96,8 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
         this.fieldValueExtractorFactory = fieldValueExtractorFactory;
         this.expressionPredicateFactory = expressionPredicateFactory;
         this.wordListProvider = wordListProvider;
+        this.dataSourceFieldTypes = dataSourceFieldTypes;
+        this.ruleTimeZones = ruleTimeZones;
     }
 
     @Override
@@ -118,14 +127,25 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
     }
 
     private Optional<AnalyticFieldListConsumer> createEventConsumer(final StreamingAnalytic analytic) {
-        // Create field index.
-        final SearchRequest searchRequest = analytic.searchRequest();
+        // The cached request is made as the processing user, so its time zone is worked out again as the user this task
+        // runs as, that of its processor filter
+        final SearchRequest searchRequest = analytic.searchRequest()
+                .copy()
+                .dateTimeSettings(ruleTimeZones.dateTimeSettingsOf(analytic.analyticRuleDoc(), null))
+                .build();
+        // A streaming rule never finishes to report what is left out as errors, so they are logged as they happen.
         final ExpressionContext expressionContext = expressionContextFactory
-                .createContext(searchRequest);
+                .createContext(searchRequest)
+                .copy()
+                .leftOut(new LeftOut(LeftOutLog::add))
+                .build();
         final TableSettings tableSettings = searchRequest.getResultRequests().getFirst().getMappings().getFirst();
         final Map<String, String> paramMap = ParamUtil.createParamMap(searchRequest.getQuery().getParams());
+        // The rule's expressions are compiled with the types that its view declares, as a search of the view compiles
+        // them.
         final CompiledColumns compiledColumns = CompiledColumns.create(expressionContext,
                 tableSettings.getColumns(),
+                dataSourceFieldTypes.fieldIndexOf(searchRequest.getQuery().getDataSource()),
                 paramMap);
         final FieldIndex fieldIndex = compiledColumns.getFieldIndex();
 
@@ -141,6 +161,7 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
             final Provider<DetectionConsumer> detectionConsumerProvider =
                     detectionConsumerFactory.create(analytic.analyticRuleDoc());
             detectionConsumerProxy.setAnalyticRuleDoc(analytic.analyticRuleDoc());
+            detectionConsumerProxy.setDateTimeSettings(searchRequest.getDateTimeSettings());
             detectionConsumerProxy.setCompiledColumns(compiledColumns);
             detectionConsumerProxy.setDetectionsConsumerProvider(detectionConsumerProvider);
             detectionConsumerProxy.setValFilter(valFilter);
@@ -149,8 +170,9 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
                     .create(searchRequest.getQuery().getDataSource(), fieldIndex);
 
             return Optional.of(new StreamingAnalyticFieldListConsumer(
+                    analytic.ruleIdentity(),
                     searchRequest,
-                    compiledColumns,
+                    fieldIndex,
                     fieldValueExtractor,
                     detectionConsumerProxy,
                     memoryIndex,

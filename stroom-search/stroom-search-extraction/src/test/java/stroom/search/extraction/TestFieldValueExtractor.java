@@ -23,11 +23,20 @@ import stroom.query.common.v2.StringFieldValue;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
+import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValIp;
+import stroom.query.language.functions.ValJson;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
 
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,14 +54,41 @@ class TestFieldValueExtractor {
     @Test
     void testIpv4Address() {
         assertThat(convert(FieldType.IPV4_ADDRESS, "192.168.1.2"))
-                .isEqualTo(ValString.create("192.168.1.2"));
+                .isInstanceOf(ValIp.class)
+                .hasToString("192.168.1.2");
     }
 
     @Test
     void testIpv6Address() {
-        // Elasticsearch 'ip' fields map to IPV4_ADDRESS but can also hold IPv6 addresses
-        assertThat(convert(FieldType.IPV4_ADDRESS, "2001:db8::1"))
-                .isEqualTo(ValString.create("2001:db8::1"));
+        // A field of IP addresses holds IPv6 addresses too
+        assertThat(convert(FieldType.IPV4_ADDRESS, "2001:DB8::1"))
+                .isInstanceOf(ValIp.class)
+                .hasToString("2001:db8::1");
+    }
+
+    @Test
+    void testIpAddress_notAnAddress() {
+        // Text that can't be read as the type of its field is no value
+        assertThat(convert(FieldType.IPV4_ADDRESS, "not an address"))
+                .isNull();
+    }
+
+    @Test
+    void testDuration() {
+        assertThat(convert(FieldType.DURATION, "1h30m"))
+                .isEqualTo(ValDuration.create(Duration.ofMinutes(90)));
+    }
+
+    @Test
+    void testDecimal() {
+        assertThat(convert(FieldType.DECIMAL, "0.30000000000000000001"))
+                .isEqualTo(ValDecimal.create(new BigDecimal("0.30000000000000000001")));
+    }
+
+    @Test
+    void testDay() {
+        assertThat(convert(FieldType.DAY, "2026-12-08"))
+                .isEqualTo(ValDate.create(LocalDate.of(2026, 12, 8)));
     }
 
     @Test
@@ -64,19 +100,19 @@ class TestFieldValueExtractor {
     @Test
     void testDate_iso() {
         assertThat(convert(FieldType.DATE, "2026-10-23T11:19:40.000Z"))
-                .isEqualTo(ValDate.create(1792754380000L));
+                .isEqualTo(ValDateTime.create(1792754380000L));
     }
 
     @Test
     void testDate_isoWithoutMillis() {
         assertThat(convert(FieldType.DATE, "2026-10-23T11:19:40Z"))
-                .isEqualTo(ValDate.create(1792754380000L));
+                .isEqualTo(ValDateTime.create(1792754380000L));
     }
 
     @Test
     void testDate_epochMillis() {
         assertThat(convert(FieldType.DATE, "1792754380000"))
-                .isEqualTo(ValDate.create(1792754380000L));
+                .isEqualTo(ValDateTime.create(1792754380000L));
     }
 
     @Test
@@ -138,6 +174,16 @@ class TestFieldValueExtractor {
         assertThat(fieldValues)
                 .extracting(FieldValue::value)
                 .containsExactly(ValString.create("jbloggs"));
+    }
+
+    // A pipeline gives an object as its JSON text, which is read as JSON, and text that isn't JSON is an error.
+    @Test
+    void testJson() {
+        assertThat(convert(FieldType.JSON, "{\"user\": {\"name\": \"bob\"}}"))
+                .isEqualTo(ValJson.parse("{\"user\":{\"name\":\"bob\"}}"));
+        final Val notJson = convert(FieldType.JSON, "not json");
+        assertThat(notJson).isInstanceOf(ValErr.class);
+        assertThat(notJson.toString()).contains("The value of field 'field' isn't JSON");
     }
 
     private Val convert(final FieldType fieldType, final String value) {

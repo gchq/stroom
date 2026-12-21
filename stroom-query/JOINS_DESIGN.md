@@ -154,6 +154,9 @@ Rules:
 - **Several joins.** Each join line has its own bounded right side; they apply in order.
 
 - **Key matching.** Keys compare exactly and case-sensitively. A blank or null key never matches, as in SQL.
+  Changed by #4047 (2026-12-17): keys match as `=` compares them, by kind, so text `'5'` doesn't match number `5`,
+  and blank text is a value, so matches; only nulls and errors never match. See
+  `stroom-query-language/docs/types-and-comparisons.md`, "Grouping and joining".
 - **First-source names.** When the first source has an alias, `UserId` and `logon.UserId` both work. A bare name means the first source when names clash.
 - **Chained joins.** A join's keys may use the first source and any earlier join's fields, so user to department to cost centre is three lines. A key from an earlier join cannot be pushed down.
 - **Fan-out.** One left row matching many right rows produces one row per match, within the existing result store limits. A warning is shown once a left row matches more than 1,000 right rows.

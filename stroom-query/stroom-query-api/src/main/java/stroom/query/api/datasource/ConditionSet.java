@@ -60,8 +60,17 @@ public enum ConditionSet {
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY),
-    // != removes the rows similar to the text, and needs a similarity threshold on the field.
-    // `= *` and `!= *`, which test whether a document has a vector, still work when typed in StroomQL.
+    // A keyword of a Lucene index, which also finds words (has), as the index analyses it
+    LUCENE_KEYWORD(
+            Condition.EQUALS,
+            Condition.NOT_EQUALS,
+            Condition.IN,
+            Condition.IN_DICTIONARY,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
+    // A vector field's terms find the rows similar to the text, and != removes them, which needs a similarity
+    // threshold on the field. StroomQL writes them as similar(field, 'text') and not similar(field, 'text'),
+    // and similar(field, '*') finds the rows that have a vector.
     DEFAULT_DENSE_VECTOR(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -82,11 +91,20 @@ public enum ConditionSet {
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY),
+    // Declared by fields that SQL searches too, which can't find words, so it has no has
     DEFAULT_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY),
+    // Text of a Lucene index, which also finds words (has), as the index analyses it
+    LUCENE_TEXT(
+            Condition.EQUALS,
+            Condition.NOT_EQUALS,
+            Condition.IN,
+            Condition.IN_DICTIONARY,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     CASE_SENSITIVE_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -141,17 +159,25 @@ public enum ConditionSet {
             Condition.LESS_THAN_OR_EQUAL_TO,
             Condition.BETWEEN,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     ELASTIC_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY,
-            Condition.MATCHES_REGEX),
+            Condition.MATCHES_REGEX,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     // A boolean field has only two values, so is only compared with one of them
     ELASTIC_BOOLEAN(
             Condition.EQUALS,
-            Condition.NOT_EQUALS),
+            Condition.NOT_EQUALS,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     // A virtual field's values are the names of its groups, so it is only matched against group names
     ELASTIC_VIRTUAL(
             Condition.EQUALS,
@@ -164,12 +190,18 @@ public enum ConditionSet {
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     SOLR_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     SOLR_DATE(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -179,10 +211,14 @@ public enum ConditionSet {
             Condition.LESS_THAN_OR_EQUAL_TO,
             Condition.BETWEEN,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     SOLR_BOOLEAN(
             Condition.EQUALS,
-            Condition.NOT_EQUALS),
+            Condition.NOT_EQUALS,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     SOLR_NUMERIC(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -192,7 +228,9 @@ public enum ConditionSet {
             Condition.LESS_THAN_OR_EQUAL_TO,
             Condition.BETWEEN,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
 
     // Reference Data Conditions.
     REF_DATA_TEXT(
@@ -330,12 +368,16 @@ public enum ConditionSet {
             Condition.LESS_THAN,
             Condition.LESS_THAN_OR_EQUAL_TO,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     UI_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     UI_DOC_REF(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -402,6 +444,8 @@ public enum ConditionSet {
             Condition.BETWEEN,
             Condition.IN,
             Condition.IN_DICTIONARY),
+    // JSON, which no index can search, so that a value is picked out of it in a filter instead.
+    JSON(),
     DOC_DOC_IS(Condition.IS_DOC_REF),
     DOC_DOC_OF(Condition.OF_DOC_REF),
     DOC_USER_IS(
@@ -450,6 +494,21 @@ public enum ConditionSet {
             case IPV4_ADDRESS: {
                 return ConditionSet.DEFAULT_NUMERIC;
             }
+            case DURATION: {
+                return ConditionSet.DEFAULT_NUMERIC;
+            }
+            case DECIMAL: {
+                return ConditionSet.DEFAULT_NUMERIC;
+            }
+            case DAY: {
+                return ConditionSet.DEFAULT_DATE;
+            }
+            case ANY: {
+                return ConditionSet.DEFAULT_TEXT;
+            }
+            case JSON: {
+                return ConditionSet.JSON;
+            }
             case DENSE_VECTOR: {
                 return ConditionSet.DEFAULT_DENSE_VECTOR;
             }
@@ -492,6 +551,21 @@ public enum ConditionSet {
             case IPV4_ADDRESS: {
                 return ConditionSet.SOLR_NUMERIC;
             }
+            case DURATION: {
+                return ConditionSet.SOLR_NUMERIC;
+            }
+            case DECIMAL: {
+                return ConditionSet.SOLR_NUMERIC;
+            }
+            case DAY: {
+                return ConditionSet.SOLR_DATE;
+            }
+            case ANY: {
+                return ConditionSet.SOLR_TEXT;
+            }
+            case JSON: {
+                return ConditionSet.JSON;
+            }
             case DOC_REF: {
                 return ConditionSet.DOC_REF_ALL;
             }
@@ -501,6 +575,9 @@ public enum ConditionSet {
 
     public static ConditionSet getElastic(final FieldType elasticIndexFieldType) {
         if (FieldType.DATE.equals(elasticIndexFieldType) ||
+            FieldType.DAY.equals(elasticIndexFieldType) ||
+            FieldType.DURATION.equals(elasticIndexFieldType) ||
+            FieldType.DECIMAL.equals(elasticIndexFieldType) ||
             FieldType.IPV4_ADDRESS.equals(elasticIndexFieldType) ||
             FieldType.ID.equals(elasticIndexFieldType) ||
             FieldType.LONG.equals(elasticIndexFieldType) ||
@@ -510,6 +587,8 @@ public enum ConditionSet {
             return ConditionSet.ELASTIC_NUMERIC;
         } else if (FieldType.DENSE_VECTOR.equals(elasticIndexFieldType)) {
             return ConditionSet.DEFAULT_DENSE_VECTOR;
+        } else if (FieldType.JSON.equals(elasticIndexFieldType)) {
+            return ConditionSet.JSON;
         } else if (FieldType.BOOLEAN.equals(elasticIndexFieldType)) {
             return ConditionSet.ELASTIC_BOOLEAN;
         } else {
@@ -517,14 +596,30 @@ public enum ConditionSet {
         }
     }
 
+    /// Gives the conditions of a field of a Lucene index: those of [#getDefault(FieldType)], and has for text and
+    /// keywords, which the index searches by its analyser.
+    ///
+    /// @param fieldType The type of the field.
+    /// @return The conditions.
+    public static ConditionSet getLucene(final FieldType fieldType) {
+        if (FieldType.TEXT.equals(fieldType)) {
+            return LUCENE_TEXT;
+        } else if (FieldType.KEYWORD.equals(fieldType)) {
+            return LUCENE_KEYWORD;
+        }
+        return getDefault(fieldType);
+    }
+
     public static ConditionSet getUiDefaultConditions(final FieldType fieldType) {
         if (fieldType != null) {
             if (FieldType.DOC_REF.equals(fieldType)) {
                 return UI_DOC_REF;
-            } else if (fieldType.isNumeric()) {
+            } else if (fieldType.isNumeric()
+                       || FieldType.DURATION.equals(fieldType)
+                       || FieldType.DECIMAL.equals(fieldType)) {
                 return UI_NUMERIC;
 
-            } else if (FieldType.DATE.equals(fieldType)) {
+            } else if (FieldType.DATE.equals(fieldType) || FieldType.DAY.equals(fieldType)) {
                 return UI_DATE;
             }
         }
@@ -533,7 +628,9 @@ public enum ConditionSet {
 
     ConditionSet(final Condition... arr) {
         conditionList = Arrays.asList(arr);
-        conditionSet = EnumSet.copyOf(conditionList);
+        conditionSet = conditionList.isEmpty()
+                ? EnumSet.noneOf(Condition.class)
+                : EnumSet.copyOf(conditionList);
     }
 
     public boolean supportsCondition(final Condition condition) {

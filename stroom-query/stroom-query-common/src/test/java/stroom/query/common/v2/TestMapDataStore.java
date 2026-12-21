@@ -48,6 +48,7 @@ class TestMapDataStore extends AbstractDataStoreTest {
                 dataStoreSettings,
                 errorConsumer,
                 resultStoreConfig.getMapConfig(),
+                resultStoreConfig.getMaxExpandedRowsPerEvent(),
                 Executors::newCachedThreadPool);
     }
 
@@ -59,6 +60,28 @@ class TestMapDataStore extends AbstractDataStoreTest {
     @Test
     void nestedTest() {
         super.nestedTest();
+    }
+
+    @Test
+    void expandTest() {
+        super.expandTest();
+    }
+
+    @Test
+    void groupedAnyTest() {
+        super.groupedAnyTest();
+    }
+
+    /// Checks that a sort follows its column when a fetch asks for the columns in another order.
+    @Test
+    void sortedMovedColumnTest() {
+        super.sortedMovedColumnTest();
+    }
+
+    /// Checks that a copied column shows the stored column's values, in the order its sort reads them.
+    @Test
+    void sortedCopiedColumnTest() {
+        super.sortedCopiedColumnTest();
     }
 
     @Test

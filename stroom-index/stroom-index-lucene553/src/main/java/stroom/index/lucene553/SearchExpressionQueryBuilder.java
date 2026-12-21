@@ -20,6 +20,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.index.lucene553.analyser.AnalyzerFactory;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -29,10 +30,21 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
+import stroom.query.common.v2.TypedFieldKeys;
+import stroom.query.common.v2.TypedFieldKeys.KeyRange;
+import stroom.query.common.v2.TypedFieldKeys.TermKeys;
+import stroom.query.common.v2.TypedTerms;
+import stroom.query.language.functions.HasPattern;
+import stroom.query.language.functions.HasPattern.Part;
 import stroom.query.language.token.InTermsUtil;
 import stroom.search.impl.SearchException;
+import stroom.util.shared.NullSafe;
 
 import org.apache.lucene553.analysis.Analyzer;
+import org.apache.lucene553.analysis.TokenStream;
+import org.apache.lucene553.analysis.tokenattributes.CharTermAttribute;
+import org.apache.lucene553.analysis.tokenattributes.PositionIncrementAttribute;
 import org.apache.lucene553.index.Term;
 import org.apache.lucene553.queryparser.flexible.core.QueryNodeException;
 import org.apache.lucene553.queryparser.flexible.standard.StandardQueryParser;
@@ -43,21 +55,33 @@ import org.apache.lucene553.search.BooleanQuery.Builder;
 import org.apache.lucene553.search.MatchAllDocsQuery;
 import org.apache.lucene553.search.MatchNoDocsQuery;
 import org.apache.lucene553.search.NumericRangeQuery;
+import org.apache.lucene553.search.PhraseQuery;
 import org.apache.lucene553.search.Query;
 import org.apache.lucene553.search.TermQuery;
+import org.apache.lucene553.search.TermRangeQuery;
 import org.apache.lucene553.search.WildcardQuery;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
  * Convert our query objects to a LUCENE query.
  */
 class SearchExpressionQueryBuilder {
+
+    // The analysers of the tests of has, one of each type and case.
+    private static final Map<String, Analyzer> HAS_ANALYSERS = new ConcurrentHashMap<>();
 
     private static final String DELIMITER = ",";
     private static final Pattern NON_WORD_OR_WILDCARD = Pattern.compile("[^a-zA-Z0-9+*?]");
@@ -90,7 +114,11 @@ class SearchExpressionQueryBuilder {
 
             // Build a query.
             terms = new HashSet<>();
-            query = getQuery(expression, terms);
+            // The parts that the index can't search are left to Stroom's check, and found for every row here.
+            final Optional<ExpressionOperator> searched = plan().searched(expression);
+            if (searched.isPresent()) {
+                query = getQuery(searched.get(), terms);
+            }
         }
 
         if (query == null) {
@@ -107,6 +135,73 @@ class SearchExpressionQueryBuilder {
             }
         }
         return new SearchExpressionQuery(query, terms);
+    }
+
+    /// Gives the plan of what this index searches exactly, narrows, or leaves to Stroom's check.
+    ///
+    /// @return The plan.
+    IndexSearchPlan plan() {
+        return IndexSearchPlan.create(field -> indexFieldCache.get(indexDocRef, field),
+                SearchExpressionQueryBuilder::analysesToWords,
+                SearchExpressionQueryBuilder::hasTest);
+    }
+
+    /// Says whether the analyser of a field makes at least one word of some text, so that a term of the text finds
+    /// the rows whose value is that text.
+    ///
+    /// @param field The field.
+    /// @param text  The text.
+    /// @return True if it makes a word, and false if it makes none or can't be made.
+    static boolean analysesToWords(final IndexField field, final String text) {
+        try (final Analyzer analyzer = AnalyzerFactory.create(field.getAnalyzerType(), field.isCaseSensitive());
+                final TokenStream tokenStream = analyzer.tokenStream(field.getFldName(), text)) {
+            tokenStream.reset();
+            final boolean any = tokenStream.incrementToken();
+            tokenStream.end();
+            return any;
+        } catch (final IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    // What a query that is only a negation negates, every row less the rows of one or more queries, as the not of a
+    // single child or the negation of a term are, or null if it is anything else. The negation of several queries is
+    // the rows of none of them, so what it negates is the rows of any of them.
+    private static Query negatedOf(final Query query) {
+        if (!(query instanceof final BooleanQuery booleanQuery)) {
+            return null;
+        }
+        final List<Query> negated = new ArrayList<>();
+        for (final BooleanClause clause : booleanQuery.clauses()) {
+            if (Occur.MUST_NOT.equals(clause.getOccur())) {
+                negated.add(clause.getQuery());
+            } else if (!(clause.getQuery() instanceof MatchAllDocsQuery)) {
+                return null;
+            }
+        }
+        if (negated.isEmpty()) {
+            return null;
+        } else if (negated.size() == 1) {
+            return negated.getFirst();
+        }
+        final Builder builder = new Builder();
+        negated.forEach(q -> builder.add(q, Occur.SHOULD));
+        return builder.build();
+    }
+
+    // A query of only negated clauses finds nothing in Lucene, so is given every row to take them from.
+    private static Query withPositiveClause(final BooleanQuery query) {
+        for (final BooleanClause clause : query.clauses()) {
+            if (!Occur.MUST_NOT.equals(clause.getOccur())) {
+                return query;
+            }
+        }
+        final Builder builder = new Builder();
+        builder.add(new MatchAllDocsQuery(), Occur.MUST);
+        for (final BooleanClause clause : query.clauses()) {
+            builder.add(clause);
+        }
+        return builder.build();
     }
 
     private boolean hasInclusiveClauses(final Query query) {
@@ -130,6 +225,9 @@ class SearchExpressionQueryBuilder {
             if (item instanceof final ExpressionTerm term) {
                 // Create queries for single terms.
                 return getTermQuery(term, terms);
+
+            } else if (item instanceof final ExpressionCondition condition) {
+                throw new SearchException(condition.notSearchableMessage());
 
             } else if (item instanceof final ExpressionOperator operator) {
                 // Create queries for expression tree nodes.
@@ -185,7 +283,7 @@ class SearchExpressionQueryBuilder {
                                     builder.add(child, occur);
                                 }
                             }
-                            return builder.build();
+                            return withPositiveClause(builder.build());
                         }
                     }
                 }
@@ -221,6 +319,11 @@ class SearchExpressionQueryBuilder {
         }
         final String fieldName = indexField.getFldName();
 
+        // The plan gives has to the index only for an analysed field.
+        if (TypedTerms.isHas(condition)) {
+            return getHasQuery(indexField, term, terms);
+        }
+
         // Ensure an appropriate value has been provided for the condition type.
         if (Condition.IN_DICTIONARY.equals(condition)) {
             if (docRef == null || docRef.getUuid() == null) {
@@ -236,6 +339,11 @@ class SearchExpressionQueryBuilder {
             }
         }
 
+
+        // The types that fields were given in stage 4 are found by their keys.
+        if (TypedFieldKeys.handles(indexField.getFldType())) {
+            return getTypedQuery(fieldName, indexField.getFldType(), condition, value, docRef);
+        }
 
         // Create a query based on the field type and condition.
         if (FieldType.INTEGER.equals(indexField.getFldType())) {
@@ -350,20 +458,20 @@ class SearchExpressionQueryBuilder {
                 case GREATER_THAN -> {
                     return NumericRangeQuery.newFloatRange(fieldName,
                             getFloat(fieldName, value),
-                            Float.MAX_VALUE,
+                            null,
                             false,
                             true);
                 }
                 case GREATER_THAN_OR_EQUAL_TO -> {
-                    return NumericRangeQuery.newFloatRange(fieldName, getFloat(fieldName, value), Float.MAX_VALUE, true,
+                    return NumericRangeQuery.newFloatRange(fieldName, getFloat(fieldName, value), null, true,
                             true);
                 }
                 case LESS_THAN -> {
-                    return NumericRangeQuery.newFloatRange(fieldName, Float.MIN_VALUE, getFloat(fieldName, value), true,
+                    return NumericRangeQuery.newFloatRange(fieldName, null, getFloat(fieldName, value), true,
                             false);
                 }
                 case LESS_THAN_OR_EQUAL_TO -> {
-                    return NumericRangeQuery.newFloatRange(fieldName, Float.MIN_VALUE, getFloat(fieldName, value), true,
+                    return NumericRangeQuery.newFloatRange(fieldName, null, getFloat(fieldName, value), true,
                             true);
                 }
                 case BETWEEN -> {
@@ -401,27 +509,27 @@ class SearchExpressionQueryBuilder {
                 case GREATER_THAN -> {
                     return NumericRangeQuery.newDoubleRange(fieldName,
                             getDouble(fieldName, value),
-                            Double.MAX_VALUE,
+                            null,
                             false,
                             true);
                 }
                 case GREATER_THAN_OR_EQUAL_TO -> {
                     return NumericRangeQuery.newDoubleRange(fieldName,
                             getDouble(fieldName, value),
-                            Double.MAX_VALUE,
+                            null,
                             true,
                             true);
                 }
                 case LESS_THAN -> {
                     return NumericRangeQuery.newDoubleRange(fieldName,
-                            Double.MIN_VALUE,
+                            null,
                             getDouble(fieldName, value),
                             true,
                             false);
                 }
                 case LESS_THAN_OR_EQUAL_TO -> {
                     return NumericRangeQuery.newDoubleRange(fieldName,
-                            Double.MIN_VALUE,
+                            null,
                             getDouble(fieldName, value),
                             true,
                             true);
@@ -570,6 +678,56 @@ class SearchExpressionQueryBuilder {
                                                      + indexField.getFldType().getDisplayValue() + " field type");
             };
         }
+    }
+
+    private Query getTypedQuery(final String fieldName,
+                                final FieldType fieldType,
+                                final Condition condition,
+                                final String value,
+                                final DocRef docRef) {
+        // Split as Stroom splits it in memory, so the same term finds the same rows.
+        final List<String> values = Condition.IN_DICTIONARY.equals(condition)
+                ? List.of(loadWords(docRef))
+                : TypedFieldKeys.termValues(fieldType, condition, value);
+        try {
+            return switch (fieldType) {
+                case DURATION -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, condition, values),
+                        range -> NumericRangeQuery.newLongRange(fieldName, range.lower(), range.upper(), true, true));
+                case DAY -> toQuery(TypedFieldKeys.dayRanges(TypedFieldKeys.termKeys(
+                                TypedFieldKeys.days(text -> DateExpressionParser.getMs(
+                                        fieldName, text, dateTimeSettings)), condition, values)),
+                        range -> NumericRangeQuery.newIntRange(fieldName, range.lower(), range.upper(), true, true));
+                case DECIMAL -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.DECIMAL, condition, values),
+                        range -> NumericRangeQuery.newDoubleRange(fieldName, range.lower(), range.upper(), true,
+                                true));
+                // An address is one term of hexadecimal digits, which sort as the addresses do.
+                case IPV4_ADDRESS -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.IP_ADDRESS, condition, values),
+                        range -> TermRangeQuery.newStringRange(fieldName,
+                                NullSafe.get(range.lower(), TypedFieldKeys::toHex),
+                                NullSafe.get(range.upper(), TypedFieldKeys::toHex),
+                                true,
+                                true));
+                default -> throw new SearchException("Unexpected field type " + fieldType);
+            };
+        } catch (final IllegalArgumentException e) {
+            throw new SearchException("Field \"" + fieldName + "\": " + e.getMessage(), e);
+        }
+    }
+
+    private <K> Query toQuery(final TermKeys<K> termKeys, final Function<KeyRange<K>, Query> rangeQuery) {
+        final Query query;
+        if (termKeys.ranges().isEmpty()) {
+            query = new MatchNoDocsQuery();
+        } else if (termKeys.ranges().size() == 1) {
+            query = rangeQuery.apply(termKeys.ranges().getFirst());
+        } else {
+            final Builder builder = new Builder();
+            termKeys.ranges().forEach(range -> builder.add(rangeQuery.apply(range), Occur.SHOULD));
+            query = builder.build();
+        }
+        return termKeys.negated()
+                ? negate(query)
+                : query;
     }
 
     private Query negate(final Query query) {
@@ -750,16 +908,21 @@ class SearchExpressionQueryBuilder {
         return words;
     }
 
-    /// Builds a NOT: everything except the documents that match any of the children. The match all
-    /// clause keeps the query whole on its own, so it gives the same rows inside another NOT or an
-    /// OR. A Lucene query of only NOT clauses matches nothing.
+    /// Builds a NOT: everything except the documents that match any of the children. A child that is
+    /// only a negation is unwrapped, as not of not X is X, and any other is negated whole. A Lucene
+    /// query of only NOT clauses matches nothing, so such a query is given a match all clause, which
+    /// keeps it whole on its own, so it gives the same rows inside another NOT or an OR.
     private Query not(final List<Query> childQueries) {
         final Builder builder = new Builder();
-        builder.add(new MatchAllDocsQuery(), Occur.MUST);
         for (final Query child : childQueries) {
-            builder.add(child, Occur.MUST_NOT);
+            final Query negated = negatedOf(child);
+            if (negated != null) {
+                builder.add(negated, Occur.MUST);
+            } else {
+                builder.add(child, Occur.MUST_NOT);
+            }
         }
-        return builder.build();
+        return withPositiveClause(builder.build());
     }
 
     private Occur getOccur(final ExpressionOperator operator) {
@@ -834,6 +997,129 @@ class SearchExpressionQueryBuilder {
         return query;
     }
 
+    // Has of an analysed field: each word that the field's analyser makes of the text between phrases, and each
+    // phrase, which a row must all have. A phrase is its words at their positions, or each of them if the field has
+    // no positions of words, when Stroom checks it. A word that the analyser drops is left out, but a pattern of which
+    // it keeps none is refused, as it would find every row or none.
+    private Query getHasQuery(final IndexField field, final ExpressionTerm term, final Set<String> terms) {
+        final String fieldName = field.getFldName();
+        if (term.getOptions() != null && !term.getOptions().isEmpty()) {
+            throw new SearchException("Field \"" + fieldName + "\" has no options of has, which only fields of "
+                                      + "Elasticsearch have");
+        }
+        final HasPattern pattern;
+        try {
+            pattern = HasPattern.of(term.getValue());
+        } catch (final IllegalArgumentException e) {
+            throw new SearchException("Field \"" + fieldName + "\": " + e.getMessage(), e);
+        }
+        final Builder builder = new Builder();
+        int clauses = 0;
+        try (final Analyzer analyzer = AnalyzerFactory.create(field.getAnalyzerType(), field.isCaseSensitive())) {
+            for (final Part part : pattern.getParts()) {
+                final List<AnalysedWord> words = analyse(analyzer, fieldName, part.text());
+                words.forEach(word -> terms.add(word.text()));
+                if (part.phrase() && words.size() > 1 && field.isTermPositions()) {
+                    final PhraseQuery.Builder phrase = new PhraseQuery.Builder();
+                    words.forEach(word -> phrase.add(new Term(fieldName, word.text()), word.position()));
+                    builder.add(phrase.build(), Occur.MUST);
+                    clauses++;
+                } else {
+                    for (final AnalysedWord word : words) {
+                        builder.add(new TermQuery(new Term(fieldName, word.text())), Occur.MUST);
+                        clauses++;
+                    }
+                }
+            }
+        }
+        if (clauses == 0) {
+            throw new SearchException("The analyser of field \"" + fieldName + "\" keeps no word of the pattern '"
+                                      + pattern + "' of has, so it can't be searched");
+        }
+        return builder.build();
+    }
+
+    /// Gives the test of a value's text that a term of `has` of an analysed field is, by the words that the field's
+    /// analyser makes of the value, as the index finds them: each word of the pattern, and each phrase at the
+    /// positions of its words, with `has_cs` matching case as has's own words do too, so that Stroom's check of it
+    /// finds what the index does.
+    ///
+    /// @param term  The term of `has` or `has_cs`.
+    /// @param field The analysed field.
+    /// @return The test.
+    /// @throws SearchException If the pattern isn't one, or the analyser keeps none of its words.
+    static Predicate<String> hasTest(final ExpressionTerm term, final IndexField field) {
+        final String fieldName = field.getFldName();
+        final HasPattern pattern;
+        try {
+            pattern = HasPattern.of(term.getValue());
+        } catch (final IllegalArgumentException e) {
+            throw new SearchException("Field \"" + fieldName + "\": " + e.getMessage(), e);
+        }
+        // An analyser is shared by every test of its kind, for the life of the node, as each holds what it makes for
+        // each thread that uses it until it is closed.
+        final Analyzer analyzer = HAS_ANALYSERS.computeIfAbsent(
+                field.getAnalyzerType() + ":" + field.isCaseSensitive(),
+                key -> AnalyzerFactory.create(field.getAnalyzerType(), field.isCaseSensitive()));
+        // Each phrase is its words, and each word between phrases a phrase of one.
+        final List<List<AnalysedWord>> phrases = new ArrayList<>();
+        for (final Part part : pattern.getParts()) {
+            final List<AnalysedWord> words = analyse(analyzer, fieldName, part.text());
+            if (part.phrase() && !words.isEmpty()) {
+                phrases.add(words);
+            } else {
+                words.forEach(word -> phrases.add(List.of(word)));
+            }
+        }
+        if (phrases.isEmpty()) {
+            throw new SearchException("The analyser of field \"" + fieldName + "\" keeps no word of the pattern '"
+                                      + pattern + "' of has, so it can't be searched");
+        }
+        final Predicate<String> caseSensitive = Condition.HAS_CASE_SENSITIVE.equals(term.getCondition())
+                ? pattern.test(false)
+                : value -> true;
+        return value -> {
+            final Map<String, Set<Integer>> positions = new HashMap<>();
+            for (final AnalysedWord word : analyse(analyzer, fieldName, value)) {
+                positions.computeIfAbsent(word.text(), k -> new HashSet<>()).add(word.position());
+            }
+            return phrases.stream().allMatch(phrase -> hasPhrase(positions, phrase)) && caseSensitive.test(value);
+        };
+    }
+
+    // Whether the words of a value have a phrase, each word at its place after the first.
+    private static boolean hasPhrase(final Map<String, Set<Integer>> positions, final List<AnalysedWord> phrase) {
+        final AnalysedWord first = phrase.getFirst();
+        for (final int start : positions.getOrDefault(first.text(), Set.of())) {
+            final boolean all = phrase.stream().allMatch(word -> positions.getOrDefault(word.text(), Set.of())
+                    .contains(start + word.position() - first.position()));
+            if (all) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The words that an analyser makes of text, with their positions, which a word that it drops leaves a gap in.
+    private static List<AnalysedWord> analyse(final Analyzer analyzer, final String fieldName, final String text) {
+        final List<AnalysedWord> words = new ArrayList<>();
+        try (final TokenStream tokenStream = analyzer.tokenStream(fieldName, text)) {
+            final CharTermAttribute termAttribute = tokenStream.addAttribute(CharTermAttribute.class);
+            final PositionIncrementAttribute incrementAttribute =
+                    tokenStream.addAttribute(PositionIncrementAttribute.class);
+            tokenStream.reset();
+            int position = -1;
+            while (tokenStream.incrementToken()) {
+                position += incrementAttribute.getPositionIncrement();
+                words.add(new AnalysedWord(termAttribute.toString(), position));
+            }
+            tokenStream.end();
+        } catch (final IOException e) {
+            throw new SearchException("Unable to analyse '" + text + "' for field \"" + fieldName + "\"", e);
+        }
+        return words;
+    }
+
     private boolean hasChildren(final ExpressionOperator operator) {
         if (operator != null && operator.enabled() && operator.getChildren() != null) {
             for (final ExpressionItem child : operator.getChildren()) {
@@ -853,7 +1139,7 @@ class SearchExpressionQueryBuilder {
     }
 
     private long[] getDates(final String fieldName, final String value) {
-        final String[] values = value.split(DELIMITER);
+        final String[] values = DateExpressionParser.splitValues(value);
         final long[] dates = new long[values.length];
         for (int i = 0; i < values.length; i++) {
             dates[i] = DateExpressionParser.getMs(fieldName, values[i].trim(), dateTimeSettings);
@@ -960,5 +1246,14 @@ class SearchExpressionQueryBuilder {
         public String toString() {
             return query.toString();
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A word that an analyser made, and its position.
+    private record AnalysedWord(String text, int position) {
+
     }
 }

@@ -208,4 +208,43 @@ class TestQueryServiceImpl {
                 .contains(Structures.name(TokenType.SELECT))
                 .doesNotContain(Structures.name(TokenType.SQL));
     }
+
+    /// The `from` of `is distinct from` is a condition, so fields are offered after it, not data sources.
+    @Test
+    void fieldsAreOfferedAfterIsDistinctFrom() {
+        final ContextualQueryHelp help = queryServiceWithSqlSources()
+                .getQueryHelpContext("from Dual\nwhere a is distinct from ");
+
+        assertThat(help.queryHelpTypes())
+                .contains(QueryHelpType.QUERYABLE_FIELD)
+                .doesNotContain(QueryHelpType.DATA_SOURCE);
+    }
+
+    /// Dictionaries are offered after each spelling of `in`.
+    @Test
+    void dictionariesAreOfferedAfterBangIn() {
+        assertThat(queryServiceWithSqlSources()
+                .getQueryHelpContext("from Dual\nwhere Feed !in dictionary ")
+                .queryHelpTypes())
+                .containsExactly(QueryHelpType.DICTIONARY);
+    }
+
+    /// Nothing is offered while text in quotes is typed, as its words aren't StroomQL.
+    @Test
+    void noHelpIsOfferedWhileTextIsTyped() {
+        final ContextualQueryHelp help = queryServiceWithSqlSources()
+                .getQueryHelpContext("from Dual\nwhere Msg = 'error from ");
+
+        assertThat(help.queryHelpTypes()).isEmpty();
+        assertThat(help.applicableStructureItems()).isEmpty();
+    }
+
+    /// An alias named `sql` isn't a sql clause, so the clauses after a data source are offered.
+    @Test
+    void aliasNamedSqlIsntASqlClause() {
+        assertThat(queryServiceWithSqlSources()
+                .getQueryHelpContext("from Dual as sql\n")
+                .applicableStructureItems())
+                .contains(Structures.name(TokenType.WHERE));
+    }
 }

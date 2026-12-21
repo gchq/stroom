@@ -18,7 +18,9 @@ package stroom.dashboard.impl;
 
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.docstore.api.DocumentStoreBinder;
+import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.language.functions.FunctionFactory;
+import stroom.util.guice.GuiceUtil;
 import stroom.util.guice.RestResourcesBinder;
 
 import com.google.inject.AbstractModule;
@@ -32,6 +34,9 @@ public class DashboardModule extends AbstractModule {
 
         bind(DashboardService.class).to(DashboardServiceImpl.class);
         bind(FunctionFactory.class).asEagerSingleton();
+
+        GuiceUtil.buildMultiBinder(binder(), SavedQueryContentProvider.class)
+                .addBinding(DashboardContentProvider.class);
 
         RestResourcesBinder.create(binder())
                 .bind(DashboardResourceImpl.class);

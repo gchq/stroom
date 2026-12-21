@@ -25,6 +25,7 @@ import stroom.gwt.workbench.client.app.rest.RestFixtures;
 import stroom.gwt.workbench.client.app.rest.RestReply;
 import stroom.gwt.workbench.client.app.screen.ScreenHarness;
 import stroom.gwt.workbench.client.app.screen.StroomDom;
+import stroom.gwt.workbench.client.widgets.query.ConditionFixture;
 import stroom.gwt.workbench.client.widgets.query.FieldValuesFixture;
 import stroom.gwt.workbench.framework.client.play.Play;
 import stroom.gwt.workbench.framework.client.play.Query;
@@ -38,6 +39,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /// The searching stories of `App/Editors/DashboardEditor` (see `DashboardEditorStories`): a
 /// dashboard's Query, Embedded Query and input components running Stroom's real searches
@@ -54,6 +56,7 @@ public final class DashboardSearchStories {
 
     // The term value picker's request for a field's most common values
     private static final String FIELD_VALUES = "/suggest/v1/fieldValues";
+    private static final ConditionFixture NAME_CONDITIONS = new ConditionFixture(Set.of("Name"));
 
     private DashboardSearchStories() {
         // Static utility
@@ -155,6 +158,28 @@ public final class DashboardSearchStories {
                     final Query value = play.querySelector(".term-editor__item [aria-label='Value']");
                     play.waitFor(() -> play.expect(value).toBeVisible());
                     play.click(value);
+                    play.keyboard("{Enter}");
+                    play.waitFor(() -> play.expect(play.getByText("alpha", StroomDom.GRID_CELL_TEXT))
+                            .toBeInTheDocument());
+                    DashboardPlays.expectNoProblems(play);
+                })
+                // Enter in a condition just typed runs the query once Stroom has read the condition,
+                // rather than refusing it as still being read
+                .story("EnterInConditionRunsQuery", DashboardSupport.story(DashboardDocs.QUERY_FIELDS_DASHBOARD,
+                        routes -> routes.route(RequestMatcher.post("/dataSource/v1/findFields"), RestReply.json(
+                                "{\"values\": [{\"fldName\": \"Name\", \"fldType\": \"TEXT\"}], "
+                                + "\"pageResponse\": {\"offset\": 0, \"length\": 1, \"total\": 1, "
+                                + "\"exact\": true}}"))
+                                .route(RequestMatcher.post(ConditionFixture.READ_CONDITION),
+                                        request -> NAME_CONDITIONS.read(request.getBody()))))
+                .withPlay(play -> {
+                    DashboardPlays.opened(play);
+                    play.findByText("Name = alpha");
+                    play.click(play.getByTitle("Add Condition"));
+                    final Query box = play.screen().getByRole("textbox", "Condition, in StroomQL");
+                    play.waitFor(() -> play.expect(box).toHaveValue(""));
+                    play.click(box);
+                    play.type(box, "lowerCase(Name) = 'alpha'");
                     play.keyboard("{Enter}");
                     play.waitFor(() -> play.expect(play.getByText("alpha", StroomDom.GRID_CELL_TEXT))
                             .toBeInTheDocument());
@@ -554,7 +579,8 @@ public final class DashboardSearchStories {
                     DashboardPlays.expectNoProblems(play);
                 })
                 // A table's column expressions have the dashboard's parameters replaced before they
-                // are sent
+                // are sent, each value written as StroomQL would read it: prod is the text 'prod', and
+                // not the name of a field
                 .story("TableColumnParamSubstitution", DashboardSupport.story(DashboardDocs.PARAM_COLUMN_DASHBOARD,
                         routes -> routes.route(DashboardSupport.SEARCH, RestReply.json(
                                 DashboardSupport.tableResponse("t1", "[" + DashboardDocs.NAME_FIELD + "]",
@@ -565,7 +591,7 @@ public final class DashboardSearchStories {
                     DashboardPlays.runQuery(play, 0);
                     play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
                             DashboardSupport.SEARCH
-                                    .withBody("resolves t1's column expression", body -> "prod".equals(
+                                    .withBody("resolves t1's column expression", body -> "'prod'".equals(
                                             DashboardPlays.at(DashboardPlays.componentRequest(body, "t1"),
                                                     "tableSettings", "fields", 0, "expression")))
                                     .toSpyMatcher()));

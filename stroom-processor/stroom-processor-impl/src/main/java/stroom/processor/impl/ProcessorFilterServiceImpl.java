@@ -38,11 +38,13 @@ import stroom.processor.shared.ProcessorRow;
 import stroom.processor.shared.ProcessorType;
 import stroom.processor.shared.QueryData;
 import stroom.processor.shared.ReprocessDataInfo;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.common.v2.ConditionFields;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
@@ -284,6 +286,20 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
             }
 
             updated = ensureRunAs(updated);
+            if (updated.getQueryData() != null) {
+                ConditionFields.check(updated.getQueryData().getExpression());
+                // A filter saved with a condition item before they were refused can still be disabled or changed
+                // otherwise, so only a new or changed expression is refused.
+                final ExpressionOperator stored = processorFilter.getId() == null
+                        ? null
+                        : processorFilterDao.fetch(processorFilter.getId())
+                                .map(ProcessorFilter::getQueryData)
+                                .map(QueryData::getExpression)
+                                .orElse(null);
+                if (!Objects.equals(stored, updated.getQueryData().getExpression())) {
+                    refuseConditionItems(updated.getQueryData().getExpression());
+                }
+            }
             updated = updated.copy().stampAudit(securityContext).build();
             return processorFilterDao.update(updated);
         });
@@ -573,11 +589,8 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
                         if (docRef != null) {
                             final Optional<DocRef> optionalDocRef = docFinder.decorateIfExists(docRef);
                             if (optionalDocRef.isPresent()) {
-                                expressionTerm = ExpressionTerm.builder()
+                                expressionTerm = expressionTerm.copy()
                                         .enabled(expressionTerm.enabled())
-                                        .field(expressionTerm.getField())
-                                        .condition(expressionTerm.getCondition())
-                                        .value(expressionTerm.getValue())
                                         .docRef(optionalDocRef.orElse(docRef))
                                         .build();
                             }
@@ -587,6 +600,9 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
                     }
 
                     builder.addTerm(expressionTerm);
+                } else {
+                    // A condition names no documents.
+                    builder.addItem(child);
                 }
             }
         }
@@ -672,6 +688,26 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
         return uuid;
     }
 
+    /// Refuses an enabled condition item, which isn't a field compared with a value, as a filter chooses its
+    /// streams by the database alone, which can't work one out, and there are no rows for Stroom to check, so it
+    /// would fail each time tasks were made. A disabled one, or one under a disabled operator, changes nothing.
+    ///
+    /// @param item The expression of a filter, or null.
+    /// @throws IllegalArgumentException If it has an enabled condition item.
+    static void refuseConditionItems(final ExpressionItem item) {
+        if (item == null || !item.enabled()) {
+            return;
+        }
+        if (item instanceof final ExpressionOperator operator) {
+            NullSafe.list(operator.getChildren()).forEach(ProcessorFilterServiceImpl::refuseConditionItems);
+        } else if (item instanceof final ExpressionCondition condition) {
+            throw new IllegalArgumentException("A processor filter can't have the condition '"
+                                               + condition.getExpression() + "', which isn't a field compared "
+                                               + "with a value, as it chooses its streams by the database alone, "
+                                               + "which can't work it out");
+        }
+    }
+
     private ProcessorFilter ensureValid(final ProcessorFilter processorFilter) {
         if (processorFilter == null) {
             return null;
@@ -686,6 +722,9 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
         if (queryData == null) {
             throw new IllegalArgumentException("QueryData cannot be null creating ProcessorFilter" + processorFilter);
         }
+        // A condition's fields come from whoever sent it, and what reads the filter trusts them.
+        ConditionFields.check(queryData.getExpression());
+        refuseConditionItems(queryData.getExpression());
 
         if (queryData.getDataSource() == null) {
             queryData = queryData.copy().dataSource(MetaFields.STREAM_STORE_DOC_REF).build();

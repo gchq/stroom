@@ -16,7 +16,9 @@
 
 package stroom.query.language.functions;
 
-import java.util.Objects;
+import java.time.ZoneId;
+import java.util.function.Supplier;
+
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
@@ -24,10 +26,11 @@ import java.util.Objects;
         aliases = {LessThanOrEqualTo.ALIAS, LessThanOrEqualTo.SHORT_ALIAS},
         commonCategory = FunctionCategory.LOGIC,
         commonReturnType = ValBoolean.class,
-        commonReturnDescription = "True if arg1 is less than or equal arg2.",
+        commonReturnDescription = "True if arg1 is less than or equal to arg2.",
         signatures = @FunctionSignature(
-                description = "Tests if arg1 is less than or equal to arg2. It will attempt to convert the " +
-                        "type of the second parameter to that of the first. Can be expressed as '${field1}>${field2}.",
+                description = "Tests if arg1 is less than or equal to arg2, as '<' and '=' compare them. Values " +
+                        "of different kinds, as text and a number, are not compared: cast one, as in toLong(x). " +
+                        "It is null if either is null. Can be expressed as 'a <= b'.",
                 args = {
                         @FunctionArg(
                                 name = "arg1",
@@ -42,36 +45,14 @@ class LessThanOrEqualTo extends AbstractEqualityFunction {
     static final String NAME = "<=";
     static final String ALIAS = "lessThanOrEqualTo";
     static final String SHORT_ALIAS = "lte";
-    private static final LessThanOrEqualToEvaluator EVALUATOR = new LessThanOrEqualToEvaluator();
 
-    public LessThanOrEqualTo(final String name) {
-        super(name, NAME);
+    public LessThanOrEqualTo(final ExpressionContext expressionContext, final String name) {
+        super(expressionContext, name, NAME);
     }
 
+    // The first is not the greater.
     @Override
-    Evaluator createEvaluator() {
-        return EVALUATOR;
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class LessThanOrEqualToEvaluator extends Evaluator {
-
-        @Override
-        protected Val evaluate(final Val a, final Val b) {
-            if (a.type().isNull() || b.type().isNull()) {
-                if (Objects.equals(a, b)) {
-                    return ValBoolean.TRUE;
-                }
-                return ValBoolean.FALSE;
-            }
-
-            final int compareResult = ValComparators.GENERIC_CASE_SENSITIVE_COMPARATOR.compare(a, b);
-            return compareResult <= 0
-                    ? ValBoolean.TRUE
-                    : ValBoolean.FALSE;
-        }
+    boolean test(final Val a, final Val b, final Supplier<ZoneId> zone) {
+        return Compare.order(a, b, zone) <= 0;
     }
 }

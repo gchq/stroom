@@ -41,16 +41,16 @@ public final class FloorMapQueryBuilder {
     }
 
     /// Builds a StroomQL query string that selects `Key`,
-    /// `EffectiveTime`, `toLong(EffectiveTime)`, and one column per
+    /// `EffectiveTime`, `toEpoch(EffectiveTime, 'ms')`, and one column per
     /// schema mapping from the `param('FactStore')` source.
     ///
-    /// The `toLong(EffectiveTime)` column carries the effective time as raw
+    /// The `toEpoch(EffectiveTime, 'ms')` column carries the effective time as raw
     /// epoch millis, aliased [FloorMapFactHistory#EFFECTIVE_TIME_MS_COLUMN].
     /// `FloorMapFactHistory` derives the snapshot at a timeline position from
     /// the held history, which means comparing each row's effective time against
     /// that position — and the `EffectiveTime` column arrives as text. It is
     /// ISO-8601 today, because StroomQL sets no `Format` on select columns and
-    /// so `Unformatted` calls `ValDate.toString()`, but resting the map's
+    /// so `Unformatted` calls `ValDateTime.toString()`, but resting the map's
     /// correctness on a formatter default two modules away is not worth the one extra
     /// column it costs to avoid.
     ///
@@ -63,7 +63,7 @@ public final class FloorMapQueryBuilder {
     public static String buildFactsQuery(final List<FloorMapFieldMapping> schema,
                                          final ValueFormat format) {
         final StringBuilder sb = new StringBuilder();
-        sb.append("from param('FactStore')\nselect \n  Key, \n  EffectiveTime, \n  toLong(EffectiveTime) as \"")
+        sb.append("from param('FactStore')\nselect \n  Key, \n  EffectiveTime, \n  toEpoch(EffectiveTime, 'ms') as \"")
                 .append(QuotedStringUtil.escapeDoubleQuoted(FloorMapFactHistory.EFFECTIVE_TIME_MS_COLUMN))
                 .append("\"");
 

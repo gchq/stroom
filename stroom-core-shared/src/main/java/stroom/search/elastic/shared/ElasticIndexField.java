@@ -55,7 +55,8 @@ import java.util.Objects;
         "conflictingTypes",
         "mappingParameters",
         "queryOptionSet",
-        "supportsTopValues"
+        "supportsTopValues",
+        "manyValues"
 })
 @JsonInclude(Include.NON_NULL)
 public class ElasticIndexField implements IndexField {
@@ -102,6 +103,9 @@ public class ElasticIndexField implements IndexField {
     /// Whether the value picker can list the field's most common values; `null` means it can't
     @JsonProperty
     private final Boolean supportsTopValues;
+    // Set from the field's settings when the field is given to a search, so not held in the mapping.
+    @JsonProperty
+    private final Boolean manyValues;
 
     @JsonCreator
     public ElasticIndexField(
@@ -120,7 +124,8 @@ public class ElasticIndexField implements IndexField {
             @JsonProperty("conflictingTypes") final Map<String, String> conflictingTypes,
             @JsonProperty("mappingParameters") final Map<String, String> mappingParameters,
             @JsonProperty("queryOptionSet") final QueryOptionSet queryOptionSet,
-            @JsonProperty("supportsTopValues") final Boolean supportsTopValues) {
+            @JsonProperty("supportsTopValues") final Boolean supportsTopValues,
+            @JsonProperty("manyValues") final Boolean manyValues) {
         this.fldName = convertLegacyName(fldName, fieldName);
         this.fldType = convertLegacyType(fldType, fieldUse);
         this.nativeType = convertLegacyNativeType(nativeType, fieldType);
@@ -133,6 +138,9 @@ public class ElasticIndexField implements IndexField {
         this.mappingParameters = emptyToNull(mappingParameters);
         this.queryOptionSet = queryOptionSet;
         this.supportsTopValues = Boolean.TRUE.equals(supportsTopValues)
+                ? Boolean.TRUE
+                : null;
+        this.manyValues = Boolean.TRUE.equals(manyValues)
                 ? Boolean.TRUE
                 : null;
     }
@@ -260,6 +268,17 @@ public class ElasticIndexField implements IndexField {
         return supportsTopValues;
     }
 
+    /// @return `Boolean.TRUE` if a search gives the field's values as a list, otherwise `null`
+    public Boolean getManyValues() {
+        return manyValues;
+    }
+
+    @JsonIgnore
+    @Override
+    public boolean isManyValues() {
+        return Boolean.TRUE.equals(manyValues);
+    }
+
     @Override
     @JsonIgnore
     public String getDisplayValue() {
@@ -288,14 +307,15 @@ public class ElasticIndexField implements IndexField {
                Objects.equals(conflictingTypes, that.conflictingTypes) &&
                Objects.equals(mappingParameters, that.mappingParameters) &&
                Objects.equals(queryOptionSet, that.queryOptionSet) &&
-               Objects.equals(supportsTopValues, that.supportsTopValues);
+               Objects.equals(supportsTopValues, that.supportsTopValues) &&
+               Objects.equals(manyValues, that.manyValues);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(fieldUse, fieldName, fieldType, fldName, fldType, nativeType, indexed, virtual,
                 multiFieldParent, sourceIndices, conflictingTypes, mappingParameters, queryOptionSet,
-                supportsTopValues);
+                supportsTopValues, manyValues);
     }
 
     @Override
@@ -325,6 +345,7 @@ public class ElasticIndexField implements IndexField {
         private Map<String, String> mappingParameters;
         private QueryOptionSet queryOptionSet;
         private Boolean supportsTopValues;
+        private Boolean manyValues;
 
         private Builder() {
         }
@@ -342,6 +363,7 @@ public class ElasticIndexField implements IndexField {
             this.mappingParameters = indexField.mappingParameters;
             this.queryOptionSet = indexField.queryOptionSet;
             this.supportsTopValues = indexField.supportsTopValues;
+            this.manyValues = indexField.manyValues;
         }
 
         public Builder fldName(final String fldName) {
@@ -418,6 +440,15 @@ public class ElasticIndexField implements IndexField {
             return this;
         }
 
+        /// @param manyValues `true` if a search gives the field's values as a list
+        /// @return this builder
+        public Builder manyValues(final boolean manyValues) {
+            this.manyValues = manyValues
+                    ? Boolean.TRUE
+                    : null;
+            return this;
+        }
+
         public ElasticIndexField build() {
             return new ElasticIndexField(
                     null,
@@ -434,7 +465,8 @@ public class ElasticIndexField implements IndexField {
                     conflictingTypes,
                     mappingParameters,
                     queryOptionSet,
-                    supportsTopValues);
+                    supportsTopValues,
+                    manyValues);
         }
     }
 }

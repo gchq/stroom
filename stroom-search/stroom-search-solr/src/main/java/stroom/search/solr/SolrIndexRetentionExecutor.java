@@ -22,6 +22,7 @@ import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.search.solr.search.SearchExpressionQueryBuilder;
 import stroom.search.solr.search.SearchExpressionQueryBuilder.SearchExpressionQuery;
 import stroom.search.solr.search.SolrSearchConfig;
@@ -110,6 +111,13 @@ public class SolrIndexRetentionExecutor {
                                         dictionaryStore,
                                         searchConfigProvider.get().getMaxBooleanClauseCount(),
                                         DateTimeSettings.builder().build());
+                        // Solr finds every row for a part it can't search exactly, so would delete too much.
+                        if (searchExpressionQueryBuilder.plan().kind(index.getRetentionExpression())
+                            != IndexSearchPlan.Kind.EXACT) {
+                            LOGGER.error(() -> "The retention expression of '" + index.getName() +
+                                               "' can't be searched exactly by Solr, so no data is deleted");
+                            return;
+                        }
                         final SearchExpressionQuery searchExpressionQuery = searchExpressionQueryBuilder
                                 .buildQuery(index.getRetentionExpression());
                         final Query query = searchExpressionQuery.getQuery();

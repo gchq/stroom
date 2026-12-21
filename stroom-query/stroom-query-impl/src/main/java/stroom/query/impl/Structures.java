@@ -156,8 +156,12 @@ class Structures {
                         ```
 
                         Several joins can follow `from`, and a later join's keys can use an earlier
-                        join's fields. Keys match exactly, as text, so case matters; a blank key never
-                        matches.
+                        join's fields. Keys match as rows are grouped: text with case, and numbers by
+                        value, so `5` matches `5.0`, and a period of days the duration of its length, so
+                        `1d` matches `24h`. Values of different kinds never match: text `'5'` and number `5`,
+                        or a date and a datetime, so cast one side, as in `toLong(x)`. Keys of different kinds are refused where both types are known, and
+                        a warning says so where they aren't. Blank text is a value, so matches blank text,
+                        but a null never matches.
 
                         `where` can name joined fields too. Conditions on the first source's fields
                         narrow its search; conditions on the joined fields are applied once rows are
@@ -236,9 +240,60 @@ class Structures {
                         `select`. These forms can only be used at the top level of `where`, joined to the
                         rest by `and`.
 
-                        A blank key never matches, so `not in` keeps a row whose field is blank, and a
-                        blank value in the other data source doesn't stop any row from being kept. This
-                        differs from SQL, where `not in` gives no rows once the other query holds a null.
+                        A null key never matches, so `not in` keeps a row whose field is null, and a null
+                        in the other data source doesn't stop any row from being kept. This differs from
+                        SQL, where `not in` gives no rows once the other query holds a null.
+
+                        A condition finds exactly the rows for which it is true, in every data source. Text is
+                        compared whole, with case and accents, and a `*` is itself, not a wildcard, so
+                        `Description = 'fox'` finds only a description that is `fox`, even in a field whose
+                        words are indexed. Use `has` to find words, anywhere and in any case, `contains` to find
+                        part of the text, and `=~` or `in~` to ignore case, e.g.
+                        ```stroomql
+                        where Description has 'quick fox'
+                        and UserId =~ 'bob'
+                        ```
+
+                        A word is a run of letters and digits, so `'login' has 'log'` is false. Words in double
+                        quotes are a phrase, as in `Description has '"quick brown fox"'`, and `has_cs` matches case.
+                        On a field whose words an index or Elasticsearch splits with an analyser, `has` is the
+                        source's own search, so its words are the analyser's, with the analyser's case, and a word
+                        that the analyser leaves out, such as `the`, is left out. Options of Elasticsearch's
+                        search follow the text in `has()`, as names and values, e.g.
+                        ```stroomql
+                        where has(Description, 'quick fox', 'fuzziness', 'AUTO')
+                        ```
+
+                        These options are `fuzziness`, `fuzzyPrefixLength`, `fuzzyMaxExpansions` and
+                        `phraseSlop`. As Stroom can't split words as Elasticsearch or Solr does, `has` of such a
+                        field can't be in an `or` or a `not` with a part that the source can't search itself. A field of vectors is searched with `similar()`, which finds the rows nearest
+                        in meaning to the text, as in `where similar(Embedding, 'failed login')`.
+
+                        A field with no value is neither equal nor not equal to a value, so it matches neither
+                        `UserId = 'bob'` nor `UserId != 'bob'`. Ask for one with `is null` or `is not null`.
+                        A value is only compared with one of its own kind: cast text to compare it with a
+                        number, as in `toLong(Port) = 80`. A period of days is compared with a duration as
+                        24 hours a day, as in `Age > 1d`. A condition that isn't a field compared with a
+                        value, such as `lowerCase(UserId) = 'bob'`, is worked out by Stroom for each row that
+                        the rest of the conditions find.
+
+                        Compare dates with a date, or with a time relative to now, e.g.
+                        ```stroomql
+                        where EventTime >= 2024-07-03T09:00:00Z
+                        and EventTime < now() - 1h
+                        ```
+                        ```stroomql
+                        where EventTime >= day() - 1w
+                        and EventTime < day()
+                        ```
+
+                        A date with no time, such as `2024-07-03`, is its midnight. A date or time with no
+                        offset, such as `2024-07-03T09:00:00`, and times such as `day()` are in the time zone of
+                        the query. Times can be moved by numbers with the units `ms`, `s`, `m` (minutes),
+                        `h`, `d`, `w`, `M` or `mon` (months) and `y`, e.g. `now() - 1d - 2h`. Units are
+                        case-sensitive. Days,
+                        weeks, months and years follow the calendar, so `day() - 1d` is midnight yesterday even
+                        when the clocks have changed.
                         """,
                 "where ${1:field} ${2:=} ${3:value}\n$0");
         add(list, name(TokenType.EVAL),
@@ -284,12 +339,61 @@ class Structures {
                                                 
                         Use brackets to group logical sub expressions, e.g.
                                                 
-                        ```stroomsql
+                        ```stroomql
                         where user = "bob"
                         and (feed = "my feed" or feed = "other feed")
                         ```
+
+                        Dates can be moved, compared and rounded, e.g.
+                        ```stroomql
+                        eval Expires = EventTime + 1M
+                        eval Elapsed = LogoffTime - LogonTime
+                        eval Quarter = floor(EventTime, 3M)
+                        eval Late = timeOfDay(EventTime) > 18h
+                        ```
+
+                        A number with a unit is an exact duration (`ns`, `us`, `ms`, `s`, `m` for minutes, and
+                        `h`) or a period on the calendar (`d`, `w`, `M` or `mon` for months, and `y`). Units
+                        are case-sensitive. `EventTime + 1d` is the same local time on the next day, and
+                        `EventTime + 24h` is exactly 24 hours later. A period of days is compared with a
+                        duration as 24 hours a day, as in `Elapsed > 1d`, but months and years have no fixed
+                        length so can't be. A period and a duration don't add, so write
+                        `EventTime + 1d + 2h`, or `toDuration(1d) + 2h` for a length of 26 hours, rather than
+                        `1d2h`.
+
+                        A date and time is written as `2024-07-03T09:00:00Z`, and a day as `2024-07-03`. With
+                        no offset they are in the time zone of the query. A day is a date, and becomes its
+                        midnight where a date and time is needed, as `toDateTime(2024-07-03)` makes it.
                         """,
                 "eval ${1:variable_name} = ${2:value}\n$0");
+        add(list, name(TokenType.EXPAND),
+                """
+                        Make a row for each value of a list, e.g.
+                        ```stroomql
+                        from "Logon events"
+                        expand Groups
+                        group by Groups
+                        select Groups, count() as Logons
+                        ```
+
+                        This counts the logons of each group: an event of a user in three groups gives three
+                        rows. After `expand`, `Groups` is the one value of each row, and the clauses before it
+                        still see the whole list. A list can be written as an expression, as `eval` does, e.g.
+                        ```stroomql
+                        expand Team = parseJson(Doc)['groups']
+                        ```
+
+                        Add `with index` to name the position of each value, from 0, e.g.
+                        ```stroomql
+                        expand Groups with index i
+                        ```
+
+                        An empty or null list gives one row with null, so no event is left out of the counts,
+                        and a value that isn't a list gives one row of itself, as a list of one would. An event
+                        gives at most 1,000 rows by default, counting each copy that a window clause makes, and
+                        the search warns where one had more.
+                        """,
+                "expand ${1:list}\n$0");
         add(list, name(TokenType.WINDOW),
                 """
                         Put rows into windows of time, and group them by the window they are in, e.g.
@@ -359,6 +463,9 @@ class Structures {
                                             
                         Add boolean logic with `and`, `or` and `not` to build complex criteria as supported by the `where` clause.
                         Use brackets to group logical sub expressions as supported by the `where` clause.
+                        Values are compared as the `where` clause compares them: exactly, with case, and a field
+                        with no value matches neither `=` nor `!=`, so use `is null` to find one. A row whose
+                        condition is an error is left out, and the search reports how many were.
                         """,
                 "filter ${1:field} ${2:=} ${3:value}\n$0");
         add(list, name(TokenType.SORT, TokenType.BY),
@@ -380,6 +487,17 @@ class Structures {
                         or
                         ```stroomql
                         sort by feed desc
+                        ```
+
+                        Text is sorted by its characters as they are, so `Z` is before `a`, unless you ask to ignore
+                        case, e.g.
+                        ```stroomql
+                        sort by name ignoring case
+                        ```
+
+                        Nulls are first when ascending and last when descending, unless you say where they go, e.g.
+                        ```stroomql
+                        sort by size desc nulls first
                         ```
                         """,
                 "sort by ${1:field(s)}$0");
@@ -416,10 +534,16 @@ class Structures {
                         ```stroomql
                         having count() > lag(count(), 1) * 2
                         ```
-                        A name on the right is a column if there is one of that name, and text if not.
+                        A word on the right is a name: the column of that name, or else the field. Text is
+                        written in quotes.
                         A row is kept only if the comparison is true, so a row with nothing to compare
                         with is left out. To keep the first window, give `lag` a value to use, as in
                         `lag(count(), 1, 0)`.
+
+                        A duration is written as it is in `eval`, e.g.
+                        ```stroomql
+                        having max(Elapsed) > 1h
+                        ```
                         """,
                 "having ${1:field} ${2:=} ${3:value}\n$0");
         add(list, name(TokenType.LIMIT),

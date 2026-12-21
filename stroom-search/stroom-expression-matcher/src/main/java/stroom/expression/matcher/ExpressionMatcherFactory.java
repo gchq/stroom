@@ -36,10 +36,15 @@ public class ExpressionMatcherFactory {
         this.collectionService = collectionService;
     }
 
+    /// Creates a matcher that follows the clock, so that `now()` in a term or condition item is the time it is
+    /// worked out, however long the matcher is kept.
+    ///
+    /// @param fieldMap The fields that can be matched, by name.
+    /// @return The matcher.
     public ExpressionMatcher create(final Map<String, QueryField> fieldMap) {
         return new ExpressionMatcher(fieldMap,
                 wordListProvider,
                 collectionService,
-                DateTimeSettings.builder().build());
+                DateTimeSettings.builder().build().withoutReferenceTime());
     }
 }

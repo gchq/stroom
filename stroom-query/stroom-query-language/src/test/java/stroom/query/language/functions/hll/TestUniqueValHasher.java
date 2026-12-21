@@ -16,18 +16,25 @@
 
 package stroom.query.language.functions.hll;
 
+import stroom.query.language.functions.GroupValues;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValByte;
 import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValIp;
+import stroom.query.language.functions.ValJson;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
+import stroom.query.language.functions.ValPeriod;
 import stroom.query.language.functions.ValShort;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValXml;
@@ -37,7 +44,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,25 +64,37 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestUniqueValHasher {
 
     // Hashes are stored and are sent between nodes, so a failure here means the stored format has changed.
-    // These were worked out with xxhsum -H3 from the bytes each value is written as.
+    // These were worked out with xxhsum -H3 from the bytes each value is written as. A number is written in the
+    // form a group keys it by, so equal numbers have one hash: a whole one as a long and any other as a decimal
+    // where it fits one.
     static Stream<Arguments> goldenHashes() {
         return Stream.of(
                 Arguments.of(ValNull.INSTANCE, 0xc44bdff4074eecdbL),
                 Arguments.of(ValBoolean.create(true), 0x070d80d6a76865f3L),
-                Arguments.of(ValFloat.create(1.5F), 0x6837db10039c5c70L),
-                Arguments.of(ValDouble.create(1.5D), 0x58bdc64af8b48dc4L),
-                Arguments.of(ValInteger.create(1), 0x7b2778a4c6f9151fL),
+                Arguments.of(ValFloat.create(1.5F), 0xb45db8966e597360L),
+                Arguments.of(ValDouble.create(1.5D), 0xb45db8966e597360L),
+                Arguments.of(ValInteger.create(1), 0xd8ab8df0ba7704d7L),
                 Arguments.of(ValLong.create(1), 0xd8ab8df0ba7704d7L),
-                Arguments.of(ValDate.create(1_790_000_000_000L), 0x6e5fd7499dec5ce0L),
+                Arguments.of(ValDateTime.create(1_790_000_000_000L), 0x6e5fd7499dec5ce0L),
                 Arguments.of(ValString.create("1"), 0x15521b14c85d67d1L),
                 Arguments.of(ValString.create("user1"), 0x98c3a7e82cf38a65L),
                 Arguments.of(ValString.create("h" + Character.toString(0xE9)), 0x60cde8bda7db84bdL),
                 Arguments.of(ValString.create("x".repeat(5_000)), 0xf72e5f3be4232107L),
                 Arguments.of(ValErr.create("bad"), 0x7e9aa180a808cdccL),
                 Arguments.of(ValDuration.create(1_000L), 0x8da8ce49a815e469L),
-                Arguments.of(ValByte.create((byte) 1), 0x75860af25bb3501bL),
-                Arguments.of(ValShort.create((short) 1), 0x78eef5bc1f3ad3f9L),
-                Arguments.of(ValXml.create(new byte[]{1, 2, 3}), 0xe9f3dcfa643c8824L));
+                Arguments.of(ValPeriod.create(1, 2, 3), 0xa8a047e43126b459L),
+                Arguments.of(ValByte.create((byte) 1), 0xd8ab8df0ba7704d7L),
+                Arguments.of(ValShort.create((short) 1), 0xd8ab8df0ba7704d7L),
+                Arguments.of(ValXml.create(new byte[]{1, 2, 3}), 0xe9f3dcfa643c8824L),
+                Arguments.of(ValDecimal.create(new BigDecimal("1.5")), 0xb45db8966e597360L),
+                Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0xd5893eaea4f38de3L),
+                Arguments.of(ValDate.create(LocalDate.of(2024, 7, 1)), 0x514c124fa9a01f30L),
+                Arguments.of(ValDateTime.create(Instant.parse("2024-07-01T10:00:00.123456789Z")), 0x6286c6d967d23c67L),
+                Arguments.of(ValDuration.create(Duration.ofNanos(-1_500_000L)), 0xaf4905c56b0f1c2fL),
+                // A list and JSON were pinned as first written, as they have no stored form before them
+                Arguments.of(ValList.create(Type.STRING, List.of(ValString.create("a"), ValNull.INSTANCE)),
+                        0xd0dac29a988be0d1L),
+                Arguments.of(ValJson.parse("{\"a\":[1,true]}"), 0xfa3b313fcd1654b9L));
     }
 
     @ParameterizedTest
@@ -88,7 +111,8 @@ class TestUniqueValHasher {
                 .containsOnly(Type.values());
     }
 
-    // Values must have the same hash if, and only if, they are equal.
+    // Values must have the same hash if, and only if, they are equal as a group keys them, so equal numbers of
+    // different types have one hash.
     @Test
     void testHashFollowsEquals() {
         final List<Val> vals = vals();
@@ -99,7 +123,7 @@ class TestUniqueValHasher {
                 final Val right = sameVals.get(j);
                 assertThat(UniqueValHasher.hash(left) == UniqueValHasher.hash(right))
                         .as("%s %s and %s %s", left.type(), left, right.type(), right)
-                        .isEqualTo(left.equals(right));
+                        .isEqualTo(GroupValues.keyForm(left).equals(GroupValues.keyForm(right)));
             }
         }
     }
@@ -139,7 +163,7 @@ class TestUniqueValHasher {
         assertSpread(ValLong::create);
         assertSpread(ValInteger::create);
         assertSpread(i -> ValLong.create((long) i << 32));
-        assertSpread(i -> ValDate.create(1_790_000_000_000L + i * 1000L));
+        assertSpread(i -> ValDateTime.create(1_790_000_000_000L + i * 1000L));
         assertSpread(ValDouble::create);
         assertSpread(i -> ValString.create(String.valueOf(i)));
         assertSpread(i -> ValString.create("user" + i + "@example.com"));
@@ -187,8 +211,14 @@ class TestUniqueValHasher {
                 ValDouble.create(0D),
                 ValDouble.create(-0D),
                 ValDouble.create(Double.NaN),
-                ValDate.create(1L),
+                ValDateTime.create(1L),
                 ValDuration.create(1L),
+                ValPeriod.create(0, 0, 0),
+                ValPeriod.create(0, 0, 1),
+                ValPeriod.create(0, 1, 0),
+                ValPeriod.create(0, 0, -1),
+                ValPeriod.create(1, 0, 0),
+                ValPeriod.create(-1, 0, 0),
                 ValString.create(""),
                 ValString.create("1"),
                 ValString.create("a"),
@@ -198,6 +228,12 @@ class TestUniqueValHasher {
                 ValString.create("e" + Character.toString(0x301)),
                 ValString.create(Character.toString(0x1F600)),
                 ValErr.create("a"),
-                ValXml.create("a".getBytes(StandardCharsets.UTF_8)));
+                ValXml.create("a".getBytes(StandardCharsets.UTF_8)),
+                ValList.create(Type.STRING, List.of()),
+                ValList.create(Type.STRING, List.of(ValString.create("a"))),
+                ValList.create(Type.LONG, List.of(ValLong.create(1))),
+                ValList.ofAny(List.of(ValString.create("a"))),
+                ValJson.parse("\"a\""),
+                ValJson.parse("[1]"));
     }
 }

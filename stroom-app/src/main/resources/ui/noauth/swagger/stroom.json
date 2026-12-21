@@ -3276,6 +3276,36 @@
         "tags" : [ "Dashboards" ]
       }
     },
+    "/dashboard/v1/validateExpressionOfDataSource" : {
+      "post" : {
+        "operationId" : "validateDashboardExpressionOfDataSource",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ValidateExpressionRequest"
+              }
+            }
+          },
+          "description" : "request",
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ValidateExpressionResult"
+                }
+              }
+            },
+            "description" : "default response"
+          }
+        },
+        "summary" : "Validate an expression against the types of the fields of its data source",
+        "tags" : [ "Dashboards" ]
+      }
+    },
     "/dashboard/v1/{uuid}" : {
       "get" : {
         "operationId" : "fetchDashboard",
@@ -5756,6 +5786,36 @@
           }
         },
         "summary" : "Parse quick filter text into an expression tree",
+        "tags" : [ "Expressions" ]
+      }
+    },
+    "/expression/v1/readCondition" : {
+      "post" : {
+        "operationId" : "readCondition",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReadConditionRequest"
+              }
+            }
+          },
+          "description" : "request",
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReadConditionResult"
+                }
+              }
+            },
+            "description" : "default response"
+          }
+        },
+        "summary" : "Read a condition written in StroomQL, giving the fields that it uses",
         "tags" : [ "Expressions" ]
       }
     },
@@ -10916,6 +10976,36 @@
         "tags" : [ "Queries" ]
       }
     },
+    "/quickFilter/v1/filter" : {
+      "post" : {
+        "operationId" : "filterQuickFilterRows",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/QuickFilterRowsRequest"
+              }
+            }
+          },
+          "description" : "request",
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QuickFilterRowsResult"
+                }
+              }
+            },
+            "description" : "default response"
+          }
+        },
+        "summary" : "Say which of the rows of a list match the text of its quick filter",
+        "tags" : [ "Quick Filter" ]
+      }
+    },
     "/quickFilterHistory/v1/clear" : {
       "post" : {
         "operationId" : "clearQuickFilterHistory",
@@ -11710,6 +11800,14 @@
     "/ruleset/v2/fetchHashedRules" : {
       "get" : {
         "operationId" : "fetchHashedReceiveDataRules",
+        "parameters" : [ {
+          "description" : "The form of the rules: 'typed' for the form with literals and condition items, or none for the old form",
+          "in" : "query",
+          "name" : "form",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "responses" : {
           "default" : {
             "content" : {
@@ -16214,6 +16312,9 @@
           "timeRange" : {
             "$ref" : "#/components/schemas/TimeRange"
           },
+          "timeZone" : {
+            "$ref" : "#/components/schemas/UserTimeZone"
+          },
           "type" : {
             "type" : "string"
           },
@@ -16610,9 +16711,12 @@
               "type" : "string"
             }
           },
-          "argType" : {
-            "type" : "string",
-            "enum" : [ "UNKNOWN", "BOOLEAN", "DOUBLE", "ERROR", "INTEGER", "LONG", "NULL", "NUMBER", "STRING" ]
+          "argTypes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "UNKNOWN", "ANY", "BOOLEAN", "DOUBLE", "ERROR", "INTEGER", "LONG", "NULL", "NUMBER", "STRING", "DECIMAL", "DATE", "DATETIME", "DURATION", "PERIOD", "IP", "XML" ]
+            }
           },
           "defaultValue" : {
             "type" : "string"
@@ -17617,6 +17721,9 @@
         "type" : "object",
         "properties" : {
           "invert" : {
+            "type" : "boolean"
+          },
+          "noValue" : {
             "type" : "boolean"
           },
           "values" : {
@@ -19853,6 +19960,26 @@
           }
         }
       },
+      "DurationFormatSettings" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/FormatSettings"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "pattern" : {
+              "type" : "string",
+              "description" : "The pattern to use if the style is PATTERN, such as d.hh:mm:ss, of the units d, h, m, s and f (fractions of a second)"
+            },
+            "style" : {
+              "type" : "string",
+              "description" : "How the duration is written. Defaults to EXACT",
+              "enum" : [ "EXACT", "ISO", "CLOCK", "PATTERN" ]
+            }
+          }
+        } ],
+        "description" : "The string formatting to apply to a duration value"
+      },
       "DurationSetting" : {
         "type" : "object",
         "properties" : {
@@ -20173,16 +20300,19 @@
           },
           "fieldUse" : {
             "type" : "string",
-            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED" ]
+            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY", "JSON" ]
           },
           "fldName" : {
             "type" : "string"
           },
           "fldType" : {
             "type" : "string",
-            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED" ]
+            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY", "JSON" ]
           },
           "indexed" : {
+            "type" : "boolean"
+          },
+          "manyValues" : {
             "type" : "boolean"
           },
           "mappingParameters" : {
@@ -20225,6 +20355,9 @@
           },
           "fieldName" : {
             "type" : "string"
+          },
+          "manyValues" : {
+            "type" : "boolean"
           },
           "virtualGroups" : {
             "type" : "array",
@@ -20634,6 +20767,20 @@
           }
         }
       },
+      "Expansion" : {
+        "type" : "object",
+        "properties" : {
+          "expression" : {
+            "type" : "string"
+          },
+          "indexField" : {
+            "type" : "string"
+          },
+          "valueField" : {
+            "type" : "string"
+          }
+        }
+      },
       "ExplorerNode" : {
         "type" : "object",
         "properties" : {
@@ -20891,6 +21038,29 @@
           }
         }
       },
+      "ExpressionCondition" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/ExpressionItem"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "expression" : {
+              "type" : "string",
+              "description" : "The condition, written in StroomQL, as in lowerCase(UserId) = 'a'"
+            },
+            "fields" : {
+              "type" : "array",
+              "description" : "The names of the fields that the condition uses",
+              "items" : {
+                "type" : "string",
+                "description" : "The names of the fields that the condition uses"
+              }
+            }
+          }
+        } ],
+        "description" : "A condition in a query expression tree, written in StroomQL, that isn't a field compared with a value"
+      },
       "ExpressionCriteria" : {
         "type" : "object",
         "properties" : {
@@ -20917,6 +21087,7 @@
         "description" : "Base type for an item in an expression tree",
         "discriminator" : {
           "mapping" : {
+            "condition" : "#/components/schemas/ExpressionCondition",
             "operator" : "#/components/schemas/ExpressionOperator",
             "term" : "#/components/schemas/ExpressionTerm"
           },
@@ -20966,7 +21137,7 @@
             "condition" : {
               "type" : "string",
               "description" : "The condition of the predicate term",
-              "enum" : [ "CONTAINS", "EQUALS", "STARTS_WITH", "ENDS_WITH", "NOT_EQUALS", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IN_DICTIONARY", "IN_FOLDER", "IS_DOC_REF", "IS_NOT_DOC_REF", "IS_USER_REF", "IS_NOT_USER_REF", "IS_NULL", "IS_NOT_NULL", "MATCHES_REGEX", "WORD_BOUNDARY", "CONTAINS_CASE_SENSITIVE", "EQUALS_CASE_SENSITIVE", "NOT_EQUALS_CASE_SENSITIVE", "STARTS_WITH_CASE_SENSITIVE", "ENDS_WITH_CASE_SENSITIVE", "MATCHES_REGEX_CASE_SENSITIVE", "OF_DOC_REF", "USER_HAS_PERM", "USER_HAS_OWNER", "USER_HAS_DELETE", "USER_HAS_EDIT", "USER_HAS_VIEW", "USER_HAS_USE" ]
+              "enum" : [ "CONTAINS", "EQUALS", "STARTS_WITH", "ENDS_WITH", "NOT_EQUALS", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IN_DICTIONARY", "IN_FOLDER", "IS_DOC_REF", "IS_NOT_DOC_REF", "IS_USER_REF", "IS_NOT_USER_REF", "IS_NULL", "IS_NOT_NULL", "MATCHES_REGEX", "WORD_BOUNDARY", "HAS", "CONTAINS_CASE_SENSITIVE", "EQUALS_CASE_SENSITIVE", "NOT_EQUALS_CASE_SENSITIVE", "STARTS_WITH_CASE_SENSITIVE", "ENDS_WITH_CASE_SENSITIVE", "MATCHES_REGEX_CASE_SENSITIVE", "HAS_CASE_SENSITIVE", "OF_DOC_REF", "USER_HAS_PERM", "USER_HAS_OWNER", "USER_HAS_DELETE", "USER_HAS_EDIT", "USER_HAS_VIEW", "USER_HAS_USE" ]
             },
             "docRef" : {
               "$ref" : "#/components/schemas/DocRef"
@@ -20974,6 +21145,10 @@
             "field" : {
               "type" : "string",
               "description" : "The name of the field that is being evaluated in this predicate term"
+            },
+            "literal" : {
+              "type" : "string",
+              "description" : "The value that the field value is being evaluated against, written as a literal of StroomQL, so that its type is part of it, as 'text', 10, 2024-01-01T00:00:00Z or 1h, or a list of them in brackets for IN, as ('a', 'b'). Used in place of value"
             },
             "options" : {
               "type" : "object",
@@ -20983,9 +21158,13 @@
               },
               "description" : "Field-level query options that tailor how the data source searches the field, keyed by option id. Only options whose value differs from the default are stored. The options a field supports depend on its data source."
             },
+            "takesParams" : {
+              "type" : "boolean",
+              "description" : "False if the text of the literal is as it is written, so that a ${x} in it isn't a parameter, as StroomQL writes text with ${ in it. Left out, or true, if the parameters of a dashboard are written into it"
+            },
             "value" : {
               "type" : "string",
-              "description" : "The value that the field value is being evaluated against. Not required if a dictionary is supplied"
+              "description" : "The value that the field value is being evaluated against, as plain text that is read by the type of the field. Not required if a dictionary is supplied, or if the value is given as a literal"
             }
           }
         } ],
@@ -21366,6 +21545,12 @@
           },
           "filter" : {
             "type" : "string"
+          },
+          "params" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Param"
+            }
           },
           "timeRange" : {
             "$ref" : "#/components/schemas/TimeRange"
@@ -22590,7 +22775,7 @@
           "type" : {
             "type" : "string",
             "description" : "The formatting type to apply",
-            "enum" : [ "GENERAL", "NUMBER", "DATE_TIME", "TEXT" ],
+            "enum" : [ "GENERAL", "NUMBER", "DATE_TIME", "DURATION", "TEXT" ],
             "example" : "NUMBER"
           },
           "wrap" : {
@@ -22635,6 +22820,7 @@
         "discriminator" : {
           "mapping" : {
             "date" : "#/components/schemas/DateTimeFormatSettings",
+            "duration" : "#/components/schemas/DurationFormatSettings",
             "number" : "#/components/schemas/NumberFormatSettings"
           },
           "propertyName" : "type"
@@ -22920,6 +23106,12 @@
       "GetScheduledTimesRequest" : {
         "type" : "object",
         "properties" : {
+          "owningDoc" : {
+            "$ref" : "#/components/schemas/DocRef"
+          },
+          "runAsUser" : {
+            "$ref" : "#/components/schemas/UserRef"
+          },
           "schedule" : {
             "$ref" : "#/components/schemas/Schedule"
           },
@@ -23599,9 +23791,12 @@
           },
           "fldType" : {
             "type" : "string",
-            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED" ]
+            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY", "JSON" ]
           },
           "indexed" : {
+            "type" : "boolean"
+          },
+          "manyValues" : {
             "type" : "boolean"
           },
           "stored" : {
@@ -24606,9 +24801,12 @@
           },
           "fldType" : {
             "type" : "string",
-            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED" ]
+            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY", "JSON" ]
           },
           "indexed" : {
+            "type" : "boolean"
+          },
+          "manyValues" : {
             "type" : "boolean"
           },
           "stored" : {
@@ -26828,7 +27026,7 @@
         "properties" : {
           "conditionSet" : {
             "type" : "string",
-            "enum" : [ "'=', '!=', 'between', '>', '>=', '<', '<='", "'=', '!=', 'in', 'in dictionary', 'between', '>', '>=', '<', '<='", "'=', '!='", "'=', '!=', 'between', '>', '>=', '<', '<='", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in dictionary'", "'is', 'in folder'", "'=', '!=', 'in', 'in dictionary'", "'is', 'is not', 'in folder', '=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', '==', '!==', 'in', 'in dictionary'", "'==', '!==', 'between', 'in', 'in dictionary'", "'==', '!==', 'in', 'in dictionary', '=', '!=', 'between', 'contains', 'contains (CS)', '>', '>=', '<', '<=', 'is null', 'is not null', 'matches regex', 'matches regex (CS)', 'starts with', 'starts with (CS)', 'ends with', 'ends with (CS)'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary', 'matches regex'", "'=', '!='", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'=', '!='", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary'", "'is', '=', '!='", "'between'", "'=', '!=', 'in'", "'contains', '=', '!=', 'matches regex', 'in'", "'contains', '=', '!=', 'starts with', 'ends with', 'matches regex', '>', '>=', '<', '<=', 'in', 'in dictionary'", "'=', '!='", "'contains', '=', '!=', 'in', 'in dictionary'", "'contains', 'contains (CS)', '=', '==', '!=', '!==', 'starts with', 'starts with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches regex (CS)', 'word boundary', '>', '>=', '<', '<=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary', 'is'", "'contains', 'contains (CS)', '=', '==', '!=', '!==', 'starts with', 'starts with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches regex (CS)', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'contains', 'contains (CS)', '=', '==', '!=', '!==', 'starts with', 'starts with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches regex (CS)', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'is'", "'of'", "'has permissions', 'has owner permission', 'has delete permission', 'has edit permission', 'has view permission', 'has use permission'", "'is', 'is not'" ]
+            "enum" : [ "'=', '!=', 'between', '>', '>=', '<', '<='", "'=', '!=', 'in', 'in dictionary', 'between', '>', '>=', '<', '<='", "'=', '!='", "'=', '!=', 'between', '>', '>=', '<', '<='", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary', 'has', 'has (CS)'", "'=', '!=', 'in dictionary'", "'is', 'in folder'", "'=', '!=', 'in', 'in dictionary'", "'is', 'is not', 'in folder', '=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary', 'has', 'has (CS)'", "'=', '!=', '==', '!==', 'in', 'in dictionary'", "'==', '!==', 'between', 'in', 'in dictionary'", "'==', '!==', 'in', 'in dictionary', '=', '!=', 'between', 'contains', 'contains (CS)', '>', '>=', '<', '<=', 'is null', 'is not null', 'matches regex', 'matches regex (CS)', 'starts with', 'starts with (CS)', 'ends with', 'ends with (CS)'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is null', 'is not null'", "'=', '!=', 'in', 'in dictionary', 'matches regex', 'is null', 'is not null', 'has', 'has (CS)'", "'=', '!=', 'is null', 'is not null'", "'=', '!=', 'in', 'in dictionary'", "'=', '!=', 'in', 'in dictionary', 'is null', 'is not null'", "'=', '!=', 'in', 'in dictionary', 'is null', 'is not null', 'has', 'has (CS)'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is null', 'is not null'", "'=', '!=', 'is null', 'is not null'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is null', 'is not null'", "'=', '!=', 'in', 'in dictionary'", "'is', '=', '!='", "'between'", "'=', '!=', 'in'", "'contains', '=', '!=', 'matches regex', 'in'", "'contains', '=', '!=', 'starts with', 'ends with', 'matches regex', '>', '>=', '<', '<=', 'in', 'in dictionary'", "'=', '!='", "'contains', '=', '!=', 'in', 'in dictionary'", "'contains', 'contains (CS)', '=', '==', '!=', '!==', 'starts with', 'starts with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches regex (CS)', 'word boundary', '>', '>=', '<', '<=', 'in', 'in dictionary', 'has', 'has (CS)'", "'=', '!=', 'in', 'in dictionary', 'has', 'has (CS)'", "'=', '!=', 'in', 'in dictionary', 'is'", "'contains', 'contains (CS)', '=', '==', '!=', '!==', 'starts with', 'starts with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches regex (CS)', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'contains', 'contains (CS)', '=', '==', '!=', '!==', 'starts with', 'starts with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches regex (CS)', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'", "", "'is'", "'of'", "'has permissions', 'has owner permission', 'has delete permission', 'has edit permission', 'has view permission', 'has use permission'", "'is', 'is not'" ]
           },
           "docRefType" : {
             "type" : "string"
@@ -26838,7 +27036,10 @@
           },
           "fldType" : {
             "type" : "string",
-            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED" ]
+            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY", "JSON" ]
+          },
+          "manyValues" : {
+            "type" : "boolean"
           },
           "name" : {
             "type" : "string"
@@ -26958,7 +27159,7 @@
             },
             "returnType" : {
               "type" : "string",
-              "enum" : [ "UNKNOWN", "BOOLEAN", "DOUBLE", "ERROR", "INTEGER", "LONG", "NULL", "NUMBER", "STRING" ]
+              "enum" : [ "UNKNOWN", "ANY", "BOOLEAN", "DOUBLE", "ERROR", "INTEGER", "LONG", "NULL", "NUMBER", "STRING", "DECIMAL", "DATE", "DATETIME", "DURATION", "PERIOD", "IP", "XML" ]
             }
           }
         } ]
@@ -27247,6 +27448,53 @@
           }
         }
       },
+      "QuickFilterRowsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "defaultFields" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "filter" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "additionalProperties" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "QuickFilterRowsResult" : {
+        "type" : "object",
+        "properties" : {
+          "filterError" : {
+            "$ref" : "#/components/schemas/TokenError"
+          },
+          "matches" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          }
+        }
+      },
       "RangeInteger" : {
         "type" : "object",
         "properties" : {
@@ -27328,6 +27576,37 @@
             }
           }
         } ]
+      },
+      "ReadConditionRequest" : {
+        "type" : "object",
+        "properties" : {
+          "dataSource" : {
+            "$ref" : "#/components/schemas/DocRef"
+          },
+          "expression" : {
+            "type" : "string"
+          },
+          "fieldNames" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "ReadConditionResult" : {
+        "type" : "object",
+        "properties" : {
+          "error" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
       },
       "Rec" : {
         "type" : "object",
@@ -27688,6 +27967,9 @@
           },
           "timeRange" : {
             "$ref" : "#/components/schemas/TimeRange"
+          },
+          "timeZone" : {
+            "$ref" : "#/components/schemas/UserTimeZone"
           },
           "type" : {
             "type" : "string"
@@ -29910,9 +30192,12 @@
           },
           "fldType" : {
             "type" : "string",
-            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED" ]
+            "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY", "JSON" ]
           },
           "indexed" : {
+            "type" : "boolean"
+          },
+          "manyValues" : {
             "type" : "boolean"
           },
           "multiValued" : {
@@ -29978,11 +30263,20 @@
         "type" : "object",
         "description" : "Describes the sorting applied to a field",
         "properties" : {
+          "caseSensitive" : {
+            "type" : "boolean",
+            "description" : "True if text is sorted by its characters as they are, so that 'Z' is before 'a', and false or absent if case is ignored, as sorts saved before this property were"
+          },
           "direction" : {
             "type" : "string",
             "description" : "The direction to sort in, ASCENDING or DESCENDING",
             "enum" : [ "ASCENDING", "DESCENDING" ],
             "example" : "ASCENDING"
+          },
+          "nulls" : {
+            "type" : "string",
+            "description" : "Where nulls go, FIRST or LAST, whatever the direction, or absent for first when ascending and last when descending",
+            "enum" : [ "FIRST", "LAST" ]
           },
           "order" : {
             "type" : "integer",
@@ -31192,6 +31486,12 @@
         }, {
           "type" : "object",
           "properties" : {
+            "columnFilterErrors" : {
+              "type" : "object",
+              "additionalProperties" : {
+                "$ref" : "#/components/schemas/TokenError"
+              }
+            },
             "fields" : {
               "type" : "array",
               "items" : {
@@ -31260,6 +31560,12 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ConditionalFormattingRule"
+            }
+          },
+          "expansions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Expansion"
             }
           },
           "extractValues" : {
@@ -31777,7 +32083,7 @@
         "properties" : {
           "condition" : {
             "type" : "string",
-            "enum" : [ "CONTAINS", "EQUALS", "STARTS_WITH", "ENDS_WITH", "NOT_EQUALS", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IN_DICTIONARY", "IN_FOLDER", "IS_DOC_REF", "IS_NOT_DOC_REF", "IS_USER_REF", "IS_NOT_USER_REF", "IS_NULL", "IS_NOT_NULL", "MATCHES_REGEX", "WORD_BOUNDARY", "CONTAINS_CASE_SENSITIVE", "EQUALS_CASE_SENSITIVE", "NOT_EQUALS_CASE_SENSITIVE", "STARTS_WITH_CASE_SENSITIVE", "ENDS_WITH_CASE_SENSITIVE", "MATCHES_REGEX_CASE_SENSITIVE", "OF_DOC_REF", "USER_HAS_PERM", "USER_HAS_OWNER", "USER_HAS_DELETE", "USER_HAS_EDIT", "USER_HAS_VIEW", "USER_HAS_USE" ]
+            "enum" : [ "CONTAINS", "EQUALS", "STARTS_WITH", "ENDS_WITH", "NOT_EQUALS", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IN_DICTIONARY", "IN_FOLDER", "IS_DOC_REF", "IS_NOT_DOC_REF", "IS_USER_REF", "IS_NOT_USER_REF", "IS_NULL", "IS_NOT_NULL", "MATCHES_REGEX", "WORD_BOUNDARY", "HAS", "CONTAINS_CASE_SENSITIVE", "EQUALS_CASE_SENSITIVE", "NOT_EQUALS_CASE_SENSITIVE", "STARTS_WITH_CASE_SENSITIVE", "ENDS_WITH_CASE_SENSITIVE", "MATCHES_REGEX_CASE_SENSITIVE", "HAS_CASE_SENSITIVE", "OF_DOC_REF", "USER_HAS_PERM", "USER_HAS_OWNER", "USER_HAS_DELETE", "USER_HAS_EDIT", "USER_HAS_VIEW", "USER_HAS_USE" ]
           },
           "from" : {
             "type" : "string"
@@ -32604,15 +32910,21 @@
           "mapping" : {
             "boolean" : "#/components/schemas/ValBoolean",
             "byte" : "#/components/schemas/ValByte",
-            "date" : "#/components/schemas/ValDate",
+            "date" : "#/components/schemas/ValDateTime",
+            "decimal" : "#/components/schemas/ValDecimal",
             "double" : "#/components/schemas/ValDouble",
             "duration" : "#/components/schemas/ValDuration",
             "err" : "#/components/schemas/ValErr",
             "float" : "#/components/schemas/ValFloat",
             "integer" : "#/components/schemas/ValInteger",
+            "ip" : "#/components/schemas/ValIp",
+            "json" : "#/components/schemas/ValJson",
+            "list" : "#/components/schemas/ValList",
+            "localDate" : "#/components/schemas/ValDate",
             "long" : "#/components/schemas/ValLong",
             "null" : "#/components/schemas/ValNull",
             "number" : "#/components/schemas/ValNumber",
+            "period" : "#/components/schemas/ValPeriod",
             "short" : "#/components/schemas/ValShort",
             "string" : "#/components/schemas/ValString",
             "xml" : "#/components/schemas/ValXml"
@@ -32660,9 +32972,40 @@
         }, {
           "type" : "object",
           "properties" : {
+            "epochDay" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          }
+        } ]
+      },
+      "ValDateTime" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/Val"
+        }, {
+          "type" : "object",
+          "properties" : {
             "epochMs" : {
               "type" : "integer",
               "format" : "int64"
+            },
+            "nanoOfMilli" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          }
+        } ]
+      },
+      "ValDecimal" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/Val"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "value" : {
+              "type" : "number"
             }
           }
         } ]
@@ -32691,6 +33034,10 @@
             "milliseconds" : {
               "type" : "integer",
               "format" : "int64"
+            },
+            "nanoOfMilli" : {
+              "type" : "integer",
+              "format" : "int32"
             }
           }
         } ]
@@ -32736,6 +33083,52 @@
           }
         } ]
       },
+      "ValIp" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/Val"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "value" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "ValJson" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/Val"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "text" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "ValList" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/Val"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "elementType" : {
+              "type" : "string",
+              "enum" : [ "null", "boolean", "float", "double", "integer", "long", "datetime", "string", "error", "duration", "byte", "short", "xml", "period", "decimal", "ip", "date", "list", "json" ]
+            },
+            "values" : {
+              "type" : "array",
+              "items" : {
+                "$ref" : "#/components/schemas/Val"
+              }
+            }
+          }
+        } ]
+      },
       "ValLong" : {
         "type" : "object",
         "allOf" : [ {
@@ -32760,6 +33153,24 @@
         "type" : "object",
         "allOf" : [ {
           "$ref" : "#/components/schemas/Val"
+        } ]
+      },
+      "ValPeriod" : {
+        "type" : "object",
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/Val"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "days" : {
+              "type" : "integer",
+              "format" : "int32"
+            },
+            "months" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          }
         } ]
       },
       "ValShort" : {

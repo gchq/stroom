@@ -22,12 +22,27 @@ import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.statistics.impl.sql.shared.StatisticStoreDoc;
 import stroom.task.api.TaskContext;
 
+import java.util.function.LongSupplier;
+
 public interface StatisticsSearchService {
 
-    void search(final TaskContext parentTaskContext,
-                final StatisticStoreDoc statisticStoreEntity,
-                final FindEventCriteria criteria,
-                final FieldIndex fieldIndex,
-                final ValuesConsumer valuesConsumer,
-                final ErrorConsumer errorConsumer);
+    /// Searches a statistic, giving each row it finds to a consumer, up to the maximum number of results.
+    ///
+    /// @param parentTaskContext    The context of the search's task.
+    /// @param statisticStoreEntity The statistic.
+    /// @param criteria             What the database searches.
+    /// @param fieldIndex           The fields of each row.
+    /// @param valuesConsumer       What takes the rows.
+    /// @param errorConsumer        What takes the errors of the search.
+    /// @param kept                 Gives the number of rows that the consumer has kept, as Stroom checks each row
+    ///                             for what the database doesn't search, so that the search stops at the maximum
+    ///                             when that many are kept; or null if every row is kept, when the database limits
+    ///                             the rows to the maximum.
+    void search(TaskContext parentTaskContext,
+                StatisticStoreDoc statisticStoreEntity,
+                FindEventCriteria criteria,
+                FieldIndex fieldIndex,
+                ValuesConsumer valuesConsumer,
+                ErrorConsumer errorConsumer,
+                LongSupplier kept);
 }

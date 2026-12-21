@@ -37,7 +37,7 @@ class TestRoundDay extends AbstractFunctionTest<RoundDay> {
 
         final Instant truncatedUp = time.truncatedTo(ChronoUnit.DAYS).plus(1, ChronoUnit.DAYS);
 
-        final Instant timeT = LocalDateTime.of(2025, 4, 7, 12, 0, 0)
+        final Instant timeT = LocalDateTime.of(2025, 4, 7, 11, 59, 59)
                 .toInstant(ZoneOffset.UTC);
 
         final Instant truncated = time.truncatedTo(ChronoUnit.DAYS);
@@ -49,25 +49,17 @@ class TestRoundDay extends AbstractFunctionTest<RoundDay> {
 
         return Stream.of(
                 TestCase.of(
-                        "long date",
-                        ValDate.create(truncatedUp.toEpochMilli()),
-                        ValLong.create(time.toEpochMilli())),
+                        "datetime",
+                        ValDateTime.create(truncatedUp.toEpochMilli()),
+                        ValDateTime.create(time.toEpochMilli())),
                 TestCase.of(
-                        "string date",
-                        ValDate.create(truncatedUp.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(time.toEpochMilli()))),
+                        "datetime down",
+                        ValDateTime.create(truncated.toEpochMilli()),
+                        ValDateTime.create(timeT.toEpochMilli())),
                 TestCase.of(
-                        "long date down",
-                        ValDate.create(truncated.toEpochMilli()),
-                        ValLong.create(timeT.toEpochMilli())),
-                TestCase.of(
-                        "string date down",
-                        ValDate.create(truncated.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(timeT.toEpochMilli()))),
-                TestCase.of(
-                        "long date with timezone",
-                        ValDate.create(truncatedUpWithZone.toEpochMilli()),
-                        ValLong.create(timeWithZone.toEpochMilli()))
+                        "datetime with timezone",
+                        ValDateTime.create(truncatedUpWithZone.toEpochMilli()),
+                        ValDateTime.create(timeWithZone.toEpochMilli()))
         );
     }
 

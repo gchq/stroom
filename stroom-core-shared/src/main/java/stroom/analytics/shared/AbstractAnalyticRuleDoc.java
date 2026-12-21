@@ -21,6 +21,7 @@ import stroom.docstore.shared.AbstractDoc;
 import stroom.query.api.Param;
 import stroom.query.api.TimeRange;
 import stroom.query.api.TimeRanges;
+import stroom.query.api.UserTimeZone;
 import stroom.query.shared.QueryTablePreferences;
 import stroom.util.shared.NullSafe;
 
@@ -73,6 +74,8 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
     private final DuplicateNotificationConfig duplicateNotificationConfig;
     @JsonProperty
     private final QueryTablePreferences queryTablePreferences;
+    @JsonProperty
+    private final UserTimeZone timeZone;
 
     @JsonCreator
     @SuppressWarnings("checkstyle:linelength")
@@ -97,7 +100,8 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
                                    @JsonProperty("rememberNotifications") final Boolean rememberNotifications,
                                    @JsonProperty("suppressDuplicateNotifications") final Boolean suppressDuplicateNotifications,
                                    @JsonProperty("duplicateNotificationConfig") final DuplicateNotificationConfig duplicateNotificationConfig,
-                                   @JsonProperty("queryTablePreferences") final QueryTablePreferences queryTablePreferences) {
+                                   @JsonProperty("queryTablePreferences") final QueryTablePreferences queryTablePreferences,
+                                   @JsonProperty("timeZone") final UserTimeZone timeZone) {
         super(type, uuid, name, version, createTimeMs, updateTimeMs, createUser, updateUser);
         this.description = NullSafe.string(description);
         this.languageVersion = Objects.requireNonNullElse(languageVersion, QueryLanguageVersion.STROOM_QL_VERSION_0_1);
@@ -126,6 +130,7 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
                         false,
                         Collections.emptyList()));
         this.queryTablePreferences = queryTablePreferences;
+        this.timeZone = timeZone;
     }
 
     public String getDescription() {
@@ -186,6 +191,12 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
         return queryTablePreferences;
     }
 
+    /// @return The time zone that it runs in, its query's dates and its schedule being read in it and the dates of
+    /// what it gives written in it, or null if it runs in the time zone of the user it runs as.
+    public UserTimeZone getTimeZone() {
+        return timeZone;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (o == null || getClass() != o.getClass()) {
@@ -208,7 +219,8 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
                Objects.equals(notifications, that.notifications) &&
                Objects.equals(errorFeed, that.errorFeed) &&
                Objects.equals(duplicateNotificationConfig, that.duplicateNotificationConfig) &&
-               Objects.equals(queryTablePreferences, that.queryTablePreferences);
+               Objects.equals(queryTablePreferences, that.queryTablePreferences) &&
+               Objects.equals(timeZone, that.timeZone);
     }
 
     @Override
@@ -227,7 +239,8 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
                 rememberNotifications,
                 suppressDuplicateNotifications,
                 duplicateNotificationConfig,
-                queryTablePreferences);
+                queryTablePreferences,
+                timeZone);
     }
 
     @Override
@@ -247,6 +260,7 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
                ", suppressDuplicateNotifications=" + suppressDuplicateNotifications +
                ", duplicateNotificationConfig=" + duplicateNotificationConfig +
                ", queryTablePreferences=" + queryTablePreferences +
+               ", timeZone=" + timeZone +
                '}';
     }
 
@@ -265,6 +279,7 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
         DocRef errorFeed;
         DuplicateNotificationConfig duplicateNotificationConfig;
         QueryTablePreferences queryTablePreferences;
+        UserTimeZone timeZone;
 
         public AbstractAnalyticRuleDocBuilder() {
             languageVersion = QueryLanguageVersion.STROOM_QL_VERSION_0_1;
@@ -284,6 +299,7 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
             this.errorFeed = doc.errorFeed;
             this.duplicateNotificationConfig = doc.duplicateNotificationConfig;
             this.queryTablePreferences = doc.queryTablePreferences;
+            this.timeZone = doc.timeZone;
         }
 
         public B description(final String description) {
@@ -338,6 +354,13 @@ public abstract class AbstractAnalyticRuleDoc extends AbstractDoc {
 
         public B queryTablePreferences(final QueryTablePreferences queryTablePreferences) {
             this.queryTablePreferences = queryTablePreferences;
+            return self();
+        }
+
+        /// @param timeZone The time zone that it runs in, or null for that of the user it runs as.
+        /// @return This builder.
+        public B timeZone(final UserTimeZone timeZone) {
+            this.timeZone = timeZone;
             return self();
         }
     }

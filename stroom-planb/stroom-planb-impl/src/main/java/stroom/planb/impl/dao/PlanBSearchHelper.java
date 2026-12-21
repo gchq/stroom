@@ -22,6 +22,7 @@ import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Format;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
 import stroom.query.common.v2.ValuesFunctionFactory;
@@ -55,7 +56,8 @@ public class PlanBSearchHelper {
 
         final ValueFunctionFactories<Values> valueFunctionFactories = createValueFunctionFactories(fieldIndex);
         final Optional<Predicate<Values>> optionalPredicate = expressionPredicateFactory
-                .createOptional(criteria.getExpression(), valueFunctionFactories, dateTimeSettings);
+                .createOptional(criteria.getExpression(), valueFunctionFactories, dateTimeSettings,
+                        ConditionErrors.where(consumer, criteria.getExpression()));
         final Predicate<Values> predicate = optionalPredicate.orElse(vals -> true);
 
         // TODO : It would be faster if we limit the iteration to keys based on the criteria.

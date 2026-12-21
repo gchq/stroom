@@ -27,4 +27,10 @@ public abstract class Item {
     public void setEnabled(final boolean enabled) {
         this.enabled = enabled;
     }
+
+    /// @return Why what was typed in the item can't be kept, e.g. a value that isn't a number for a field of
+    /// numbers, or null if it can.
+    public String getInvalidReason() {
+        return null;
+    }
 }

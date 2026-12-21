@@ -16,6 +16,7 @@
 
 package stroom.search.impl;
 
+import stroom.docref.DocRef;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardSearchConfig;
 import stroom.index.impl.IndexStore;
@@ -23,14 +24,17 @@ import stroom.index.impl.LuceneProviderFactory;
 import stroom.index.impl.LuceneShardSearcher;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.index.shared.LuceneIndexField;
 import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.FieldValues;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.search.extraction.StoredDataQueue;
 import stroom.task.api.ExecutorProvider;
@@ -99,6 +103,16 @@ public class LuceneSearcher {
         this.taskContextFactory = taskContextFactory;
     }
 
+    /// Makes the plan of what an index searches exactly, what it narrows, and what it leaves to Stroom's check.
+    ///
+    /// @param indexDocRef The index.
+    /// @return The plan.
+    public IndexSearchPlan createSearchPlan(final DocRef indexDocRef) {
+        return luceneProviderFactory
+                .get(LuceneVersionUtil.CURRENT_LUCENE_VERSION)
+                .createSearchPlan(indexDocRef, indexFieldCache);
+    }
+
     @SuppressWarnings("unchecked")
     public CompletableFuture<Void> search(final NodeSearchTask task,
                                           final ExpressionOperator expression,
@@ -124,7 +138,7 @@ public class LuceneSearcher {
             if (fieldName != null) {
                 final IndexField indexField = indexFieldCache.get(task.getQuery().getDataSource(), fieldName);
                 if (indexField != null && indexField.isStored()) {
-                    storedFields[i] = indexField;
+                    storedFields[i] = withManyValuesOf(fieldIndex, indexField);
                     fieldsToLoad.add(indexField.getFldName());
                 }
             }
@@ -234,6 +248,22 @@ public class LuceneSearcher {
                             LOGGER.debug("Complete stored data queue");
                             storedDataQueue.complete();
                         }).run(), executor);
+    }
+
+    /// Gives a stored field as having many values or not as the query's field index says. The query's expressions
+    /// were checked against its types, which can be newer than the field kept in the field cache, so where they
+    /// differ, the field index's types win.
+    ///
+    /// @param fieldIndex The field index of the query.
+    /// @param indexField The field, as the field cache has it.
+    /// @return The field, or a copy of it with the field index's idea of whether it has many values.
+    static IndexField withManyValuesOf(final FieldIndex fieldIndex, final IndexField indexField) {
+        final boolean manyValues = FieldValues.isManyValues(fieldIndex,
+                indexField.getFldName(),
+                indexField.isManyValues());
+        return manyValues == indexField.isManyValues()
+                ? indexField
+                : LuceneIndexField.fromIndexField(indexField).copy().manyValues(manyValues).build();
     }
 
     /// Gets the searcher for a Lucene version, building it on this thread if no other thread has

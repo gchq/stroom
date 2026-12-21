@@ -16,21 +16,24 @@
 
 package stroom.query.language.functions;
 
-import java.time.ZonedDateTime;
+import stroom.query.language.functions.TimeRounder.Mode;
+
+import java.time.Period;
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = RoundMonth.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = AbstractRoundDateTime.ROUND_SUB_CATEGORY,
-        commonReturnType = ValDate.class,
+        commonReturnType = ValDateTime.class,
         commonReturnDescription = "The result date and time.",
         signatures = @FunctionSignature(
-                description = "Rounds the supplied time up or down to the nearest start of a month.",
+                description = "Rounds the supplied time up or down to the nearest start of a month, in the time zone " +
+                        "of the query. Halfway is rounded up.",
                 args = @FunctionArg(
                         name = "time",
-                        description = "The time to round.",
-                        argType = Val.class)))
+                        description = "The date or datetime. " + DateReader.DAY_HELP,
+                        argType = {ValDate.class, ValDateTime.class})))
 class RoundMonth extends AbstractRoundDateTime {
 
     static final String NAME = "roundMonth";
@@ -41,12 +44,7 @@ class RoundMonth extends AbstractRoundDateTime {
 
     @Override
     protected DateTimeAdjuster getAdjuster() {
-        return zonedDateTime -> {
-            ZonedDateTime result = FloorMonth.floor(zonedDateTime);
-            if (zonedDateTime.isAfter(result.plusDays(15))) {
-                result = result.plusMonths(1);
-            }
-            return result;
-        };
+        final TimeRounder timeRounder = TimeRounder.ofPeriod(Mode.ROUND, Period.ofMonths(1), null);
+        return timeRounder::round;
     }
 }

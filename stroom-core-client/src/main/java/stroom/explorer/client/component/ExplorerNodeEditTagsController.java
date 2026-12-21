@@ -26,6 +26,7 @@ import stroom.explorer.client.ExplorerTaskMonitorFactory;
 import stroom.explorer.shared.AddRemoveTagsRequest;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.explorer.shared.ExplorerResource;
+import stroom.quickfilter.client.QuickFilterRows;
 import stroom.util.shared.NullSafe;
 import stroom.widget.component.client.Controller;
 import stroom.widget.component.client.ControllerDialog;
@@ -59,14 +60,18 @@ public class ExplorerNodeEditTagsController extends Controller {
     /// @param eventBus    The application's event bus.
     /// @param view        The content.
     /// @param restFactory Fetches and saves the tags.
+    /// @param quickFilterRows Filters the known tags by what is typed, as the server reads quick filters.
     @Inject
     public ExplorerNodeEditTagsController(final EventBus eventBus,
                                           final ExplorerNodeEditTags view,
-                                          final RestFactory restFactory) {
+                                          final RestFactory restFactory,
+                                          final QuickFilterRows quickFilterRows) {
         super(eventBus);
         this.view = view;
         this.restFactory = restFactory;
         initWidget(view);
+        // The known tags are filtered as every quick filter is, by the server
+        view.setTagFilter(quickFilterRows.textFilter(this, "tag"));
     }
 
     /// Fetches the tags, then shows them in a dialog, owned by `opener` until it is closed. If they

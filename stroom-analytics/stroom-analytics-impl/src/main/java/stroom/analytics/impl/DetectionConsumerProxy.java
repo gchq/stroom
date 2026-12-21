@@ -53,7 +53,8 @@ public class DetectionConsumerProxy implements ValuesConsumer, ProcessLifecycleA
     private static final Logger LOGGER = LoggerFactory.getLogger(DetectionConsumerProxy.class);
 
     private final Provider<ErrorReceiverProxy> errorReceiverProxyProvider;
-    private final ColumnFormatter fieldFormatter;
+    // Writes the values of a detection, in the time zone of its rule
+    private ColumnFormatter fieldFormatter = new ColumnFormatter(new FormatterFactory(null));
     private Provider<DetectionConsumer> detectionsConsumerProvider;
     private final FeedHolder feedHolder;
 
@@ -70,14 +71,14 @@ public class DetectionConsumerProxy implements ValuesConsumer, ProcessLifecycleA
 
     @Inject
     public DetectionConsumerProxy(final Provider<ErrorReceiverProxy> errorReceiverProxyProvider,
-                                  final AnalyticsConfig analyticsConfig,
                                   final FeedHolder feedHolder) {
         this.errorReceiverProxyProvider = errorReceiverProxyProvider;
         this.feedHolder = feedHolder;
-        final DateTimeSettings dateTimeSettings = DateTimeSettings
-                .builder()
-                .localZoneId(analyticsConfig.getTimezone())
-                .build();
+    }
+
+    /// @param dateTimeSettings The settings of dates of the rule's search, whose time zone the dates of the
+    ///                         detection's values are written in.
+    public void setDateTimeSettings(final DateTimeSettings dateTimeSettings) {
         fieldFormatter = new ColumnFormatter(new FormatterFactory(dateTimeSettings));
     }
 

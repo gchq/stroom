@@ -17,579 +17,263 @@
 package stroom.query.language.functions;
 
 import stroom.query.api.token.AbstractToken;
-import stroom.query.api.token.FunctionGroup;
-import stroom.query.api.token.KeywordGroup;
-import stroom.query.api.token.Token;
 import stroom.query.api.token.TokenException;
-import stroom.query.api.token.TokenGroup;
-import stroom.query.api.token.TokenType;
-import stroom.query.language.token.StructureBuilder;
-import stroom.query.language.token.Tokeniser;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
+import stroom.query.language.functions.ref.StoredValues;
+import stroom.query.language.functions.ref.ValueReferenceIndex;
+import stroom.query.language.grammar.StroomQLParser;
+import stroom.query.language.grammar.StroomQLParser.DateTermEntryContext;
+
+import org.antlr.v4.runtime.ParserRuleContext;
 
 import java.text.ParseException;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.Map;
 
+/// Reads an expression of StroomQL, by its grammar, `StroomQLParser.g4`, and makes it of functions and values, as
+/// stroom-query-language/docs/types-and-comparisons.md says. A mistake is a [stroom.query.api.token.TokenException]
+/// at the place that it is written.
 public class ExpressionParser {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ExpressionParser.class);
-    // A function of the old window clause, which is refused with what to write instead.
-    private static final String REMOVED_PERIOD_FUNCTION = "period";
-
-    // The levels of BODMAS, highest first. The operators of a level are equal, so are applied left to right,
-    // e.g. 10 - 3 + 2 is (10 - 3) + 2.
-    // We deliberately exclude brackets as they are treated as an unnamed function.
-    private static final List<Set<TokenType>> BODMAS_LEVELS = List.of(
-            Set.of(TokenType.ORDER),
-            Set.of(TokenType.DIVISION, TokenType.MULTIPLICATION, TokenType.MODULUS),
-            Set.of(TokenType.PLUS, TokenType.MINUS));
-
-    // The levels of the comparisons, lowest first. The comparisons of a level are equal, so are applied left to
-    // right, e.g. 2 = 2 = true() is (2 = 2) = true().
-    private static final List<Set<TokenType>> COMPARISON_LEVELS = List.of(
-            Set.of(TokenType.EQUALS, TokenType.NOT_EQUALS),
-            Set.of(TokenType.GREATER_THAN,
-                    TokenType.GREATER_THAN_OR_EQUAL_TO,
-                    TokenType.LESS_THAN,
-                    TokenType.LESS_THAN_OR_EQUAL_TO));
-
-    private static final Set<TokenType> BODMAS_SET = Set.of(
-            TokenType.ORDER,
-            TokenType.DIVISION,
-            TokenType.MULTIPLICATION,
-            TokenType.MODULUS,
-            TokenType.PLUS,
-            TokenType.MINUS);
-
-    private static final Set<TokenType> LOGICAL_OPERATORS = Set.of(
-            TokenType.NOT,
-            TokenType.OR,
-            TokenType.AND);
+    /// Why a query in brackets is refused where it is written.
+    public static final String BRACKETED_QUERY_MESSAGE = "A bracketed query can only be used at the top level of "
+                                                         + "where, joined to the rest by and, as in where exists "
+                                                         + "(from ...), where not exists (from ...) or where X in "
+                                                         + "(from ...)";
 
     private final ParamFactory paramFactory;
 
+    /// @param paramFactory What makes the names of the expression fields, or the expressions that they name.
     public ExpressionParser(final ParamFactory paramFactory) {
         this.paramFactory = paramFactory;
     }
 
+    /// Reads an expression.
+    ///
+    /// @param expressionContext The context, whose time zone a datetime written with no offset is in.
+    /// @param fieldIndex        The fields, to which those that the expression names are added.
+    /// @param input             The expression.
+    /// @return The expression, or null if there is none.
+    /// @throws ParseException If it can't be made.
     public Expression parse(final ExpressionContext expressionContext,
                             final FieldIndex fieldIndex,
                             final String input) throws ParseException {
-        LOGGER.trace(() -> "parse() - " + input);
-
-        try {
-            if (input == null || input.isBlank()) {
-                return null;
-            }
-
-            // First tokenize the expression.
-            final List<Token> tokens = Tokeniser.parse(input);
-            // Then create some structure from the tokens.
-            final TokenGroup tokenGroup = StructureBuilder.create(tokens);
-
-            return parse(expressionContext, fieldIndex, tokenGroup.getChildren());
-
-        } catch (final Throwable e) {
-            LOGGER.debug(() -> "Error parsing expression: " + input);
-            throw e;
+        if (input == null || input.isBlank()) {
+            return null;
         }
+        return parse(expressionContext, fieldIndex, new SourceText(input.toCharArray(), 0, input.length()));
     }
 
+    /// Reads an expression that is a part of a longer text, such as a query, from the first of its tokens to the
+    /// last, so that a mistake is at its place in the longer text.
+    ///
+    /// @param expressionContext The context, whose time zone a datetime written with no offset is in.
+    /// @param fieldIndex        The fields, to which those that the expression names are added.
+    /// @param tokens            The tokens of the expression, of which only the first and last are used.
+    /// @return The expression, or null if there are no tokens.
+    /// @throws ParseException If it can't be made.
     public Expression parse(final ExpressionContext expressionContext,
                             final FieldIndex fieldIndex,
                             final List<AbstractToken> tokens) throws ParseException {
-        LOGGER.trace(() -> "parse() - " + getTokenString(tokens));
-
-        try {
-            final List<Param> objects = processObjects(tokens, expressionContext, fieldIndex);
-
-            // We should have a single object.
-            if (objects.isEmpty()) {
-                return null;
-            } else if (objects.size() > 1) {
-                throw new ParseException("Expected only 1 object", -1);
-            }
-
-            final Expression expression = new Expression();
-            expression.setParams(objects.toArray(new Param[0]));
-            return expression;
-
-        } catch (final Throwable e) {
-            LOGGER.debug(() -> "Error parsing expression: " + getTokenString(tokens));
-            throw e;
-        }
-    }
-
-    private List<Param> processObjects(final List<AbstractToken> tokens,
-                                       final ExpressionContext expressionContext,
-                                       final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "processObjects() - " + getTokenString(tokens));
-
-        final List<Object> output = new ArrayList<>(tokens.size());
-
-        // Process functions and bracketed groups first.
-        for (final AbstractToken token : tokens) {
-            if (token instanceof final FunctionGroup functionGroup) {
-                final Function function = getFunction(
-                        functionGroup,
-                        functionGroup.getChildren(),
-                        functionGroup.getName(),
-                        expressionContext,
-                        fieldIndex);
-                output.add(function);
-
-            } else if (token instanceof final TokenGroup tokenGroup) {
-                final Function function = getGroup(tokenGroup, expressionContext, fieldIndex);
-                output.add(function);
-
-            } else if (token instanceof final KeywordGroup keywordGroup) {
-
-                // Add a special case for the NOT keyword that can exist as a function in the context of an expression.
-                if (LOGICAL_OPERATORS.contains(keywordGroup.getTokenType())
-                    && keywordGroup.getChildren().size() == 1
-                    && keywordGroup.getChildren().get(0) instanceof final TokenGroup tokenGroup) {
-                    final String functionName = keywordGroup.getTokenType().toString().toLowerCase(Locale.ROOT);
-                    final Function function = getFunction(
-                            keywordGroup,
-                            tokenGroup.getChildren(),
-                            functionName,
-                            expressionContext,
-                            fieldIndex);
-                    output.add(function);
-                } else {
-                    throw new TokenException(token, "Unexpected keyword: " + token.getText());
-                }
-            } else {
-                output.add(token);
-            }
-        }
-
-        // If we got here then there are no functions left. If there are no functions left to process then we can try
-        // and turn anything that remains into a single function.
-        if (output.size() == 1 && output.get(0) instanceof final Function function) {
-            return Collections.singletonList(function);
-        }
-
-        // We should not have any comma, whitespace or unidentified tokens here.
-        for (final Object object : output) {
-            if (object instanceof final Token token) {
-                if (TokenType.COMMA.equals(token.getTokenType())
-                    || TokenType.WHITESPACE.equals(token.getTokenType())
-                    || TokenType.UNKNOWN.equals(token.getTokenType())) {
-                    throw new TokenException(token, "Unexpected token found");
-                }
-            }
-        }
-
-        // Any content that remains must be a parameter or parameter expression.
-        final Param param = getParam(new ArrayList<>(output), expressionContext, fieldIndex);
-        return Collections.singletonList(param);
-
-    }
-
-    private Function getFunction(final AbstractToken token,
-                                 final List<AbstractToken> children,
-                                 final String functionName,
-                                 final ExpressionContext expressionContext,
-                                 final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "getFunction() - " + functionName);
-
-        // Create the function.
-        final Function function = FunctionFactory.create(expressionContext, functionName);
-        if (function == null) {
-            if (REMOVED_PERIOD_FUNCTION.equalsIgnoreCase(functionName)) {
-                throw new TokenException(token, "The 'period' function has been removed. Use lag() for the "
-                                                + "value of an earlier window, as in 'lag(count(), 1)'");
-            }
-            throw new TokenException(token, "Unknown function '" + functionName + "'");
-        }
-
-        // Set the parameters on the function.
-        final Param[] params = getParams(children, expressionContext, fieldIndex);
-        try {
-            function.setParams(params);
-        } catch (final ParseException e) {
-            throw new TokenException(token, e.getMessage());
-        }
-
-        // Return the function.
-        return function;
-    }
-
-    private Function getGroup(final TokenGroup functionGroup,
-                              final ExpressionContext expressionContext,
-                              final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "getGroup() - " + functionGroup.toString());
-
-        // If this function just represents a bracketed section then get a Brackets function.
-        final Function function = new Brackets();
-
-        // Set the parameters on the function.
-        final Param[] params = getParams(functionGroup.getChildren(), expressionContext, fieldIndex);
-        try {
-            function.setParams(params);
-        } catch (final ParseException e) {
-            throw new TokenException(functionGroup, e.getMessage());
-        }
-
-        // Return the function.
-        return function;
-    }
-
-    private Param[] getParams(final List<AbstractToken> children,
-                              final ExpressionContext expressionContext,
-                              final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "getParams() - " + getTokenString(children));
-
-        final List<Param> paramList = new ArrayList<>(children.size());
-
-        // Turn comma separated tokens into parameters.
-        final List<Object> childSet = new ArrayList<>();
-        for (final AbstractToken token : children) {
-            if (TokenType.COMMA.equals(token.getTokenType())) {
-                // If we haven't found a parameter from the previous token or object then this comma
-                // is unexpected.
-                if (childSet.isEmpty()) {
-                    throw new TokenException(token, "Unexpected comma");
-                }
-
-                final Param param = getParam(
-                        childSet,
-                        expressionContext,
-                        fieldIndex);
-                paramList.add(param);
-                childSet.clear();
-            } else {
-                childSet.add(token);
-            }
-        }
-
-        // Capture last param if there is one.
-        if (!childSet.isEmpty()) {
-            final Param param = getParam(childSet, expressionContext, fieldIndex);
-            paramList.add(param);
-        }
-
-        // Turn param list into an array.
-        return paramList.toArray(new Param[0]);
-    }
-
-    private Param getParam(final List<Object> objects,
-                           final ExpressionContext expressionContext,
-                           final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "getParam() - " + getObjectString(objects));
-
-        // If no objects are included to create this param then return null.
-        if (objects.isEmpty()) {
+        if (tokens == null || tokens.isEmpty()) {
             return null;
         }
-
-        // If there is only a single object then turn it into a parameter if necessary and return.
-        if (objects.size() == 1) {
-            return convertParam(objects.get(0), expressionContext, fieldIndex);
-        }
-
-        return applyEquality(objects, expressionContext, fieldIndex);
+        final AbstractToken first = tokens.getFirst();
+        final AbstractToken last = tokens.getLast();
+        return parse(expressionContext, fieldIndex, new SourceText(first.getChars(), first.getStart(),
+                last.getEnd() + 1));
     }
 
-    private Param convertParam(final Object object,
-                               final ExpressionContext expressionContext,
-                               final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "convertParam() - " + object);
-
-        Object result = object;
-        if (object instanceof final Token token) {
-            result = paramFactory.create(fieldIndex, token);
-
-        } else if (object instanceof final FunctionGroup functionGroup) {
-            result = getFunction(
-                    functionGroup,
-                    functionGroup.getChildren(),
-                    functionGroup.getName(),
-                    expressionContext,
-                    fieldIndex);
-        } else if (object instanceof final TokenGroup tokenGroup) {
-            result = getGroup(tokenGroup, expressionContext, fieldIndex);
-        }
-
-        if (result instanceof Param) {
-            return (Param) result;
-        }
-
-        if (result instanceof final AbstractToken token) {
-            throw new TokenException(token, "Unexpected token");
-        }
-
-        throw new RuntimeException("Unexpected object: " + result);
+    /// Makes an expression that is a part of a query that has been read.
+    ///
+    /// @param expressionContext The context, whose time zone a datetime written with no offset is in.
+    /// @param fieldIndex        The fields, to which those that the expression names are added.
+    /// @param source            The text of the query.
+    /// @param tree              The expression in the query, or a part of one, such as a condition.
+    /// @return The expression.
+    /// @throws TokenException If it can't be made, with where it is in the query.
+    public Expression parse(final ExpressionContext expressionContext,
+                            final FieldIndex fieldIndex,
+                            final SourceText source,
+                            final ParserRuleContext tree) {
+        final Param param = new ExpressionBuilder(expressionContext, fieldIndex, paramFactory, source, false)
+                .visit(tree);
+        final Expression expression = new Expression();
+        expression.setParams(new Param[]{param});
+        return expression;
     }
 
-    private Function negate(final Param param) throws ParseException {
-        LOGGER.trace(() -> "negate() - " + param);
-
-        final Negate negate = new Negate("-");
-        negate.setParams(new Param[]{param});
-        return negate;
+    /// Makes the expression of a name on its own, which is the expression that it names or else a field, whatever
+    /// the name is, such as one that a data source gives, with a space in it, or one that a query names in its select
+    /// clause, such as `annotation:Status`. In an expression, such a name is written `${annotation:Status}`.
+    ///
+    /// @param fieldIndex The fields, to which the field is added if it is one.
+    /// @param name       The name.
+    /// @return The expression.
+    /// @throws ParseException If it can't be made.
+    public Expression parseName(final FieldIndex fieldIndex, final String name) throws ParseException {
+        final Expression expression = new Expression();
+        expression.setParams(new Param[]{paramFactory.createRef(name, fieldIndex)});
+        return expression;
     }
 
-    private Param applyEquality(final List<Object> objects,
-                                final ExpressionContext expressionContext,
-                                final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "applyEquality() - " + getObjectString(objects));
-
-        final int index = findLastComparison(objects);
-
-        // If we don't find an operator then we are done.
-        if (index == -1) {
-            return applyBODMAS(objects, expressionContext, fieldIndex);
-
-        } else {
-            // If we found an operator at the end then this is unexpected.
-            final Token token = (Token) objects.get(index);
-            if (index == objects.size() - 1) {
-                throw new TokenException(token, "Unexpected trailing equality");
-            }
-            if (index == 0) {
-                throw new TokenException(token, "No parameter before equality");
-            }
-
-            // Get left param.
-            final Param leftParam = applyEquality(
-                    copyList(objects, 0, index - 1), expressionContext, fieldIndex);
-            final Param rightParam = applyEquality(
-                    copyList(objects, index + 1, objects.size() - 1), expressionContext, fieldIndex);
-
-            final Function function = FunctionFactory.create(expressionContext, token.getText());
-            if (function == null) {
-                throw new TokenException(token, "Unknown function '" + token + "'");
-            }
-            try {
-                function.setParams(new Param[]{leftParam, rightParam});
-            } catch (final ParseException e) {
-                throw new TokenException(token, e.getMessage());
-            }
-            return function;
-        }
-    }
-
-    // Finds the comparison to apply last, which is the rightmost of those in the lowest level there are any of.
-    private int findLastComparison(final List<Object> objects) {
-        for (final Set<TokenType> level : COMPARISON_LEVELS) {
-            for (int i = objects.size() - 1; i >= 0; i--) {
-                if (objects.get(i) instanceof final Token token && level.contains(token.getTokenType())) {
-                    return i;
-                }
-            }
-        }
-        return -1;
-    }
-
-    private List<Object> applySigns(final List<Object> objects,
-                                    final ExpressionContext expressionContext,
-                                    final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "applySigns() - " + getObjectString(objects));
-
-        boolean loop = true;
-        List<Object> result = new ArrayList<>(objects);
-
-        // Ensure all objects are negated where necessary.
-        while (loop) {
-
-            boolean doneReplace = false;
-            for (int i = 0; i < result.size() && !doneReplace; i++) {
-                final Object object = result.get(i);
-
-                // See if object is a non token or non op token.
-                if (!(object instanceof Token) || !BODMAS_SET.contains(((Token) object).getTokenType())) {
-                    // See if the token before was a +-;
-                    if (i > 0) {
-                        final Object previousToken = result.get(i - 1);
-                        if (previousToken instanceof final Token signToken) {
-                            if (TokenType.PLUS.equals(signToken.getTokenType()) ||
-                                TokenType.MINUS.equals(signToken.getTokenType())) {
-
-                                // If there were no tokens before that or the token before was an operator then
-                                // apply sign.
-                                boolean sign = false;
-                                if (i == 1) {
-                                    sign = true;
-                                } else {
-                                    final Object firstToken = result.get(i - 2);
-                                    if (firstToken instanceof final Token token3) {
-                                        sign = BODMAS_SET.contains(token3.getTokenType());
-                                    }
-                                }
-
-                                if (sign) {
-                                    Param param = convertParam(object, expressionContext, fieldIndex);
-                                    if (TokenType.MINUS.equals(signToken.getTokenType())) {
-                                        // If there is no left param and we have a minus sign then negate the param.
-                                        if (param instanceof final Val val) {
-                                            param = switch (val.type()) {
-                                                case INTEGER -> ValInteger.create(-((ValInteger) param).toInteger());
-                                                case LONG -> ValLong.create(-((ValLong) param).toLong());
-                                                case FLOAT -> ValFloat.create(-((ValFloat) param).toFloat());
-                                                case DOUBLE -> ValDouble.create(-((ValDouble) param).toDouble());
-                                                case DURATION -> {
-                                                    final ValDuration valDuration = (ValDuration) param;
-                                                    yield ValDuration.create(-valDuration.toLong());
-                                                }
-                                                default -> throw new TokenException(signToken,
-                                                        "Illegal negation of " + val.type().getName());
-                                            };
-                                        } else {
-                                            try {
-                                                param = negate(param);
-                                            } catch (final ParseException e) {
-                                                throw new TokenException(signToken, e.getMessage());
-                                            }
-                                        }
-                                        result = replace(result, param, i - 1, i);
-                                        doneReplace = true;
-                                    } else if (TokenType.PLUS.equals(signToken.getTokenType())) {
-                                        result = replace(result, param, i - 1, i);
-                                        doneReplace = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Keep going if we did a replace.
-            loop = doneReplace;
-        }
-        return result;
-    }
-
-    public Param applyBODMAS(final List<Object> objects,
-                             final ExpressionContext expressionContext,
-                             final FieldIndex fieldIndex) {
-        LOGGER.trace(() -> "applyBODMAS() - " + getObjectString(objects));
-
-        boolean complete = false;
-        List<Object> result = new ArrayList<>(objects);
-
-        // Apply signs to objects.
-        result = applySigns(result, expressionContext, fieldIndex);
-
-        while (!complete) {
-
-            // If there is more than one object then apply BODMAS rules.
-            final int index = findNextOperator(result);
-
-            if (index == -1) {
-                complete = true;
-
-            } else if (index == 0) {
-                throw new TokenException((Token) result.get(index), "Unexpected leading operator");
-
-            } else if (index == result.size() - 1) {
-                throw new TokenException((Token) result.get(index), "Unexpected trailing operator");
-
-            } else {
-                final Token operator = (Token) result.get(index);
-                final Param leftParam = convertParam(result.get(index - 1), expressionContext, fieldIndex);
-                final Param rightParam = convertParam(result.get(index + 1), expressionContext, fieldIndex);
-                final Function function = FunctionFactory.create(expressionContext, operator.getText());
-                if (function == null) {
-                    throw new TokenException(operator, "Unknown function '" + operator + "'");
-                }
-                try {
-                    function.setParams(new Param[]{leftParam, rightParam});
-                } catch (final ParseException e) {
-                    throw new TokenException(operator, e.getMessage());
-                }
-
-                result = replace(result, function, index - 1, index + 1);
-            }
-        }
-
-        if (result.isEmpty()) {
+    /// Reads a date term, or an end of a time range: an expression of no fields that is worked out once to a
+    /// datetime, such as `day() - 1w` or `2024-07-01T00:00:00Z`. A date is its midnight in the time zone of the
+    /// query, as a datetime written with no offset is in it.
+    ///
+    /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
+    /// @param input             The date term.
+    /// @return The datetime, or null if there is no date term.
+    /// @throws TokenException If it is not one, with where it is in the text.
+    public static Instant parseDateTerm(final ExpressionContext expressionContext, final String input) {
+        if (input == null || input.isBlank()) {
             return null;
-        } else if (result.size() == 1) {
-            return convertParam(result.get(0), expressionContext, fieldIndex);
-        } else if (result.get(1) instanceof
-                final Token token) {
-            throw new TokenException(token, "Unexpected token without joining operator");
-        } else {
-            throw new RuntimeException("Unexpected token without joining operator");
         }
+        return parseDateTerm(expressionContext, new SourceText(input.toCharArray(), 0, input.length()));
     }
 
-    // Finds the operator to apply next, which is the leftmost of those in the highest level there are any of.
-    private int findNextOperator(final List<Object> objects) {
-        for (final Set<TokenType> level : BODMAS_LEVELS) {
-            for (int i = 0; i < objects.size(); i++) {
-                if (objects.get(i) instanceof final Token token && level.contains(token.getTokenType())) {
-                    return i;
-                }
+    /// Reads a date term that is a part of a longer text, such as a query, from the first of its tokens to the
+    /// last, so that a mistake is at its place in the longer text.
+    ///
+    /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
+    /// @param tokens            The tokens of the date term, of which only the first and last are used.
+    /// @return The datetime, or null if there are no tokens.
+    /// @throws TokenException If it is not one, with where it is in the text.
+    public static Instant parseDateTerm(final ExpressionContext expressionContext,
+                                        final List<AbstractToken> tokens) {
+        if (tokens == null || tokens.isEmpty()) {
+            return null;
+        }
+        final AbstractToken first = tokens.getFirst();
+        final AbstractToken last = tokens.getLast();
+        return parseDateTerm(expressionContext, new SourceText(first.getChars(), first.getStart(),
+                last.getEnd() + 1));
+    }
+
+    /// Works out a date term that is a part of a query that has been read, as the value of a condition in where.
+    ///
+    /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
+    /// @param source            The text of the query.
+    /// @param tree              The date term in the query.
+    /// @return The datetime.
+    /// @throws TokenException If it is not one, with where it is in the query.
+    public static Instant parseDateTerm(final ExpressionContext expressionContext,
+                                        final SourceText source,
+                                        final ParserRuleContext tree) {
+        final Param param = new ExpressionBuilder(expressionContext, new FieldIndex(),
+                new ParamFactory(Map.of()), source, true).dateTerm(tree);
+        return evaluate(expressionContext, param, source, tree);
+    }
+
+    /// The text that a quoted token of a query is written as, without its quotes and with its escapes, such as
+    /// the name of a data source or an alias.
+    ///
+    /// @param source The text of the query.
+    /// @param token  A token of text, in single, double or triple quotes.
+    /// @return The text.
+    /// @throws TokenException If it has an escape that isn't one, with where it is in the query.
+    public static String quotedText(final SourceText source, final org.antlr.v4.runtime.Token token) {
+        return ExpressionBuilder.quoted(source, token);
+    }
+
+    /// Works out a constant that is a part of a query that has been read, such as the value of a condition in where:
+    /// an expression of no fields or aggregates, such as `'a'`, `-5` or `day() - 1w`.
+    ///
+    /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
+    /// @param source            The text of the query.
+    /// @param tree              The constant in the query.
+    /// @param params            The values of the parameters of the query, which `param()` in it gives.
+    /// @return Its value, which is an error if it can't be worked out.
+    /// @throws TokenException If it is not a constant, with where it is in the query.
+    public static Val evaluateConstant(final ExpressionContext expressionContext,
+                                       final SourceText source,
+                                       final ParserRuleContext tree,
+                                       final Map<String, String> params) {
+        final Param param = new ExpressionBuilder(expressionContext, new FieldIndex(),
+                new ParamFactory(Map.of()), source, true).dateTerm(tree);
+        if (param instanceof final Function function) {
+            function.setStaticMappedValues(params);
+        }
+        return evaluate(param);
+    }
+
+    private static Instant parseDateTerm(final ExpressionContext expressionContext, final SourceText source) {
+        final StroomQLParser parser = source.parser();
+        final DateTermEntryContext tree = parser.dateTermEntry();
+        final Param param = new ExpressionBuilder(expressionContext, new FieldIndex(),
+                new ParamFactory(Map.of()), source, true).visit(tree);
+        return evaluate(expressionContext, param, source, tree);
+    }
+
+    // The datetime of a date term that has been made, or why it isn't one.
+    private static Instant evaluate(final ExpressionContext expressionContext,
+                                    final Param param,
+                                    final SourceText source,
+                                    final ParserRuleContext tree) {
+        return toInstant(expressionContext, evaluate(param), source, tree);
+    }
+
+    // The value of a constant that has been made.
+    private static Val evaluate(final Param param) {
+        if (param instanceof final Val val) {
+            return val;
+        }
+        final Expression expression = new Expression();
+        expression.setParams(new Param[]{param});
+        final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
+        expression.addValueReferences(valueReferenceIndex);
+        final StoredValues storedValues = valueReferenceIndex.createStoredValues();
+        return expression.createGenerator().eval(storedValues, null);
+    }
+
+    // The datetime that a date term gives, or why it isn't one.
+    private static Instant toInstant(final ExpressionContext expressionContext,
+                                     final Val value,
+                                     final SourceText source,
+                                     final ParserRuleContext tree) {
+        return switch (value) {
+            case final ValDateTime dateTime -> dateTime.toInstant();
+            case final ValDate date -> midnight(expressionContext, date, source, tree);
+            case final ValErr error -> throw source.refuse(tree.getStart(), error.getMessage());
+            case final ValString ignored -> throw source.refuse(tree.getStart(), "Text is not a date and time. Write "
+                                                                                + "one without quotes, as "
+                                                                                + "2024-07-01T00:00:00Z");
+            case final ValDuration ignored -> throw source.refuse(tree.getStart(), "A duration is not a date and "
+                                                                                  + "time. Add it to one, as in "
+                                                                                  + "now() - 1h");
+            case final ValPeriod ignored -> throw source.refuse(tree.getStart(), "A period is not a date and time. "
+                                                                                + "Add it to one, as in day() - 1w");
+            default -> {
+                final Val cast = Casts.toDateTime(value, new QueryZone(expressionContext),
+                        new QueryZone(expressionContext));
+                throw source.refuse(tree.getStart(), cast instanceof final ValErr error
+                        ? error.getMessage()
+                        : Casts.article(value.type()) + " is not a date and time");
             }
-        }
-        return -1;
+        };
     }
 
-    private List<Object> copyList(final List<Object> list, final int startIndex, final int endIndex) {
-        if (endIndex < startIndex) {
-            return Collections.emptyList();
+    // The midnight that starts a date in the time zone of the query, or why there is none.
+    private static Instant midnight(final ExpressionContext expressionContext,
+                                    final ValDate date,
+                                    final SourceText source,
+                                    final ParserRuleContext tree) {
+        try {
+            return date.getDate().atStartOfDay(new QueryZone(expressionContext).get()).toInstant();
+        } catch (final DateTimeException e) {
+            throw source.refuse(tree.getStart(), e.getMessage(), e);
         }
-
-        if (startIndex == endIndex) {
-            return Collections.singletonList(list.get(startIndex));
-        }
-
-        final List<Object> newList = new ArrayList<>((endIndex - startIndex) + 1);
-        for (int i = startIndex; i <= endIndex; i++) {
-            newList.add(list.get(i));
-        }
-        return newList;
     }
 
-    private List<Object> replace(final List<Object> list,
-                                 final Object object,
-                                 final int replaceStart,
-                                 final int replaceEnd) {
-        if (replaceStart <= 0 && replaceEnd >= list.size() - 1) {
-            return Collections.singletonList(object);
-        }
-
-        // Make sure the insert start position will allow the new item to be added.
-        assert (replaceStart <= list.size() - 1);
-
-        // Add all objects that exist before the insert start position.
-        final List<Object> newList = new ArrayList<>(list.size());
-        for (int i = 0; i < replaceStart; i++) {
-            newList.add(list.get(i));
-        }
-
-        // Add the object.
-        newList.add(object);
-
-        // Add all objects that exist after the insert end position.
-        for (int i = replaceEnd + 1; i < list.size(); i++) {
-            newList.add(list.get(i));
-        }
-
-        return newList;
-    }
-
-    private String getObjectString(final List<Object> objects) {
-        return objects
-                .stream()
-                .map(Object::toString)
-                .collect(Collectors.joining(","));
-    }
-
-    private String getTokenString(final List<AbstractToken> tokens) {
-        return tokens
-                .stream()
-                .map(AbstractToken::toString)
-                .collect(Collectors.joining(","));
+    private Expression parse(final ExpressionContext expressionContext,
+                             final FieldIndex fieldIndex,
+                             final SourceText source) throws ParseException {
+        final StroomQLParser parser = source.parser();
+        final Param param = new ExpressionBuilder(expressionContext, fieldIndex, paramFactory, source, false)
+                .visit(parser.expressionEntry());
+        final Expression expression = new Expression();
+        expression.setParams(new Param[]{param});
+        return expression;
     }
 }

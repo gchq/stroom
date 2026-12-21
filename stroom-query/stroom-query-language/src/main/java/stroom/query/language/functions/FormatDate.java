@@ -20,6 +20,7 @@ import stroom.query.language.functions.FormatterCache.Mode;
 import stroom.query.language.functions.ref.StoredValues;
 
 import java.text.ParseException;
+import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -34,30 +35,31 @@ import java.util.function.Supplier;
                 @FunctionSignature(
                         args = @FunctionArg(
                                 name = "date",
-                                argType = ValLong.class,
-                                description = "The date as milliseconds since the epoch (1 Jan 1970)"),
+                                argType = {ValDate.class, ValDateTime.class},
+                                description = "The date or datetime. " + DateReader.DAY_HELP),
                         returnDescription = "A date string in the default date format pattern.",
                         description = "Convert the date to a string using the default date format pattern (" +
-                                DateUtil.DEFAULT_PATTERN + ") and default timezone (UTC)."),
+                                DateUtil.DEFAULT_PATTERN + ") and the time zone of the query."),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
                                         name = "date",
-                                        argType = ValLong.class,
-                                        description = "The date as milliseconds since the epoch (1 Jan 1970)"),
+                                        argType = {ValDate.class, ValDateTime.class},
+                                        description = "The date or datetime. " + DateReader.DAY_HELP),
                                 @FunctionArg(
                                         name = "pattern",
                                         argType = ValString.class,
                                         description = "The format pattern, e.g. 'yyyy MM dd'")},
                         returnDescription = "A date string in the supplied date format pattern.",
                         description = "Convert the date to a string using the supplied date format pattern and " +
-                                "the default timezone (UTC)."),
+                                "the time zone of the query, or UTC if the pattern ends with a quoted 'Z', 'UTC' or " +
+                                "'GMT'. " + DateReader.DAY_HELP),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
                                         name = "date",
-                                        argType = ValLong.class,
-                                        description = "The date as milliseconds since the epoch (1 Jan 1970)"),
+                                        argType = {ValDate.class, ValDateTime.class},
+                                        description = "The date or datetime. " + DateReader.DAY_HELP),
                                 @FunctionArg(
                                         name = "pattern",
                                         argType = ValString.class,
@@ -66,54 +68,80 @@ import java.util.function.Supplier;
                                 @FunctionArg(
                                         name = "timezone",
                                         argType = ValString.class,
-                                        description = "The timezone, e.g. '+0400'")},
+                                        description = "The time zone, e.g. 'Europe/London' or '+0400', which can be " +
+                                                "a field. Short names such as 'BST' and 'EST' are not accepted, as " +
+                                                "they mean different things to different people.")},
                         returnDescription = "A date string in the supplied date format pattern.",
-                        description = "Convert the date to a string using the supplied date format" +
-                                "pattern and timezone.")})
+                        description = "Convert the date to a string using the supplied date format pattern and "
+                                      + "timezone. A date is midnight in that time zone.")})
 class FormatDate extends AbstractFunction {
 
     static final String NAME = "formatDate";
-    private String pattern = DateUtil.DEFAULT_PATTERN;
-    private String timeZone;
+
+    private final ExpressionContext expressionContext;
+    private DateTimeFormatter formatter = DateUtil.DEFAULT_FORMATTER;
+    private ZoneId zoneId;
+    private Function zoneFunction;
 
     private Generator gen;
     private Function function;
     private boolean hasAggregate;
 
-    public FormatDate(final String name) {
+    public FormatDate(final ExpressionContext expressionContext, final String name) {
         super(name, 1, 3);
+        this.expressionContext = expressionContext;
     }
 
     @Override
     public void setParams(final Param[] params) throws ParseException {
         super.setParams(params);
 
-        DateTimeFormatter formatter = DateUtil.DEFAULT_FORMATTER;
-        ZoneId zoneId = ZoneOffset.UTC;
-
-        if (params.length >= 2) {
-            pattern = ParamParseUtil.parseStringParam(params, 1, name);
-            formatter = FormatterCache.getFormatter(pattern, Mode.FORMAT);
-        }
-        if (params.length >= 3) {
-            timeZone = ParamParseUtil.parseStringParam(params, 2, name);
-            zoneId = FormatterCache.getZoneId(timeZone);
-        }
-
-        final Param param = params[0];
-        if (param instanceof Function) {
-            function = (Function) param;
-            hasAggregate = function.hasAggregate();
-
-        } else {
-            final Long millis = ((Val) param).toLong();
-            if (millis == null) {
-                throw new ParseException("Unable to convert first argument of '" + name + "' function to long", 0);
+        try {
+            if (params.length >= 2) {
+                final String pattern = ParamParseUtil.parseStringParam(params, 1, name);
+                formatter = FormatterCache.getFormatter(pattern, Mode.FORMAT);
+            }
+            if (params.length >= 3 && params[2] instanceof final Function func) {
+                zoneFunction = func;
+            } else if (params.length >= 3 && !((Val) params[2]).type().isValue()) {
+                // A null time zone gives null, and an error that error, for each row.
+                zoneFunction = new StaticValueFunction((Val) params[2]);
+            } else if (params.length >= 3) {
+                zoneId = FormatterCache.getZoneId(ParamParseUtil.parseStringParam(params, 2, name));
+            } else if (params.length == 2 && FormatterCache.isMarkedUtc(params[1].toString())) {
+                // The text says that it is in UTC, so the time must be.
+                zoneId = ZoneOffset.UTC;
+            } else {
+                zoneId = UserTimeZoneUtil.getZoneId(expressionContext);
             }
 
-            final String string = DateUtil.format(millis, formatter, zoneId);
-            gen = new StaticValueFunction(ValString.create(string)).createGenerator();
+            final Param param = params[0];
+            if (param instanceof Function) {
+                function = (Function) param;
+                hasAggregate = function.hasAggregate();
+            } else {
+                // Report a mistake now, rather than as an error in every row.
+                if (zoneFunction == null) {
+                    gen = new StaticValueFunction(format((Val) param, formatter, zoneId)).createGenerator();
+                } else {
+                    format((Val) param, formatter, ZoneOffset.UTC);
+                    // The time zone may be different in each row.
+                    function = new StaticValueFunction((Val) param);
+                }
+            }
+        } catch (final DateTimeException | IllegalArgumentException | ArithmeticException e) {
+            throw new ParseException(e.getMessage(), 0);
         }
+    }
+
+    // A date or a datetime: text is only read as one by a cast.
+    private static Val format(final Val val,
+                              final DateTimeFormatter formatter,
+                              final ZoneId zoneId) {
+        return !val.type().isValue()
+                ? ValNull.INSTANCE
+                // A day is its midnight in the time zone that it is shown in.
+                : ValString.create(DateUtil.format(DateReader.readInstant(val, () -> zoneId), formatter, zoneId));
     }
 
     @Override
@@ -123,56 +151,57 @@ class FormatDate extends AbstractFunction {
         }
 
         final Generator childGenerator = function.createGenerator();
-        return new Gen(childGenerator, pattern, timeZone);
+        return zoneFunction == null
+                ? new Gen(new Generator[]{childGenerator}, formatter, zoneId)
+                : new Gen(new Generator[]{childGenerator, zoneFunction.createGenerator()}, formatter, null);
     }
 
     @Override
     public boolean hasAggregate() {
-        return hasAggregate;
+        return hasAggregate || (zoneFunction != null && zoneFunction.hasAggregate());
     }
 
     @Override
     public boolean requiresChildData() {
-        if (function != null) {
-            return function.requiresChildData();
-        }
-        return super.requiresChildData();
+        return (function != null && function.requiresChildData())
+               || (zoneFunction != null && zoneFunction.requiresChildData());
     }
 
 
     // --------------------------------------------------------------------------------
 
 
-    private static class Gen extends AbstractSingleChildGenerator {
+    private static class Gen extends AbstractManyChildGenerator {
 
 
-        private final String pattern;
-        private final String timeZone;
+        private final DateTimeFormatter formatter;
+        private final ZoneId zoneId;
 
-        Gen(final Generator childGenerator, final String pattern, final String timeZone) {
-            super(childGenerator);
-            this.pattern = pattern;
-            this.timeZone = timeZone;
-        }
-
-        @Override
-        public void set(final Val[] values, final StoredValues storedValues) {
-            childGenerator.set(values, storedValues);
+        Gen(final Generator[] childGenerators,
+            final DateTimeFormatter formatter,
+            final ZoneId zoneId) {
+            super(childGenerators);
+            this.formatter = formatter;
+            this.zoneId = zoneId;
         }
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
-            final Val val = childGenerator.eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
-                return val;
-            }
-            final Long millis = val.toLong();
-            if (millis == null) {
-                return ValErr.create("Unable to convert argument to long");
+            final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
+            final Val zone = childGenerators.length > 1
+                    ? childGenerators[1].eval(storedValues, childDataSupplier)
+                    : ValString.create("UTC");
+            final Val notAValue = ArgTypes.notAValue(val, zone);
+            if (notAValue != null) {
+                return notAValue;
             }
 
             try {
-                return ValString.create(FormatterCache.format(millis, pattern, timeZone));
+                if (childGenerators.length == 1) {
+                    return format(val, formatter, zoneId);
+                }
+                final ZoneId rowZoneId = UserTimeZoneUtil.getZoneId(zone);
+                return format(val, formatter, rowZoneId);
             } catch (final RuntimeException e) {
                 return ValErr.create(e.getMessage());
             }

@@ -16,32 +16,48 @@
 
 package stroom.query.language.functions;
 
+import java.math.BigDecimal;
+import java.time.ZoneId;
+import java.util.function.Supplier;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Subtract.NAME,
         aliases = Subtract.ALIAS,
         commonCategory = FunctionCategory.MATHEMATICS,
-        commonReturnType = ValDouble.class,
+        commonReturnType = Val.class,
         commonReturnDescription = "The result of subtracting each argument from the last argument or result of the " +
                 "last subtraction.",
         commonDescription = "Subtracts arg2 from arg1. Minimum of two arguments. If more than two arguments are " +
-                "supplied then each argument is subtracted from the previous result, e.g. subtract(10, 5, 2) returns " +
-                "3. Can be expressed as '${field1}-${field2}'.",
+                "supplied then each argument is subtracted from the previous result, e.g. subtract(10, 5, 2) " +
+                "returns 3. Can be expressed as '${field1}-${field2}'. A datetime minus a datetime is a duration, " +
+                "and a date minus a date is a period of days. A duration, e.g. 2h, or a period, e.g. 1d or 1M, " +
+                "can be subtracted from a date or a datetime. A period is subtracted on the calendar in the time " +
+                "zone of the query. Text is not a date: write a day as toDate('2024-07-03'), as 2024-07-03 is " +
+                "2024 minus 7 minus 3." +
+                " " + NumericFunction.TYPES_HELP,
         signatures = @FunctionSignature(
                 args = @FunctionArg(
                         name = "arg",
                         description = "Field, the result of another function or a constant.",
-                        argType = ValNumber.class,
+                        argType = {ValNumber.class, ValDate.class, ValDateTime.class, ValDuration.class,
+                                ValPeriod.class},
                         isVarargs = true,
                         minVarargsCount = 2)))
 class Subtract extends NumericFunction {
 
     static final String NAME = "-";
     static final String ALIAS = "subtract";
-    private static final Calculator CALC = new Calc();
 
-    public Subtract(final String name) {
+    private final Calculator calculator;
+
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, such as the time zone of the query.
+    /// @param name              The name the function was called by.
+    public Subtract(final ExpressionContext expressionContext, final String name) {
         super(name, 2, Integer.MAX_VALUE);
+        calculator = new Calc(expressionContext);
     }
 
     @Override
@@ -51,29 +67,27 @@ class Subtract extends NumericFunction {
 
     @Override
     protected Calculator getCalculator() {
-        return CALC;
+        return calculator;
     }
 
-    static class Calc extends Calculator {
+    private static final class Calc extends Calculator {
+
+        private final Supplier<ZoneId> zone;
+
+        private Calc(final ExpressionContext expressionContext) {
+            zone = new QueryZone(expressionContext);
+        }
 
         @Override
         Val calc(final Val current, final Val value) {
+            if (!current.type().isValue() || !value.type().isValue()) {
+                return super.calc(current, value);
+            }
             try {
-                if (Type.DURATION.equals(value.type())) {
-                    if (!current.type().isValue() || value.type().isError()) {
-                        return value;
-                    }
-                    final long milliseconds = value.toLong();
-                    final long diff = current.toLong() - milliseconds;
-                    if (Type.DATE.equals(current.type())) {
-                        return ValDate.create(diff);
-                    } else {
-                        return ValDuration.create(diff);
-                    }
-                } else {
-                    return super.calc(current, value);
-                }
-
+                final Val result = DateArithmetic.subtract(current, value, zone);
+                return result != null
+                        ? result
+                        : super.calc(current, value);
             } catch (final RuntimeException e) {
                 return ValErr.create(e.getMessage());
             }
@@ -82,6 +96,21 @@ class Subtract extends NumericFunction {
         @Override
         double op(final double cur, final double val) {
             return cur - val;
+        }
+
+        @Override
+        Val longOp(final long cur, final long val) {
+            return ValLong.create(Math.subtractExact(cur, val));
+        }
+
+        @Override
+        BigDecimal decimalOp(final BigDecimal cur, final BigDecimal val) {
+            return cur.subtract(val);
+        }
+
+        @Override
+        String symbol() {
+            return "-";
         }
     }
 }

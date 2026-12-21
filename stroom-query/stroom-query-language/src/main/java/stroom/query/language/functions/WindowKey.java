@@ -90,7 +90,7 @@ class WindowKey extends AbstractWindowFunction {
 
         @Override
         public Long getWindowKey(final StoredValues storedValues) {
-            return windowKeyReference.get(storedValues).toLong();
+            return Millis.cutOff(windowKeyReference.get(storedValues));
         }
 
         @Override

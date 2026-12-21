@@ -75,7 +75,7 @@ class TestWindowFunctions {
         final TimeWindows timeWindows = TimeWindows.create(LONDON_DAYS);
         final long windowKey = lastWindowKey(timeWindows, "2026-06-15T13:47:00Z");
         assertThat(eval(compiledAgain, windowKey))
-                .isEqualTo(ValDate.create(timeWindows.getWindowStart(windowKey)));
+                .isEqualTo(ValDateTime.create(timeWindows.getWindowStart(windowKey)));
     }
 
     @Test
@@ -86,9 +86,9 @@ class TestWindowFunctions {
         // 13:47 UTC is 14:47 in London, and windows start on the hour, so the latest started at 14:00
         // there, which is 13:00 UTC.
         assertThat(eval(parse(WINDOW_CONTEXT, "windowStart()"), windowKey))
-                .isEqualTo(ValDate.create(Instant.parse("2026-06-15T13:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-06-15T13:00:00Z").toEpochMilli()));
         assertThat(eval(parse(WINDOW_CONTEXT, "windowEnd()"), windowKey))
-                .isEqualTo(ValDate.create(Instant.parse("2026-06-16T13:00:00Z").toEpochMilli()));
+                .isEqualTo(ValDateTime.create(Instant.parse("2026-06-16T13:00:00Z").toEpochMilli()));
         assertThat(eval(parse(WINDOW_CONTEXT, "windowKey()"), windowKey))
                 .isEqualTo(ValLong.create(windowKey));
     }

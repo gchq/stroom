@@ -27,9 +27,10 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAccessor;
+import java.time.temporal.TemporalQueries;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 public final class DateUtil {
 
@@ -88,17 +89,7 @@ public final class DateUtil {
      * @throws IllegalArgumentException if date does not parse
      */
     public static long parseNormalDateTimeString(final String date) {
-        if (date == null) {
-            throw new IllegalArgumentException("Unable to parse null date");
-        }
-
-        try {
-            // Our format requires a zone offset, e.g. 'Z', '+02', '+00:00', '-02:00', etc.
-            final ZonedDateTime zonedDateTime = ZonedDateTime.parse(date, DEFAULT_ISO_PARSER);
-            return zonedDateTime.toInstant().toEpochMilli();
-        } catch (final DateTimeParseException e) {
-            throw new IllegalArgumentException("Unable to parse date: \"" + date + "\": " + e.getMessage(), e);
-        }
+        return stroom.util.date.DateUtil.parseNormalDateTimeString(date);
     }
 
     public static ZoneId getTimeZone(final String timeZone) throws ParseException {
@@ -106,9 +97,9 @@ public final class DateUtil {
 
         if (!NullSafe.isBlankString(timeZone)) {
             try {
-                dateTimeZone = ZoneId.of(timeZone);
+                dateTimeZone = UserTimeZoneUtil.getZoneId(timeZone);
             } catch (final DateTimeException | IllegalArgumentException e) {
-                throw new ParseException("Time Zone '" + timeZone + "' is not recognised", 0);
+                throw new ParseException(e.getMessage(), 0);
             }
         } else {
             dateTimeZone = ZoneOffset.UTC;
@@ -120,49 +111,94 @@ public final class DateUtil {
     public static long parse(final String value,
                              final DateTimeFormatter formatter,
                              final ZoneId zoneId) {
-        final ZonedDateTime dateTime = parseInternal(value, formatter, zoneId);
-        if (dateTime == null) {
-            throw new IllegalArgumentException("Unable to parse date: \"" + value + '"');
-        }
+        return parse(value, formatter, () -> zoneId);
+    }
 
-        return dateTime.toInstant().toEpochMilli();
+    /// Reads text as a date.
+    ///
+    /// @param value     The text.
+    /// @param formatter The format of the text, or `null` for ISO 8601 with a time.
+    /// @param zone      Gets the time zone of text that has no offset, which is UTC if it is `null`. It is not asked
+    ///                  for if the text has an offset.
+    /// @return The milliseconds since the epoch.
+    /// @throws DateTimeException If the text is not a date in the format.
+    public static long parse(final String value,
+                             final DateTimeFormatter formatter,
+                             final Supplier<ZoneId> zone) {
+        return DateReader.toMillis(parseInstant(value, formatter, zone), value);
+    }
+
+    /// Reads text as a date, to the nanosecond.
+    ///
+    /// @param value     The text.
+    /// @param formatter The format of the text, or `null` for ISO 8601 with a time.
+    /// @param zone      Gets the time zone that the function counts in. Text is read in it as
+    ///                  [DateReader#textZone(Supplier)] says. It is not asked for if the text has an offset.
+    /// @return The date.
+    /// @throws DateTimeException If the text is not a date in the format.
+    public static Instant parseInstant(final String value,
+                                       final DateTimeFormatter formatter,
+                                       final Supplier<ZoneId> zone) {
+        return parseInternal(value, formatter, zone).toInstant();
     }
 
     public static LocalDateTime parseLocal(final String value,
                                            final DateTimeFormatter formatter,
                                            final ZoneId zoneId) {
-        final ZonedDateTime dateTime = parseInternal(value, formatter, zoneId);
-        if (dateTime == null) {
-            throw new IllegalArgumentException("Unable to parse date: \"" + value + '"');
-        }
-
-        return dateTime.toLocalDateTime();
+        return parseInternal(value, formatter, () -> zoneId)
+                .withZoneSameInstant(Objects.requireNonNullElse(zoneId, ZoneOffset.UTC))
+                .toLocalDateTime();
     }
 
     public static String format(final Long value,
                                 final DateTimeFormatter formatter,
                                 final ZoneId zoneId) {
-        final ZonedDateTime zonedDateTime = Instant.ofEpochMilli(value)
-                .atZone(Objects.requireNonNullElse(zoneId, DEFAULT_ZONE_OFFSET));
+        return format(Instant.ofEpochMilli(value), formatter, zoneId);
+    }
+
+    /// Writes a date in a format, to the nanosecond if the format has the digits for it.
+    ///
+    /// @param value     The date.
+    /// @param formatter The format, or `null` for the default one.
+    /// @param zoneId    The time zone to write it in, or `null` for UTC.
+    /// @return The text.
+    public static String format(final Instant value,
+                                final DateTimeFormatter formatter,
+                                final ZoneId zoneId) {
+        final ZonedDateTime zonedDateTime = value.atZone(Objects.requireNonNullElse(zoneId, DEFAULT_ZONE_OFFSET));
         return Objects.requireNonNullElse(formatter, DEFAULT_FORMATTER)
                 .format(zonedDateTime);
     }
 
     private static ZonedDateTime parseInternal(final String value,
                                                final DateTimeFormatter formatter,
-                                               final ZoneId zoneId) {
-        final TemporalAccessor temporalAccessor = Objects.requireNonNullElse(formatter, DEFAULT_ISO_PARSER)
-                .parseBest(value,
-                        ZonedDateTime::from,
-                        LocalDateTime::from,
-                        LocalDate::from);
+                                               final Supplier<ZoneId> zone) {
+        final DateTimeFormatter parser = Objects.requireNonNullElse(formatter, DEFAULT_ISO_PARSER);
+        final TemporalAccessor temporalAccessor = parser.parseBest(value,
+                ZonedDateTime::from,
+                LocalDateTime::from,
+                DateUtil::toDate);
+        stroom.util.date.DateUtil.checkDay(value, parser, LocalDate.from(temporalAccessor));
 
-        final ZoneId zoneId2 = Objects.requireNonNullElse(zoneId, ZoneOffset.UTC);
         return switch (temporalAccessor) {
-            case final ZonedDateTime zonedDateTime -> zonedDateTime.withZoneSameInstant(zoneId2);
-            case final LocalDateTime localDateTime -> localDateTime.atZone(zoneId2);
-            case final LocalDate localDate -> localDate.atStartOfDay(zoneId2);
+            case final ZonedDateTime zonedDateTime -> zonedDateTime;
+            // A day or a time with no offset is as DateReader.textZone says.
+            case final LocalDateTime localDateTime -> localDateTime.atZone(getZone(DateReader.textZone(zone)));
+            case final LocalDate localDate -> localDate.atStartOfDay(getZone(DateReader.textZone(zone)));
             default -> throw new RuntimeException("Unexpected type " + temporalAccessor.getClass().getName());
         };
+    }
+
+    // A date with no time can still have an offset.
+    private static TemporalAccessor toDate(final TemporalAccessor temporalAccessor) {
+        final LocalDate localDate = LocalDate.from(temporalAccessor);
+        final ZoneId zoneId = temporalAccessor.query(TemporalQueries.zone());
+        return zoneId == null
+                ? localDate
+                : localDate.atStartOfDay(zoneId);
+    }
+
+    private static ZoneId getZone(final Supplier<ZoneId> zone) {
+        return Objects.requireNonNullElse(zone.get(), ZoneOffset.UTC);
     }
 }

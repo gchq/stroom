@@ -21,44 +21,45 @@ import stroom.query.common.v2.StringFieldValue;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.query.language.functions.ref.ErrorConsumer;
 
 import java.util.List;
+import java.util.Set;
 
 
 public class StandardFieldListConsumer implements FieldListConsumer {
 
     private final FieldValueExtractor fieldValueExtractor;
+    private final ErrorConsumer errorConsumer;
+    private final Set<String> warnedFields;
+    private FieldValueRows fieldValueRows;
     private QueryKey queryKey;
     private ValuesConsumer receiver;
     private FieldIndex fieldIndex;
 
-    public StandardFieldListConsumer(final FieldValueExtractor fieldValueExtractor) {
+    /// Makes a consumer of the fields of events.
+    ///
+    /// @param fieldValueExtractor The fields as the data source has them.
+    /// @param errorConsumer       Where to warn of a field that had more than one value where it can't, or null for
+    ///                            nowhere.
+    /// @param warnedFields        The fields that the search has warned of, so that each is warned of once in it,
+    ///                            or null for a set of this one's own.
+    public StandardFieldListConsumer(final FieldValueExtractor fieldValueExtractor,
+                                     final ErrorConsumer errorConsumer,
+                                     final Set<String> warnedFields) {
         this.fieldValueExtractor = fieldValueExtractor;
+        this.errorConsumer = errorConsumer;
+        this.warnedFields = warnedFields;
     }
 
     @Override
     public void acceptFieldValues(final List<FieldValue> fieldValues) {
-        final Val[] values = new Val[fieldIndex.size()];
-        for (final FieldValue fieldValue : fieldValues) {
-            final Integer pos = fieldIndex.getPos(fieldValue.field().getFldName());
-            if (pos != null) {
-                values[pos] = fieldValue.value();
-            }
-        }
-        receiver.accept(Val.of(values));
+        receiver.accept(Val.of(fieldValueRows.row(fieldValues)));
     }
 
     @Override
     public void acceptStringValues(final List<StringFieldValue> stringFieldValues) {
-        final Val[] values = new Val[fieldIndex.size()];
-        for (final StringFieldValue stringFieldValue : stringFieldValues) {
-            final Integer pos = fieldIndex.getPos(stringFieldValue.fieldName());
-            if (pos != null) {
-                final FieldValue fieldValue = fieldValueExtractor.convert(pos, stringFieldValue.fieldValue());
-                values[pos] = fieldValue.value();
-            }
-        }
-        receiver.accept(Val.of(values));
+        acceptFieldValues(fieldValueExtractor.convert(stringFieldValues));
     }
 
     public QueryKey getQueryKey() {
@@ -75,5 +76,9 @@ public class StandardFieldListConsumer implements FieldListConsumer {
 
     public void setFieldIndex(final FieldIndex fieldIndex) {
         this.fieldIndex = fieldIndex;
+        this.fieldValueRows = new FieldValueRows(fieldIndex,
+                fieldValueExtractor,
+                FieldValueRows.warningTo(errorConsumer),
+                warnedFields);
     }
 }

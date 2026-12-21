@@ -16,7 +16,9 @@
 
 package stroom.query.language.functions;
 
-import java.util.Objects;
+import java.time.ZoneId;
+import java.util.function.Supplier;
+
 
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
@@ -24,10 +26,11 @@ import java.util.Objects;
         aliases = {Equals.ALIAS, Equals.SHORT_ALIAS},
         commonCategory = FunctionCategory.LOGIC,
         commonReturnType = ValBoolean.class,
-        commonReturnDescription = "True if the two values are equal even if the types are not.",
+        commonReturnDescription = "True if the two values are equal.",
         signatures = @FunctionSignature(
-                description = "Tests the equality of two values. It will attempt to convert the parameters " +
-                        "to the type of the first parameter, e.g. equals(123, \"123\") returns true.",
+                description = "Tests whether two values are equal, exactly: 5 = 5.0 is true and toDecimal('0.1') " +
+                        "= 0.1 is false. Values of different kinds, as text and a number, are not compared: cast " +
+                        "one, as in toLong(x). It is null if either is null. Can be expressed as 'a = b'.",
                 args = {
                         @FunctionArg(
                                 name = "arg1",
@@ -42,33 +45,19 @@ class Equals extends AbstractEqualityFunction {
     static final String NAME = "=";
     static final String ALIAS = "equals";
     static final String SHORT_ALIAS = "eq";
-    private static final EqualsEvaluator EVALUATOR = new EqualsEvaluator();
 
-    public Equals(final String name) {
-        super(name, NAME);
+    public Equals(final ExpressionContext expressionContext, final String name) {
+        super(expressionContext, name, NAME);
+    }
+
+    // They are equal.
+    @Override
+    boolean test(final Val a, final Val b, final Supplier<ZoneId> zone) {
+        return Compare.isEqual(a, b, zone);
     }
 
     @Override
-    Evaluator createEvaluator() {
-        return EVALUATOR;
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class EqualsEvaluator extends Evaluator {
-
-        @Override
-        protected Val evaluate(final Val a, final Val b) {
-            if (Objects.equals(a, b)) {
-                return ValBoolean.TRUE;
-            }
-
-            final int compareResult = ValComparators.GENERIC_CASE_SENSITIVE_COMPARATOR.compare(a, b);
-            return compareResult == 0
-                    ? ValBoolean.TRUE
-                    : ValBoolean.FALSE;
-        }
+    boolean isOrdering() {
+        return false;
     }
 }

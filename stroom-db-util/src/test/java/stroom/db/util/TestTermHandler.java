@@ -40,9 +40,14 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 @ExtendWith(MockitoExtension.class)
 class TestTermHandler {
@@ -265,6 +270,179 @@ class TestTermHandler {
                 .build();
     }
 
+
+    // A typed term on text compares it exactly, by its bytes, beside the comparison the column's index is used for, and
+    // reads a `*` as itself.
+    @Test
+    void typedTextIsComparedExactly() {
+        final TermHandler<String> termHandler = textTermHandler(MultiConverter.wrapConverter(value -> value));
+
+        assertThat(termHandler.apply(typed(ExpressionTerm.Condition.EQUALS, "'a*'")).toString())
+                .contains("= 'a*'")
+                .contains("cast(Type as binary) = cast('a*' as binary)")
+                .doesNotContain("like");
+        assertThat(termHandler.apply(typed(ExpressionTerm.Condition.EQUALS, "''")).toString())
+                .contains("cast(Type as binary) = cast('' as binary)");
+    }
+
+    // != is true only for a value that is none of them.
+    @Test
+    void typedNotEqualsIsAValueNoneEqual() {
+        final TermHandler<String> termHandler = textTermHandler(MultiConverter.wrapConverter(value -> value));
+
+        assertThat(termHandler.apply(typed(ExpressionTerm.Condition.NOT_EQUALS, "'a'")).toString())
+                .contains("Type is not null")
+                .contains("not (")
+                .contains("cast(Type as binary) = cast('a' as binary)");
+    }
+
+    // Text is ordered by its bytes, which are in the order of its code points.
+    @Test
+    void typedTextIsOrderedByItsBytes() {
+        final TermHandler<String> termHandler = textTermHandler(MultiConverter.wrapConverter(value -> value));
+
+        assertThat(termHandler.apply(typed(ExpressionTerm.Condition.LESS_THAN, "'B'")).toString())
+                .contains("cast(Type as binary) < cast('B' as binary)");
+    }
+
+    // A number is compared as before, as it is exact.
+    @Test
+    void typedNumberIsComparedAsBefore() {
+        final TermHandler<Long> termHandler = getIdTermHandler(false);
+
+        assertThat(termHandler.apply(ExpressionTerm.builder()
+                .field(ID_FIELD.getFldName())
+                .condition(ExpressionTerm.Condition.EQUALS)
+                .literal("5")
+                .build())).isEqualTo(ID_DB_FIELD.eq(5L));
+    }
+
+    // A converter that looks names up keeps, for a typed term, only those that are exactly its values.
+    @Test
+    void byNameKeepsTheExactNamesOfATypedTerm() {
+        final MultiConverter<Integer> converter = MultiConverter.byName(names ->
+                List.of(Map.entry("Apple", 1), Map.entry("apple", 2), Map.entry("apple pie", 3)));
+
+        assertThat(converter.apply(List.of("apple*"))).containsExactly(1, 2, 3);
+        assertThat(converter.applyExactly(List.of("apple"))).containsExactly(2);
+        assertThat(converter.applyExactly(List.of("apple*"))).isEmpty();
+    }
+
+    // A converter with its own exact lookup gives an untyped term's values as it did, as from a cache, and a typed
+    // term's by the names as they are stored.
+    @Test
+    void byNameWithAnExactLookupUsesItForATypedTerm() {
+        final MultiConverter<Integer> converter = MultiConverter.byName(
+                names -> List.of(7),
+                names -> List.of(Map.entry("TEST1", 1)));
+
+        assertThat(converter.apply(List.of("test1"))).containsExactly(7);
+        assertThat(converter.applyExactly(List.of("test1"))).isEmpty();
+        assertThat(converter.applyExactly(List.of("TEST1"))).containsExactly(1);
+    }
+
+    // A converter with an exact one uses it for a typed term, which keeps an empty value.
+    @Test
+    void wrappedConverterUsesItsExactConverter() {
+        final MultiConverter<String> converter = MultiConverter.wrapConverter(
+                value -> value.toUpperCase(),
+                value -> "Locked".equals(value)
+                        ? "LOCKED"
+                        : null);
+
+        assertThat(converter.apply(List.of("locked", ""))).containsExactly("LOCKED");
+        assertThat(converter.applyExactly(List.of("locked"))).isEmpty();
+        assertThat(converter.applyExactly(List.of("Locked"))).containsExactly("LOCKED");
+        assertThat(MultiConverter.wrapConverter(value -> value).applyExactly(List.of(""))).containsExactly("");
+    }
+
+    // A quick filter's text that contains, starts, ends or equals is compared as well in a collation that has
+    // accents, beside the column's own, which may ignore them
+    @Test
+    void quickFilterTextIsComparedWithAccents() {
+        final TermHandler<String> termHandler = textTermHandler(MultiConverter.wrapConverter(value -> value));
+        for (final ExpressionTerm.Condition condition : List.of(
+                ExpressionTerm.Condition.CONTAINS,
+                ExpressionTerm.Condition.STARTS_WITH,
+                ExpressionTerm.Condition.ENDS_WITH,
+                ExpressionTerm.Condition.EQUALS)) {
+            final ExpressionTerm term = ExpressionTerm.builder()
+                    .field(TEXT_FIELD.getFldName())
+                    .condition(condition)
+                    .value("café")
+                    .build();
+            final Condition plain = termHandler.apply(term);
+            final Condition quickFilter = termHandler.applyQuickFilter(term);
+            assertThat(plain.toString())
+                    .describedAs("%s", condition)
+                    .doesNotContain("collate");
+            assertThat(quickFilter.toString())
+                    .describedAs("%s", condition)
+                    .startsWith("(")
+                    .contains("collate utf8mb4_0900_as_ci");
+        }
+    }
+
+    // A column whose collation has case is compared without it by a quick filter's equals, as by its contains
+    @Test
+    void quickFilterEqualsIgnoresCaseOfACaseSensitiveColumn() {
+        final TermHandler<String> termHandler = new TermHandler<>(
+                TEXT_FIELD,
+                TEXT_DB_FIELD,
+                MultiConverter.wrapConverter(value -> value),
+                new MockProviderImpl<>(wordListProviderMock),
+                new MockProviderImpl<>(collectionServiceMock),
+                new MockProviderImpl<>(docFinder),
+                false,
+                true);
+        for (final String value : List.of("MyFeed", "My*")) {
+            final ExpressionTerm term = ExpressionTerm.builder()
+                    .field(TEXT_FIELD.getFldName())
+                    .condition(ExpressionTerm.Condition.EQUALS)
+                    .value(value)
+                    .build();
+            assertThat(termHandler.applyQuickFilter(term).toString())
+                    .describedAs(value)
+                    .contains("lower(")
+                    .contains(value.toLowerCase(Locale.ROOT).replace("*", "%"));
+        }
+    }
+
+    // Other conditions, typed terms and fields that aren't text are as they are anywhere else
+    @Test
+    void quickFilterOtherwiseIsAsAnyTerm() {
+        final TermHandler<String> termHandler = textTermHandler(MultiConverter.wrapConverter(value -> value));
+        final ExpressionTerm regex = ExpressionTerm.builder()
+                .field(TEXT_FIELD.getFldName())
+                .condition(ExpressionTerm.Condition.MATCHES_REGEX)
+                .value("caf.")
+                .build();
+        assertThat(termHandler.applyQuickFilter(regex)).isEqualTo(termHandler.apply(regex));
+
+        final TermHandler<Long> idTermHandler = getIdTermHandler(false);
+        final ExpressionTerm id = ExpressionTerm.builder()
+                .field(ID_FIELD.getFldName())
+                .condition(ExpressionTerm.Condition.EQUALS)
+                .value("123")
+                .build();
+        assertThat(idTermHandler.applyQuickFilter(id)).isEqualTo(idTermHandler.apply(id));
+    }
+
+    private TermHandler<String> textTermHandler(final MultiConverter<String> converter) {
+        return new TermHandler<>(
+                TEXT_FIELD,
+                TEXT_DB_FIELD,
+                converter,
+                new MockProviderImpl<>(wordListProviderMock),
+                new MockProviderImpl<>(collectionServiceMock),
+                new MockProviderImpl<>(docFinder),
+                false,
+                false);
+    }
+
+    private static ExpressionTerm typed(final ExpressionTerm.Condition condition, final String literal) {
+        return ExpressionTerm.builder().field(TEXT_FIELD.getFldName()).condition(condition).literal(literal).build();
+    }
 
     TermHandler<String> getDocRefTermHandler(final boolean useName) {
         return new TermHandler<>(

@@ -76,12 +76,12 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.DateExpressionParser;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
+import stroom.query.language.filter.FilterReader;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -364,7 +364,7 @@ class AnnotationDaoImpl implements AnnotationDao, Clearable {
         expressionMapper.map(AnnotationFields.STREAM_ID_FIELD, ANNOTATION_DATA_LINK.STREAM_ID, Long::valueOf);
         expressionMapper.map(AnnotationFields.EVENT_ID_FIELD, ANNOTATION_DATA_LINK.EVENT_ID, Long::valueOf);
         expressionMapper.multiMap(AnnotationFields.FEED_FIELD, ANNOTATION_DATA_LINK.FEED_ID,
-                annotationFeedNameToIdCache::getIds);
+                MultiConverter.byName(annotationFeedNameToIdCache::getIds, annotationFeedNameToIdCache::findNamed));
 
         return expressionMapper;
     }
@@ -373,8 +373,9 @@ class AnnotationDaoImpl implements AnnotationDao, Clearable {
                                final QueryField queryField,
                                final AnnotationTagType annotationTagType) {
         expressionMapper.addHandler(queryField, term -> {
-            final MultiConverter<Integer> converter = value ->
-                    annotationTagDao.getIds(annotationTagType, value);
+            // A typed term keeps only the tags whose names are exactly its values.
+            final MultiConverter<Integer> converter = MultiConverter.byName(names ->
+                    annotationTagDao.findNamed(annotationTagType, names));
             final TermHandler<Integer> termHandler = termHandlerFactory.create(
                     queryField,
                     ANNOTATION_TAG_LINK.FK_ANNOTATION_TAG_ID,
@@ -433,13 +434,13 @@ class AnnotationDaoImpl implements AnnotationDao, Clearable {
         valueMapper.map(AnnotationDecorationFields.ANNOTATION_UUID_FIELD, ANNOTATION.UUID, ValString::create);
         valueMapper.map(AnnotationDecorationFields.ANNOTATION_CREATED_ON_FIELD,
                 ANNOTATION.CREATE_TIME_MS,
-                ValDate::create);
+                ValDateTime::ofStored);
         valueMapper.map(AnnotationDecorationFields.ANNOTATION_CREATED_BY_FIELD,
                 ANNOTATION.CREATE_USER,
                 this::toInternedValString);
         valueMapper.map(AnnotationDecorationFields.ANNOTATION_UPDATED_ON_FIELD,
                 ANNOTATION.UPDATE_TIME_MS,
-                ValDate::create);
+                ValDateTime::ofStored);
         valueMapper.map(AnnotationDecorationFields.ANNOTATION_UPDATED_BY_FIELD,
                 ANNOTATION.UPDATE_USER,
                 this::toInternedValString);
@@ -461,9 +462,9 @@ class AnnotationDaoImpl implements AnnotationDao, Clearable {
         // Direct fields
         valueMapper.map(AnnotationFields.ID_FIELD, ANNOTATION.ID, ValLong::create);
         valueMapper.map(AnnotationFields.UUID_FIELD, ANNOTATION.UUID, ValString::create);
-        valueMapper.map(AnnotationFields.CREATED_ON_FIELD, ANNOTATION.CREATE_TIME_MS, ValDate::create);
+        valueMapper.map(AnnotationFields.CREATED_ON_FIELD, ANNOTATION.CREATE_TIME_MS, ValDateTime::ofStored);
         valueMapper.map(AnnotationFields.CREATED_BY_FIELD, ANNOTATION.CREATE_USER, this::toInternedValString);
-        valueMapper.map(AnnotationFields.UPDATED_ON_FIELD, ANNOTATION.UPDATE_TIME_MS, ValDate::create);
+        valueMapper.map(AnnotationFields.UPDATED_ON_FIELD, ANNOTATION.UPDATE_TIME_MS, ValDateTime::ofStored);
         valueMapper.map(AnnotationFields.UPDATED_BY_FIELD, ANNOTATION.UPDATE_USER, this::toInternedValString);
         valueMapper.map(AnnotationFields.TITLE_FIELD, ANNOTATION.TITLE, ValString::create);
         valueMapper.map(AnnotationFields.SUBJECT_FIELD, ANNOTATION.SUBJECT, ValString::create);
@@ -526,10 +527,10 @@ class AnnotationDaoImpl implements AnnotationDao, Clearable {
                         AnnotationFields.LABEL_FIELD,
                         AnnotationFields.COLLECTION_FIELD));
         try {
-            final Optional<ExpressionOperator> optionalExpressionOperator = SimpleStringExpressionParser
-                    .create(fieldProvider, request.getQuickFilter());
+            final Optional<ExpressionOperator> optionalExpressionOperator = FilterReader
+                    .readQuickFilter(request.getQuickFilter(), fieldProvider);
             optionalExpressionOperator.ifPresent(expressionOperator ->
-                    conditions.add(expressionMapper.apply(expressionOperator)));
+                    conditions.add(expressionMapper.applyQuickFilter(expressionOperator)));
             conditions.add(ANNOTATION.DELETED.isFalse());
         } catch (final TokenException e) {
             // A rejected filter must not look like a filter that matched nothing, so send the

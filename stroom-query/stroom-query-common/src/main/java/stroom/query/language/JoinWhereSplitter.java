@@ -16,10 +16,12 @@
 
 package stroom.query.language;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
+import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -140,6 +142,10 @@ public final class JoinWhereSplitter {
                                       final Set<String> owners) {
         if (item instanceof final ExpressionTerm term) {
             owners.add(getOwner(term.getField(), firstAlias, joinedSources));
+        } else if (item instanceof final ExpressionCondition condition) {
+            for (final String field : NullSafe.list(condition.getFields())) {
+                owners.add(getOwner(field, firstAlias, joinedSources));
+            }
         } else if (item instanceof final ExpressionOperator operator) {
             for (final ExpressionItem child : operator.getChildren()) {
                 if (child.enabled()) {
@@ -167,7 +173,7 @@ public final class JoinWhereSplitter {
         return found;
     }
 
-    /// Copies an expression with every field renamed.
+    /// Copies an expression with every field renamed, in its terms and in the text of its conditions.
     ///
     /// @param expression The expression, or `null`.
     /// @param rename     Gives the new name of a field from its old one.
@@ -185,6 +191,8 @@ public final class JoinWhereSplitter {
             return term.getField() == null
                     ? term
                     : term.copy().field(rename.apply(term.getField())).build();
+        } else if (item instanceof final ExpressionCondition condition) {
+            return ConditionText.renameFields(condition, rename);
         } else if (item instanceof final ExpressionOperator operator) {
             final List<ExpressionItem> children = new ArrayList<>();
             for (final ExpressionItem child : operator.getChildren()) {

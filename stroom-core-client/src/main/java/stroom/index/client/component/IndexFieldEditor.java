@@ -52,6 +52,8 @@ public class IndexFieldEditor extends Component {
     @UiField
     TickBox caseSensitive;
     @UiField
+    TickBox manyValues;
+    @UiField
     SimplePanel denseVectorOptions;
     @UiField
     DenseVectorField denseVectorField;
@@ -140,6 +142,16 @@ public class IndexFieldEditor extends Component {
     /// @param caseSensitive Whether matching is case sensitive.
     public void setCaseSensitive(final boolean caseSensitive) {
         this.caseSensitive.setValue(caseSensitive);
+    }
+
+    /// @return Whether a document can have more than one value of the field.
+    public boolean isManyValues() {
+        return manyValues.getValue();
+    }
+
+    /// @param manyValues Whether a document can have more than one value of the field.
+    public void setManyValues(final boolean manyValues) {
+        this.manyValues.setValue(manyValues);
     }
 
     /// @return The dense vector options, which its controller attaches their controller to.

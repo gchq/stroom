@@ -16,12 +16,17 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.language.types.TextReader;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.CompareUtil;
 import stroom.util.shared.NullSafe;
 
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -52,18 +57,60 @@ public class ValComparators {
             Comparator.comparing(Val::toBoolean, Comparator.nullsLast(Boolean::compareTo)));
     public static final Comparator<Val> AS_INTEGER_COMPARATOR = CompareUtil.name("ValAsInteger",
             Comparator.comparing(Val::toInteger, Comparator.nullsLast(Integer::compareTo)));
+    // A datetime or duration has no numeric value, so is compared by its milliseconds here, as it always has been,
+    // until a mix of types is refused.
     public static final Comparator<Val> AS_LONG_COMPARATOR = CompareUtil.name("ValAsLong",
-            Comparator.comparing(Val::toLong, Comparator.nullsLast(Long::compareTo)));
+            Comparator.comparing(Millis::cutOff, Comparator.nullsLast(Long::compareTo)));
     public static final Comparator<Val> AS_FLOAT_COMPARATOR = CompareUtil.name("ValAsFloat",
             Comparator.comparing(Val::toFloat, Comparator.nullsLast(Float::compareTo)));
     public static final Comparator<Val> AS_DOUBLE_COMPARATOR = CompareUtil.name("ValAsDouble",
-            Comparator.comparing(Val::toDouble, Comparator.nullsLast(Double::compareTo)));
+            Comparator.comparing(Millis::cutOffAsDouble, Comparator.nullsLast(Double::compareTo)));
     public static final Comparator<Val> AS_CASE_INSENSITIVE_STRING_COMPARATOR = CompareUtil.name(
             "ValAsCaseInsensitiveString",
             Comparator.comparing(Val::toString, Comparator.nullsLast(String::compareToIgnoreCase)));
     public static final Comparator<Val> AS_CASE_SENSITIVE_STRING_COMPARATOR = CompareUtil.name(
             "ValAsCaseSensitiveString",
             Comparator.comparing(Val::toString, Comparator.nullsLast(String::compareTo)));
+
+    // Only for comparing two decimals.
+    static final Comparator<Val> AS_DECIMAL_COMPARATOR = CompareUtil.name(
+            "ValAsDecimal",
+            (val1, val2) -> ((ValDecimal) val1).getValue().compareTo(((ValDecimal) val2).getValue()));
+    // Only for comparing two dates.
+    static final Comparator<Val> AS_DATE_COMPARATOR = CompareUtil.name(
+            "ValAsDate",
+            (val1, val2) -> ((ValDate) val1).getDate().compareTo(((ValDate) val2).getDate()));
+    // A datetime or duration with a number, by its milliseconds with any part of one, and the number exactly, until
+    // a mix of types is refused.
+    static final Comparator<Val> AS_MILLIS_COMPARATOR = CompareUtil.name("ValAsMillis",
+            Comparator.comparing(ValComparators::toExactMillis, Comparator.nullsLast(BigDecimal::compareTo)));
+    // A datetime and a duration can't be compared, so are in an order of their types, datetimes first, so that a
+    // column of both sorts the same way each time.
+    static final Comparator<Val> DATETIME_BEFORE_DURATION_COMPARATOR = CompareUtil.name(
+            "ValDateTimeBeforeDuration",
+            Comparator.comparing(val -> val instanceof ValDateTime ? 0 : 1));
+    // To the nanosecond if both are datetimes, and by their milliseconds if one is a number.
+    static final Comparator<Val> AS_DATETIME_COMPARATOR = CompareUtil.name(
+            "ValAsDateTime",
+            (val1, val2) -> val1 instanceof final ValDateTime dateTime1 && val2 instanceof final ValDateTime dateTime2
+                    ? dateTime1.compareInstant(dateTime2)
+                    : AS_MILLIS_COMPARATOR.compare(val1, val2));
+    // To the nanosecond if both are durations, and by their milliseconds if one is a number.
+    static final Comparator<Val> AS_DURATION_COMPARATOR = CompareUtil.name(
+            "ValAsDuration",
+            (val1, val2) -> val1 instanceof final ValDuration duration1 && val2 instanceof final ValDuration duration2
+                    ? duration1.compareLength(duration2)
+                    : AS_MILLIS_COMPARATOR.compare(val1, val2));
+    // Only for comparing two IP addresses.
+    static final Comparator<Val> AS_IP_COMPARATOR = CompareUtil.name(
+            "ValAsIp",
+            (val1, val2) -> ((ValIp) val1).compareAddress((ValIp) val2));
+
+    // Only for comparing two periods.
+    static final Comparator<Val> AS_PERIOD_COMPARATOR = CompareUtil.name(
+            "ValAsPeriod",
+            // Not a reference to the comparator itself, as ValPeriod needs this class in order to create it.
+            (val1, val2) -> ValPeriod.PERIOD_COMPARATOR.compare((ValPeriod) val1, (ValPeriod) val2));
 
     // String is an odd one. If both values are numeric then we want to compare them as numbers
     public static final Comparator<Val> AS_DOUBLE_THEN_CASE_INSENSITIVE_STRING_COMPARATOR = CompareUtil.name(
@@ -80,11 +127,25 @@ public class ValComparators {
             "ValAsLongThenCaseSensitiveString",
             AS_LONG_COMPARATOR.thenComparing(AS_CASE_SENSITIVE_STRING_COMPARATOR));
 
+    // For sorting a column, where every value needs a place even if it can't be compared with the others. A
+    // period goes where its estimated length does.
+    public static final Comparator<Val> SORT_AS_DOUBLE_COMPARATOR = CompareUtil.name(
+            "ValSortAsDouble",
+            Comparator.comparing(ValComparators::toSortDouble, Comparator.nullsLast(Double::compareTo)));
+    public static final Comparator<Val> SORT_AS_DOUBLE_THEN_CASE_INSENSITIVE_STRING_COMPARATOR = CompareUtil.name(
+            "ValSortAsDoubleThenCaseInsensitiveString",
+            SORT_AS_DOUBLE_COMPARATOR.thenComparing(AS_CASE_INSENSITIVE_STRING_COMPARATOR));
+
     private static final ValComparatorFactory AS_STRING_COMPARATOR_FACTORY = DualValComparatorFactory.create(
             AS_CASE_SENSITIVE_STRING_COMPARATOR, AS_CASE_INSENSITIVE_STRING_COMPARATOR);
     private static final ValComparatorFactory AS_DOUBLE_THEN_STRING_COMPARATOR_FACTORY =
             DualValComparatorFactory.create(AS_DOUBLE_THEN_CASE_SENSITIVE_STRING_COMPARATOR,
                     AS_DOUBLE_THEN_CASE_INSENSITIVE_STRING_COMPARATOR);
+    // By milliseconds if the text has them, as it always has been, and otherwise as text.
+    private static final ValComparatorFactory AS_MILLIS_THEN_STRING_COMPARATOR_FACTORY =
+            DualValComparatorFactory.create(
+                    asMillisOrText(AS_CASE_SENSITIVE_STRING_COMPARATOR),
+                    asMillisOrText(AS_CASE_INSENSITIVE_STRING_COMPARATOR));
     private static final ValComparatorFactory AS_LONG_THEN_STRING_COMPARATOR_FACTORY =
             DualValComparatorFactory.create(AS_LONG_THEN_CASE_SENSITIVE_STRING_COMPARATOR,
                     AS_LONG_THEN_CASE_INSENSITIVE_STRING_COMPARATOR);
@@ -105,8 +166,12 @@ public class ValComparators {
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.LONG, AS_LONG_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DOUBLE, AS_DOUBLE_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.FLOAT, AS_FLOAT_COMPARATOR);
-        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATE, AS_LONG_COMPARATOR);
-        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DURATION, AS_LONG_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATETIME, AS_DATETIME_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DURATION, AS_DURATION_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.PERIOD, AS_PERIOD_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DECIMAL, AS_DECIMAL_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.IP, AS_IP_COMPARATOR);
+        SORT_COMPARATORS_BY_TYPE_MAP.put(Type.DATE, AS_DATE_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.STRING, AS_DOUBLE_THEN_CASE_INSENSITIVE_STRING_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.XML, AS_CASE_INSENSITIVE_STRING_COMPARATOR);
         SORT_COMPARATORS_BY_TYPE_MAP.put(Type.ERR, AS_CASE_INSENSITIVE_STRING_COMPARATOR); // always prefixed with Err:
@@ -130,17 +195,15 @@ public class ValComparators {
         addTypePair(Type.XML, Type.DOUBLE, AS_DOUBLE_THEN_STRING_COMPARATOR_FACTORY);
         addTypePair(Type.XML, Type.FLOAT, AS_DOUBLE_THEN_STRING_COMPARATOR_FACTORY);
 
-        addTypePair(Type.DURATION, Type.LONG, AS_LONG_COMPARATOR);
-        addTypePair(Type.DURATION, Type.INTEGER, AS_LONG_COMPARATOR);
-        addTypePair(Type.DURATION, Type.FLOAT, AS_LONG_COMPARATOR);
-        addTypePair(Type.DURATION, Type.DOUBLE, AS_LONG_COMPARATOR);
-        addTypePair(Type.DURATION, Type.STRING, AS_LONG_THEN_STRING_COMPARATOR_FACTORY);
-
-        addTypePair(Type.DATE, Type.LONG, AS_LONG_COMPARATOR);
-        addTypePair(Type.DATE, Type.INTEGER, AS_LONG_COMPARATOR);
-        addTypePair(Type.DATE, Type.FLOAT, AS_LONG_COMPARATOR);
-        addTypePair(Type.DATE, Type.DOUBLE, AS_LONG_COMPARATOR);
-        addTypePair(Type.DATE, Type.STRING, AS_LONG_THEN_STRING_COMPARATOR_FACTORY);
+        // By milliseconds, as they always have been, until a mix of types is refused.
+        for (final Type time : List.of(Type.DURATION, Type.DATETIME, Type.PERIOD)) {
+            for (final Type number : List.of(Type.BYTE, Type.SHORT, Type.INTEGER, Type.LONG, Type.FLOAT, Type.DOUBLE,
+                    Type.DECIMAL)) {
+                addTypePair(time, number, AS_MILLIS_COMPARATOR);
+            }
+            addTypePair(time, Type.STRING, AS_MILLIS_THEN_STRING_COMPARATOR_FACTORY);
+        }
+        addTypePair(Type.DATETIME, Type.DURATION, DATETIME_BEFORE_DURATION_COMPARATOR);
 
         addTypePair(Type.BYTE, Type.LONG, AS_LONG_COMPARATOR);
         addTypePair(Type.BYTE, Type.FLOAT, AS_DOUBLE_COMPARATOR);
@@ -166,6 +229,12 @@ public class ValComparators {
 
     private ValComparators() {
         // Statics only
+    }
+
+    private static Double toSortDouble(final Val val) {
+        return val instanceof final ValPeriod period
+                ? Double.valueOf(period.estimateMillis())
+                : Millis.cutOffAsDouble(val);
     }
 
     /**
@@ -329,10 +398,19 @@ public class ValComparators {
         } else if (Objects.equals(val1.getClass(), val2.getClass())) {
             // Same type so delegate to the type's own comparator
             return val1.getDefaultComparator(isCaseSensitive).compare(val1, val2);
+        } else if (isLength(val1) && isLength(val2)) {
+            // A duration and a period of days, by length, until a mix of types is refused.
+            return toLength(val1).compareTo(toLength(val2));
         } else if (bothAreNumeric(val1, val2)) {
+            // A decimal is exact, so is compared exactly.
+            final Integer exact = hasDecimal(val1, val2)
+                    ? compareAsDecimals(val1, val2)
+                    : null;
             // Mixed number types so need to be a bit careful
             // Could be comparing valString("123") with ValDouble(123.456)
-            if (noFractionalParts(val1, val2)) {
+            if (exact != null) {
+                return exact;
+            } else if (noFractionalParts(val1, val2)) {
                 // No fractional parts so compare as long which avoids all precision
                 // problems that come with doubles
                 return AS_LONG_COMPARATOR.compare(val1, val2);
@@ -357,6 +435,93 @@ public class ValComparators {
 //            return AS_TYPE_COMPARATOR.compare(val1, val2);
             return comparator.compare(val1, val2);
         }
+    }
+
+    private static Comparator<Val> asMillisOrText(final Comparator<Val> textComparator) {
+        return (val1, val2) -> {
+            final BigDecimal millis1 = toExactMillis(val1);
+            final BigDecimal millis2 = toExactMillis(val2);
+            return millis1 != null && millis2 != null
+                    ? millis1.compareTo(millis2)
+                    : textComparator.compare(val1, val2);
+        };
+    }
+
+    // The milliseconds of a datetime or a duration, with any part of one, or of a period of days, or a number
+    // exactly, or the milliseconds of text that is a datetime, or null if it is none of these.
+    private static BigDecimal toExactMillis(final Val val) {
+        if (val instanceof final ValDateTime dateTime) {
+            final Instant instant = dateTime.toInstant();
+            return toMillis(instant.getEpochSecond(), instant.getNano());
+        } else if (val instanceof final ValDuration duration) {
+            final Duration length = duration.toDuration();
+            return toMillis(length.getSeconds(), length.getNano());
+        } else if (val instanceof final ValPeriod period) {
+            // A period of months has no fixed length.
+            return period.hasOnlyDays()
+                    ? BigDecimal.valueOf(period.toMillis())
+                    : null;
+        }
+        final BigDecimal number = toExactDecimal(val);
+        if (number != null) {
+            return number;
+        }
+        final Long millis = val.toLong();
+        return millis == null
+                ? null
+                : BigDecimal.valueOf(millis);
+    }
+
+    private static BigDecimal toMillis(final long seconds, final int nanos) {
+        return BigDecimal.valueOf(seconds).scaleByPowerOfTen(3).add(BigDecimal.valueOf(nanos, 6));
+    }
+
+    private static boolean isLength(final Val val) {
+        return val instanceof ValDuration || (val instanceof final ValPeriod period && period.hasOnlyDays());
+    }
+
+    private static Duration toLength(final Val val) {
+        return val instanceof final ValDuration duration
+                ? duration.toDuration()
+                : Duration.ofDays(((ValPeriod) val).getDays());
+    }
+
+    private static boolean hasDecimal(final Val val1, final Val val2) {
+        return val1 instanceof ValDecimal || val2 instanceof ValDecimal;
+    }
+
+    // Compares two numbers exactly, a double or a float as its own shortest text, or gives null if one is not a
+    // number.
+    private static Integer compareAsDecimals(final Val val1, final Val val2) {
+        final BigDecimal decimal1 = toExactDecimal(val1);
+        final BigDecimal decimal2 = toExactDecimal(val2);
+        return decimal1 == null || decimal2 == null
+                ? null
+                : decimal1.compareTo(decimal2);
+    }
+
+    private static BigDecimal toExactDecimal(final Val val) {
+        if (val instanceof final ValDecimal valDecimal) {
+            return valDecimal.getValue();
+        } else if (val instanceof final ValFloat valFloat) {
+            // As it is shown and cast, so that a float of 0.1 is 0.1.
+            final float value = valFloat.toFloat();
+            return Float.isFinite(value)
+                    ? new BigDecimal(Float.toString(value))
+                    : null;
+        } else if (val instanceof ValDouble) {
+            final Double value = val.toDouble();
+            return value == null || value.isNaN() || value.isInfinite()
+                    ? null
+                    : new BigDecimal(Double.toString(value));
+        } else if (val instanceof ValString) {
+            // Its number exactly, or null so that it is compared as other text is.
+            return TextReader.readDecimal(val.toString());
+        }
+        final Long value = val.toLong();
+        return value == null
+                ? null
+                : BigDecimal.valueOf(value);
     }
 
     /**

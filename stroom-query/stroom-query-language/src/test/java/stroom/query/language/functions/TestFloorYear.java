@@ -62,23 +62,19 @@ public class TestFloorYear extends AbstractFunctionTest<FloorYear> {
 
         return Stream.of(
                 TestCase.of(
-                        "long date UTC",
-                        ValDate.create(truncatedUTC.toEpochMilli()),
-                        ValLong.create(timeUTC.toEpochMilli())),
-                TestCase.of(
-                        "string date UTC",
-                        ValDate.create(truncatedUTC.toEpochMilli()),
-                        ValString.create(DateUtil.createNormalDateTimeString(timeUTC.toEpochMilli()))),
+                        "datetime UTC",
+                        ValDateTime.create(truncatedUTC.toEpochMilli()),
+                        ValDateTime.create(timeUTC.toEpochMilli())),
 
                 TestCase.of(
-                        "long date New York",
-                        ValDate.create(truncatedNY.toEpochMilli()),
-                        ValLong.create(timeNY.toEpochMilli())),
+                        "datetime New York",
+                        ValDateTime.create(truncatedNY.toEpochMilli()),
+                        ValDateTime.create(timeNY.toEpochMilli())),
 
                 TestCase.of(
-                        "long date Tokyo",
-                        ValDate.create(truncatedTokyo.toEpochMilli()),
-                        ValLong.create(timeTokyo.toEpochMilli()))
+                        "datetime Tokyo",
+                        ValDateTime.create(truncatedTokyo.toEpochMilli()),
+                        ValDateTime.create(timeTokyo.toEpochMilli()))
         );
     }
 }

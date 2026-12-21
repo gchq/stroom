@@ -22,6 +22,7 @@ import stroom.docref.DocRef;
 import stroom.query.api.QueryKey;
 import stroom.query.api.SearchRequest;
 import stroom.query.common.v2.AnalyticResultStoreConfig;
+import stroom.query.common.v2.DataSourceFieldTypes;
 import stroom.query.common.v2.LmdbDataStore;
 import stroom.util.io.PathCreator;
 
@@ -326,7 +327,7 @@ class TestAnalyticDataStores {
                 .thenThrow(new RuntimeException("Cannot build a search request for this rule"));
         return new AnalyticDataStores(
                 null, pathCreator, ruleStore, helper, AnalyticResultStoreConfig::new,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, new DataSourceFieldTypes(() -> null));
     }
 
     private AnalyticDataStores create(final Path tempDir, final AnalyticRuleStore ruleStore) {
@@ -349,6 +350,7 @@ class TestAnalyticDataStores {
                 null,
                 null,
                 null,
-                null);
+                null,
+                new DataSourceFieldTypes(() -> null));
     }
 }

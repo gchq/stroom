@@ -24,10 +24,10 @@ import java.time.temporal.ChronoUnit;
         name = Minute.NAME,
         commonCategory = FunctionCategory.DATE,
         commonSubCategories = "Variable",
-        commonReturnType = ValDate.class,
-        commonReturnDescription = "The current date and time to the nearest minute.",
+        commonReturnType = ValDateTime.class,
+        commonReturnDescription = "The current date and time truncated to the start of the minute.",
         signatures = @FunctionSignature(
-                description = "Returns the current date and time to the nearest minute.",
+                description = "Returns the current date and time truncated to the start of the minute.",
                 args = {}))
 class Minute extends AbstractCurrentDateTimeFunction {
 
@@ -39,7 +39,7 @@ class Minute extends AbstractCurrentDateTimeFunction {
         super(expressionContext, name);
         final ZonedDateTime referenceTime = getReferenceTime();
         final ZonedDateTime time = referenceTime.truncatedTo(ChronoUnit.MINUTES);
-        generator = new StaticValueGen(ValDate.create(time.toInstant().toEpochMilli()));
+        generator = new StaticValueGen(ValDateTime.create(time.toInstant().toEpochMilli()));
     }
 
     @Override

@@ -39,6 +39,8 @@ public class ExpressionEditor extends Component {
     @UiField
     ToolbarButton addOperatorButton;
     @UiField
+    ToolbarButton addConditionButton;
+    @UiField
     ToolbarButton copyButton;
     @UiField
     ToolbarButton disableItemButton;
@@ -50,6 +52,8 @@ public class ExpressionEditor extends Component {
     private Runnable onAddTerm = () -> {
     };
     private Runnable onAddOperator = () -> {
+    };
+    private Runnable onAddCondition = () -> {
     };
     private Runnable onCopy = () -> {
     };
@@ -63,6 +67,7 @@ public class ExpressionEditor extends Component {
         initWidget(BINDER.createAndBindUi(this));
         addTermButton.setOnClick(() -> onAddTerm.run());
         addOperatorButton.setOnClick(() -> onAddOperator.run());
+        addConditionButton.setOnClick(() -> onAddCondition.run());
         copyButton.setOnClick(() -> onCopy.run());
         disableItemButton.setOnClick(() -> onDisable.run());
         deleteItemButton.setOnClick(() -> onDelete.run());
@@ -83,6 +88,18 @@ public class ExpressionEditor extends Component {
     public void setCanAdd(final boolean canAdd) {
         addTermButton.setEnabled(canAdd);
         addOperatorButton.setEnabled(canAdd);
+        addConditionButton.setEnabled(canAdd);
+    }
+
+    /// @param conditionsAllowed Whether a condition written in StroomQL can be added, as it can where the
+    ///                          screen's sources can search by one.
+    public void setConditionsAllowed(final boolean conditionsAllowed) {
+        addConditionButton.setVisible(conditionsAllowed);
+    }
+
+    /// @param onAddCondition Run when Add Condition is pressed.
+    public void setOnAddCondition(final Runnable onAddCondition) {
+        this.onAddCondition = onAddCondition;
     }
 
     /// @param canChangeItem Whether the selected item can be duplicated, disabled and deleted.

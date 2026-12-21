@@ -54,6 +54,8 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDuration;
 import stroom.security.mock.MockSecurityContextModule;
 import stroom.task.mock.MockTaskModule;
 import stroom.test.common.MockMetricsModule;
@@ -614,6 +616,52 @@ class TestMetaDaoImpl {
                 .build();
     }
 
+    // A typed term finds a feed or a status by exactly its name, with case and with a `*` as itself, where an untyped
+    // one ignores case and reads wildcards.
+    @Test
+    void typedFeedAndStatusAreExact() {
+        assertThat(findTyped(MetaFields.FEED, Condition.EQUALS, "'TEST1'")).isEqualTo(20);
+        assertThat(findTyped(MetaFields.FEED, Condition.EQUALS, "'test1'")).isZero();
+        assertThat(findTyped(MetaFields.FEED, Condition.EQUALS, "'TEST*'")).isZero();
+        assertThat(findTyped(MetaFields.FEED, Condition.IN, "('TEST1', 'TEST2')")).isEqualTo(totalMetaCount);
+        assertThat(findTyped(MetaFields.FEED, Condition.NOT_EQUALS, "'TEST1'")).isEqualTo(totalMetaCount - 20);
+        assertThat(findTyped(MetaFields.STATUS, Condition.EQUALS, "'" + Status.UNLOCKED.getDisplayValue() + "'"))
+                .isPositive();
+        assertThat(findTyped(MetaFields.STATUS, Condition.EQUALS,
+                "'" + Status.UNLOCKED.getDisplayValue().toUpperCase() + "'")).isZero();
+
+        assertThat(metaDao.find(new FindMetaCriteria(MetaExpressionUtil.createFeedExpression("test1"))).size())
+                .isEqualTo(20);
+    }
+
+    // Data for a feed named in another case puts that name in the feed cache, which a typed term doesn't use, as it
+    // finds a feed by exactly its stored name.
+    @Test
+    void typedFeedIsTheStoredName() {
+        metaDao.create(createRawProperties("test1"));
+
+        final ResultPage<Meta> resultPage = metaDao.find(new FindMetaCriteria(ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field(MetaFields.FEED.getFldName())
+                        .condition(Condition.EQUALS)
+                        .literal("'test1'")
+                        .build())
+                .build()));
+
+        assertThat(resultPage.getValues()).allSatisfy(meta -> assertThat(meta.getFeedName()).isEqualTo("test1"));
+    }
+
+    private int findTyped(final QueryField field, final Condition condition, final String literal) {
+        return metaDao.find(new FindMetaCriteria(ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field(field.getFldName())
+                                .condition(condition)
+                                .literal(literal)
+                                .build())
+                        .build()))
+                .size();
+    }
+
     @Test
     void testExtendedFind() {
         ResultPage<Meta> resultPage = metaDao.find(new FindMetaCriteria(MetaExpressionUtil.createFeedExpression(
@@ -1165,12 +1213,14 @@ class TestMetaDaoImpl {
 
     @Test
     void testAttributeColumnsCoverNumericExtendedFields() {
-        // The text extended fields are held with the stream data, not in the database.
+        // The text extended fields are held with the stream data, not in the database. Duration is held as its
+        // milliseconds.
         assertThat(MetaDaoImpl.ATTRIBUTE_COLUMNS.keySet())
                 .extracting(QueryField::getFldName)
                 .containsExactlyInAnyOrderElementsOf(MetaFields.getExtendedFields()
                         .stream()
-                        .filter(field -> FieldType.LONG.equals(field.getFldType()))
+                        .filter(field -> FieldType.LONG.equals(field.getFldType())
+                                         || FieldType.DURATION.equals(field.getFldType()))
                         .map(QueryField::getFldName)
                         .toList());
     }
@@ -1212,6 +1262,35 @@ class TestMetaDaoImpl {
                         MetaFields.DURATION.getFldName(), "7",
                         MetaFields.FILE_SIZE.getFldName(), "8",
                         MetaFields.RAW_SIZE.getFldName(), "9"));
+    }
+
+    /// A term of the duration attribute can give a duration, as `1h`, and the attribute's value is a duration.
+    @Test
+    void testSearch_durationAttributeIsADuration() {
+        final Meta meta = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.DURATION.getFldName(), "3600000");
+        updateStatus(meta, Status.LOCKED, Status.UNLOCKED, Instant.now().toEpochMilli(), attributeMap);
+
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create(MetaFields.DURATION.getFldName());
+        final List<Val> found = new ArrayList<>();
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addIdTerm(MetaFields.ID, Condition.EQUALS, meta.getId())
+                .addTerm(MetaFields.DURATION.getFldName(), Condition.GREATER_THAN_OR_EQUAL_TO, "1h")
+                .build();
+        metaDao.search(new ExpressionCriteria(expression), fieldIndex, values -> found.add(values[0]));
+
+        assertThat(found).containsExactly(ValDuration.create(3_600_000L));
+
+        final List<Val> notFound = new ArrayList<>();
+        final ExpressionOperator longer = ExpressionOperator.builder()
+                .addIdTerm(MetaFields.ID, Condition.EQUALS, meta.getId())
+                .addTerm(MetaFields.DURATION.getFldName(), Condition.GREATER_THAN, "1h")
+                .build();
+        metaDao.search(new ExpressionCriteria(longer), fieldIndex, values -> notFound.add(values[0]));
+
+        assertThat(notFound).isEmpty();
     }
 
     @Test
