@@ -83,13 +83,18 @@ public class StroomQLFixStartup implements Runnable {
                     gotLock.set(true);
                     fixIfDue(upgradeTasks.get());
                 }));
-        if (!gotLock.get()) {
+        if (!gotLock.get() && !upgradeTasks.get().isDue(TASK_NAME)) {
+            // The lock is held by a check or fix from the Saved Query Problems screen, which this node needn't
+            // wait for, as the fixes of this version have been made.
+            LOGGER.debug("Lock '{}' is held, but the StroomQL fixes aren't due, so not waiting for it", TASK_NAME);
+        } else if (!gotLock.get()) {
             LOGGER.info("Waiting for another node, which holds lock '{}', to fix what is saved for StroomQL",
                     TASK_NAME);
-            // Taking the lock waits until the other node has finished, and nothing more is done with it.
-            securityContext.asProcessingUser(() -> clusterLockService.lock(TASK_NAME, () -> {
-            }));
-            LOGGER.info("Another node has fixed what is saved for StroomQL");
+            // Taking the lock waits until the other node has finished. The fixes are made then if they are still
+            // due, as when the lock was held by a check from the Saved Query Problems screen, not the fixes.
+            securityContext.asProcessingUser(() -> clusterLockService.lock(TASK_NAME, () ->
+                    fixIfDue(upgradeTasks.get())));
+            LOGGER.info("The StroomQL fixes have been made, by this node or another");
         }
     }
 

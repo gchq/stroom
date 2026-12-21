@@ -1,0 +1,32 @@
+<!DOCTYPE ui:UiBinder SYSTEM "http://dl.google.com/gwt/DTD/xhtml.ent">
+<!-- The Saved Query Problems screen: a filter, what the last check found or what is running, and the problems
+     found in what is saved, with Check, Fix, Fix All and Open -->
+<ui:UiBinder xmlns:ui="urn:ui:com.google.gwt.uibinder"
+             xmlns:g="urn:import:com.google.gwt.user.client.ui"
+             xmlns:qf="urn:import:stroom.widget.quickfilter.client"
+             xmlns:c="urn:import:stroom.widget.component.client"
+             xmlns:t="urn:import:stroom.widget.text.client"
+             xmlns:b="urn:import:stroom.widget.button.client"
+             xmlns:dg="urn:import:stroom.widget.datagrid.client">
+    <g:FlowPanel styleName="max dock-container-vertical">
+        <g:SimplePanel styleName="dock-min saved-query-problems-tab__filter">
+            <qf:QuickFilter ui:field="quickFilter" accessibleName="Filter saved query problems"
+                            placeholder="Filter, e.g. kind:error type:dashboard"/>
+        </g:SimplePanel>
+        <c:AriaPanel ariaLive="polite" addStyleNames="dock-min saved-query-problems-tab__status">
+            <t:Label ui:field="status"/>
+            <t:Label ui:field="error" addStyleNames="saved-query-problems-tab__error"/>
+        </c:AriaPanel>
+        <t:Label ui:field="progress" addStyleNames="dock-min saved-query-problems-tab__progress"/>
+        <g:SimplePanel styleName="dock-max">
+            <dg:PagerPanel ui:field="pager" toolbarName="Saved query problem actions">
+                <b:ToolbarButton ui:field="checkButton" svg="PLAY" title="Check Every Saved Query" label="Check"/>
+                <b:ToolbarButton ui:field="fixButton" svg="OK" title="Fix Selected" label="Fix" enabled="false"/>
+                <b:ToolbarButton ui:field="fixAllButton" svg="TICK" title="Fix All" enabled="false"/>
+                <b:ToolbarButton ui:field="openButton" svg="OPEN" title="Open Selected Document" label="Open"
+                                 enabled="false"/>
+                <dg:DataGrid ui:field="dataGrid" tableName="Saved Query Problems"/>
+            </dg:PagerPanel>
+        </g:SimplePanel>
+    </g:FlowPanel>
+</ui:UiBinder>

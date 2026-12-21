@@ -668,8 +668,8 @@ class TestStroomQLChecker {
         assertThat(report.complete()).isTrue();
     }
 
-    /// Progress is told once for each document reached, with how many parts have been read, and not for a
-    /// document that isn't chosen.
+    /// Progress is told once for each document reached, with how many parts have been read, chosen or not, so
+    /// that a fix of a few documents still shows it is running, and can be stopped, while it reads the rest.
     @Test
     void testFixTellsProgress() {
         final DocRef other = new DocRef("Query", "uuid-2", "Other");
@@ -687,7 +687,40 @@ class TestStroomQLChecker {
 
         assertThat(progress).containsExactly(
                 "Reading Query 'My query', 1 parts read so far",
+                "Reading Query 'Other', 3 parts read so far",
                 "Reading Dashboard 'Third', 4 parts read so far");
+    }
+
+    /// A stop reached once a document has been saved ends the fix with the fixes of the documents saved, even
+    /// though the provider catches what reading the next document throws, as providers that save each document
+    /// as they go do.
+    @Test
+    void testFixStoppedAfterSaving() {
+        final DocRef other = new DocRef("Query", "uuid-2", "Other");
+        final List<DocRef> saved = new ArrayList<>();
+        final SavedQueryContentProvider provider = rewriter -> SavedQueryContentProvider.rewriteDocs(
+                List.of(DOC, other),
+                docRef -> new TimeRange(null, "'day()'", null),
+                (docRef, range, parts) -> {
+                    final SavedQueryContent now = parts.apply(SavedQueryContent.timeRange(docRef, null, range));
+                    return now.timeRange();
+                },
+                range -> saved.add(DOC),
+                rewriter);
+        final List<String> progress = new ArrayList<>();
+
+        assertThatThrownBy(() -> checker(Set.of(provider), criteria -> ResultPage.empty())
+                .fix(true, docRef -> true, info -> {
+                    progress.add(info);
+                    if (progress.size() == 2) {
+                        throw new TaskTerminatedException();
+                    }
+                }))
+                .isInstanceOfSatisfying(StroomQLChecker.Stopped.class, stopped -> {
+                    assertThat(stopped.report().fixes()).extracting(Fix::doc).containsExactly(DOC);
+                    assertThat(stopped.report().complete()).isFalse();
+                });
+        assertThat(saved).containsExactly(DOC);
     }
 
     /// A stop asked for by the progress ends the fix, rather than being listed as a provider that failed.

@@ -47,8 +47,10 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -200,7 +202,7 @@ class TestSavedQueryProblemsService {
         verify(checker, never()).fix(anyBoolean(), any(), any());
     }
 
-    /// When another node holds the lock, nothing runs, what was kept stays, and the screen says why.
+    /// When the fixes made at start-up hold the lock, nothing runs, what was kept stays, and the screen says why.
     @Test
     void testLockHeldElsewhere() {
         keep(new SavedQueryProblem(Kind.ERROR, QUERY, null, "Doesn't read"));
@@ -211,7 +213,7 @@ class TestSavedQueryProblemsService {
         verify(checker, never()).fix(anyBoolean(), any(), any());
         final SavedQueryProblems problems = service.get();
         assertThat(problems.getProblems()).hasSize(1);
-        assertThat(problems.getError()).contains("Another check or fix was running");
+        assertThat(problems.getError()).contains("such as the fixes made at start-up, was running");
         assertThat(problems.isRunning()).isFalse();
     }
 
@@ -241,6 +243,98 @@ class TestSavedQueryProblemsService {
         assertThat(service.get().getProblems()).hasSize(1);
     }
 
+    /// A fix stopped part way audits the documents it saved before the stop, and drops their fixes from the rows,
+    /// keeping the rest.
+    @Test
+    void testStoppedFixAuditsWhatWasSaved() {
+        keep(new SavedQueryProblem(Kind.FIX, QUERY, null, "'x' becomes x"),
+                new SavedQueryProblem(Kind.FIX, OTHER, null, "'y' becomes y"));
+        when(checker.fix(eq(true), any(), any())).thenThrow(new StroomQLChecker.Stopped(
+                new Report(List.of(new Fix(QUERY, null, "'x'", "x")), List.of(), false)));
+
+        service.fixAll();
+
+        verify(documentEventLog).update(eq(QUERY), eq(QUERY), eq("SavedQueryFix"),
+                eq("Fixed what is saved for StroomQL in Query 'Hourly counts': 1 fix"), isNull());
+        final SavedQueryProblems problems = service.get();
+        assertThat(problems.getProblems()).containsExactly(new SavedQueryProblem(Kind.FIX, OTHER, null,
+                "'y' becomes y"));
+        assertThat(problems.getError()).contains("was stopped").contains("fixes made in 1 document");
+    }
+
+    /// A fix merges its rows into what is kept when it ends, so a check of an import kept while it ran stays.
+    @Test
+    void testFixKeepsWhatChangedMeanwhile() {
+        keep(new SavedQueryProblem(Kind.FIX, QUERY, null, "'x' becomes x"));
+        when(checker.fix(eq(true), any(), any())).thenAnswer(invocation -> {
+            // An import's check is kept while the fix runs.
+            keep(new SavedQueryProblem(Kind.FIX, QUERY, null, "'x' becomes x"),
+                    new SavedQueryProblem(Kind.ERROR, OTHER, null, "Imported and doesn't read"));
+            return new Report(List.of(new Fix(QUERY, null, "'x'", "x")), List.of(), true);
+        });
+
+        service.fix(List.of(QUERY));
+
+        assertThat(service.get().getProblems()).containsExactly(
+                new SavedQueryProblem(Kind.ERROR, OTHER, null, "Imported and doesn't read"));
+    }
+
+    /// A document chosen that is null is left out, and nothing is started if none are left.
+    @Test
+    void testFixIgnoresBadChoices() {
+        final List<DocRef> chosen = new ArrayList<>();
+        chosen.add(null);
+
+        service.fix(chosen);
+
+        verify(checker, never()).fix(anyBoolean(), any(), any());
+        assertThat(store.running).isNull();
+    }
+
+    /// Imports made while the check of an earlier one is queued are checked together, by one task.
+    @Test
+    void testImportsCheckedTogether() {
+        keep();
+        final List<Runnable> queued = new ArrayList<>();
+        final SavedQueryProblemsService queuing = service(Optional.of(store), queued::add);
+        givenReport(false, new Report(List.of(), List.of(), true));
+
+        queuing.checkImported(Set.of(QUERY));
+        queuing.checkImported(Set.of(OTHER));
+        assertThat(queued).hasSize(1);
+        queued.getFirst().run();
+
+        final ArgumentCaptor<Predicate<DocRef>> docs = predicateCaptor();
+        verify(checker).fix(eq(false), docs.capture(), any());
+        assertThat(docs.getValue().test(QUERY)).isTrue();
+        assertThat(docs.getValue().test(OTHER)).isTrue();
+
+        // Once it has ended, the next import queues a check of its own.
+        queuing.checkImported(Set.of(DASHBOARD));
+        assertThat(queued).hasSize(2);
+    }
+
+    /// A check of imports that fails to start lets the next import queue one.
+    @Test
+    void testImportCheckQueuedAgainAfterFailure() {
+        keep();
+        final List<Runnable> queued = new ArrayList<>();
+        final boolean[] fail = {true};
+        final SavedQueryProblemsService queuing = service(Optional.of(store), runnable -> {
+            if (fail[0]) {
+                throw new IllegalStateException("Executor shut down");
+            }
+            queued.add(runnable);
+        });
+
+        assertThatThrownBy(() -> queuing.checkImported(Set.of(QUERY)))
+                .hasMessage("Executor shut down");
+        fail[0] = false;
+        queuing.checkImported(Set.of(OTHER));
+
+        assertThat(queued).hasSize(1);
+    }
+
     /// What is being read is written for other nodes to show, but not more often than every two seconds.
     @Test
     void testProgressWritten() {
@@ -259,7 +353,9 @@ class TestSavedQueryProblemsService {
 
         service.refresh();
 
+        // Noted when it starts, again when it runs, then at most every two seconds.
         assertThat(written).containsExactly(
+                "Checking",
                 "Checking",
                 "Checking: Reading Query 'B', 2 parts read so far");
     }
@@ -316,10 +412,15 @@ class TestSavedQueryProblemsService {
     }
 
     private SavedQueryProblemsService service(final Optional<SavedQueryCheckStore> optionalStore) {
+        return service(optionalStore, Runnable::run);
+    }
+
+    private SavedQueryProblemsService service(final Optional<SavedQueryCheckStore> optionalStore,
+                                              final Executor executor) {
         final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
         when(securityContext.getUserRef()).thenReturn(UserRef.builder().subjectId("admin").build());
         final ExecutorProvider executorProvider = Mockito.mock(ExecutorProvider.class);
-        when(executorProvider.get()).thenReturn((Executor) Runnable::run);
+        when(executorProvider.get()).thenReturn(executor);
         return new SavedQueryProblemsService(optionalStore, () -> checker, clusterLockService, securityContext,
                 new SimpleTaskContextFactory(), executorProvider, documentEventLog, clock::get);
     }
@@ -362,14 +463,33 @@ class TestSavedQueryProblemsService {
         }
 
         @Override
-        public void writeRunning(final RunningCheck running) {
-            onWriteRunning.accept(running);
-            this.running = running;
+        public void updateResult(final UnaryOperator<String> update) {
+            result = update.apply(result);
         }
 
         @Override
-        public void clearRunning() {
-            running = null;
+        public boolean claimRunning(final RunningCheck running, final long staleBeforeMs) {
+            if (this.running != null && this.running.updateTimeMs() > staleBeforeMs) {
+                return false;
+            }
+            onWriteRunning.accept(running);
+            this.running = running;
+            return true;
+        }
+
+        @Override
+        public void updateRunning(final RunningCheck running) {
+            if (this.running != null && this.running.startTimeMs() == running.startTimeMs()) {
+                onWriteRunning.accept(running);
+                this.running = running;
+            }
+        }
+
+        @Override
+        public void clearRunning(final long startTimeMs) {
+            if (running != null && running.startTimeMs() == startTimeMs) {
+                running = null;
+            }
         }
     }
 }

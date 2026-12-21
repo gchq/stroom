@@ -25,6 +25,7 @@ import stroom.query.impl.StroomQLChecker.Finding;
 import stroom.query.impl.StroomQLChecker.Fix;
 import stroom.query.impl.StroomQLChecker.Report;
 import stroom.query.impl.StroomQLChecker.Severity;
+import stroom.query.impl.StroomQLChecker.Stopped;
 import stroom.query.shared.SavedQueryProblem;
 import stroom.query.shared.SavedQueryProblem.Kind;
 import stroom.query.shared.SavedQueryProblems;
@@ -46,6 +47,7 @@ import jakarta.inject.Singleton;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +58,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /// Runs the check of what is saved for StroomQL, and its fixes, for the Saved Query Problems screen, and keeps what
 /// the last check found. A check or fix runs as a server task, under the lock the fixes made at start-up hold, so
@@ -88,6 +91,10 @@ public class SavedQueryProblemsService {
     private final ExecutorProvider executorProvider;
     private final DocumentEventLog documentEventLog;
     private final LongSupplier clock;
+    // The documents imported that are yet to be checked, and whether a check of them is queued or running, so
+    // that imports made one after another are checked together, by one task at a time.
+    private final Set<DocRef> importedToCheck = new HashSet<>();
+    private boolean importCheckQueued;
 
     /// @param store              Keeps the result and what is running, if there is a database to keep them.
     /// @param checkerProvider    The checker, which checks and fixes.
@@ -162,10 +169,13 @@ public class SavedQueryProblemsService {
     /// @param docRefs The documents.
     /// @return What the last check found, and what is now running.
     public SavedQueryProblems fix(final List<DocRef> docRefs) {
-        if (NullSafe.isEmptyCollection(docRefs)) {
+        final Set<DocRef> docs = NullSafe.stream(docRefs)
+                .filter(docRef -> docRef != null && docRef.getUuid() != null)
+                .collect(Collectors.toUnmodifiableSet());
+        if (docs.isEmpty()) {
             return get();
         }
-        return start(Work.FIX, Set.copyOf(docRefs));
+        return start(Work.FIX, docs);
     }
 
     /// Starts making every fix, unless a check or fix is running.
@@ -177,28 +187,81 @@ public class SavedQueryProblemsService {
 
     /// Checks the documents an import read, on another thread, and replaces what was kept of them, if a check has
     /// been kept. This changes nothing that is saved, so it doesn't hold the lock, and can't hold up the fixes made
-    /// at start-up, when content packs are imported.
+    /// at start-up, when content packs are imported. Imports made while a check of an earlier one is queued or
+    /// running are checked together, after it.
     ///
     /// @param docRefs The documents the import read.
     public void checkImported(final Set<DocRef> docRefs) {
         if (store.isEmpty() || NullSafe.isEmptyCollection(docRefs) || store.get().readResult().isEmpty()) {
             return;
         }
-        final Set<DocRef> imported = Set.copyOf(docRefs);
-        final Runnable runnable = taskContextFactory.context("Check imported saved queries", taskContext -> {
-            try {
-                final Report report = checkerProvider.get().fix(false, imported::contains, info ->
-                        progress(taskContext, info));
-                final SavedQueryCheckStore checkStore = store.get();
-                final SavedQueryProblems kept = readKept(checkStore);
-                checkStore.writeResult(JsonUtil.writeValueAsString(kept.withProblems(
-                        replaced(kept.getProblems(), imported::contains, problemsOf(report, false)))));
-            } catch (final RuntimeException e) {
+        synchronized (importedToCheck) {
+            docRefs.stream()
+                    .filter(docRef -> docRef != null && docRef.getUuid() != null)
+                    .forEach(importedToCheck::add);
+            if (importCheckQueued || importedToCheck.isEmpty()) {
+                return;
+            }
+            importCheckQueued = true;
+        }
+        try {
+            final Runnable runnable = taskContextFactory.context("Check imported saved queries", taskContext -> {
+                try {
+                    Set<DocRef> imported = takeImported();
+                    while (!imported.isEmpty()) {
+                        checkImportedNow(imported, taskContext);
+                        imported = takeImported();
+                    }
+                } catch (final RuntimeException | Error e) {
+                    importCheckEnded();
+                    throw e;
+                }
+            });
+            executorProvider.get().execute(runnable);
+        } catch (final RuntimeException | Error e) {
+            importCheckEnded();
+            throw e;
+        }
+    }
+
+    // Notes that no check of imports is queued, after one failed, so that the next import queues one.
+    private void importCheckEnded() {
+        synchronized (importedToCheck) {
+            importCheckQueued = false;
+        }
+    }
+
+    // Takes the documents imported that are yet to be checked, noting that no check is queued if there are none.
+    private Set<DocRef> takeImported() {
+        synchronized (importedToCheck) {
+            final Set<DocRef> imported = Set.copyOf(importedToCheck);
+            importedToCheck.clear();
+            if (imported.isEmpty()) {
+                importCheckQueued = false;
+            }
+            return imported;
+        }
+    }
+
+    // Checks some imported documents and replaces what was kept of them.
+    private void checkImportedNow(final Set<DocRef> imported, final TaskContext taskContext) {
+        try {
+            final Report report = checkerProvider.get().fix(false, imported::contains, info ->
+                    progress(taskContext, info));
+            final List<SavedQueryProblem> now = problemsOf(report, false);
+            store.get().updateResult(json -> {
+                final SavedQueryProblems kept = readKept(json);
+                return JsonUtil.writeValueAsString(kept.withProblems(
+                        replaced(kept.getProblems(), imported::contains, now)));
+            });
+        } catch (final RuntimeException e) {
+            if (TaskTerminatedException.unwrap(e).isPresent()) {
+                LOGGER.debug("The check of the saved queries of an import was stopped");
+            } else {
                 LOGGER.error(() -> LogUtil.message("Unable to check the saved queries of an import: {}",
                         e.getMessage()), e);
             }
-        });
-        executorProvider.get().execute(runnable);
+        }
     }
 
     // Notes that the work is running and runs it on another thread, unless something is running.
@@ -207,33 +270,43 @@ public class SavedQueryProblemsService {
             return get();
         }
         final SavedQueryCheckStore checkStore = store.get();
-        if (runningIn(checkStore).isPresent()) {
+        final String user = NullSafe.get(securityContext.getUserRef(), UserRef::toDisplayString);
+        final long startTimeMs = clock.getAsLong();
+        // Noted before it starts, so that the screen shows it running at once. Noting it is one statement, so of
+        // two started at once, on any nodes, only one is noted and runs.
+        if (!checkStore.claimRunning(new RunningCheck(user, startTimeMs, work.doing, startTimeMs),
+                startTimeMs - STALE_MS)) {
             LOGGER.debug("Not starting {} as a check or fix is running", work);
             return get();
         }
-        final String user = NullSafe.get(securityContext.getUserRef(), UserRef::toDisplayString);
-        final long startTimeMs = clock.getAsLong();
-        // Noted before it starts, so that the screen shows it running at once.
-        checkStore.writeRunning(new RunningCheck(user, startTimeMs, work.doing, startTimeMs));
-        final Runnable runnable = taskContextFactory.context(work.taskName, taskContext -> {
-            final AtomicBoolean gotLock = new AtomicBoolean(false);
-            try {
-                clusterLockService.tryLock(LOCK_NAME, () -> {
-                    gotLock.set(true);
-                    run(checkStore, work, docRefs, user, startTimeMs, taskContext);
-                });
-            } finally {
-                checkStore.clearRunning();
-            }
-            if (!gotLock.get()) {
-                LOGGER.info("Not running {} as lock '{}' is held, by a check or fix of saved queries", work,
-                        LOCK_NAME);
-                checkStore.writeResult(JsonUtil.writeValueAsString(readKept(checkStore).withError(
-                        "Another check or fix was running, so this one didn't start; try again when it has "
-                        + "ended")));
-            }
-        });
-        executorProvider.get().execute(runnable);
+        try {
+            final Runnable runnable = taskContextFactory.context(work.taskName, taskContext -> {
+                final AtomicBoolean gotLock = new AtomicBoolean(false);
+                try {
+                    clusterLockService.tryLock(LOCK_NAME, () -> {
+                        gotLock.set(true);
+                        run(checkStore, work, docRefs, user, startTimeMs, taskContext);
+                    });
+                    if (!gotLock.get()) {
+                        // Held by the fixes made at start-up, which aren't noted as running, or by work that was
+                        // taken to have ended as it hadn't noted what it was doing for a while.
+                        LOGGER.info("Not running {} as lock '{}' is held by other work on saved queries", work,
+                                LOCK_NAME);
+                        checkStore.updateResult(json -> JsonUtil.writeValueAsString(readKept(json).withError(
+                                "Other work on saved queries, such as the fixes made at start-up, was running, so "
+                                + "this didn't start; try again later")));
+                    }
+                } finally {
+                    // Cleared even if the task was stopped, which interrupts the thread, so a write would fail.
+                    Thread.interrupted();
+                    checkStore.clearRunning(startTimeMs);
+                }
+            });
+            executorProvider.get().execute(runnable);
+        } catch (final RuntimeException | Error e) {
+            checkStore.clearRunning(startTimeMs);
+            throw e;
+        }
         return get();
     }
 
@@ -244,42 +317,90 @@ public class SavedQueryProblemsService {
                      final String user,
                      final long startTimeMs,
                      final TaskContext taskContext) {
-        final SavedQueryProblems kept = readKept(checkStore);
         final AtomicLong lastWrittenMs = new AtomicLong(startTimeMs);
         final Consumer<String> progress = info -> {
             progress(taskContext, info);
             final long nowMs = clock.getAsLong();
             if (nowMs - lastWrittenMs.get() >= INFO_INTERVAL_MS) {
                 lastWrittenMs.set(nowMs);
-                checkStore.writeRunning(new RunningCheck(user, startTimeMs, work.doing + ": " + info, nowMs));
+                checkStore.updateRunning(new RunningCheck(user, startTimeMs, work.doing + ": " + info, nowMs));
             }
         };
+        // Noted at once, so that a run that waited for a thread isn't taken to have ended before it reads anything.
+        checkStore.updateRunning(new RunningCheck(user, startTimeMs, work.doing, clock.getAsLong()));
         try {
             final StroomQLChecker checker = checkerProvider.get();
-            final SavedQueryProblems result = switch (work) {
-                case CHECK -> checked(checker.fix(false, docRef -> true, progress), false, user, startTimeMs);
+            switch (work) {
+                case CHECK -> {
+                    final SavedQueryProblems result = checked(checker.fix(false, docRef -> true, progress), false,
+                            user, startTimeMs);
+                    checkStore.updateResult(json -> JsonUtil.writeValueAsString(result));
+                }
                 case FIX_ALL -> {
                     final Report report = checker.fix(true, docRef -> true, progress);
                     audit(report.fixes());
-                    yield checked(report, true, user, startTimeMs);
+                    final SavedQueryProblems result = checked(report, true, user, startTimeMs);
+                    checkStore.updateResult(json -> JsonUtil.writeValueAsString(result));
                 }
                 case FIX -> {
                     final Report report = checker.fix(true, docRefs::contains, progress);
                     audit(report.fixes());
-                    yield kept.withProblems(replaced(kept.getProblems(), docRefs::contains,
-                            problemsOf(report, true))).withError(null);
+                    final List<SavedQueryProblem> now = problemsOf(report, true);
+                    // Merged into what is kept as it is now, so that a check of an import made meanwhile is kept.
+                    checkStore.updateResult(json -> {
+                        final SavedQueryProblems kept = readKept(json);
+                        return JsonUtil.writeValueAsString(kept.withProblems(
+                                replaced(kept.getProblems(), docRefs::contains, now)).withError(null));
+                    });
                 }
-            };
-            checkStore.writeResult(JsonUtil.writeValueAsString(result));
+            }
+        } catch (final Stopped e) {
+            // A stop interrupts the thread, which would fail the writes below.
+            Thread.interrupted();
+            // The documents saved before the stop were fixed, so are audited and their fixes are no longer rows.
+            final List<Fix> made = work == Work.CHECK
+                    ? List.of()
+                    : e.report().fixes();
+            try {
+                audit(made);
+            } catch (final RuntimeException auditError) {
+                LOGGER.error(() -> LogUtil.message("Unable to audit the fixes made before {} was stopped: {}",
+                        work.doing, auditError.getMessage()), auditError);
+            }
+            final Set<DocRef> fixedDocs = made.stream().map(Fix::doc).collect(Collectors.toSet());
+            checkStore.updateResult(json -> {
+                final SavedQueryProblems kept = readKept(json);
+                return JsonUtil.writeValueAsString(kept.withProblems(withoutFixesOf(kept.getProblems(), fixedDocs))
+                        .withError(work.doing + " was stopped before it ended, so what is shown is from before it"
+                                   + (fixedDocs.isEmpty()
+                                ? ""
+                                : ", but for the fixes made in " + fixedDocs.size() + " "
+                                  + (fixedDocs.size() == 1
+                                ? "document"
+                                : "documents"))));
+            });
         } catch (final RuntimeException e) {
+            // A stop interrupts the thread, which would fail the write below.
+            Thread.interrupted();
             final String error = TaskTerminatedException.unwrap(e).isPresent()
                     ? work.doing + " was stopped before it ended, so what is shown is from before it"
                     : work.doing + " failed: " + e.getMessage();
             if (TaskTerminatedException.unwrap(e).isEmpty()) {
                 LOGGER.error(() -> LogUtil.message("{} of saved queries failed: {}", work.doing, e.getMessage()), e);
             }
-            checkStore.writeResult(JsonUtil.writeValueAsString(kept.withError(error)));
+            checkStore.updateResult(json -> JsonUtil.writeValueAsString(readKept(json).withError(error)));
         }
+    }
+
+    /// Gives the rows kept without the fixes of some documents, whose fixes have been made.
+    ///
+    /// @param kept      The rows kept, or null if nothing was.
+    /// @param fixedDocs The documents whose fixes have been made.
+    /// @return The rows left.
+    static List<SavedQueryProblem> withoutFixesOf(final List<SavedQueryProblem> kept, final Set<DocRef> fixedDocs) {
+        return NullSafe.stream(kept)
+                .filter(problem -> problem.getKind() != Kind.FIX || !fixedDocs.contains(problem.getDocRef()))
+                .collect(Collectors.toCollection(ArrayList::new));
     }
 
     // Tells the task what is being read, and stops if the task has been stopped.
@@ -369,18 +490,23 @@ public class SavedQueryProblemsService {
 
     // What was kept, without what is running, or nothing checked if nothing was kept or it can't be read.
     private static SavedQueryProblems readKept(final SavedQueryCheckStore checkStore) {
-        return checkStore.readResult()
-                .map(json -> {
-                    try {
-                        return JsonUtil.readValue(json, SavedQueryProblems.class).withRunning(null, null, null);
-                    } catch (final RuntimeException e) {
-                        LOGGER.error(() -> LogUtil.message("Unable to read the last check of saved queries: {}",
-                                e.getMessage()), e);
-                        return SavedQueryProblems.notChecked()
-                                .withError("The last check couldn't be read, so check again");
-                    }
-                })
-                .orElseGet(SavedQueryProblems::notChecked);
+        return readKept(checkStore.readResult().orElse(null));
+    }
+
+    // What was kept, from its JSON, without what is running, or nothing checked if nothing was kept or it can't
+    // be read.
+    private static SavedQueryProblems readKept(final String json) {
+        if (json == null) {
+            return SavedQueryProblems.notChecked();
+        }
+        try {
+            return JsonUtil.readValue(json, SavedQueryProblems.class).withRunning(null, null, null);
+        } catch (final RuntimeException e) {
+            LOGGER.error(() -> LogUtil.message("Unable to read the last check of saved queries: {}",
+                    e.getMessage()), e);
+            return SavedQueryProblems.notChecked()
+                    .withError("The last check couldn't be read, so check again");
+        }
     }
 
     // What is running, unless it has gone too long without noting what it is doing, as when its node has ended.

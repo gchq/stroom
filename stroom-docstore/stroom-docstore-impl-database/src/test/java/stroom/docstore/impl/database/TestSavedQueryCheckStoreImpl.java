@@ -65,19 +65,58 @@ class TestSavedQueryCheckStoreImpl {
         store.writeResult("{}");
         assertThat(store.readRunning()).isEmpty();
 
-        store.writeRunning(new RunningCheck("admin", 1_000L, "Checking", 2_000L));
-        store.writeRunning(new RunningCheck("admin", 1_000L, "Checking dashboards", 3_000L));
+        assertThat(store.claimRunning(new RunningCheck("admin", 1_000L, "Checking", 2_000L), 0L)).isTrue();
+        store.updateRunning(new RunningCheck("admin", 1_000L, "Checking dashboards", 3_000L));
 
         assertThat(store.readRunning()).hasValue(new RunningCheck("admin", 1_000L, "Checking dashboards", 3_000L));
-        store.clearRunning();
+        store.clearRunning(1_000L);
         assertThat(store.readRunning()).isEmpty();
         assertThat(store.readResult()).hasValue("{}");
+    }
+
+    /// Only one claim is noted while what is noted is fresh, and a stale one is taken over.
+    @Test
+    void testClaimRefusedWhileRunning() {
+        assertThat(store.claimRunning(new RunningCheck("first", 1_000L, "Checking", 1_000L), 0L)).isTrue();
+
+        assertThat(store.claimRunning(new RunningCheck("second", 2_000L, "Fixing", 2_000L), 500L)).isFalse();
+        assertThat(store.readRunning()).hasValueSatisfying(running ->
+                assertThat(running.user()).isEqualTo("first"));
+
+        // What is noted was last updated before the stale time, so its node is taken to have ended.
+        assertThat(store.claimRunning(new RunningCheck("third", 3_000L, "Fixing", 3_000L), 1_500L)).isTrue();
+        assertThat(store.readRunning()).hasValueSatisfying(running ->
+                assertThat(running.user()).isEqualTo("third"));
+    }
+
+    /// One that was taken over neither updates nor clears what took it over.
+    @Test
+    void testOldClaimLeavesNewAlone() {
+        store.claimRunning(new RunningCheck("old", 1_000L, "Checking", 1_000L), 0L);
+        store.claimRunning(new RunningCheck("new", 3_000L, "Fixing", 3_000L), 2_000L);
+
+        store.updateRunning(new RunningCheck("old", 1_000L, "Checking more", 4_000L));
+        store.clearRunning(1_000L);
+
+        assertThat(store.readRunning()).hasValue(new RunningCheck("new", 3_000L, "Fixing", 3_000L));
+    }
+
+    /// A change of the result is given what is kept and replaces it with what it gives.
+    @Test
+    void testUpdateResult() {
+        store.updateResult(result -> {
+            assertThat(result).isNull();
+            return "{\"n\":1}";
+        });
+        store.updateResult(result -> result.replace("1", "2"));
+
+        assertThat(store.readResult()).hasValue("{\"n\":2}");
     }
 
     /// Text too long for its column is cut to fit rather than refused.
     @Test
     void testLongInfoCut() {
-        store.writeRunning(new RunningCheck("admin", 1L, "x".repeat(1_500), 1L));
+        store.claimRunning(new RunningCheck("admin", 1L, "x".repeat(1_500), 1L), 0L);
 
         assertThat(store.readRunning()).hasValueSatisfying(running ->
                 assertThat(running.info()).hasSize(1_000));

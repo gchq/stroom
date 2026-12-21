@@ -30,6 +30,7 @@ import org.jooq.Table;
 import org.jooq.impl.DSL;
 
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /// Keeps the last result of the check of what is saved for StroomQL, and what is running, in the one row of the
 /// table `saved_query_check`, which its migration adds. The table is small and has no other use, so is named here
@@ -89,24 +90,52 @@ public class SavedQueryCheckStoreImpl implements SavedQueryCheckStore {
     }
 
     @Override
-    public void writeRunning(final RunningCheck running) {
-        final String info = running.info() != null && running.info().length() > MAX_INFO_LENGTH
-                ? running.info().substring(0, MAX_INFO_LENGTH)
-                : running.info();
-        JooqUtil.context(docStoreDbConnProvider, context -> {
-            ensureRow(context);
+    public void updateResult(final UnaryOperator<String> update) {
+        // Added, if missing, before the transaction, as an insert that finds the row already there holds a shared
+        // lock on it to the end of the transaction, and two changes holding that would deadlock taking it for update.
+        JooqUtil.context(docStoreDbConnProvider, SavedQueryCheckStoreImpl::ensureRow);
+        JooqUtil.transaction(docStoreDbConnProvider, context -> {
+            final String result = context.select(RESULT)
+                    .from(SAVED_QUERY_CHECK)
+                    .where(ID.eq(ROW))
+                    .forUpdate()
+                    .fetchOne(RESULT);
             context.update(SAVED_QUERY_CHECK)
-                    .set(RUNNING_USER, running.user())
-                    .set(RUNNING_START_MS, running.startTimeMs())
-                    .set(RUNNING_INFO, info)
-                    .set(RUNNING_UPDATE_MS, running.updateTimeMs())
+                    .set(RESULT, update.apply(result))
                     .where(ID.eq(ROW))
                     .execute();
         });
     }
 
     @Override
-    public void clearRunning() {
+    public boolean claimRunning(final RunningCheck running, final long staleBeforeMs) {
+        return JooqUtil.contextResult(docStoreDbConnProvider, context -> {
+            ensureRow(context);
+            // One statement, so that of two claims made at once only one finds nothing running.
+            return context.update(SAVED_QUERY_CHECK)
+                           .set(RUNNING_USER, running.user())
+                           .set(RUNNING_START_MS, running.startTimeMs())
+                           .set(RUNNING_INFO, cut(running.info()))
+                           .set(RUNNING_UPDATE_MS, running.updateTimeMs())
+                           .where(ID.eq(ROW))
+                           .and(RUNNING_START_MS.isNull().or(RUNNING_UPDATE_MS.le(staleBeforeMs)))
+                           .execute() == 1;
+        });
+    }
+
+    @Override
+    public void updateRunning(final RunningCheck running) {
+        JooqUtil.context(docStoreDbConnProvider, context -> context
+                .update(SAVED_QUERY_CHECK)
+                .set(RUNNING_INFO, cut(running.info()))
+                .set(RUNNING_UPDATE_MS, running.updateTimeMs())
+                .where(ID.eq(ROW))
+                .and(RUNNING_START_MS.eq(running.startTimeMs()))
+                .execute());
+    }
+
+    @Override
+    public void clearRunning(final long startTimeMs) {
         JooqUtil.context(docStoreDbConnProvider, context -> context
                 .update(SAVED_QUERY_CHECK)
                 .set(RUNNING_USER, (String) null)
@@ -114,7 +143,15 @@ public class SavedQueryCheckStoreImpl implements SavedQueryCheckStore {
                 .set(RUNNING_INFO, (String) null)
                 .set(RUNNING_UPDATE_MS, (Long) null)
                 .where(ID.eq(ROW))
+                .and(RUNNING_START_MS.eq(startTimeMs))
                 .execute());
+    }
+
+    // Cuts text too long for running_info to fit, rather than refusing it.
+    private static String cut(final String info) {
+        return info != null && info.length() > MAX_INFO_LENGTH
+                ? info.substring(0, MAX_INFO_LENGTH)
+                : info;
     }
 
     private <T> void update(final Field<T> field, final T value) {

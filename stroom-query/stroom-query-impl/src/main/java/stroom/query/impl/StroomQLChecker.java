@@ -69,6 +69,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -143,8 +144,9 @@ public class StroomQLChecker {
 
     /// Works out the fixes of the documents that `docs` accepts, as [#fix(boolean)] does for every document, and
     /// makes them if asked to. The parts of any other document are read but neither checked nor changed, so are
-    /// neither found nor saved. What is being read is told to `progress`, which may stop the work by throwing
-    /// [TaskTerminatedException].
+    /// neither found nor saved. What is being read is told to `progress`, once for each document, chosen or not,
+    /// which may stop the work by throwing [TaskTerminatedException]; the work then ends with [Stopped], which
+    /// holds the fixes of the documents saved before the stop.
     ///
     /// @param save     Whether to save the fixes, or only to list them.
     /// @param docs     Which documents to check and fix.
@@ -152,6 +154,7 @@ public class StroomQLChecker {
     /// @return The fixes of those documents, made or that would be made, what is still found in them and in what
     ///         couldn't be read at all, sorted by what it is saved in, and whether every part of them could be read,
     ///         fixed where it needed to be, and saved.
+    /// @throws Stopped If `progress` asked to stop.
     public Report fix(final boolean save,
                       final Predicate<DocRef> docs,
                       final Consumer<String> progress) {
@@ -164,16 +167,33 @@ public class StroomQLChecker {
             final List<SavedQueryContent> partsOfDoc = new ArrayList<>();
             final AtomicBoolean complete = new AtomicBoolean(true);
             final AtomicInteger partsRead = new AtomicInteger();
-            final boolean providersRead = forEachProvider("fix", findings, provider -> provider.rewrite(content -> {
+            // The document whose parts are being given, chosen or not, so progress is told once for each.
+            final AtomicReference<DocRef> docRead = new AtomicReference<>();
+            // Set once progress asks to stop, so that every later part throws too, even where a provider catches
+            // what reading a document throws and gives it as unreadable.
+            final AtomicBoolean stopped = new AtomicBoolean(false);
+            final Consumer<SavedQueryContentProvider> action = provider -> provider.rewrite(content -> {
+                if (stopped.get()) {
+                    throw new TaskTerminatedException();
+                }
                 partsRead.incrementAndGet();
+                if (!Objects.equals(docRead.get(), content.doc())) {
+                    // Told for every document, chosen or not, so that a fix of a few documents can still be
+                    // stopped and still shows it is running while it reads the rest. The documents before this one
+                    // have been saved, so are in the fixes if a stop ends the work here.
+                    docRead.set(content.doc());
+                    try {
+                        progress.accept(LogUtil.message("Reading {} '{}', {} parts read so far",
+                                NullSafe.get(content.doc(), DocRef::getType),
+                                NullSafe.get(content.doc(), DocRef::getName),
+                                partsRead.get()));
+                    } catch (final TaskTerminatedException e) {
+                        stopped.set(true);
+                        throw e;
+                    }
+                }
                 if (!docs.test(content.doc())) {
                     return content;
-                }
-                if (partsOfDoc.isEmpty() || !partsOfDoc.getFirst().doc().equals(content.doc())) {
-                    progress.accept(LogUtil.message("Reading {} '{}', {} parts read so far",
-                            NullSafe.get(content.doc(), DocRef::getType),
-                            NullSafe.get(content.doc(), DocRef::getName),
-                            partsRead.get()));
                 }
                 if (!partsOfDoc.isEmpty() && !partsOfDoc.getFirst().doc().equals(content.doc())) {
                     partsOfDoc.clear();
@@ -207,20 +227,35 @@ public class StroomQLChecker {
                 return save
                         ? fixed
                         : content;
-            }));
-            if (save) {
-                fixes.forEach(fix -> LOGGER.info(() -> LogUtil.message("Fixed {} {} ({}){}: '{}' is now '{}'",
-                        fix.doc().getType(), fix.doc().getName(), fix.doc().getUuid(),
-                        fix.part() == null
-                                ? ""
-                                : ", " + fix.part(),
-                        fix.was(), fix.now())));
+            });
+            final boolean providersRead;
+            try {
+                providersRead = forEachProvider("fix", findings, action);
+            } catch (final TaskTerminatedException e) {
+                // The fixes listed are those of the documents saved before the stop.
+                throw new Stopped(finish(save, fixes, findings, false));
             }
-            sort(findings);
-            fixes.sort(Comparator.comparing((Fix fix) -> fix.doc().getType())
-                    .thenComparing(fix -> fix.doc().getName(), Comparator.nullsFirst(Comparator.naturalOrder())));
-            return new Report(fixes, findings, providersRead && complete.get());
+            return finish(save, fixes, findings, providersRead && complete.get());
         });
+    }
+
+    // Logs the fixes if they were made, and sorts what was found.
+    private static Report finish(final boolean save,
+                                 final List<Fix> fixes,
+                                 final List<Finding> findings,
+                                 final boolean complete) {
+        if (save) {
+            fixes.forEach(fix -> LOGGER.info(() -> LogUtil.message("Fixed {} {} ({}){}: '{}' is now '{}'",
+                    fix.doc().getType(), fix.doc().getName(), fix.doc().getUuid(),
+                    fix.part() == null
+                            ? ""
+                            : ", " + fix.part(),
+                    fix.was(), fix.now())));
+        }
+        sort(findings);
+        fixes.sort(Comparator.comparing((Fix fix) -> fix.doc().getType())
+                .thenComparing(fix -> fix.doc().getName(), Comparator.nullsFirst(Comparator.naturalOrder())));
+        return new Report(fixes, findings, complete);
     }
 
     // Gives each provider to an action, and lists a provider that fails as an error, so the rest are still read.
@@ -728,5 +763,22 @@ public class StroomQLChecker {
         ERROR,
         /// It reads, but may mean something other than what its author meant.
         WARNING
+    }
+
+    /// A fix or check stopped before it ended, holding what was done before the stop: the fixes of the documents
+    /// saved by then, if the fixes were being made.
+    public static class Stopped extends TaskTerminatedException {
+
+        private final transient Report report;
+
+        /// @param report What was done before the stop.
+        public Stopped(final Report report) {
+            this.report = report;
+        }
+
+        /// @return What was done before the stop.
+        public Report report() {
+            return report;
+        }
     }
 }

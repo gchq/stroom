@@ -82,18 +82,49 @@ class TestStroomQLFixStartup {
     }
 
     /// A node that doesn't get the lock leaves the fixes to the node that has it, and waits for it to finish by
-    /// taking the lock.
+    /// taking the lock, after which they aren't due.
     @Test
     void testWaitsWithoutTheLock() {
         final UpgradeTasks tasks = Mockito.mock(UpgradeTasks.class);
-        Mockito.when(tasks.isDue(StroomQLFixStartup.TASK_NAME)).thenReturn(true);
+        Mockito.when(tasks.isDue(StroomQLFixStartup.TASK_NAME)).thenReturn(true, false);
         final StroomQLChecker checker = Mockito.mock(StroomQLChecker.class);
         final ClusterLockService lockService = lockService(false);
 
         startup(tasks, checker, lockService).run();
 
         Mockito.verify(lockService).lock(Mockito.eq(StroomQLFixStartup.TASK_NAME), Mockito.any(Runnable.class));
-        Mockito.verifyNoInteractions(checker, tasks);
+        Mockito.verifyNoInteractions(checker);
+        Mockito.verify(tasks, Mockito.never()).done(Mockito.any());
+    }
+
+    /// A node that waited for the lock makes the fixes if they are still due once it has it, as when the lock was
+    /// held by a check from the Saved Query Problems screen rather than by the fixes.
+    @Test
+    void testFixesIfStillDueAfterWaiting() {
+        final UpgradeTasks tasks = Mockito.mock(UpgradeTasks.class);
+        Mockito.when(tasks.isDue(StroomQLFixStartup.TASK_NAME)).thenReturn(true);
+        final StroomQLChecker checker = Mockito.mock(StroomQLChecker.class);
+        Mockito.when(checker.fix(true)).thenReturn(new Report(List.of(), List.of(), true));
+
+        startup(tasks, checker, lockService(false)).run();
+
+        Mockito.verify(checker).fix(true);
+        Mockito.verify(tasks).done(StroomQLFixStartup.TASK_NAME);
+    }
+
+    /// A node that doesn't get the lock when the fixes have been made doesn't wait for it, as it is held by a
+    /// check or fix from the Saved Query Problems screen, which may take a long time.
+    @Test
+    void testDoesNotWaitWhenNotDue() {
+        final UpgradeTasks tasks = Mockito.mock(UpgradeTasks.class);
+        Mockito.when(tasks.isDue(StroomQLFixStartup.TASK_NAME)).thenReturn(false);
+        final StroomQLChecker checker = Mockito.mock(StroomQLChecker.class);
+        final ClusterLockService lockService = lockService(false);
+
+        startup(tasks, checker, lockService).run();
+
+        Mockito.verify(lockService, Mockito.never()).lock(Mockito.anyString(), Mockito.any(Runnable.class));
+        Mockito.verifyNoInteractions(checker);
     }
 
     /// If the fixes fail part way, they aren't noted as made, so are made again at the next start.

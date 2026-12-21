@@ -882,6 +882,14 @@ and lists the rest.
   `--check` lists what it finds and each fix it would make, and changes nothing. `--fix` makes the fixes and lists
   them, with what is still found. Use it for content that is imported after the upgrade.
 - **System Info's `stroomql-checker`**, with `check=true`, lists what it finds and changes nothing.
+- **Administration > Saved Query Problems**, for administrators, lists what the last check found: a row for each
+  part that can be fixed, each that doesn't read (an error) and each that may mean something else (a warning), with
+  its document, where in it the part is, and what the problem or fix is. **Check** checks everything again, as a
+  server task that can be stopped from Server Tasks; **Fix** makes the fixes of the selected rows' documents, and
+  **Fix All** every fix, after asking; **Open** opens a row's document. Each document fixed gets an update event in
+  the audit log. What is imported is checked again by itself, once a check has been made, so content brought in
+  after the upgrade shows there too. The filter takes words, and `kind:`, `type:`, `document:`, `part:` or
+  `problem:` before a word looks for it in that column only, e.g. `kind:error type:dashboard`.
 
 Each fix is logged with the document, where in it the part is, and the old text and the new, so that it can be put
 back by hand.
