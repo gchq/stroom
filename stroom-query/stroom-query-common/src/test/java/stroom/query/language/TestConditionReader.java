@@ -267,7 +267,7 @@ class TestConditionReader {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "'UserId' = 'a'        | 'UserId' is text, as quotes only make a name after from, join, as",
             "count() > 1           | where is worked out for each row, so it can't have an aggregate",
             "lowerCase(param('none')) = UserId | The condition uses the parameter 'none', which has no value",
@@ -488,7 +488,7 @@ class TestConditionReader {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "from index_view select UserId where UserId = 'a' | Unexpected token WHERE after SELECT",
             "where UserId = 'a' select UserId                 | Required token FROM before WHERE",
             "from index_view sort UserId select UserId        | 'UserId' is not expected here",

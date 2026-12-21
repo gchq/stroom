@@ -63,7 +63,7 @@ class TestStaticTypes {
     /// The type of what an expression gives is worked out when it is compiled, where it can be, and is any type,
     /// shown as null, where it can't.
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "1|LONG",
             "1 + 2|LONG",
             "1 / 2|DOUBLE",
@@ -97,7 +97,7 @@ class TestStaticTypes {
 
     /// A field used as a type it isn't is refused when the expression is compiled, with the cast to make it one.
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "${Text} * 2|'*' takes a number, a duration or a period as its 1st argument, but is given a string",
             "getYear(${Text})|getYear() takes a date or a datetime, but is given a string. Cast it, as in "
             + "toDateTime(x)",

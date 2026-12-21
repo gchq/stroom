@@ -2192,7 +2192,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
 
     // A boolean isn't a number, and text is joined only to text, so each is refused when compiled.
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "true()*2|'*' takes a number, a duration or a period as its 1st argument, but is given a boolean",
             "true()-1|but is given a boolean",
             "true()+1|but is given a boolean",

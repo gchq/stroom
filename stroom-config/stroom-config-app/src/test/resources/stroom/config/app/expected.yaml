@@ -187,6 +187,10 @@ appConfig:
     - "format"
     - "schema"
     - "schemaversion"
+  aws:
+    allowDefaultCredentials: false
+    allowedProfiles: []
+    allowedRoleArns: []
   byteBufferPool:
     blockOnExhaustedPool: false
     pooledByteBufferCounts:
@@ -200,9 +204,11 @@ appConfig:
     warningThresholdPercentage: 90
   cluster:
     clusterCallIgnoreSSLHostnameVerifier: true
-    clusterCallReadTimeout: "PT30S"
+    clusterCallLongReadTimeout: "PT30M"
+    clusterCallReadTimeout: "PT1M"
     clusterCallUseLocal: true
     clusterResponseTimeout: "PT30S"
+    pingTimeout: "PT10S"
   clusterLock:
     db:
       connection:
@@ -407,11 +413,6 @@ appConfig:
       - "Reference"
       - "Test Events"
       - "Test Reference"
-      metaValue:
-        addAsync: true
-        deleteAge: "P30D"
-        deleteBatchSize: 500
-        flushBatchSize: 500
       rawMetaTypes:
       - "Raw Events"
       - "Raw Reference"
@@ -443,7 +444,6 @@ appConfig:
       fileSystemCleanOldAge: "P1D"
       fsyncMode: "ENABLED"
   dataConnection:
-    allowDefaultAwsCredentials: false
     allowPlainLdap: false
     allowedAthenaOutputLocations: []
     allowedAthenaWorkGroups: []
@@ -716,6 +716,7 @@ appConfig:
         minItems: 0
         timeToIdle: "PT0S"
         timeToLive: "PT0S"
+      flushTimeout: "PT5M"
       indexShardWriterCache:
         expireAfterAccess: "PT1H"
         expireAfterWrite: null
@@ -726,6 +727,7 @@ appConfig:
       shardLeaseDuration: "PT1M"
       shardLeaseRenewInterval: "PT20S"
       shardLeaseTakeoverGrace: "PT5M"
+      shutdownTimeout: "PT10M"
       slowIndexWriteWarningThreshold: "PT1S"
   job:
     db:
@@ -955,6 +957,7 @@ appConfig:
       refreshAfterWrite: null
       statisticsMode: "INTERNAL"
   processor:
+    abortedTaskDeleteAge: "P30D"
     assignTasks: true
     claimTasksOnWorker: false
     createTasksBeyondProcessLimit: true
@@ -977,6 +980,7 @@ appConfig:
         prepStmtCacheSqlLimit: 256
     deleteAge: "P1D"
     fillTaskQueue: true
+    maxTaskFaults: 3
     processorCache:
       expireAfterAccess: "PT10S"
       expireAfterWrite: null
@@ -1014,6 +1018,7 @@ appConfig:
     taskAvailabilityInterval: "PT5S"
     taskCreationThreadCount: 5
     taskLeaseTimeout: "PT10M"
+    taskRetryDelay: "PT10M"
     tasksToCreate: 1000
     useMaxMetaIdFromPreviousPoll: true
     waitToQueueTasksDuration: "PT10S"
@@ -1191,10 +1196,9 @@ appConfig:
       maximumSize: 1000
       refreshAfterWrite: null
       statisticsMode: "INTERNAL"
-    skeletonConfigContent: "{\n  \"credentialsProviderType\" : \"DEFAULT\",\n  \"\
-      region\" : \"eu-west-2\",\n  \"bucketName\" : \"XXXX-eu-west-2\",\n  \"keyPattern\"\
-      \ : \"${type}/${year}/${month}/${day}/${idPath}/${feed}/${idPadded}.zip\"\n\
-      }\n"
+    skeletonConfigContent: "{\n  \"region\" : \"eu-west-2\",\n  \"bucketName\" : \"\
+      XXXX-eu-west-2\",\n  \"keyPattern\" : \"${type}/${year}/${month}/${day}/${idPath}/${feed}/${idPadded}.zip\"\
+      \n}\n"
   search:
     extraction:
       extractionDelayMs: 100
@@ -1227,6 +1231,8 @@ appConfig:
     shard:
       maxDocIdQueueSize: 1000000
       maxThreadsPerTask: 5
+      maxVectorSimilarityChecks: 10000000
+      nodeGroup: null
       remoteSearchResultCache:
         expireAfterAccess: "PT10M"
         expireAfterWrite: null

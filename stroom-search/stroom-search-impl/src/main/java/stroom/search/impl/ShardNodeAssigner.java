@@ -30,12 +30,16 @@ import java.util.Set;
 /// A shard on a local volume can only be read by the node that owns it. A shard on a shared volume can be
 /// read by any node, so a search does not depend on the node that wrote it:
 ///
-/// * A closed shard goes to whichever running node scores highest on a hash of the shard id and the node
+/// * A closed shard goes to whichever search node scores highest on a hash of the shard id and the node
 ///   name. A shard therefore goes to the same node from one search to the next, which keeps that node's file
 ///   cache warm, and when a node joins or leaves only the shards it gains or loses move.
-/// * A shard that is open for writing goes to its owner while that node is running, because only the writer
-///   sees documents that are not yet committed. If the owner is not running the shard goes to another node
-///   in the same way as a closed shard, and is read up to its last commit.
+/// * A shard that is open for writing goes to its owner while that node is running, even if it is not a
+///   search node, because only the writer sees documents that are not yet committed. If the owner is not
+///   running the shard goes to a search node in the same way as a closed shard, and is read up to its last
+///   commit.
+///
+/// The search nodes are the running nodes that may read shared shards, which is all of them unless a node
+/// group is set for searching.
 final class ShardNodeAssigner {
 
     private ShardNodeAssigner() {
@@ -45,29 +49,33 @@ final class ShardNodeAssigner {
     /// Chooses the node to read a shard at the start of a search.
     ///
     /// @param indexShard   The shard to read.
-    /// @param runningNodes The nodes that are able to search.
+    /// @param runningNodes The nodes that are enabled and active.
+    /// @param searchNodes  The running nodes that may read shards on shared volumes. If empty, as when it is
+    ///                     not known which nodes are running, every shard is read by its owner.
     /// @return The node to read the shard, which for a shard on a local volume is its owner whether or not
-    /// that node is running. Empty if the shard holds nothing that any running node could read.
-    static Optional<String> chooseNode(final IndexShard indexShard, final Set<String> runningNodes) {
+    /// that node is running. Empty if the shard holds nothing that any search node could read.
+    static Optional<String> chooseNode(final IndexShard indexShard,
+                                       final Set<String> runningNodes,
+                                       final Set<String> searchNodes) {
         final String ownerNode = indexShard.getNodeName();
-        if (!isOnSharedVolume(indexShard) || runningNodes.isEmpty()) {
+        if (!isOnSharedVolume(indexShard) || searchNodes.isEmpty()) {
             return Optional.of(ownerNode);
         } else if (IndexShardStatus.CLOSED.equals(indexShard.getStatus())) {
-            return Optional.of(highestScoringNode(indexShard.getId(), runningNodes));
+            return Optional.of(highestScoringNode(indexShard.getId(), searchNodes));
         } else if (runningNodes.contains(ownerNode)) {
             return Optional.of(ownerNode);
         } else if (isNeverCommitted(indexShard)) {
             // Its writer has not committed anything, so there is nothing on disk for another node to read.
             return Optional.empty();
         } else {
-            return Optional.of(highestScoringNode(indexShard.getId(), runningNodes));
+            return Optional.of(highestScoringNode(indexShard.getId(), searchNodes));
         }
     }
 
     /// Chooses another node to read a shard after the node first chosen could not be reached.
     ///
     /// @param indexShard     The shard to read.
-    /// @param remainingNodes The nodes that are able to search, without the ones that could not be reached.
+    /// @param remainingNodes The search nodes, without the ones that could not be reached.
     /// @return The outcome for the shard.
     static Reassignment reassign(final IndexShard indexShard, final Set<String> remainingNodes) {
         if (IndexShardStatus.CORRUPT.equals(indexShard.getStatus())) {

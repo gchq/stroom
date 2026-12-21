@@ -16,6 +16,7 @@
 
 package stroom.index.impl;
 
+import stroom.index.shared.IndexConstants;
 import stroom.search.extraction.FieldValue;
 
 import java.util.ArrayList;
@@ -24,6 +25,8 @@ import java.util.List;
 public class IndexDocument {
 
     private final List<FieldValue> values = new ArrayList<>();
+    private Long streamId;
+    private Long taskId;
 
     public void add(final stroom.search.extraction.FieldValue value) {
         values.add(value);
@@ -31,5 +34,30 @@ public class IndexDocument {
 
     public List<FieldValue> getValues() {
         return values;
+    }
+
+    /// Sets the processor task that indexed the document, and the stream it came from, which the writer
+    /// records in the internal fields [IndexConstants#INTERNAL_STREAM_ID] and
+    /// [IndexConstants#INTERNAL_TASK_ID], so that a purge can delete only what that task indexed.
+    ///
+    /// @param streamId The id of the stream.
+    /// @param taskId   The id of the task.
+    public void setIndexedBy(final long streamId, final long taskId) {
+        this.streamId = streamId;
+        this.taskId = taskId;
+    }
+
+    /// Gets the id of the stream the document came from, if a processor task indexed it.
+    ///
+    /// @return The id, or null if no task indexed it.
+    public Long getStreamId() {
+        return streamId;
+    }
+
+    /// Gets the id of the processor task that indexed the document.
+    ///
+    /// @return The id, or null if no task indexed it.
+    public Long getTaskId() {
+        return taskId;
     }
 }

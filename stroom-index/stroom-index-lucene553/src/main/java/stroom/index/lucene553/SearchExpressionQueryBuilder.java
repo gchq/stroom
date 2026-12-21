@@ -243,17 +243,10 @@ class SearchExpressionQueryBuilder {
                     if (!innerChildQueries.isEmpty()) {
                         final Occur occur = getOccur(operator);
 
-                        if (innerChildQueries.size() == 1) {
-                            final Query child = innerChildQueries.getFirst();
-
-                            // Add negation to single items if required.
-                            if (Occur.MUST_NOT.equals(occur)) {
-                                final Builder builder = new Builder();
-                                builder.add(child, occur);
-                                return withPositiveClause(builder.build());
-                            }
-
-                            return child;
+                        if (Occur.MUST_NOT.equals(occur)) {
+                            return not(innerChildQueries);
+                        } else if (innerChildQueries.size() == 1) {
+                            return innerChildQueries.getFirst();
 
                         } else {
                             final Builder builder = new Builder();
@@ -283,15 +276,6 @@ class SearchExpressionQueryBuilder {
                                             }
                                         }
 
-                                    } else {
-                                        builder.add(child, occur);
-                                    }
-                                } else if (Occur.MUST_NOT.equals(occur)) {
-                                    // Not of several children is none of them. A child that is only a
-                                    // negation is unwrapped, as not of not X is X, and any other is negated whole.
-                                    final Query negated = negatedOf(child);
-                                    if (negated != null) {
-                                        builder.add(negated, Occur.MUST);
                                     } else {
                                         builder.add(child, occur);
                                     }
@@ -922,6 +906,23 @@ class SearchExpressionQueryBuilder {
         }
 
         return words;
+    }
+
+    /// Builds a NOT: everything except the documents that match any of the children. A child that is
+    /// only a negation is unwrapped, as not of not X is X, and any other is negated whole. A Lucene
+    /// query of only NOT clauses matches nothing, so such a query is given a match all clause, which
+    /// keeps it whole on its own, so it gives the same rows inside another NOT or an OR.
+    private Query not(final List<Query> childQueries) {
+        final Builder builder = new Builder();
+        for (final Query child : childQueries) {
+            final Query negated = negatedOf(child);
+            if (negated != null) {
+                builder.add(negated, Occur.MUST);
+            } else {
+                builder.add(child, Occur.MUST_NOT);
+            }
+        }
+        return withPositiveClause(builder.build());
     }
 
     private Occur getOccur(final ExpressionOperator operator) {

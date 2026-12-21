@@ -22,6 +22,7 @@ import stroom.util.time.StroomDuration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 import java.time.Duration;
@@ -29,12 +30,15 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 
@@ -47,6 +51,7 @@ class TestIndexShardLeases {
     private static final Duration USABLE = Duration.ofSeconds(45);
 
     private final AtomicLong nanoClock = new AtomicLong(1_000_000_000L);
+    private final AtomicLong millisClock = new AtomicLong(1_700_000_000_000L);
     private final Set<Long> leasedInDb = new HashSet<>();
     private final List<Long> lostShardIds = new ArrayList<>();
 
@@ -72,7 +77,7 @@ class TestIndexShardLeases {
         // Tests renew by hand. The timer does not fire in the time one takes.
         Mockito.when(config.getShardLeaseRenewInterval()).thenReturn(StroomDuration.ofHours(1));
 
-        leases = new IndexShardLeases(indexShardDao, nodeInfo, () -> config, nanoClock::get);
+        leases = new IndexShardLeases(indexShardDao, nodeInfo, () -> config, nanoClock::get, millisClock::get);
         leases.setLostLeaseHandler(lostShardIds::add);
     }
 
@@ -100,7 +105,8 @@ class TestIndexShardLeases {
 
     @Test
     void testEachProcessHasItsOwnInstanceId() {
-        final IndexShardLeases otherProcess = new IndexShardLeases(indexShardDao, null, null, nanoClock::get);
+        final IndexShardLeases otherProcess =
+                new IndexShardLeases(indexShardDao, null, null, nanoClock::get, millisClock::get);
 
         assertThat(leases.getInstanceId()).isNotBlank().isNotEqualTo(otherProcess.getInstanceId());
     }
@@ -125,7 +131,7 @@ class TestIndexShardLeases {
 
         leases.renew();
 
-        Mockito.verify(indexShardDao).renewLeases(leases.getInstanceId(), LEASE.toMillis());
+        Mockito.verify(indexShardDao).renewLeases(leases.getInstanceId(), Set.of(SHARD), LEASE.toMillis());
         // Trusted for the usable period from the renewal, not from the claim.
         advance(USABLE.minusMillis(1));
         assertThat(leases.isHeld(SHARD)).isTrue();
@@ -155,7 +161,8 @@ class TestIndexShardLeases {
     @Test
     void testRenew_databaseUnavailable_leasesRunOutOnTheirOwn() {
         leases.claim(SHARD);
-        Mockito.when(indexShardDao.renewLeases(any(), anyLong())).thenThrow(new RuntimeException("no database"));
+        Mockito.when(indexShardDao.renewLeases(any(), any(), anyLong()))
+                .thenThrow(new RuntimeException("no database"));
 
         advance(Duration.ofSeconds(20));
         leases.renew();
@@ -191,7 +198,7 @@ class TestIndexShardLeases {
     void testRenew_nothingLeased_doesNotTouchTheDatabase() {
         leases.renew();
 
-        Mockito.verify(indexShardDao, Mockito.never()).renewLeases(any(), anyLong());
+        Mockito.verify(indexShardDao, Mockito.never()).renewLeases(any(), any(), anyLong());
     }
 
     @Test
@@ -200,7 +207,7 @@ class TestIndexShardLeases {
 
         leases.release(SHARD, 1_800_000L);
 
-        Mockito.verify(indexShardDao).releaseLease(SHARD, leases.getInstanceId(), 1_800_000L, false);
+        Mockito.verify(indexShardDao).releaseLease(SHARD, leases.getInstanceId(), 1_800_000L);
         assertThat(leases.isHeld(SHARD)).isFalse();
 
         // A released lease is not then reported as lost.
@@ -212,25 +219,82 @@ class TestIndexShardLeases {
     @Test
     void testRelease_databaseUnavailable_isTriedAgainAtTheNextRenewal() {
         leases.claim(SHARD);
-        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any(), anyBoolean()))
+        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any()))
                 .thenThrow(new RuntimeException("no database"))
                 .thenReturn(true);
 
         // Does not throw, and the lease is no longer relied on.
-        leases.release(SHARD, 1_800_000L, true);
+        leases.release(SHARD, 1_800_000L);
         assertThat(leases.isHeld(SHARD)).isFalse();
 
         leases.renew();
 
-        // Given up with the same prune delay and the same word that its writer did not finish cleanly, so
-        // the shard does not stay leased to this process.
+        // Given up with the same prune delay, so the shard does not stay leased to this process.
         Mockito.verify(indexShardDao, Mockito.times(2))
-                .releaseLease(SHARD, leases.getInstanceId(), 1_800_000L, true);
+                .releaseLease(SHARD, leases.getInstanceId(), 1_800_000L);
 
         // And only until it has worked.
         leases.renew();
-        Mockito.verify(indexShardDao, Mockito.times(2)).releaseLease(anyLong(), any(), any(), anyBoolean());
+        Mockito.verify(indexShardDao, Mockito.times(2)).releaseLease(anyLong(), any(), any());
         assertThat(lostShardIds).isEmpty();
+    }
+
+    @Test
+    void testClaim_releaseStillToBeMade_isMadeFirstAndNotAgain() {
+        leases.claim(SHARD);
+        // The lease is given up in the database, but the reply is lost.
+        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any()))
+                .thenThrow(new RuntimeException("connection lost"))
+                .thenReturn(false);
+        leases.release(SHARD, 1_800_000L);
+        Mockito.clearInvocations(indexShardDao);
+
+        assertThat(leases.claim(SHARD)).isTrue();
+
+        // Given up before it is claimed.
+        final InOrder inOrder = Mockito.inOrder(indexShardDao);
+        inOrder.verify(indexShardDao).releaseLease(SHARD, leases.getInstanceId(), 1_800_000L);
+        inOrder.verify(indexShardDao).claimLease(SHARD, "node1", leases.getInstanceId(), LEASE.toMillis());
+
+        // Trying it again would give up the lease just claimed, as this process holds that one too.
+        leases.renew();
+        Mockito.verify(indexShardDao).releaseLease(anyLong(), any(), any());
+        assertThat(leases.isHeld(SHARD)).isTrue();
+        assertThat(lostShardIds).isEmpty();
+    }
+
+    @Test
+    void testClaim_releaseStillToBeMade_databaseStillUnavailable_notClaimed() {
+        leases.claim(SHARD);
+        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any()))
+                .thenThrow(new RuntimeException("no database"))
+                .thenThrow(new RuntimeException("still no database"))
+                .thenReturn(true);
+        leases.release(SHARD, 1_800_000L);
+        Mockito.clearInvocations(indexShardDao);
+
+        assertThatThrownBy(() -> leases.claim(SHARD)).hasMessage("still no database");
+
+        Mockito.verify(indexShardDao, Mockito.never()).claimLease(anyLong(), any(), any(), anyLong());
+        assertThat(leases.isHeld(SHARD)).isFalse();
+
+        // It is still tried again later.
+        leases.renew();
+        Mockito.verify(indexShardDao, Mockito.times(2))
+                .releaseLease(SHARD, leases.getInstanceId(), 1_800_000L);
+    }
+
+    @Test
+    void testClaim_releaseOfAnotherShardStillToBeMade_isLeftAlone() {
+        leases.claim(SHARD);
+        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any()))
+                .thenThrow(new RuntimeException("no database"));
+        leases.release(SHARD, null);
+        Mockito.clearInvocations(indexShardDao);
+
+        assertThat(leases.claim(OTHER_SHARD)).isTrue();
+
+        Mockito.verify(indexShardDao, Mockito.never()).releaseLease(anyLong(), any(), any());
     }
 
     @Test
@@ -250,38 +314,91 @@ class TestIndexShardLeases {
     }
 
     @Test
-    void testRelease_leaseAlreadyGone_uncleanCloseIsStillRecorded() {
+    void testIsHeld_durationRaisedSinceTheLeaseWasGranted_trustedOnlyForTheDurationGranted() {
         leases.claim(SHARD);
-        // Nothing to give up, as when the lease has been cleared from the shard by someone else.
-        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any(), anyBoolean())).thenReturn(false);
 
-        leases.release(SHARD, null, true);
+        // The lease in the database lasts a minute, whatever is set now.
+        Mockito.when(config.getShardLeaseDuration()).thenReturn(StroomDuration.of(Duration.ofMinutes(10)));
+        advance(USABLE.plusSeconds(1));
 
-        Mockito.verify(indexShardDao).setNeedsPendingStreamRecovery(SHARD);
+        assertThat(leases.isHeld(SHARD)).isFalse();
     }
 
     @Test
-    void testRelease_retriedAndLeaseFoundGone_uncleanCloseIsStillRecorded() {
+    void testRenew_doesNotWaitForAClaimThatIsWaitingForTheDatabase() throws Exception {
         leases.claim(SHARD);
-        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any(), anyBoolean()))
-                .thenThrow(new RuntimeException("no database"))
-                .thenReturn(false);
-        leases.release(SHARD, null, true);
-        Mockito.verify(indexShardDao, Mockito.never()).setNeedsPendingStreamRecovery(anyLong());
+        final CountDownLatch claimStarted = new CountDownLatch(1);
+        final CountDownLatch databaseBack = new CountDownLatch(1);
+        Mockito.when(indexShardDao.claimLease(eq(OTHER_SHARD), any(), any(), anyLong())).thenAnswer(invocation -> {
+            claimStarted.countDown();
+            databaseBack.await();
+            return true;
+        });
+        final Thread claimThread = new Thread(() -> leases.claim(OTHER_SHARD));
+        claimThread.start();
+        try {
+            assertThat(claimStarted.await(10, TimeUnit.SECONDS)).isTrue();
+            advance(Duration.ofSeconds(30));
+
+            final CompletableFuture<Void> renewal = CompletableFuture.runAsync(leases::renew);
+
+            // Renewed while the claim still waits.
+            renewal.get(10, TimeUnit.SECONDS);
+            advance(Duration.ofSeconds(30));
+            assertThat(leases.isHeld(SHARD)).isTrue();
+        } finally {
+            databaseBack.countDown();
+            claimThread.join();
+        }
+    }
+
+    @Test
+    void testRenew_releasedMeanwhile_isNotTrustedAgain() {
+        leases.claim(SHARD);
+        // The renewal finds the lease, then the shard is closed before it records that it did.
+        Mockito.when(indexShardDao.findLeasedShardIds(any())).thenAnswer(invocation -> {
+            final Set<Long> leased = new HashSet<>(leasedInDb);
+            leases.release(SHARD, null);
+            return leased;
+        });
 
         leases.renew();
 
-        Mockito.verify(indexShardDao).setNeedsPendingStreamRecovery(SHARD);
+        assertThat(leases.isHeld(SHARD)).isFalse();
+        assertThat(lostShardIds).isEmpty();
     }
 
     @Test
-    void testRelease_leaseAlreadyGone_cleanCloseRecordsNothing() {
+    void testIsHeld_notAfterTheHostWasSuspended() {
         leases.claim(SHARD);
-        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any(), anyBoolean())).thenReturn(false);
+        assertThat(leases.isHeld(SHARD)).isTrue();
 
-        leases.release(SHARD, null, false);
+        // The monotonic clock does not move while the host is suspended, but other nodes see time pass.
+        millisClock.addAndGet(Duration.ofMinutes(10).toMillis());
 
-        Mockito.verify(indexShardDao, Mockito.never()).setNeedsPendingStreamRecovery(anyLong());
+        assertThat(leases.isHeld(SHARD)).isFalse();
+    }
+
+    @Test
+    void testIsHeld_timeOfDayPutBack_stillHeld() {
+        leases.claim(SHARD);
+
+        millisClock.addAndGet(-Duration.ofMinutes(10).toMillis());
+
+        assertThat(leases.isHeld(SHARD)).isTrue();
+    }
+
+    @Test
+    void testRenew_aForgottenLeaseIsNotRenewed() {
+        leases.claim(SHARD);
+        leases.claim(OTHER_SHARD);
+
+        leases.forget(SHARD);
+        leases.renew();
+
+        // So that it lapses, and the shard is taken from this process.
+        Mockito.verify(indexShardDao).renewLeases(leases.getInstanceId(), Set.of(OTHER_SHARD), LEASE.toMillis());
+        assertThat(leases.isHeld(SHARD)).isFalse();
     }
 
     @Test
@@ -297,5 +414,6 @@ class TestIndexShardLeases {
 
     private void advance(final Duration duration) {
         nanoClock.addAndGet(duration.toNanos());
+        millisClock.addAndGet(duration.toMillis());
     }
 }

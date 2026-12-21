@@ -18,6 +18,7 @@ package stroom.index.impl;
 
 import stroom.docref.DocRef;
 import stroom.index.shared.AllPartition;
+import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexFieldImpl;
 import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.LuceneIndexDoc;
@@ -32,6 +33,7 @@ import stroom.pipeline.factory.PipelinePropertyDocRef;
 import stroom.pipeline.shared.data.PipelineElementType;
 import stroom.pipeline.shared.data.PipelineElementType.Category;
 import stroom.pipeline.state.MetaHolder;
+import stroom.pipeline.state.StreamProcessorHolder;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.language.functions.Millis;
 import stroom.search.extraction.AbstractFieldFilter;
@@ -78,7 +80,6 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     private final ErrorReceiverProxy errorReceiverProxy;
     private final IndexFieldService indexFieldService;
     private final LuceneIndexDocCache luceneIndexDocCache;
-    private final PipelinePendingStreams pipelinePendingStreams;
     private final CharBuffer debugBuffer = new CharBuffer(10);
     private DocRef indexRef;
     private LuceneIndexDoc index;
@@ -86,10 +87,10 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     private final NavigableMap<Long, TimePartition> timePartitionTreeMap = new TreeMap<>();
     private final Map<Partition, IndexShardKey> indexShardKeyMap = new HashMap<>();
 
-    private PendingStreamTracker pendingStreamTracker;
-    private boolean recordingPendingStreams;
-
     private Locator locator;
+    private final StreamProcessorHolder streamProcessorHolder;
+    private final IndexRunTrackerFactory indexRunTrackerFactory;
+    private IndexRun indexRun;
 
     private Long currentEventTime;
     private Partition defaultPartition;
@@ -103,7 +104,8 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
                           final ErrorReceiverProxy errorReceiverProxy,
                           final IndexFieldService indexFieldService,
                           final LuceneIndexDocCache luceneIndexDocCache,
-                          final PipelinePendingStreams pipelinePendingStreams) {
+                          final StreamProcessorHolder streamProcessorHolder,
+                          final IndexRunTrackerFactory indexRunTrackerFactory) {
         super(locationFactory, errorReceiverProxy);
         this.metaHolder = metaHolder;
         this.locationFactory = locationFactory;
@@ -111,7 +113,8 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
         this.errorReceiverProxy = errorReceiverProxy;
         this.indexFieldService = indexFieldService;
         this.luceneIndexDocCache = luceneIndexDocCache;
-        this.pipelinePendingStreams = pipelinePendingStreams;
+        this.streamProcessorHolder = streamProcessorHolder;
+        this.indexRunTrackerFactory = indexRunTrackerFactory;
     }
 
     /**
@@ -120,6 +123,7 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     @Override
     public void startProcessing() {
         try {
+            indexRun = IndexRun.start(streamProcessorHolder, indexRunTrackerFactory);
             if (indexRef == null) {
                 log(Severity.FATAL_ERROR, "Index has not been set", null);
                 throw LoggedException.create("Index has not been set");
@@ -150,15 +154,6 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
                 indexShardKeyMap.put(indexShardKey.getPartition(), indexShardKey);
                 timePartitionTreeMap.put(timePartition.getPartitionFromTime(), timePartition);
             }
-
-            // Begin recording which shards hold documents of this stream that are not yet committed.
-            try {
-                pendingStreamTracker = pipelinePendingStreams.start();
-                recordingPendingStreams = true;
-            } catch (final RuntimeException e) {
-                log(Severity.FATAL_ERROR, e.getMessage(), e);
-                throw LoggedException.wrap(e);
-            }
         } finally {
             super.startProcessing();
         }
@@ -166,34 +161,8 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
 
     @Override
     public void endProcessing() {
-        try {
-            flushFields();
-            endPendingStream();
-        } finally {
-            super.endProcessing();
-        }
-    }
-
-    // Ends the record of this stream's uncommitted documents. If a shard the stream was written to has
-    // lost its documents the stream has not been indexed, which must be reported.
-    private void endPendingStream() {
-        if (recordingPendingStreams) {
-            recordingPendingStreams = false;
-            boolean complete;
-            try {
-                complete = pipelinePendingStreams.end();
-            } catch (final RuntimeException e) {
-                LOGGER.error(e.getMessage(), e);
-                complete = false;
-            }
-            if (!complete) {
-                final String message = "The stream has not been indexed in full as an index shard it was " +
-                                       "written to failed to commit or was lost. Its documents will be " +
-                                       "removed from the index and it will be indexed again.";
-                log(Severity.FATAL_ERROR, message, null);
-                throw LoggedException.create(message);
-            }
-        }
+        flushFields();
+        super.endProcessing();
     }
 
     private void flushFields() {
@@ -223,6 +192,11 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
         final Set<String> repeatedNames = repeatedNames(fieldValues);
         for (final FieldValue fieldValue : fieldValues) {
             final IndexField indexField = fieldValue.field();
+            if (IndexConstants.isInternalFieldName(indexField.getFldName())) {
+                log(Severity.WARNING, "The field name '" + indexField.getFldName()
+                                      + "' is reserved for Stroom's own use, so is not indexed", null);
+                continue;
+            }
             // A field that a document has more than one value of is marked as having many, which is never undone.
             foundFields.add(repeatedNames.contains(indexField.getFldName()) && !indexField.isManyValues()
                     ? new IndexFieldImpl.Builder(indexField).manyValues(true).build()
@@ -277,14 +251,12 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
                 final IndexShardKey indexShardKey =
                         indexShardKeyMap.computeIfAbsent(partition, k -> IndexShardKey.createKey(index, k));
 
-                indexer.addDocument(indexShardKey, document, pendingStreamTracker);
+                indexRun.addDocument(indexer, indexShardKey, document);
+            } catch (final DocumentRefusedException e) {
+                // Lucene will not take this document because of what is in it, so it is skipped and
+                // the rest of the stream is indexed without it.
+                log(Severity.ERROR, e.getMessage(), e);
             } catch (final RuntimeException e) {
-                // The stream is now part indexed, so have what was indexed removed and the task run again.
-                try {
-                    pipelinePendingStreams.fail();
-                } catch (final RuntimeException e2) {
-                    LOGGER.error(e2.getMessage(), e2);
-                }
                 log(Severity.FATAL_ERROR, e.getMessage(), e);
                 // Terminate processing as this is a fatal error.
                 throw LoggedException.wrap(e);

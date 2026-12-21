@@ -18,7 +18,6 @@ package stroom.data.store.impl.fs.s3v2;
 
 import stroom.aws.s3.client.S3MetaKeysMapper;
 import stroom.aws.s3.impl.S3Manager;
-import stroom.aws.s3.impl.S3ManagerFactory;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3Location;
 import stroom.cache.api.TemplateCache;
@@ -29,6 +28,7 @@ import stroom.data.store.impl.fs.AbstractS3StreamStore;
 import stroom.data.store.impl.fs.FsMetaS3LocationDao;
 import stroom.data.store.impl.fs.PhysicalDeleteExecutor.Progress;
 import stroom.data.store.impl.fs.PhysicalDeleteOutcome;
+import stroom.data.store.impl.fs.S3VolumeClientKeys;
 import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.data.store.impl.fs.shared.ValidationResult;
@@ -92,7 +92,7 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
     private final S3MetaKeysMapper s3MetaKeysMapper;
     private final ZstdSeekTableCache zstdSeekTableCache;
     private final HeapBufferPool heapBufferPool;
-    private final S3ManagerFactory s3ManagerFactory;
+    private final S3VolumeClientKeys s3VolumeClientKeys;
     private final ZstdDictionaryService zstdDictionaryService;
     private final ExecutorProvider executorProvider;
     private final FsMetaS3LocationDao fsMetaS3LocationDao;
@@ -109,7 +109,7 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
             final S3MetaKeysMapper s3MetaKeysMapper,
             final ZstdSeekTableCache zstdSeekTableCache,
             final HeapBufferPool heapBufferPool,
-            final S3ManagerFactory s3ManagerFactory,
+            final S3VolumeClientKeys s3VolumeClientKeys,
             final ZstdDictionaryService zstdDictionaryService,
             final ExecutorProvider executorProvider,
             final FsMetaS3LocationDao fsMetaS3LocationDao,
@@ -122,7 +122,7 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
         this.s3MetaKeysMapper = s3MetaKeysMapper;
         this.zstdSeekTableCache = zstdSeekTableCache;
         this.heapBufferPool = heapBufferPool;
-        this.s3ManagerFactory = s3ManagerFactory;
+        this.s3VolumeClientKeys = s3VolumeClientKeys;
         this.zstdDictionaryService = zstdDictionaryService;
         this.executorProvider = executorProvider;
         this.fsMetaS3LocationDao = fsMetaS3LocationDao;
@@ -276,7 +276,8 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
     }
 
     private S3Manager createS3Manager(final DataVolume dataVolume) {
-        return s3ManagerFactory.createS3Manager(dataVolume.volume().getS3ClientConfig());
+        // Checks the volume against the aws configuration and resolves its identity when used.
+        return s3VolumeClientKeys.managerFor(dataVolume.volume());
     }
 
     public void release(final Meta meta, final Path path) {

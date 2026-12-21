@@ -32,7 +32,6 @@ public class S3Config extends AbstractConfig implements IsStroomConfig {
 
     private static final String DEFAULT_SKELETON_CONFIG_CONTENT = """
             {
-              "credentialsProviderType" : "DEFAULT",
               "region" : "eu-west-2",
               "bucketName" : "XXXX-eu-west-2",
               "keyPattern" : "${type}/${year}/${month}/${day}/${idPath}/${feed}/${idPadded}.zip"

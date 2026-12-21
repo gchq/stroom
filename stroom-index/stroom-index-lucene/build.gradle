@@ -46,6 +46,8 @@ dependencies {
     implementation libs.lucene.analysis.common
     implementation libs.lucene.memory
     implementation libs.lucene.queryparser
+    // For FunctionMatchQuery, used to check vector similarity exactly.
+    implementation libs.lucene.queries
     implementation libs.lucene.highlighter
 
     // Needed to read shards written by older versions, e.g. 9.8.0

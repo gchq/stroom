@@ -16,7 +16,8 @@
 
 package stroom.aws.s3.client;
 
-import stroom.aws.common.AwsCredentialsHelper;
+import stroom.aws.common.AwsCredentialsProviderFactory;
+import stroom.aws.common.CloseableAwsCredentialsProvider;
 import stroom.aws.s3.shared.AwsHttpConfig;
 import stroom.aws.s3.shared.AwsProxyConfig;
 import stroom.aws.s3.shared.S3ClientConfig;
@@ -31,7 +32,6 @@ import stroom.util.time.StroomDuration;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -41,8 +41,7 @@ import software.amazon.awssdk.services.s3.crt.S3CrtRetryConfiguration;
 
 import java.net.URI;
 import java.time.Duration;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Objects;
 
 @Singleton
 public class S3ClientPoolImpl implements S3ClientPool {
@@ -54,8 +53,12 @@ public class S3ClientPoolImpl implements S3ClientPool {
     public static final String CACHE_NAME_SYNC = "S3 Client Cache (Sync)";
     public static final String CACHE_NAME_ASYNC = "S3 Client Cache (Async)";
 
-    private final LoadingStroomCache<S3ClientConfig, PooledClientImpl<S3Client>> syncCache;
-    private final LoadingStroomCache<S3ClientConfig, PooledClientImpl<S3AsyncClient>> asyncCache;
+    // A client can be evicted between being got from the cache and being borrowed. The next get
+    // then loads a new one, so a few tries are always enough.
+    private static final int MAX_BORROW_TRIES = 5;
+
+    private final LoadingStroomCache<S3ClientKey, PooledClientImpl<S3Client>> syncCache;
+    private final LoadingStroomCache<S3ClientKey, PooledClientImpl<S3AsyncClient>> asyncCache;
 
     @Inject
     public S3ClientPoolImpl(final CacheManager cacheManager) {
@@ -66,12 +69,18 @@ public class S3ClientPoolImpl implements S3ClientPool {
                         .maximumSize(MAX_CACHE_SIZE)
                         .expireAfterAccess(EXPIRE_AFTER_ACCESS_DURATION)
                         .build(),
-                config -> {
-                    final S3Client client = createClient(config);
-                    return new PooledClientImpl<>(client, config);
+                key -> {
+                    final CloseableAwsCredentialsProvider credentialsProvider = createCredentialsProvider(key);
+                    try {
+                        final S3Client client = createClient(key.getConfig(), credentialsProvider);
+                        return new PooledClientImpl<>(client, credentialsProvider, key);
+                    } catch (final RuntimeException e) {
+                        credentialsProvider.close();
+                        throw e;
+                    }
                 },
-                (s3ClientConfig, pooledClient) -> {
-                    LOGGER.debug("Evicting S3Client for s3ClientConfig: {}", s3ClientConfig);
+                (key, pooledClient) -> {
+                    LOGGER.debug("Evicting S3Client for key: {}", key);
                     pooledClient.setEvicted();
                 });
 
@@ -81,33 +90,56 @@ public class S3ClientPoolImpl implements S3ClientPool {
                         .maximumSize(MAX_CACHE_SIZE)
                         .expireAfterAccess(EXPIRE_AFTER_ACCESS_DURATION)
                         .build(),
-                s3ClientConfig -> {
-                    final S3AsyncClient client = createAsyncClient(s3ClientConfig);
-                    return new PooledClientImpl<>(client, s3ClientConfig);
+                key -> {
+                    final CloseableAwsCredentialsProvider credentialsProvider = createCredentialsProvider(key);
+                    try {
+                        final S3AsyncClient client = createAsyncClient(key.getConfig(), credentialsProvider);
+                        return new PooledClientImpl<>(client, credentialsProvider, key);
+                    } catch (final RuntimeException e) {
+                        credentialsProvider.close();
+                        throw e;
+                    }
                 },
-                (s3ClientConfig, pooledClient) -> {
-                    LOGGER.debug("Evicting S3AsyncClient for s3ClientConfig: {}", s3ClientConfig);
+                (key, pooledClient) -> {
+                    LOGGER.debug("Evicting S3AsyncClient for key: {}", key);
                     pooledClient.setEvicted();
                 });
     }
 
     @Override
-    public PooledClient<S3Client> getPooledS3Client(final S3ClientConfig config) {
-        final PooledClientImpl<S3Client> pooledClient = syncCache.get(config);
-        pooledClient.borrow();
-        return pooledClient;
+    public PooledClient<S3Client> getPooledS3Client(final S3ClientKey key) {
+        return borrow(syncCache, key);
     }
 
     @Override
-    public PooledClient<S3AsyncClient> getPooledS3AsyncClient(final S3ClientConfig config) {
-        final PooledClientImpl<S3AsyncClient> pooledClient = asyncCache.get(config);
-        pooledClient.borrow();
-        return pooledClient;
+    public PooledClient<S3AsyncClient> getPooledS3AsyncClient(final S3ClientKey key) {
+        return borrow(asyncCache, key);
     }
 
-    private S3AsyncClient createAsyncClient(final S3ClientConfig s3ClientConfig) {
+    @Override
+    public void evictClientsUsingCredential(final String credentialUuid) {
+        LOGGER.debug("evictClientsUsingCredential() - credentialUuid: {}", credentialUuid);
+        syncCache.invalidateEntries((key, pooledClient) -> key.usesCredential(credentialUuid));
+        asyncCache.invalidateEntries((key, pooledClient) -> key.usesCredential(credentialUuid));
+    }
+
+    private static <T extends AutoCloseable> PooledClient<T> borrow(
+            final LoadingStroomCache<S3ClientKey, PooledClientImpl<T>> cache,
+            final S3ClientKey key) {
+        Objects.requireNonNull(key);
+        for (int i = 0; i < MAX_BORROW_TRIES; i++) {
+            final PooledClientImpl<T> pooledClient = cache.get(key);
+            if (pooledClient.tryBorrow()) {
+                return pooledClient;
+            }
+            LOGGER.debug("borrow() - client evicted before it could be borrowed, trying again, key: {}", key);
+        }
+        throw new IllegalStateException("Unable to borrow an S3 client after " + MAX_BORROW_TRIES + " tries");
+    }
+
+    private S3AsyncClient createAsyncClient(final S3ClientConfig s3ClientConfig,
+                                            final CloseableAwsCredentialsProvider awsCredentialsProvider) {
         LOGGER.debug("Creating S3AsyncClient for s3ClientConfig: {}", s3ClientConfig);
-        final AwsCredentialsProvider awsCredentialsProvider = createCredentialsProvider(s3ClientConfig);
         return S3AsyncClient
                 .crtBuilder()
                 .credentialsProvider(awsCredentialsProvider)
@@ -130,9 +162,9 @@ public class S3ClientPoolImpl implements S3ClientPool {
                 .build();
     }
 
-    private S3Client createClient(final S3ClientConfig s3ClientConfig) {
+    private S3Client createClient(final S3ClientConfig s3ClientConfig,
+                                  final CloseableAwsCredentialsProvider awsCredentialsProvider) {
         LOGGER.debug("Creating S3Client for s3ClientConfig: {}", s3ClientConfig);
-        final AwsCredentialsProvider awsCredentialsProvider = createCredentialsProvider(s3ClientConfig);
         return S3Client
                 .builder()
                 .credentialsProvider(awsCredentialsProvider)
@@ -181,8 +213,12 @@ public class S3ClientPoolImpl implements S3ClientPool {
                 .build();
     }
 
-    private AwsCredentialsProvider createCredentialsProvider(final S3ClientConfig s3ClientConfig) {
-        return AwsCredentialsHelper.createCredentialsProvider(
+    private CloseableAwsCredentialsProvider createCredentialsProvider(final S3ClientKey key) {
+        final S3ClientConfig s3ClientConfig = key.getConfig();
+        if (key.getIdentity() != null) {
+            return AwsCredentialsProviderFactory.create(key.getIdentity(), s3ClientConfig.getRegion());
+        }
+        return AwsCredentialsProviderFactory.create(
                 s3ClientConfig.getCredentials(),
                 s3ClientConfig.getAssumeRole(),
                 s3ClientConfig.getRegion());
@@ -197,14 +233,20 @@ public class S3ClientPoolImpl implements S3ClientPool {
         private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PooledClientImpl.class);
 
         private final T client;
-        private final S3ClientConfig s3ClientConfig;
-        private final AtomicInteger refCounter = new AtomicInteger(0);
-        private final AtomicBoolean evicted = new AtomicBoolean(false);
-        private final AtomicBoolean closed = new AtomicBoolean(false);
+        // Owned by this pooled client, as the AWS client does not close it.
+        private final CloseableAwsCredentialsProvider credentialsProvider;
+        private final S3ClientKey key;
+        // Guarded by this, so a client is never borrowed after it is evicted and closed.
+        private int refCount;
+        private boolean evicted;
+        private boolean closed;
 
-        private PooledClientImpl(final T client, final S3ClientConfig s3ClientConfig) {
+        private PooledClientImpl(final T client,
+                                 final CloseableAwsCredentialsProvider credentialsProvider,
+                                 final S3ClientKey key) {
             this.client = client;
-            this.s3ClientConfig = s3ClientConfig;
+            this.credentialsProvider = credentialsProvider;
+            this.key = key;
         }
 
         @Override
@@ -212,65 +254,70 @@ public class S3ClientPoolImpl implements S3ClientPool {
             return client;
         }
 
-        private void borrow() {
-            LOGGER.debug("borrow() - evicted: {}, closed: {}, refCounter: {}, s3ClientConfig: {}",
-                    evicted, closed, refCounter, s3ClientConfig);
-            if (evicted.get()) {
-                throw new IllegalStateException("Cannot borrow in an evicted state");
+        // Returns false if the client has been evicted, so the caller gets another from the cache.
+        private synchronized boolean tryBorrow() {
+            LOGGER.debug("tryBorrow() - {}", this);
+            if (evicted) {
+                return false;
             }
-            if (closed.get()) {
-                throw new IllegalStateException("Cannot borrow in a closed state");
-            }
-            refCounter.incrementAndGet();
+            refCount++;
+            return true;
         }
 
         private void setEvicted() {
-            LOGGER.debug("setEvicted() - evicted: {}, closed: {}, refCounter: {}, s3ClientConfig: {}",
-                    evicted, closed, refCounter, s3ClientConfig);
-            // setEvicted() should only be called once by the cache, but just in case
-            final boolean didChange = evicted.compareAndSet(false, true);
-            if (didChange) {
-                if (refCounter.get() == 0) {
-                    // It's been evicted but nothing holds a ref to it so close immediately
-                    closeClient();
-                }
+            final boolean closeNow;
+            synchronized (this) {
+                LOGGER.debug("setEvicted() - {}", this);
+                closeNow = !evicted && refCount == 0;
+                evicted = true;
+            }
+            if (closeNow) {
+                // Nothing holds it, so close it now.
+                closeClient();
             }
         }
 
         @Override
         public void close() {
-            LOGGER.debug("close() - evicted: {}, closed: {}, refCounter: {}, s3ClientConfig: {}",
-                    evicted, closed, refCounter, s3ClientConfig);
-            final int newRefCount = refCounter.updateAndGet(count -> count > 0
-                    ? count - 1
-                    : 0);
-            if (newRefCount == 0 && evicted.get()) {
-                // This object has been evicted from the cache, and we are the last one to
-                // hold a ref to it, so close it.
+            final boolean closeNow;
+            synchronized (this) {
+                LOGGER.debug("close() - {}", this);
+                if (refCount > 0) {
+                    refCount--;
+                }
+                // Evicted, and this was its last user.
+                closeNow = evicted && refCount == 0;
+            }
+            if (closeNow) {
                 closeClient();
             }
         }
 
         private void closeClient() {
-            LOGGER.debug("closeClient() - evicted: {}, closed: {}, refCounter: {}, s3ClientConfig: {}",
-                    evicted, closed, refCounter, s3ClientConfig);
-            if (closed.compareAndSet(false, true)) {
-                try {
-                    client.close();
-                } catch (final Exception e) {
-                    // Swallow the ex as it is not really the caller's problem
-                    LOGGER.error(LogUtil.message("Error closing client with config {} - {}",
-                            s3ClientConfig, LogUtil.exceptionMessage(e)), e);
+            synchronized (this) {
+                if (closed) {
+                    return;
                 }
+                closed = true;
             }
+            LOGGER.debug("closeClient() - {}", this);
+            try {
+                client.close();
+            } catch (final Exception e) {
+                // Swallow the ex as it is not really the caller's problem
+                LOGGER.error(() -> LogUtil.message("Error closing client with key {} - {}",
+                        key, LogUtil.exceptionMessage(e)), e);
+            }
+            // Logs rather than throws any failure.
+            credentialsProvider.close();
         }
 
         @Override
-        public String toString() {
+        public synchronized String toString() {
             return "PooledClientImpl{" +
                    "client=" + client +
-                   ", s3ClientConfig=" + s3ClientConfig +
-                   ", refCounter=" + refCounter +
+                   ", key=" + key +
+                   ", refCount=" + refCount +
                    ", evicted=" + evicted +
                    ", closed=" + closed +
                    '}';

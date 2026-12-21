@@ -42,6 +42,7 @@ class TestElasticDenseVectorFormValues {
         assertThat(values.getRerankTextField()).isNull();
         assertThat(values.getRerankScoreField()).isNull();
         assertThat(values.getRerankScoreMinimum()).isEqualTo(0.8f);
+        assertThat(values.getSimilarityThreshold()).isNull();
         assertThat(values.isDefault()).isTrue();
         assertThat(values.toSettings(null)).isNull();
     }
@@ -54,7 +55,8 @@ class TestElasticDenseVectorFormValues {
                 1000,
                 " ",
                 "",
-                0.8f);
+                0.8f,
+                null);
 
         final ElasticDenseVectorSettings settings = values.toSettings(null);
 
@@ -73,7 +75,8 @@ class TestElasticDenseVectorFormValues {
                 50,
                 " body ",
                 "body.score",
-                0.5f);
+                0.5f,
+                0.7f);
 
         final ElasticDenseVectorFormValues readBack = ElasticDenseVectorFormValues.fromSettings(
                 values.toSettings(null));
@@ -85,6 +88,7 @@ class TestElasticDenseVectorFormValues {
         assertThat(readBack.getRerankTextField()).isEqualTo("body");
         assertThat(readBack.getRerankScoreField()).isEqualTo("body.score");
         assertThat(readBack.getRerankScoreMinimum()).isEqualTo(0.5f);
+        assertThat(readBack.getSimilarityThreshold()).isEqualTo(0.7f);
         assertThat(readBack.isDefault()).isFalse();
     }
 
@@ -102,12 +106,50 @@ class TestElasticDenseVectorFormValues {
                 1000,
                 null,
                 null,
-                0.8f).toSettings(existing);
+                0.8f,
+                null).toSettings(existing);
 
         assertThat(settings.getConfig().getVectorSimilarityFunction())
                 .isEqualTo(VectorSimilarityFunctionType.COSINE);
         assertThat(settings.getConfig().getSegmentSize()).isEqualTo(123);
         assertThat(settings.getConfig().getNearestNeighbourCount()).isZero();
+    }
+
+    @Test
+    void testSimilarityThresholdAloneIsStored() {
+        final ElasticDenseVectorFormValues values = new ElasticDenseVectorFormValues(null,
+                0,
+                null,
+                1000,
+                null,
+                null,
+                0.8f,
+                0.6f);
+
+        assertThat(values.isDefault()).isFalse();
+        assertThat(values.toSettings(null).getConfig().getSimilarityThreshold()).isEqualTo(0.6f);
+    }
+
+    @Test
+    void testClearingTheSimilarityThresholdRemovesIt() {
+        final ElasticDenseVectorSettings existing = new ElasticDenseVectorSettings(
+                DenseVectorFieldConfig.builder()
+                        .embeddingModelRef(EMBEDDING_MODEL)
+                        .similarityThreshold(0.6f)
+                        .build(),
+                null,
+                null);
+
+        final ElasticDenseVectorSettings settings = new ElasticDenseVectorFormValues(EMBEDDING_MODEL,
+                0,
+                null,
+                1000,
+                null,
+                null,
+                0.8f,
+                null).toSettings(existing);
+
+        assertThat(settings.getConfig().getSimilarityThreshold()).isNull();
     }
 
     @Test

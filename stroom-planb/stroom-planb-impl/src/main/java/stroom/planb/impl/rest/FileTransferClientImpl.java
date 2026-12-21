@@ -16,6 +16,7 @@
 
 package stroom.planb.impl.rest;
 
+import stroom.cluster.api.ClusterConfig;
 import stroom.cluster.task.api.TargetNodeSetFactory;
 import stroom.node.api.NodeCallException;
 import stroom.node.api.NodeCallUtil;
@@ -28,6 +29,7 @@ import stroom.planb.impl.data.shard.SnapshotRequest;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.ExecutorProvider;
 import stroom.util.concurrent.ThreadUtil;
+import stroom.util.jersey.JerseyTimeouts;
 import stroom.util.jersey.WebTargetFactory;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -43,6 +45,7 @@ import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -81,6 +84,7 @@ public class FileTransferClientImpl implements FileTransferClient {
     private final PartDestination partDestination;
     private final SecurityContext securityContext;
     private final Executor executor;
+    private final Provider<ClusterConfig> clusterConfigProvider;
 
     @Inject
     public FileTransferClientImpl(final Provider<PlanBConfig> configProvider,
@@ -90,7 +94,8 @@ public class FileTransferClientImpl implements FileTransferClient {
                                   final WebTargetFactory webTargetFactory,
                                   final PartDestination partDestination,
                                   final SecurityContext securityContext,
-                                  final ExecutorProvider executorProvider) {
+                                  final ExecutorProvider executorProvider,
+                                  final Provider<ClusterConfig> clusterConfigProvider) {
         this.configProvider = configProvider;
         this.nodeService = nodeService;
         this.nodeInfo = nodeInfo;
@@ -99,6 +104,7 @@ public class FileTransferClientImpl implements FileTransferClient {
         this.partDestination = partDestination;
         this.securityContext = securityContext;
         this.executor = executorProvider.get();
+        this.clusterConfigProvider = clusterConfigProvider;
     }
 
     @Override
@@ -267,9 +273,13 @@ public class FileTransferClientImpl implements FileTransferClient {
                            final FileDescriptor fileDescriptor,
                            final Path path,
                            final boolean synchroniseMerge) throws IOException {
+        final Invocation.Builder builder = webTarget.request();
+        if (synchroniseMerge) {
+            // The receiving node merges the part before it replies, which can take minutes
+            JerseyTimeouts.setReadTimeout(builder, clusterConfigProvider.get().getClusterCallLongReadTimeout());
+        }
         try (final InputStream inputStream = new BufferedInputStream(Files.newInputStream(path))) {
-            try (final Response response = webTarget
-                    .request()
+            try (final Response response = builder
                     .header("createTime", fileDescriptor.createTimeMs())
                     .header("metaId", fileDescriptor.metaId())
                     .header("fileHash", fileDescriptor.fileHash())
@@ -375,8 +385,10 @@ public class FileTransferClientImpl implements FileTransferClient {
     Instant fetchSnapshot(final WebTarget webTarget,
                           final SnapshotRequest request,
                           final Path snapshotDir) throws IOException {
-        try (final Response response = webTarget
-                .request(MediaType.APPLICATION_OCTET_STREAM)
+        final Invocation.Builder builder = webTarget.request(MediaType.APPLICATION_OCTET_STREAM);
+        // The sending node may build a large snapshot before the first byte of its reply
+        JerseyTimeouts.setReadTimeout(builder, clusterConfigProvider.get().getClusterCallLongReadTimeout());
+        try (final Response response = builder
                 .post(Entity.json(request))) {
             if (response.getStatus() == Status.NOT_MODIFIED.getStatusCode()) {
                 throw new NotModifiedException(describeError(response));

@@ -68,10 +68,12 @@ public enum ConditionSet {
             Condition.IN_DICTIONARY,
             Condition.HAS,
             Condition.HAS_CASE_SENSITIVE),
+    // A vector field's terms find the rows similar to the text, and != removes them, which needs a similarity
+    // threshold on the field. StroomQL writes them as similar(field, 'text') and not similar(field, 'text'),
+    // and similar(field, '*') finds the rows that have a vector.
     DEFAULT_DENSE_VECTOR(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
-            Condition.IN,
             Condition.IN_DICTIONARY),
     DOC_REF_UUID(
             Condition.IS_DOC_REF,

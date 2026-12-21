@@ -35,6 +35,10 @@ import stroom.security.api.DocumentPermissionService;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.entityevent.EntityAction;
+import stroom.util.entityevent.EntityEvent;
+import stroom.util.entityevent.EntityEventBatch;
+import stroom.util.entityevent.EntityEventBus;
 import stroom.util.io.PathCreator;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.PermissionException;
@@ -58,6 +62,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import javax.crypto.spec.SecretKeySpec;
@@ -91,6 +96,7 @@ class TestCredentialsService {
 
     private CredentialsService credentialsService;
     private CredentialsConfig credentialsConfig = new CredentialsConfig();
+    private final List<EntityEvent> events = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -105,7 +111,8 @@ class TestCredentialsService {
                 new KeyStoreFilePathChecker(pathCreator, credentialsConfigProvider),
                 new CredentialExpiryChecker(credentialsConfigProvider),
                 new KeyStoreCertificateExpiryReader(
-                        new KeyStoreFilePathChecker(pathCreator, credentialsConfigProvider)));
+                        new KeyStoreFilePathChecker(pathCreator, credentialsConfigProvider)),
+                () -> new RecordingEntityEventBus(events));
         // Lenient as getKeyStore() is used internally so doesn't check the app permission
         lenient().when(securityContext.hasAppPermission(AppPermission.CREDENTIALS)).thenReturn(true);
     }
@@ -181,6 +188,116 @@ class TestCredentialsService {
                 .isInstanceOf(IllegalArgumentException.class);
 
         verify(credentialsDao, never()).putStoredSecret(any(), anyBoolean());
+        assertThat(events).isEmpty();
+    }
+
+    /// Nothing can have been built from a new credential, and a CREATE would make every node
+    /// rebuild its explorer tree.
+    @Test
+    void testCreatingACredentialFiresNoEvent() {
+        when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(null);
+        when(securityContext.getUserIdentityForAudit()).thenReturn("creator");
+
+        credentialsService.storeCredentials(new PutCredentialRequest(
+                createCredential("aws", CredentialType.AWS_KEY, null),
+                new AwsKeySecret("AKIAEXAMPLE", "secret")));
+
+        verify(credentialsDao).putStoredSecret(any(), anyBoolean());
+        assertThat(events).isEmpty();
+    }
+
+    /// Documents name the credential they use, so a rename must tell listeners the old name.
+    @Test
+    void testRenamingACredentialFiresAnUpdateEventWithTheOldName() {
+        allowEdit();
+        when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(createStoredCredential());
+        when(credentialsDao.updateCredential(any())).thenReturn(true);
+
+        credentialsService.storeCredentials(new PutCredentialRequest(
+                createCredential("new name", CredentialType.USERNAME_PASSWORD, null),
+                null));
+
+        assertThat(events).singleElement().satisfies(event -> {
+            assertThat(event.getAction()).isEqualTo(EntityAction.UPDATE);
+            assertThat(event.getDocRef().getName()).isEqualTo("new name");
+            assertThat(DocRef.equalsAll(
+                    event.getDocRef(), new DocRef(Credential.TYPE, UUID, "new name"))).isTrue();
+            assertThat(DocRef.equalsAll(
+                    event.getOldDocRef(), new DocRef(Credential.TYPE, UUID, "a credential"))).isTrue();
+        });
+    }
+
+    /// An update that keeps the name still gives the old doc ref, so a listener compares the names.
+    @Test
+    void testUpdatingTheExpiryFiresAnUpdateEventWithTheSameName() {
+        allowEdit();
+        when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(createStoredCredential());
+        when(credentialsDao.updateCredential(any())).thenReturn(true);
+
+        credentialsService.storeCredentials(new PutCredentialRequest(
+                createCredential("a credential", CredentialType.USERNAME_PASSWORD, 5_000L),
+                null));
+
+        assertThat(events).singleElement().satisfies(event -> {
+            assertThat(event.getAction()).isEqualTo(EntityAction.UPDATE);
+            assertThat(event.getDocRef().getName()).isEqualTo("a credential");
+            assertThat(event.getOldDocRef().getName()).isEqualTo("a credential");
+        });
+    }
+
+    @Test
+    void testDeletingACredentialFiresAnUpdateEventWithItsName() {
+        when(securityContext.hasDocumentPermission(any(DocRef.class), eq(DocumentPermission.DELETE)))
+                .thenReturn(true);
+        when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(createStoredCredential());
+
+        credentialsService.deleteCredentialsAndSecret(UUID);
+
+        verify(credentialsDao).deleteCredentialsAndSecret(UUID);
+        assertThat(events).singleElement().satisfies(event -> {
+            // Not DELETE, which would rebuild the explorer tree on every node.
+            assertThat(event.getAction()).isEqualTo(EntityAction.UPDATE);
+            assertThat(DocRef.equalsAll(
+                    event.getDocRef(), new DocRef(Credential.TYPE, UUID, "a credential"))).isTrue();
+            assertThat(event.getOldDocRef()).isNull();
+        });
+    }
+
+    /// The event goes as soon as the credential is deleted, so a failure clearing up its
+    /// permissions afterwards still tells every node to drop what was built from it.
+    @Test
+    void testDeletingACredentialFiresItsEventBeforeClearingUp() {
+        when(securityContext.hasDocumentPermission(any(DocRef.class), eq(DocumentPermission.DELETE)))
+                .thenReturn(true);
+        when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(createStoredCredential());
+        doThrow(new RuntimeException("database down"))
+                .when(documentPermissionService).removeAllDocumentPermissions(any(DocRef.class));
+
+        assertThatThrownBy(() -> credentialsService.deleteCredentialsAndSecret(UUID))
+                .hasMessage("database down");
+
+        assertThat(events).singleElement()
+                .satisfies(event -> assertThat(event.getAction()).isEqualTo(EntityAction.UPDATE));
+    }
+
+    @Test
+    void testDeletingAMissingCredentialFiresNoEvent() {
+        when(securityContext.hasDocumentPermission(any(DocRef.class), eq(DocumentPermission.DELETE)))
+                .thenReturn(true);
+        when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(null);
+
+        credentialsService.deleteCredentialsAndSecret(UUID);
+
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void testDeleteWithoutPermissionFiresNoEvent() {
+        assertThatThrownBy(() -> credentialsService.deleteCredentialsAndSecret(UUID))
+                .isInstanceOf(PermissionException.class);
+
+        verify(credentialsDao, never()).deleteCredentialsAndSecret(any());
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -193,6 +310,7 @@ class TestCredentialsService {
                 .isInstanceOf(IllegalArgumentException.class);
 
         verify(credentialsDao, never()).putStoredSecret(any(), anyBoolean());
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -273,6 +391,7 @@ class TestCredentialsService {
                 null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("not found");
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -286,6 +405,7 @@ class TestCredentialsService {
                 .isInstanceOf(IllegalArgumentException.class);
 
         verify(credentialsDao, never()).updateCredential(any());
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -298,6 +418,7 @@ class TestCredentialsService {
                 .isInstanceOf(PermissionException.class);
 
         verify(credentialsDao, never()).updateCredential(any());
+        assertThat(events).isEmpty();
     }
 
     /// A new credential with the name of an existing one must be rejected, not stored over the
@@ -315,6 +436,7 @@ class TestCredentialsService {
 
         verify(credentialsDao, never()).putStoredSecret(any(), anyBoolean());
         verify(documentPermissionService, never()).setPermission(any(), any(), any());
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -330,6 +452,7 @@ class TestCredentialsService {
                 .hasMessageContaining("already exist");
 
         verify(credentialsDao, never()).updateCredential(any());
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -391,6 +514,11 @@ class TestCredentialsService {
                 .isEqualTo(3_000L);
         assertThat(result)
                 .isSameAs(afterUpdate);
+        assertThat(events).singleElement().satisfies(event -> {
+            assertThat(event.getAction()).isEqualTo(EntityAction.UPDATE);
+            assertThat(DocRef.equalsAll(event.getDocRef(), afterUpdate.asDocRef())).isTrue();
+            assertThat(event.getOldDocRef()).isNull();
+        });
     }
 
     @Test
@@ -404,6 +532,7 @@ class TestCredentialsService {
                 .isInstanceOf(NullPointerException.class);
 
         verify(credentialsDao, never()).updateSecret(any());
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -421,6 +550,7 @@ class TestCredentialsService {
 
         verify(credentialsDao, never())
                 .updateSecret(any());
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -437,6 +567,7 @@ class TestCredentialsService {
                 .isInstanceOf(IllegalArgumentException.class);
 
         verify(credentialsDao, never()).updateSecret(any());
+        assertThat(events).isEmpty();
     }
 
     @Test
@@ -453,6 +584,7 @@ class TestCredentialsService {
                 null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("not found");
+        assertThat(events).isEmpty();
     }
 
     /// Without permission the same error must be given whether or not the credential exists,
@@ -469,6 +601,7 @@ class TestCredentialsService {
         verify(credentialsDao, never()).getStoredSecretByUuid(any());
         verify(credentialsDao, never()).getCredentialByUuid(any());
         verify(credentialsDao, never()).updateSecret(any());
+        assertThat(events).isEmpty();
     }
 
     /// The replaced key store must not stay in the key store cache.
@@ -998,5 +1131,23 @@ class TestCredentialsService {
                 CredentialType.USERNAME_PASSWORD,
                 null,
                 null);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Records the events fired.
+    private record RecordingEntityEventBus(List<EntityEvent> events) implements EntityEventBus {
+
+        @Override
+        public void fire(final EntityEvent event) {
+            events.add(event);
+        }
+
+        @Override
+        public void fire(final EntityEventBatch eventBatch) {
+            events.addAll(eventBatch.getEntityEvents());
+        }
     }
 }

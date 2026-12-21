@@ -32,8 +32,23 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.MockIndexFieldCache;
 import stroom.search.impl.SearchException;
 
+import org.apache.lucene553.analysis.core.KeywordAnalyzer;
+import org.apache.lucene553.document.Document;
+import org.apache.lucene553.document.Field.Store;
+import org.apache.lucene553.document.StringField;
+import org.apache.lucene553.index.DirectoryReader;
+import org.apache.lucene553.index.IndexReader;
+import org.apache.lucene553.index.IndexWriter;
+import org.apache.lucene553.index.IndexWriterConfig;
+import org.apache.lucene553.search.IndexSearcher;
+import org.apache.lucene553.search.Query;
+import org.apache.lucene553.search.ScoreDoc;
+import org.apache.lucene553.store.Directory;
+import org.apache.lucene553.store.RAMDirectory;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,6 +58,94 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class TestSearchExpressionQueryBuilder {
+
+    private static final String FEED_FIELD = "feed";
+    private static final String ID_FIELD = "id";
+    // Each row's feed is the first letter of its id.
+    private static final List<String> ROWS = List.of("x1", "x2", "x3", "y1", "y2");
+
+    @Test
+    void testNotInsideNotFindsTheInnerRows() throws IOException {
+        // NOT (NOT feed = x)
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .build())
+                .build();
+
+        assertThat(search(expression))
+                .containsExactlyInAnyOrder("x1", "x2", "x3");
+    }
+
+    @Test
+    void testOrOfNotsFindsRowsThatMeetEither() throws IOException {
+        // NOT feed = x OR NOT feed = y, which every row meets.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.OR)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .build())
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .build();
+
+        assertThat(search(expression))
+                .containsExactlyInAnyOrder("x1", "x2", "x3", "y1", "y2");
+    }
+
+    @Test
+    void testNotOfSeveralChildrenExcludesOnlyRowsThatMeetOne() throws IOException {
+        // NOT (feed = x AND feed = y, feed = z): no row is in both x and y, and none is in z.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .addTerm(FEED_FIELD, Condition.EQUALS, "z")
+                .build();
+
+        assertThat(search(expression))
+                .containsExactlyInAnyOrder("x1", "x2", "x3", "y1", "y2");
+    }
+
+    /// Searches a small in-memory index of [#ROWS] and returns the ids of the rows that match.
+    private List<String> search(final ExpressionOperator expression) throws IOException {
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        indexFieldCache.put(FEED_FIELD, LuceneIndexField.createField(FEED_FIELD, AnalyzerType.KEYWORD));
+        final Query query = new SearchExpressionQueryBuilder(
+                new DocRef("test", "test"),
+                indexFieldCache,
+                null,
+                1024,
+                DateTimeSettings.builder().build())
+                .buildQuery(expression)
+                .getQuery();
+
+        try (final Directory directory = new RAMDirectory()) {
+            try (final IndexWriter writer = new IndexWriter(directory, new IndexWriterConfig(new KeywordAnalyzer()))) {
+                for (final String id : ROWS) {
+                    final Document document = new Document();
+                    document.add(new StringField(ID_FIELD, id, Store.YES));
+                    document.add(new StringField(FEED_FIELD, id.substring(0, 1), Store.NO));
+                    writer.addDocument(document);
+                }
+            }
+            try (final IndexReader reader = DirectoryReader.open(directory)) {
+                final IndexSearcher searcher = new IndexSearcher(reader);
+                final List<String> ids = new ArrayList<>();
+                for (final ScoreDoc scoreDoc : searcher.search(query, ROWS.size()).scoreDocs) {
+                    ids.add(searcher.doc(scoreDoc.doc).get(ID_FIELD));
+                }
+                return ids;
+            }
+        }
+    }
 
     @Test
     public void testDictionaryAlphaNumeric() {

@@ -30,7 +30,7 @@ class TestLdapConnectionValidator {
     private static final String URL = "ldaps://directory.example.org:636";
 
     static DataConnectionConfig config(final List<String> allowedLdapUrlPatterns, final boolean allowPlainLdap) {
-        return new DataConnectionConfig(null, null, null, null, null, null, null, null, null, null, null, null,
+        return new DataConnectionConfig(null, null, null, null, null, null, null, null, null, null, null,
                 null, allowedLdapUrlPatterns, allowPlainLdap);
     }
 

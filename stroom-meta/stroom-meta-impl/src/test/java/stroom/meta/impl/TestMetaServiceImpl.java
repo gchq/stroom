@@ -65,7 +65,6 @@ class TestMetaServiceImpl {
                 null,
                 null,
                 null,
-                null,
                 Optional.empty(),
                 MockSecurityContext.getInstance(),
                 null,

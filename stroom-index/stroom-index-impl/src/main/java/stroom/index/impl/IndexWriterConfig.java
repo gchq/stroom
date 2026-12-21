@@ -22,9 +22,12 @@ import stroom.util.shared.IsStroomConfig;
 import stroom.util.time.StroomDuration;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import io.dropwizard.validation.ValidationMethod;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.Objects;
@@ -37,6 +40,10 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     private static final StroomDuration DEFAULT_SHARD_LEASE_DURATION = StroomDuration.ofMinutes(1);
     private static final StroomDuration DEFAULT_SHARD_LEASE_RENEW_INTERVAL = StroomDuration.ofSeconds(20);
     private static final StroomDuration DEFAULT_SHARD_LEASE_TAKEOVER_GRACE = StroomDuration.ofMinutes(5);
+    private static final int MIN_SHARD_LEASE_DURATION_SECONDS = 10;
+    private static final int MIN_SHARD_LEASE_RENEW_INTERVAL_SECONDS = 1;
+    static final StroomDuration DEFAULT_FLUSH_TIMEOUT = StroomDuration.ofMinutes(5);
+    static final StroomDuration DEFAULT_SHUTDOWN_TIMEOUT = StroomDuration.ofMinutes(10);
 
     private final CacheConfig activeShardCache;
     private final CacheConfig indexShardWriterCache;
@@ -47,6 +54,8 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     private final StroomDuration shardLeaseDuration;
     private final StroomDuration shardLeaseRenewInterval;
     private final StroomDuration shardLeaseTakeoverGrace;
+    private final StroomDuration flushTimeout;
+    private final StroomDuration shutdownTimeout;
 
     public IndexWriterConfig() {
         activeShardCache = CacheConfig.builder()
@@ -66,6 +75,8 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
         shardLeaseDuration = DEFAULT_SHARD_LEASE_DURATION;
         shardLeaseRenewInterval = DEFAULT_SHARD_LEASE_RENEW_INTERVAL;
         shardLeaseTakeoverGrace = DEFAULT_SHARD_LEASE_TAKEOVER_GRACE;
+        flushTimeout = DEFAULT_FLUSH_TIMEOUT;
+        shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT;
     }
 
     @SuppressWarnings("unused")
@@ -78,7 +89,9 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
             @JsonProperty("replacedCommitRetention") final StroomDuration replacedCommitRetention,
             @JsonProperty("shardLeaseDuration") final StroomDuration shardLeaseDuration,
             @JsonProperty("shardLeaseRenewInterval") final StroomDuration shardLeaseRenewInterval,
-            @JsonProperty("shardLeaseTakeoverGrace") final StroomDuration shardLeaseTakeoverGrace) {
+            @JsonProperty("shardLeaseTakeoverGrace") final StroomDuration shardLeaseTakeoverGrace,
+            @JsonProperty("flushTimeout") final StroomDuration flushTimeout,
+            @JsonProperty("shutdownTimeout") final StroomDuration shutdownTimeout) {
         this.activeShardCache = activeShardCache;
         this.indexShardWriterCache = indexShardWriterCache;
         this.indexShardWriterCacheConfig = indexShardWriterCacheConfig;
@@ -95,6 +108,8 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
         this.shardLeaseTakeoverGrace = Objects.requireNonNullElse(
                 shardLeaseTakeoverGrace,
                 DEFAULT_SHARD_LEASE_TAKEOVER_GRACE);
+        this.flushTimeout = Objects.requireNonNullElse(flushTimeout, DEFAULT_FLUSH_TIMEOUT);
+        this.shutdownTimeout = Objects.requireNonNullElse(shutdownTimeout, DEFAULT_SHUTDOWN_TIMEOUT);
     }
 
     public CacheConfig getActiveShardCache() {
@@ -160,7 +175,9 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
 
     /// Gets how long after a lease on an index shard has expired before the shard is taken from its holder.
     ///
-    /// @return The grace period.
+    /// @return The grace period, never null.
+    @NotNull
+    @JsonProperty
     @JsonPropertyDescription("How long after the lease on an index shard on a shared index volume has expired " +
             "before the shard is taken from the node that held it, so that other nodes can write to it. A node " +
             "that cannot renew its leases stops writing well before they expire. This period is the margin " +
@@ -168,6 +185,57 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
             "longer than any pause a node could suffer. Until it has passed, new documents go to other shards.")
     public StroomDuration getShardLeaseTakeoverGrace() {
         return shardLeaseTakeoverGrace;
+    }
+
+    /// Says whether the lease settings are usable. Too short a lease would have every node renew its leases
+    /// with the database all the time, and no lease would ever be trusted. A lease renewed no more often than
+    /// it lasts would lapse between renewals, and every writer would keep throwing away what it had not
+    /// committed.
+    ///
+    /// @return True if they are.
+    @SuppressWarnings("unused") // Used by jakarta.validation
+    @JsonIgnore
+    @ValidationMethod(message = "shardLeaseDuration must be at least " + MIN_SHARD_LEASE_DURATION_SECONDS
+                                + " seconds, shardLeaseRenewInterval at least "
+                                + MIN_SHARD_LEASE_RENEW_INTERVAL_SECONDS + " second and shorter than "
+                                + "shardLeaseDuration, and shardLeaseTakeoverGrace not negative")
+    @Valid
+    // Seems to be ignored if not prefixed with 'is'
+    public boolean isValidShardLease() {
+        return shardLeaseDuration != null
+               && shardLeaseRenewInterval != null
+               && shardLeaseTakeoverGrace != null
+               && shardLeaseDuration.toMillis() >= MIN_SHARD_LEASE_DURATION_SECONDS * 1000L
+               && shardLeaseRenewInterval.toMillis() >= MIN_SHARD_LEASE_RENEW_INTERVAL_SECONDS * 1000L
+               && shardLeaseRenewInterval.toMillis() < shardLeaseDuration.toMillis()
+               && shardLeaseTakeoverGrace.toMillis() >= 0;
+    }
+
+    /// The longest the 'Index Writer Flush' job waits for the open index shard writers to flush.
+    ///
+    /// @return The flush timeout. Zero or negative means wait without limit.
+    @NotNull
+    @JsonProperty
+    @JsonPropertyDescription("The longest the 'Index Writer Flush' job waits for the open index shard writers " +
+            "to flush. When this time is reached the job logs the shards that have not finished and ends. " +
+            "Those flushes keep running, and later runs of the job skip those shards until they finish. " +
+            "A value of '0', 'PT0' or less means wait without limit.")
+    public StroomDuration getFlushTimeout() {
+        return flushTimeout;
+    }
+
+    /// The longest shutting down waits for the open index shard writers to close.
+    ///
+    /// @return The shutdown timeout. Zero or negative means wait without limit.
+    @NotNull
+    @JsonProperty
+    @JsonPropertyDescription("The longest shutting down waits for the open index shard writers to close. " +
+            "When this time is reached the shards that have not closed are logged and shutdown carries on. " +
+            "Documents added to them since their last flush may be lost, and their status is reset when the " +
+            "node next starts. " +
+            "A value of '0', 'PT0' or less means wait without limit.")
+    public StroomDuration getShutdownTimeout() {
+        return shutdownTimeout;
     }
 
     @Override
@@ -181,6 +249,8 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                 ", shardLeaseDuration=" + shardLeaseDuration +
                 ", shardLeaseRenewInterval=" + shardLeaseRenewInterval +
                 ", shardLeaseTakeoverGrace=" + shardLeaseTakeoverGrace +
+                ", flushTimeout=" + flushTimeout +
+                ", shutdownTimeout=" + shutdownTimeout +
                 '}';
     }
 }

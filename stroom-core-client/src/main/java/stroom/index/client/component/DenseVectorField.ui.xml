@@ -38,6 +38,12 @@
             <v:ValueSpinner ui:field="nearestNeighbourCount" addStyleNames="value-spinner--wide"
                             minValue="1" maxValue="1000000"/>
         </form:FormGroup>
+        <form:FormGroup identity="similarityThreshold"
+                        label="Similarity Threshold"
+                        helpText="The lowest similarity score, from 0 to 1, at which a row counts as similar to a search text. Nearest matches scoring below it are dropped, and a vector term can only be negated with NOT or != when it is set. Leave blank for none. Not available with maximum inner product, whose scores go above 1. The score is (1 + similarity) / 2 for cosine and dot product, so 0.8 means a cosine of 0.6, and 1 / (1 + distance squared) for Euclidean."
+                        screenReaderText="0 to 1, or blank for none. Not with maximum inner product.">
+            <form:TextBox ui:field="similarityThreshold"/>
+        </form:FormGroup>
         <form:FormGroup identity="RerankModel"
                         label="Reranking Model"
                         helpText="The AI model used to rerank the results of a vector search by relevance. Reranking only happens when the query asks for the field's rerank score. Choose an OpenAI model document.">
@@ -51,10 +57,10 @@
         </form:FormGroup>
         <form:FormGroup identity="rerankBatchSize"
                         label="Rerank Batch Size"
-                        helpText="The number of search results sent to the reranking model in each request. Default is 1000."
+                        helpText="The number of search results sent to the reranking model in each request. 1 to 200. Default is 50."
                         screenReaderText="Number of results sent to the reranking model per request.">
             <v:ValueSpinner ui:field="rerankBatchSize" addStyleNames="value-spinner--wide"
-                            minValue="1" maxValue="1000000"/>
+                            minValue="1"/>
         </form:FormGroup>
         <form:FormGroup identity="rerankScoreMinimum"
                         label="Minimum Rerank Score"

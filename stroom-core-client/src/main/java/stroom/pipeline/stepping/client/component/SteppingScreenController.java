@@ -95,6 +95,10 @@ public class SteppingScreenController extends Controller {
 
     private static final SteppingResource STEPPING_RESOURCE = GWT.create(SteppingResource.class);
     private static final String LOG_PANE_TITLE = "Log Pane";
+    // Shown in an element's input and output panes when its IO was never produced for the record, so the
+    // gap is not mistaken for an element that ran and produced nothing (which shows blank panes).
+    private static final String NOT_PRODUCED_MESSAGE = "Not produced for this record: this element's data has "
+                                                       + "not been materialised. Step again or refresh to retry.";
 
     private final PipelineStepRequest.Builder requestBuilder = PipelineStepRequest.builder();
     private final SteppingScreen view;
@@ -538,13 +542,18 @@ public class SteppingScreenController extends Controller {
                     // Update the error indicators for all panes
                     steppingElement.setIndicators(indicators);
 
-                    // Update IO data.
-                    refreshEditorIO(steppingElement, elementData);
+                    // Update IO data, or say it was never produced rather than show blank panes.
+                    if (elementData.isProduced()) {
+                        refreshEditorIO(steppingElement, elementData);
+                    } else {
+                        showNotProducedIO(steppingElement);
+                    }
 
                     updateToggleConsoleBtnVisibility(indicators, elementId);
                 } else {
-                    // The step has data, but none for this element, e.g. stepping stopped at an earlier
-                    // element. Don't leave the previous record's input/output on show as if it were this one's.
+                    // The step has data, but no entry at all for this element (a server marks an element it
+                    // has no IO for as not produced, so this is e.g. a response from an older server). Don't
+                    // leave the previous record's input/output on show as if it were this one's.
                     clearIndicators(steppingElement, elementId);
                     clearEditorIO(steppingElement);
                 }
@@ -643,6 +652,11 @@ public class SteppingScreenController extends Controller {
     private void clearEditorIO(final SteppingElementController steppingElement) {
         steppingElement.setInput("", 1, false);
         steppingElement.setOutput("", 1, false);
+    }
+
+    private void showNotProducedIO(final SteppingElementController steppingElement) {
+        steppingElement.setInput(NOT_PRODUCED_MESSAGE, 1, false);
+        steppingElement.setOutput(NOT_PRODUCED_MESSAGE, 1, false);
     }
 
     private void refreshEditorIO(final SteppingElementController steppingElement, final SharedElementData elementData) {

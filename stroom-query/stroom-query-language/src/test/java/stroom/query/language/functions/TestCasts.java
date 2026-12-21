@@ -218,7 +218,7 @@ class TestCasts {
     // A constant that can't be cast is reported when the expression is parsed, other than null, rather than being
     // an error or a null in every row.
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "toLong('abc')|'abc' can't be read as a long",
             "toLong('5.7')|'5.7' can't be read as a long",
             "toLong('')|'' can't be read as a long",

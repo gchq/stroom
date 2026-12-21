@@ -19,10 +19,13 @@ package stroom.data.store.impl;
 import stroom.pipeline.reader.ByteStreamDecoder;
 import stroom.pipeline.reader.ByteStreamDecoder.DecodedChar;
 import stroom.pipeline.reader.ByteStreamDecoder.Mode;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
 
 import jakarta.validation.constraints.NotNull;
 import org.apache.commons.io.ByteOrderMark;
 import org.apache.commons.io.input.BOMInputStream;
+import org.apache.commons.io.input.BOMInputStream.Builder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -123,13 +126,21 @@ public class CharReader {
             byteOrderMarks = null;
         }
 
-        if (byteOrderMarks != null) {
-            return new BOMInputStream(
-                    inputStream,
+        final Builder builder = BOMInputStream.builder()
+                .setInputStream(inputStream)
+                .setInclude(includeByteOrderMark);
+        NullSafe.consume(byteOrderMarks, builder::setByteOrderMarks);
+
+        try {
+            return builder.get();
+        } catch (final IOException e) {
+            throw new RuntimeException(LogUtil.message(
+                    "Error building BOMInputStream, inputStream: {}, includeByteOrderMark: {}, " +
+                    "encoding: {}, error: {}",
+                    NullSafe.get(inputStream, InputStream::getClass, Class::getSimpleName),
                     includeByteOrderMark,
-                    byteOrderMarks);
-        } else {
-            return new BOMInputStream(inputStream, includeByteOrderMark);
+                    encoding,
+                    LogUtil.exceptionMessage(e)), e);
         }
     }
 
@@ -200,10 +211,7 @@ public class CharReader {
     }
 
     public Optional<ByteOrderMark> getByteOrderMark() {
-        try {
-            return Optional.ofNullable(bomInputStream.getBOM());
-        } catch (final IOException e) {
-            throw new RuntimeException("Error determining if input stream has a BOM: " + e.getMessage(), e);
-        }
+        // The BOMInputStream now fails fast, so an exception will be thrown on creation
+        return Optional.ofNullable(bomInputStream.getBOM());
     }
 }

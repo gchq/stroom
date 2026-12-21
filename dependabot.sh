@@ -257,7 +257,10 @@ main() {
   echo "Adding ${change_file} to git"
   git add -- "${change_file}"
   echo "Committing changes"
-  git commit --message="${change_text} [no ci]"
+  # It is tempting to put '[no ci]' in the msg to stop a pointless build
+  # but this stops the existing builds appearing as checks in the PR, so
+  # it looks like the PR is green when a build has failed.
+  git commit --message="${change_text}"
   echo "Pushing changes"
   git push origin "${selected_branch}"
   echo "Checking out master"

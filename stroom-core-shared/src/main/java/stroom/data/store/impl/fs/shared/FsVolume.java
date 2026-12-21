@@ -16,6 +16,7 @@
 
 package stroom.data.store.impl.fs.shared;
 
+import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.docref.HasDisplayValue;
 import stroom.util.shared.AuditInfoBuilder;
@@ -69,6 +70,8 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
     @JsonProperty
     private final String s3ClientConfigData;
     @JsonProperty
+    private final AwsIdentity awsIdentity;
+    @JsonProperty
     private final FsVolumeGroup volumeGroup;
 
     @JsonIgnore
@@ -88,6 +91,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
                     @JsonProperty("volumeType") final FsVolumeType volumeType,
                     @JsonProperty("s3ClientConfig") final S3ClientConfig s3ClientConfig,
                     @JsonProperty("s3ClientConfigData") final String s3ClientConfigData,
+                    @JsonProperty("awsIdentity") final AwsIdentity awsIdentity,
                     @JsonProperty("volumeGroup") final FsVolumeGroup volumeGroup) {
         this.id = id;
         this.version = version;
@@ -102,6 +106,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
         this.volumeType = Objects.requireNonNullElse(volumeType, FsVolumeType.STANDARD);
         this.s3ClientConfig = s3ClientConfig;
         this.s3ClientConfigData = s3ClientConfigData;
+        this.awsIdentity = awsIdentity;
         // Can't non-null this as sometimes we create minimal objects with just an ID for logging
         this.volumeGroup = volumeGroup;
     }
@@ -122,6 +127,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
         this.volumeType = FsVolumeType.STANDARD;
         this.s3ClientConfig = null;
         this.s3ClientConfigData = null;
+        this.awsIdentity = null;
         this.volumeGroup = new FsVolumeGroup(
                 null,
                 null,
@@ -242,6 +248,12 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
         return s3ClientConfigData;
     }
 
+    /// @return The AWS identity an S3 volume's client acts as, or `null` to use the older
+    /// `credentials` and `assumeRole` in its S3 client settings.
+    public AwsIdentity getAwsIdentity() {
+        return awsIdentity;
+    }
+
     @JsonIgnore
     @Override
     public HasCapacityInfo getCapacityInfo() {
@@ -275,6 +287,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
                volumeType == volume.volumeType &&
                Objects.equals(s3ClientConfig, volume.s3ClientConfig) &&
                Objects.equals(s3ClientConfigData, volume.s3ClientConfigData) &&
+               Objects.equals(awsIdentity, volume.awsIdentity) &&
                Objects.equals(volumeGroup, volume.volumeGroup);
     }
 
@@ -293,6 +306,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
                 volumeType,
                 s3ClientConfig,
                 s3ClientConfigData,
+                awsIdentity,
                 volumeGroup);
     }
 
@@ -307,6 +321,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
                 .volumeType(volumeType)
                 .s3ClientConfig(s3ClientConfig)
                 .s3ClientConfigData(s3ClientConfigData)
+                .awsIdentity(awsIdentity)
                 .volumeGroup(volumeGroup)
                 .build();
     }
@@ -334,6 +349,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
         private FsVolumeType volumeType = FsVolumeType.STANDARD;
         private S3ClientConfig s3ClientConfig;
         private String s3ClientConfigData;
+        private AwsIdentity awsIdentity;
         private FsVolumeGroup volumeGroup;
 
         private Builder() {
@@ -353,6 +369,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
             this.volumeType = fsVolume.volumeType;
             this.s3ClientConfig = fsVolume.s3ClientConfig;
             this.s3ClientConfigData = fsVolume.s3ClientConfigData;
+            this.awsIdentity = fsVolume.awsIdentity;
             this.volumeGroup = fsVolume.volumeGroup;
         }
 
@@ -401,6 +418,14 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
             return self();
         }
 
+        /// @param awsIdentity The AWS identity an S3 volume's client acts as, or `null` to use
+        ///                    the older credentials in its S3 client settings.
+        /// @return This builder.
+        public Builder awsIdentity(final AwsIdentity awsIdentity) {
+            this.awsIdentity = awsIdentity;
+            return self();
+        }
+
         public Builder volumeGroup(final FsVolumeGroup volumeGroup) {
             this.volumeGroup = volumeGroup;
             return self();
@@ -427,6 +452,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
                     volumeType,
                     s3ClientConfig,
                     s3ClientConfigData,
+                    awsIdentity,
                     volumeGroup);
         }
     }

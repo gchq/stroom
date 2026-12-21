@@ -28,25 +28,27 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 class TestFullTranslationTaskAndStepping extends TranslationTest {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TestFullTranslationTaskAndStepping.class);
 
-    // The class that the content was set up for, as this flag is shared with TestSkeletonSweptStepping, which
-    // extends this one. Both classes run on the same thread when Gradle gives them the same test JVM, and the
-    // database is cleared after each class, so the second class must set up again rather than see a flag that
-    // the first one set.
-    private static final ThreadLocal<Class<?>> SET_UP_FOR = new ThreadLocal<>();
+    // The classes whose setup has been done in this JVM. Keyed by class because TestSkeletonSweptStepping
+    // extends this one: each class gets its own database (StroomIntegrationTest clears it after the class),
+    // so each must set up for itself, even when both run one after the other in the same test fork.
+    private static final Set<Class<?>> SET_UP_CLASSES = ConcurrentHashMap.newKeySet();
 
     @BeforeEach
     void setup() {
-        if (SET_UP_FOR.get() != getClass()) {
+        if (!SET_UP_CLASSES.contains(getClass())) {
             // Import all the schemas/pipes/xslts/etc.
             importConfig();
             // Some of the tests rely on ref data lookups so ensure all ref data is loaded first
             loadAllRefData();
-            SET_UP_FOR.set(getClass());
+            // Only once it has succeeded, so a failed setup is retried, and reported, by the next test.
+            SET_UP_CLASSES.add(getClass());
         }
     }
 

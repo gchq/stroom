@@ -30,6 +30,7 @@ import stroom.db.util.JooqUtil;
 import stroom.dictionary.mock.MockWordListProviderModule;
 import stroom.docstore.mock.MockDocFinderModule;
 import stroom.event.logging.mock.MockStroomEventLoggingModule;
+import stroom.meta.api.AttributeMap;
 import stroom.meta.api.MetaProperties;
 import stroom.meta.api.MetaService;
 import stroom.meta.impl.MetaModule;
@@ -84,6 +85,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestMetaServiceImpl {
 
@@ -166,6 +168,39 @@ class TestMetaServiceImpl {
         assertThat(metaService.getMeta(meta2.getId(), true))
                 .extracting(Meta::getStatus)
                 .isEqualTo(Status.DELETED);
+    }
+
+    @Test
+    void testUpdateStatus_withAttributes() {
+        final Meta meta = metaService.create(createRawProperties(FEED_1));
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "10");
+        attributeMap.put(MetaFields.RAW_SIZE.getFldName(), "20");
+
+        final Meta updatedMeta = metaService.updateStatus(meta, Status.LOCKED, Status.UNLOCKED, attributeMap);
+
+        assertThat(updatedMeta.getStatus())
+                .isEqualTo(Status.UNLOCKED);
+        assertThat(metaService.getMeta(meta.getId(), true).getStatus())
+                .isEqualTo(Status.UNLOCKED);
+        final AttributeMap storedAttributes = metaService.getAttributes(meta);
+        assertThat(storedAttributes.get(MetaFields.REC_READ.getFldName()))
+                .isEqualTo("10");
+        assertThat(storedAttributes.get(MetaFields.RAW_SIZE.getFldName()))
+                .isEqualTo("20");
+    }
+
+    @Test
+    void testUpdateStatus_withAttributesWrongStatus() {
+        final Meta meta = metaService.create(createRawProperties(FEED_1));
+        metaService.updateStatus(meta, Status.LOCKED, Status.UNLOCKED);
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "10");
+
+        assertThatThrownBy(() -> metaService.updateStatus(meta, Status.LOCKED, Status.UNLOCKED, attributeMap))
+                .hasMessageContaining("Unexpected status");
+        assertThat(metaService.getAttributes(meta).get(MetaFields.REC_READ.getFldName()))
+                .isNull();
     }
 
     @Test

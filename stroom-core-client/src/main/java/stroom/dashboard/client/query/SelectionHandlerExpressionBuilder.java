@@ -90,13 +90,15 @@ public class SelectionHandlerExpressionBuilder {
                                 .options(term.getOptions());
                         if (term.hasLiteral()) {
                             // Each value of the literal that is a parameter alone is renamed, which keeps the
-                            // values apart and keeps their types; a parameter in quotes is text.
+                            // values apart and keeps their types; a parameter in quotes is text. No quotes are
+                            // added around a key with spaces, as for a value (gh-6256).
                             termBuilder.literal(StroomQLLiterals.mapValues(term.getLiteral(), one -> List.of(
                                     ExpressionUtil.isParam(one)
-                                            ? ParamUtil.replaceParameters(one, replacements::get)
+                                            ? ParamUtil.replaceTermValueParameters(one, replacements::get, false)
                                             : one)));
                         } else {
-                            termBuilder.value(ParamUtil.replaceParameters(value, replacements::get));
+                            // gh-6256 This is a term value so must not have quotes added around keys with spaces
+                            termBuilder.value(ParamUtil.replaceTermValueParameters(value, replacements::get, false));
                         }
                         final ExpressionTerm expressionTerm = termBuilder.build();
                         if (ExpressionUtil.isValidTerm(expressionTerm, false)) {

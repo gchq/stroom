@@ -39,9 +39,11 @@ import stroom.query.language.functions.ref.LeftOut;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
@@ -302,6 +304,46 @@ public final class IndexSearchPlan {
         return kind(item) != Kind.EXACT;
     }
 
+    /// Gives a warning for each field of vectors whose nearest matches are found beside a part of the `where` that
+    /// Stroom checks. The index finds the nearest matches among the rows that it finds for the rest of the `where`,
+    /// and Stroom's check then leaves out those that fail what it checks, so fewer than the field's number of nearest
+    /// matches may be shown.
+    ///
+    /// @param where The `where`, or null for none.
+    /// @return The warnings, one for each such field, empty if there are none.
+    public List<String> nearestMatchesWarnings(final ExpressionOperator where) {
+        if (where == null || !isChecked(where)) {
+            return List.of();
+        }
+        final Set<String> vectorFields = new LinkedHashSet<>();
+        addNearestMatchFields(where, vectorFields);
+        return vectorFields.stream()
+                .map(field -> "The nearest matches of " + StroomQLNames.format(field) + " are found before Stroom "
+                              + "checks the conditions that the index can't search exactly, so fewer than the "
+                              + "field's number of nearest matches may be shown")
+                .toList();
+    }
+
+    // Adds the fields of vectors that an item finds the nearest matches of, through its ands: one in an or or a not
+    // isn't beside the rest of the where in the same way.
+    private void addNearestMatchFields(final ExpressionItem item, final Set<String> vectorFields) {
+        if (!item.enabled()) {
+            return;
+        }
+        if (item instanceof final ExpressionOperator operator && Op.AND.equals(operator.op())) {
+            operator.getEnabledChildren().forEach(child -> addNearestMatchFields(child, vectorFields));
+        } else if (item instanceof final ExpressionTerm term
+                   && term.getField() != null
+                   && (Condition.EQUALS.equals(term.getCondition())
+                       || Condition.IN_DICTIONARY.equals(term.getCondition()))
+                   && !"*".equals(term.getValue() == null ? null : term.getValue().trim())) {
+            final IndexField field = fields.apply(term.getField().trim());
+            if (field != null && field.getFldType() == FieldType.DENSE_VECTOR) {
+                vectorFields.add(field.getFldName());
+            }
+        }
+    }
+
     /// Gives the type of a field of the index, which Stroom's check reads its values as.
     ///
     /// @param field The name of the field.
@@ -519,13 +561,16 @@ public final class IndexSearchPlan {
         };
     }
 
-    /// Says why a field of vectors refuses a typed term, as `Vector = 'text'`, which is searched by `similar()`.
+    /// Says why a field of vectors refuses a typed term, as `Vector = 'text'` or `Vector != 'text'`, which are
+    /// searched by `similar()` and `not similar()`.
     ///
     /// @param field The name of the field.
     /// @return The message.
     public static String similarMessage(final String field) {
+        final String name = StroomQLNames.format(field);
         return "Field \"" + field + "\" is of vectors, which aren't compared with a value but found by similar(), "
-               + "as in where similar(" + StroomQLNames.format(field) + ", 'text')";
+               + "as in where similar(" + name + ", 'text'). Rows similar to the text are removed by not similar("
+               + name + ", 'text'), which needs a similarity threshold on the field";
     }
 
     /// Says whether the pattern of `has` has a phrase, which an index without the positions of words can only

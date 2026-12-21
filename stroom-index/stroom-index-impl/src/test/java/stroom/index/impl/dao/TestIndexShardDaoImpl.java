@@ -164,7 +164,8 @@ class TestIndexShardDaoImpl {
                 123,
                 456L,
                 nowMs,
-                ByteSizeUnit.GIBIBYTE.longBytes(5));
+                ByteSizeUnit.GIBIBYTE.longBytes(5),
+                null);
 
         final IndexShard indexShard2 = indexShardDao.fetch(indexShard.getId()).get();
 
@@ -194,6 +195,42 @@ class TestIndexShardDaoImpl {
         assertThat(claimed.getNodeName()).isEqualTo("node2");
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_B)).containsExactly(indexShard.getId());
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_A)).isEmpty();
+    }
+
+    @Test
+    void testMarkClosing_byTheLeaseHolder() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+
+        assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isTrue();
+
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.CLOSING);
+    }
+
+    @Test
+    void testMarkClosing_shardAnotherProcessHolds_isLeftOpen() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        // Taken over by process B, as when process A paused for long enough to lose the lease.
+        indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+
+        assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isFalse();
+
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.OPEN);
+    }
+
+    @Test
+    void testMarkClosing_shardWithNoLease() {
+        final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+
+        assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isTrue();
+        // Only an open shard is marked.
+        assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isFalse();
     }
 
     @Test
@@ -250,7 +287,7 @@ class TestIndexShardDaoImpl {
 
         assertThat(indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS)).isFalse();
 
-        indexShardDao.logicalDelete(indexShard.getId());
+        assertThat(indexShardDao.logicalDelete(indexShard.getId(), PROCESS_B)).isTrue();
         assertThat(indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS)).isFalse();
     }
 
@@ -266,12 +303,25 @@ class TestIndexShardDaoImpl {
         indexShardDao.claimLease(expiredShard.getId(), "node1", PROCESS_A, -1_000);
         indexShardDao.claimLease(otherProcessShard.getId(), "node2", PROCESS_B, LEASE_MS);
 
-        assertThat(indexShardDao.renewLeases(PROCESS_A, LEASE_MS)).isEqualTo(2);
+        assertThat(indexShardDao.renewLeases(PROCESS_A,
+                List.of(shard1.getId(), shard2.getId(), expiredShard.getId(), otherProcessShard.getId()),
+                LEASE_MS)).isEqualTo(2);
 
         // An expired lease is not brought back by renewing, as its holder must stop writing first.
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_A))
                 .containsExactlyInAnyOrder(shard1.getId(), shard2.getId());
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_B)).containsExactly(otherProcessShard.getId());
+    }
+
+    @Test
+    void testRenewLeases_onlyTheShardsGiven() {
+        final IndexShard kept = createClosedShard(VolumeType.SHARED, "node1");
+        final IndexShard forgotten = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(kept.getId(), "node1", PROCESS_A, 1_000);
+        indexShardDao.claimLease(forgotten.getId(), "node1", PROCESS_A, 1_000);
+
+        assertThat(indexShardDao.renewLeases(PROCESS_A, List.of(kept.getId()), LEASE_MS)).isOne();
+        assertThat(indexShardDao.renewLeases(PROCESS_A, List.of(), LEASE_MS)).isZero();
     }
 
     @Test
@@ -316,12 +366,73 @@ class TestIndexShardDaoImpl {
     void testReleaseLease_deletedShardStaysDeleted() {
         final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
         indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
-        indexShardDao.logicalDelete(indexShard.getId());
+        assertThat(indexShardDao.logicalDelete(indexShard.getId(), PROCESS_A)).isTrue();
 
         assertThat(indexShardDao.releaseLease(indexShard.getId(), PROCESS_A, null)).isTrue();
 
         assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
                 .isEqualTo(IndexShardStatus.DELETED);
+    }
+
+    @Test
+    void testLogicalDelete_notWhileAnotherProcessHoldsTheLease() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS);
+
+        // Process B may be writing to it, and would not know it had been deleted.
+        assertThat(indexShardDao.logicalDelete(indexShard.getId(), PROCESS_A)).isFalse();
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.OPENING);
+
+        // Once it has given the shard up, the shard can be deleted.
+        indexShardDao.releaseLease(indexShard.getId(), PROCESS_B, null);
+        assertThat(indexShardDao.logicalDelete(indexShard.getId(), PROCESS_A)).isTrue();
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.DELETED);
+    }
+
+    @Test
+    void testClearLeasesOfUnusableShardsAfterRestart() {
+        final IndexShard deleted = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(deleted.getId(), "node1", PROCESS_A, LEASE_MS);
+        indexShardDao.logicalDelete(deleted.getId(), PROCESS_A);
+        final IndexShard open = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(open.getId(), "node1", PROCESS_A, LEASE_MS);
+        final IndexShard otherNodes = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(otherNodes.getId(), "node2", PROCESS_A, LEASE_MS);
+        indexShardDao.logicalDelete(otherNodes.getId(), PROCESS_A);
+        final IndexShard own = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(own.getId(), "node1", PROCESS_B, LEASE_MS);
+        indexShardDao.logicalDelete(own.getId(), PROCESS_B);
+
+        assertThat(indexShardDao.clearLeasesOfUnusableShardsAfterRestart("node1", PROCESS_B)).isOne();
+
+        assertThat(indexShardDao.isLeased(deleted.getId())).isFalse();
+        assertThat(indexShardDao.fetch(deleted.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.DELETED);
+        // An open shard is reset as usual, a shard another node holds is left to it, and the starting process
+        // keeps its own.
+        assertThat(indexShardDao.isLeased(open.getId())).isTrue();
+        assertThat(indexShardDao.isLeased(otherNodes.getId())).isTrue();
+        assertThat(indexShardDao.isLeased(own.getId())).isTrue();
+    }
+
+    @Test
+    void testUpdate_onlyUnderTheLeaseTheWriterHeld() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+
+        indexShardDao.update(indexShard.getId(), 10, 1L, 1L, 1L, PROCESS_A);
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getDocumentCount()).isEqualTo(10);
+
+        // The shard has been taken from process A and claimed by B, which A does not know yet.
+        indexShardDao.releaseLease(indexShard.getId(), PROCESS_A, null);
+        indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS);
+        indexShardDao.update(indexShard.getId(), 20, 1L, 1L, 1L, PROCESS_A);
+        // Nor as if it had no lease.
+        indexShardDao.update(indexShard.getId(), 30, 1L, 1L, 1L, null);
+
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getDocumentCount()).isEqualTo(10);
     }
 
     @Test
@@ -332,7 +443,7 @@ class TestIndexShardDaoImpl {
         indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPEN);
         assertThat(indexShardDao.isLeased(indexShard.getId())).isTrue();
 
-        indexShardDao.resetAfterRestart(indexShard.getId(), "node1", PROCESS_B);
+        indexShardDao.resetAfterRestart(indexShard.getId(), "node1", PROCESS_B, null);
 
         assertThat(indexShardDao.isLeased(indexShard.getId())).isFalse();
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_A)).isEmpty();
@@ -345,49 +456,11 @@ class TestIndexShardDaoImpl {
         indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_B, LEASE_MS);
         indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPEN);
 
-        indexShardDao.resetAfterRestart(indexShard.getId(), "node1", PROCESS_B);
+        indexShardDao.resetAfterRestart(indexShard.getId(), "node1", PROCESS_B, null);
 
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_B)).containsExactly(indexShard.getId());
         assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
                 .isEqualTo(IndexShardStatus.OPEN);
-    }
-
-    @Test
-    void testPendingStreamRecoveryFlag_setOnlyByAnUncleanClose() {
-        final IndexShard cleanShard = createClosedShard(VolumeType.SHARED, "node1");
-        final IndexShard uncleanShard = createClosedShard(VolumeType.SHARED, "node1");
-        final IndexShard localShard = createClosedShard(VolumeType.LOCAL, "node1");
-        indexShardDao.claimLease(cleanShard.getId(), "node1", PROCESS_A, LEASE_MS);
-        indexShardDao.claimLease(uncleanShard.getId(), "node1", PROCESS_A, LEASE_MS);
-        // A closed shard is opened in two steps.
-        assertThat(indexShardDao.setStatus(localShard.getId(), IndexShardStatus.OPENING)).isTrue();
-        assertThat(indexShardDao.setStatus(localShard.getId(), IndexShardStatus.OPEN)).isTrue();
-
-        indexShardDao.releaseLease(cleanShard.getId(), PROCESS_A, null, false);
-        indexShardDao.releaseLease(uncleanShard.getId(), PROCESS_A, null, true);
-        indexShardDao.reset(localShard.getId(), true);
-
-        assertThat(indexShardDao.needsPendingStreamRecovery(cleanShard.getId())).isFalse();
-        assertThat(indexShardDao.needsPendingStreamRecovery(uncleanShard.getId())).isTrue();
-        assertThat(indexShardDao.needsPendingStreamRecovery(localShard.getId())).isTrue();
-        assertThat(indexShardDao.findClosedShardsNeedingPendingStreamRecovery(100))
-                .extracting(IndexShard::getId)
-                .contains(uncleanShard.getId(), localShard.getId())
-                .doesNotContain(cleanShard.getId());
-
-        // A later clean close does not clear it. Only marking the streams does.
-        indexShardDao.claimLease(uncleanShard.getId(), "node2", PROCESS_B, LEASE_MS);
-        assertThat(indexShardDao.findClosedShardsNeedingPendingStreamRecovery(100))
-                .extracting(IndexShard::getId)
-                .doesNotContain(uncleanShard.getId());
-        indexShardDao.releaseLease(uncleanShard.getId(), PROCESS_B, null, false);
-        assertThat(indexShardDao.needsPendingStreamRecovery(uncleanShard.getId())).isTrue();
-
-        indexShardDao.clearPendingStreamRecovery(uncleanShard.getId());
-        assertThat(indexShardDao.needsPendingStreamRecovery(uncleanShard.getId())).isFalse();
-
-        indexShardDao.setNeedsPendingStreamRecovery(cleanShard.getId());
-        assertThat(indexShardDao.needsPendingStreamRecovery(cleanShard.getId())).isTrue();
     }
 
     @Test
@@ -398,24 +471,25 @@ class TestIndexShardDaoImpl {
         indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_A, LEASE_MS);
         indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPEN);
 
-        indexShardDao.resetAfterRestart(indexShard.getId(), "node1", PROCESS_B);
+        indexShardDao.resetAfterRestart(indexShard.getId(), "node1", PROCESS_B, null);
 
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_A)).containsExactly(indexShard.getId());
         assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
                 .isEqualTo(IndexShardStatus.OPEN);
-        assertThat(indexShardDao.needsPendingStreamRecovery(indexShard.getId())).isFalse();
     }
 
     @Test
-    void testResetAfterRestart_marksTheShardAsNotClosedCleanly() {
-        final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
-        // A closed shard is opened in two steps.
-        assertThat(indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING)).isTrue();
-        assertThat(indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPEN)).isTrue();
+    void testResetAfterRestart_recordsWhenReplacedCommitsCanBePruned() {
+        // The earlier process may have been keeping commits it had replaced, which it never recorded.
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPEN);
 
-        indexShardDao.resetAfterRestart(indexShard.getId(), "node1", PROCESS_B);
+        indexShardDao.resetAfterRestart(indexShard.getId(), "node1", PROCESS_B, -1_000L);
 
-        assertThat(indexShardDao.needsPendingStreamRecovery(indexShard.getId())).isTrue();
+        assertThat(indexShardDao.findShardsWithCommitsToPrune(100))
+                .extracting(IndexShard::getId)
+                .contains(indexShard.getId());
     }
 
     @Test
@@ -428,7 +502,7 @@ class TestIndexShardDaoImpl {
         indexShardDao.claimLease(lapsed.getId(), "node1", PROCESS_A, -3_600_000);
         indexShardDao.setStatus(lapsed.getId(), IndexShardStatus.OPEN);
         indexShardDao.claimLease(lapsedAndDeleted.getId(), "node1", PROCESS_A, -3_600_000);
-        indexShardDao.logicalDelete(lapsedAndDeleted.getId());
+        indexShardDao.logicalDelete(lapsedAndDeleted.getId(), PROCESS_A);
         indexShardDao.claimLease(live.getId(), "node1", PROCESS_B, LEASE_MS);
 
         // Not yet out of the grace period.
@@ -437,28 +511,44 @@ class TestIndexShardDaoImpl {
 
         assertThat(indexShardDao.releaseLapsedLeases(300_000, 1_000)).isEqualTo(2);
 
-        // Closed, free for any node, and marked so that its uncommitted streams are recovered.
+        // Closed and free for any node.
         final IndexShard taken = indexShardDao.fetch(lapsed.getId()).orElseThrow();
         assertThat(taken.getStatus()).isEqualTo(IndexShardStatus.CLOSED);
         assertThat(indexShardDao.isLeased(lapsed.getId())).isFalse();
-        assertThat(indexShardDao.needsPendingStreamRecovery(lapsed.getId())).isTrue();
         assertThat(indexShardDao.claimLease(lapsed.getId(), "node2", PROCESS_B, LEASE_MS)).isTrue();
 
-        // A deleted shard stays deleted, and can now have its files removed. It is never opened again,
-        // so it is not marked.
+        // A deleted shard stays deleted, and can now have its files removed.
         assertThat(indexShardDao.fetch(lapsedAndDeleted.getId()).orElseThrow().getStatus())
                 .isEqualTo(IndexShardStatus.DELETED);
         assertThat(indexShardDao.isLeased(lapsedAndDeleted.getId())).isFalse();
-        assertThat(indexShardDao.needsPendingStreamRecovery(lapsedAndDeleted.getId())).isFalse();
 
         // A lease that is being renewed, and a shard with none, are untouched.
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_B)).contains(live.getId());
-        assertThat(indexShardDao.needsPendingStreamRecovery(live.getId())).isFalse();
-        assertThat(indexShardDao.needsPendingStreamRecovery(unleased.getId())).isFalse();
+        assertThat(indexShardDao.fetch(unleased.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.CLOSED);
 
         // The old holder can no longer renew or give up what it has lost.
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_A)).isEmpty();
-        assertThat(indexShardDao.releaseLease(lapsed.getId(), PROCESS_A, null, true)).isFalse();
+        assertThat(indexShardDao.releaseLease(lapsed.getId(), PROCESS_A, null)).isFalse();
+    }
+
+    @Test
+    void testReleaseLapsedLeases_replacedCommitsAreKeptForTheRetentionPeriod() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        // An earlier close recorded a time that has passed.
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+        indexShardDao.releaseLease(indexShard.getId(), PROCESS_A, -1_000L);
+        assertThat(indexShardDao.findShardsWithCommitsToPrune(100))
+                .extracting(IndexShard::getId)
+                .contains(indexShard.getId());
+        // Then a node wrote to it, replacing commits that readers may still use, and died.
+        indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, -3_600_000);
+
+        assertThat(indexShardDao.releaseLapsedLeases(300_000, 3_600_000)).isEqualTo(1);
+
+        assertThat(indexShardDao.findShardsWithCommitsToPrune(100))
+                .extracting(IndexShard::getId)
+                .doesNotContain(indexShard.getId());
     }
 
     @Test
@@ -470,17 +560,6 @@ class TestIndexShardDaoImpl {
         assertThat(indexShardDao.releaseLapsedLeases(-7_200_000, 1_000)).isZero();
 
         assertThat(indexShardDao.findLeasedShardIds(PROCESS_B)).containsExactly(live.getId());
-    }
-
-    @Test
-    void testSetNeedsPendingStreamRecovery_notOnceAnotherProcessHasTheShard() {
-        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
-        indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS);
-
-        // Said by the old holder as it finally closes its writer, after the shard was taken from it.
-        indexShardDao.setNeedsPendingStreamRecovery(indexShard.getId());
-
-        assertThat(indexShardDao.needsPendingStreamRecovery(indexShard.getId())).isFalse();
     }
 
     @Test

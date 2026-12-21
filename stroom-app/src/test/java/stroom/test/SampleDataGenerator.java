@@ -239,7 +239,7 @@ public class SampleDataGenerator {
                             faker -> faker.name().lastName()))
                     .addFieldDefinition(DataGenerator.fakerField(
                             "username",
-                            faker -> faker.internet().username()))
+                            faker -> faker.credentials().username()))
                     .addFieldDefinition(DataGenerator.fakerField(
                             "bloodGroup",
                             faker -> faker.bloodtype().bloodGroup()))

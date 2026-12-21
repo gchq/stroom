@@ -31,7 +31,7 @@ class TestAthenaConnectionValidator {
 
     private static DataConnectionConfig config(final String... allowedWorkGroups) {
         return new DataConnectionConfig(null, null, null, null, null, null, null, null, List.of(allowedWorkGroups),
-                List.of("^s3://stroom-results/.*$"), true, null, null, null, null);
+                List.of("^s3://stroom-results/.*$"), null, null, null, null);
     }
 
     private static AthenaConnectionSettings settings(final String region, final String workGroup) {
@@ -140,7 +140,7 @@ class TestAthenaConnectionValidator {
                 .outputLocation("s3://stroom-results/athena/")
                 .build();
         final DataConnectionConfig config = new DataConnectionConfig(
-                null, null, null, null, null, null, null, null, List.of(".*"), null, true, null, null, null, null);
+                null, null, null, null, null, null, null, null, List.of(".*"), null, null, null, null, null);
 
         assertThat(AthenaConnectionValidator.findProblems(settings, config))
                 .singleElement()
@@ -149,23 +149,17 @@ class TestAthenaConnectionValidator {
     }
 
     @Test
-    void stroomsOwnIdentityNeedsTheAdministratorsSwitch() {
-        // Otherwise any document creator could query whatever Stroom's own AWS role can read.
-        final DataConnectionConfig switchedOff = new DataConnectionConfig(
-                null, null, null, null, null, null, null, null, List.of(".*"), null, null, null, null, null, null);
+    void identityIsNotCheckedSoItNeverStopsASave() {
+        // The aws configuration is checked when a query or connection test resolves the identity.
+        final AthenaConnectionSettings noIdentity = AthenaConnectionSettings.builder()
+                .region("eu-west-2")
+                .build();
+        final AthenaConnectionSettings defaultIdentity = noIdentity.copy()
+                .identity(AwsTestIdentities.DEFAULT)
+                .build();
 
-        assertThat(AthenaConnectionValidator.findProblems(settings("eu-west-2", "primary"), switchedOff))
-                .singleElement()
-                .asString()
-                .contains("allowDefaultAwsCredentials");
-        assertThat(AthenaConnectionValidator.findProblems(
-                AthenaConnectionSettings.builder()
-                        .region("eu-west-2")
-                        .credentialName("athena-reader")
-                        .build(),
-                switchedOff))
-                .as("a document naming a credential needs no switch")
-                .isEmpty();
+        assertThat(AthenaConnectionValidator.findProblems(noIdentity, config(".*"))).isEmpty();
+        assertThat(AthenaConnectionValidator.findProblems(defaultIdentity, config(".*"))).isEmpty();
     }
 
     @Test

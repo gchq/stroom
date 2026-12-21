@@ -17,12 +17,14 @@
 package stroom.receive.common;
 
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.aws.s3.client.S3ClientHelper;
 import stroom.aws.s3.client.S3ClientHelper.S3ObjectInfo;
+import stroom.aws.s3.client.S3ClientKey;
+import stroom.aws.s3.client.S3ClientKeyService;
 import stroom.aws.s3.client.S3ClientPool;
 import stroom.aws.s3.client.S3MetaKeysMapper;
 import stroom.aws.s3.shared.S3ClientConfig;
-import stroom.aws.s3.shared.S3ClientConfigService;
 import stroom.aws.s3.shared.S3Location;
 import stroom.aws.sqs.SqsClientFactory;
 import stroom.aws.sqs.SqsConfig;
@@ -104,7 +106,7 @@ public class S3EventService {
     private final ReceiptIdGenerator receiptIdGenerator;
     private final S3EventConsumer s3EventConsumer;
     private final S3ClientPool s3ClientPool;
-    private final S3ClientConfigService s3ClientConfigService;
+    private final S3ClientKeyService s3ClientKeyService;
     private final S3MetaKeysMapper s3MetaKeysMapper;
     private final CommonSecurityContext commonSecurityContext;
     private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
@@ -122,7 +124,7 @@ public class S3EventService {
             final ReceiptIdGenerator receiptIdGenerator,
             final S3EventConsumer s3EventConsumer,
             final S3ClientPool s3ClientPool,
-            final S3ClientConfigService s3ClientConfigService,
+            final S3ClientKeyService s3ClientKeyService,
             final S3MetaKeysMapper s3MetaKeysMapper,
             final CommonSecurityContext commonSecurityContext) {
         this.receiveDataConfigProvider = receiveDataConfigProvider;
@@ -130,7 +132,7 @@ public class S3EventService {
         this.receiptIdGenerator = receiptIdGenerator;
         this.s3EventConsumer = s3EventConsumer;
         this.s3ClientPool = s3ClientPool;
-        this.s3ClientConfigService = s3ClientConfigService;
+        this.s3ClientKeyService = s3ClientKeyService;
         this.s3MetaKeysMapper = s3MetaKeysMapper;
         this.commonSecurityContext = commonSecurityContext;
     }
@@ -170,9 +172,10 @@ public class S3EventService {
     /// @param s3Location   The location of the object on S3.
     /// @param eTag         The entity tag of the object, or `null` to fetch whichever version is current.
     /// @param attributeMap The attributes to add the metadata to.
-    /// @throws RuntimeException If there is no S3 client config for the object's region and bucket, as
-    ///                          without its metadata the object can't be received, e.g. it has no
-    ///                          `Feed` or `Schema` header.
+    /// @throws RuntimeException If there is no S3 client config for the object's region and bucket, or
+    ///                          the `aws` configuration refuses its AWS identity, as without its
+    ///                          metadata the object can't be received, e.g. it has no `Feed` or
+    ///                          `Schema` header.
     public void addS3MetaAttributes(final S3Location s3Location,
                                     final String eTag,
                                     final AttributeMap attributeMap) {
@@ -181,14 +184,15 @@ public class S3EventService {
         Objects.requireNonNull(s3Location);
         Objects.requireNonNull(attributeMap);
 
-        final S3ClientConfig s3ClientConfig = s3ClientConfigService.getS3ClientConfig(
+        // Checks the settings' AWS identity against the aws configuration and resolves it.
+        final S3ClientKey s3ClientKey = s3ClientKeyService.getS3ClientKey(
                         s3Location.getRegionName(),
                         s3Location.getBucketName())
                 .orElseThrow(() -> new RuntimeException(LogUtil.message(
                         "No S3 client config found matching region '{}' and bucket '{}'. " +
                         "Unable to fetch S3 metadata for key '{}'",
                         s3Location.getRegionName(), s3Location.getBucketName(), s3Location.getKey())));
-        final Map<CIKey, String> s3Metadata = getS3Metadata(s3Location, eTag, s3ClientConfig);
+        final Map<CIKey, String> s3Metadata = getS3Metadata(s3Location, eTag, s3ClientKey);
         if (s3Metadata != null) {
             s3Metadata.forEach((k, v) -> {
                 final CIKey originalKey = s3MetaKeysMapper.getOriginalKey(k)
@@ -202,9 +206,9 @@ public class S3EventService {
 
     private Map<CIKey, String> getS3Metadata(final S3Location s3Location,
                                              final String eTag,
-                                             final S3ClientConfig s3ClientConfig) {
+                                             final S3ClientKey s3ClientKey) {
         try {
-            final S3ClientHelper s3ClientHelper = new S3ClientHelper(s3ClientConfig, s3ClientPool);
+            final S3ClientHelper s3ClientHelper = new S3ClientHelper(s3ClientKey, s3ClientPool);
             final S3ObjectInfo objectInfo = s3ClientHelper.getObjectInfo(
                     s3Location.getRegionName(),
                     s3Location.getBucketName(),
@@ -232,7 +236,7 @@ public class S3EventService {
             if (clientState != null) {
                 final S3EventConfig s3EventConfig = clientState.config;
                 final SqsConfig sqsConfig = Objects.requireNonNull(s3EventConfig.getSqs());
-                final SqsClient sqsClient = clientState.sqsClient;
+                final SqsClient sqsClient = clientState.sqsClient.client();
                 final String queueUrl = sqsConfig.getQueueUrl();
                 final String deadLetterQueueUrl = sqsConfig.getDeadLetterQueueUrl();
                 LOGGER.debug(() -> LogUtil.message("poll() - queueUrl: {}, deadLetterQueueUrl: {}",
@@ -675,7 +679,8 @@ public class S3EventService {
     private void createClient(final S3EventConfig newS3EventConfig) {
         try {
             lastClientCreationAttempt = Instant.now();
-            final SqsClient sqsClient = sqsClientFactory.createSqsClient(newS3EventConfig.getSqs());
+            final AwsClientWithCredentials<SqsClient> sqsClient =
+                    sqsClientFactory.createSqsClient(newS3EventConfig.getSqs());
             sqsClientState = new ClientState(sqsClient, newS3EventConfig);
             LOGGER.debug(() -> LogUtil.message("getClients() - sqsClientState: {}",
                     sqsClientState));
@@ -747,8 +752,8 @@ public class S3EventService {
                 LOGGER.debug("closeClient() - clientState: {}", clientState);
                 clientState.sqsClient.close();
             } catch (final Exception e) {
-                LOGGER.error(LogUtil.message("Error closing sqsClient {}, config: {},  - {}",
-                        clientState.sqsClient, clientState.config, LogUtil.exceptionMessage(e)), e);
+                LOGGER.error(() -> LogUtil.message("Error closing sqsClient {}, config: {} - {}",
+                        clientState.sqsClient.client(), clientState.config, LogUtil.exceptionMessage(e)), e);
                 throw new RuntimeException(e);
             }
         }
@@ -765,7 +770,7 @@ public class S3EventService {
     // --------------------------------------------------------------------------------
 
 
-    private record ClientState(SqsClient sqsClient, S3EventConfig config) {
+    private record ClientState(AwsClientWithCredentials<SqsClient> sqsClient, S3EventConfig config) {
 
         private ClientState {
             Objects.requireNonNull(sqsClient);

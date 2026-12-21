@@ -71,7 +71,7 @@ public class IndexFieldEditorController extends Controller {
         read(indexField);
         ControllerDialog.showOnce(opener, this)
                 .popupType(PopupType.OK_CANCEL_DIALOG)
-                .popupSize(PopupSize.resizable(300, 770))
+                .popupSize(PopupSize.resizable(300, 840))
                 .caption(caption)
                 .onShow(e -> view.focus())
                 .onHideRequest(e -> onHideRequest(e, onOk))

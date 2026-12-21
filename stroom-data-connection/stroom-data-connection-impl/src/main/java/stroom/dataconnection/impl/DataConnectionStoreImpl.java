@@ -16,6 +16,8 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsIdentityResolver;
+import stroom.aws.common.shared.AwsIdentity;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.CsvSettings;
 import stroom.dataconnection.shared.DataConnectionDoc;
@@ -26,17 +28,24 @@ import stroom.dataconnection.shared.LdapSettings;
 import stroom.docref.DocRef;
 import stroom.docstore.api.AbstractDocumentStore;
 import stroom.docstore.api.StoreFactory;
+import stroom.importexport.api.ImportExportDocument;
+import stroom.importexport.shared.ImportSettings;
+import stroom.importexport.shared.ImportState;
 import stroom.security.api.SecurityContext;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResourceKey;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /// Stores [DataConnectionDoc] documents.
 ///
@@ -54,6 +63,8 @@ public class DataConnectionStoreImpl
 
     private final Provider<DataConnectionConfig> configProvider;
     private final ExcelUploads excelUploads;
+    private final Provider<AwsIdentityResolver> awsIdentityResolverProvider;
+    private final DataConnectionSerialiser serialiser;
 
     /// Creates the instance. Guice supplies every argument.
     @Inject
@@ -61,7 +72,8 @@ public class DataConnectionStoreImpl
                                 final SecurityContext securityContext,
                                 final DataConnectionSerialiser serialiser,
                                 final Provider<DataConnectionConfig> configProvider,
-                                final ExcelUploads excelUploads) {
+                                final ExcelUploads excelUploads,
+                                final Provider<AwsIdentityResolver> awsIdentityResolverProvider) {
         super(storeFactory,
                 securityContext,
                 serialiser,
@@ -70,6 +82,8 @@ public class DataConnectionStoreImpl
                 DataConnectionDoc::copy);
         this.configProvider = configProvider;
         this.excelUploads = excelUploads;
+        this.awsIdentityResolverProvider = awsIdentityResolverProvider;
+        this.serialiser = serialiser;
     }
 
     /// Saves a document, refusing settings the administrator has not allowed: a JDBC URL or driver
@@ -79,6 +93,9 @@ public class DataConnectionStoreImpl
     /// A document with no URL or region yet may be saved, so it can be built up over several saves.
     /// Only the connection settings of the document's type are checked, but held data is checked
     /// whatever the type, as it stays in the document.
+    ///
+    /// A user who changes the Athena settings of a document whose identity names a stored credential
+    /// must be able to use it, as queries run by others send it where the settings say.
     ///
     /// The editor never has an Excel document's workbook. If it sends the key of a new upload, that
     /// workbook is stored. If it is saving a copy, the workbook is copied from the document it names,
@@ -94,6 +111,7 @@ public class DataConnectionStoreImpl
         if (!problems.isEmpty()) {
             throw new EntityServiceException(String.join("\n", problems));
         }
+        checkCanUseAthenaCredential(withWorkbook);
         final DataConnectionDoc saved = super.writeDocument(withWorkbook);
         final ResourceKey uploadKey = NullSafe.get(document.getExcel(), ExcelSettings::getUploadKey);
         if (uploadKey != null) {
@@ -134,6 +152,65 @@ public class DataConnectionStoreImpl
                         .data(data)
                         .build())
                 .build();
+    }
+
+    private void checkCanUseAthenaCredential(final DataConnectionDoc document) {
+        final AthenaConnectionSettings athena = document.getAthena();
+        if (athena != null) {
+            final AthenaConnectionSettings stored = NullSafe.get(
+                    readDocument(document.asDocRef()), DataConnectionDoc::getAthena);
+            awsIdentityResolverProvider.get().checkCurrentUserCanUseIfChanged(
+                    athena.getIdentity(),
+                    NullSafe.get(stored, AthenaConnectionSettings::getIdentity),
+                    !Objects.equals(athena, stored));
+        }
+    }
+
+    /// Imports the document. If its Athena identity names a stored credential the importing user
+    /// cannot use, or that does not exist, and the Athena settings differ from those stored, the
+    /// credential is left out with a warning, as a save would be refused. See
+    /// [AwsIdentityResolver#identityToImport]. The other settings are not checked, so a content
+    /// pack can be imported and then edited.
+    ///
+    /// @param docRef               The document.
+    /// @param importExportDocument The document as exported.
+    /// @param importState          Collects the import's messages.
+    /// @param importSettings       How to import.
+    /// @return The document.
+    @Override
+    public DocRef importDocument(final DocRef docRef,
+                                 final ImportExportDocument importExportDocument,
+                                 final ImportState importState,
+                                 final ImportSettings importSettings) {
+        ImportExportDocument toImport = importExportDocument;
+        if (importExportDocument != null) {
+            try {
+                final DataConnectionDoc doc = serialiser.read(importExportDocument);
+                final AthenaConnectionSettings athena = doc.getAthena();
+                final AwsIdentity incoming = NullSafe.get(athena, AthenaConnectionSettings::getIdentity);
+                if (incoming != null) {
+                    final AthenaConnectionSettings stored = getStore().exists(docRef)
+                            ? NullSafe.get(getStore().readDocument(docRef), DataConnectionDoc::getAthena)
+                            : null;
+                    final AwsIdentity imported = awsIdentityResolverProvider.get().identityToImport(
+                            incoming,
+                            NullSafe.get(stored, AthenaConnectionSettings::getIdentity),
+                            !Objects.equals(athena, stored));
+                    if (!Objects.equals(imported, incoming)) {
+                        AwsIdentityResolver.warnCredentialLeftOut(
+                                importState, incoming.getCredentialName(), docRef.getName());
+                        toImport = serialiser.write(doc.copy()
+                                .athena(athena.copy().identity(imported).build())
+                                .build());
+                    }
+                }
+            } catch (final IOException | RuntimeException e) {
+                // As the store does for any document it cannot import, so the rest still are.
+                importState.addMessage(Severity.ERROR, LogUtil.exceptionMessage(e));
+                return docRef;
+            }
+        }
+        return super.importDocument(docRef, toImport, importState, importSettings);
     }
 
     // Reading the document checks the user may read it.

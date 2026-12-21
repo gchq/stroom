@@ -18,9 +18,10 @@ package stroom.index.lucene;
 
 import stroom.index.impl.IndexConfig;
 import stroom.index.impl.IndexDocument;
-import stroom.index.impl.IndexShardCommitListener;
+import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
+import stroom.index.impl.WriterClosingException;
 import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
@@ -40,10 +41,12 @@ import stroom.util.io.SimplePathCreator;
 
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field.Store;
+import org.apache.lucene.document.LongPoint;
 import org.apache.lucene.document.StringField;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
+import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.SearcherManager;
 import org.apache.lucene.store.Directory;
@@ -52,6 +55,9 @@ import org.apache.lucene.store.NoLockFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -62,11 +68,19 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 
 class TestIndexShardIO extends StroomUnitTest {
+
+    private static final String INSTANCE = "instance";
+    private static final long STREAM = 100;
 
     private static final int MAX_DOCS = 1000000000;
 
@@ -99,7 +113,7 @@ class TestIndexShardIO extends StroomUnitTest {
     void testLeaseHeld_documentsAreCommitted() throws IOException {
         final IndexShard indexShard = createShardOn(VolumeType.SHARED);
         final IndexShardWriter writer = createWriter(indexShard);
-        writer.setLeaseCheck(() -> true);
+        writer.setLeaseCheck(INSTANCE, () -> true);
 
         writer.addDocument(buildDocument(1));
         writer.flush();
@@ -114,7 +128,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final AtomicBoolean leaseHeld = new AtomicBoolean(true);
         final IndexShard indexShard = createShardOn(VolumeType.SHARED);
         final IndexShardWriter writer = createWriter(indexShard);
-        writer.setLeaseCheck(leaseHeld::get);
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
         writer.addDocument(buildDocument(1));
 
         leaseHeld.set(false);
@@ -132,7 +146,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final AtomicBoolean leaseHeld = new AtomicBoolean(true);
         final IndexShard indexShard = createShardOn(VolumeType.SHARED);
         final IndexShardWriter writer = createWriter(indexShard);
-        writer.setLeaseCheck(leaseHeld::get);
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
         writer.addDocument(buildDocument(1));
         writer.flush();
         writer.addDocument(buildDocument(2));
@@ -160,7 +174,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final AtomicBoolean leaseHeld = new AtomicBoolean(true);
         final IndexShard indexShard = createShardOn(VolumeType.SHARED);
         final IndexShardWriter writer = createWriter(indexShard);
-        writer.setLeaseCheck(leaseHeld::get);
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
         writer.addDocument(buildDocument(1));
         writer.flush();
         writer.addDocument(buildDocument(2));
@@ -184,7 +198,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final AtomicBoolean leaseHeld = new AtomicBoolean(true);
         final IndexShard indexShard = createShardOn(VolumeType.SHARED);
         final IndexShardWriter writer = createWriter(indexShard);
-        writer.setLeaseCheck(leaseHeld::get);
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
         writer.addDocument(buildDocument(1));
         writer.flush();
         writer.addDocument(buildDocument(2));
@@ -254,158 +268,337 @@ class TestIndexShardIO extends StroomUnitTest {
     }
 
     @Test
-    void testCommitListener_toldBeforeAndAfterEachCommit() throws IOException {
-        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
-        final IndexShardWriter writer = createWriter(indexShard);
-        final RecordingCommitListener listener = new RecordingCommitListener();
-        writer.setCommitListener(listener);
-
+    void testIsUnusable_onceClosed() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        assertThat(writer.isUnusable()).isFalse();
         writer.addDocument(buildDocument(1));
-        listener.writtenRowIds = List.of(10L, 11L);
         writer.flush();
+        assertThat(writer.isUnusable()).isFalse();
 
-        // Told which rows it found before the commit, not any that were written while it ran.
-        assertThat(listener.events).containsExactly("before", "after [10, 11]");
-        assertThat(writer.needsPendingStreamRecovery()).isFalse();
-
-        // Closing commits too.
-        listener.events.clear();
-        listener.writtenRowIds = List.of(12L);
-        writer.addDocument(buildDocument(2));
         writer.close();
 
-        assertThat(listener.events).containsExactly("before", "after [12]");
-        assertThat(writer.needsPendingStreamRecovery()).isFalse();
+        assertThat(writer.isUnusable()).isTrue();
+    }
+
+    @Test
+    void testIsUnusable_onceTheShardHasBeenGivenUp() throws IOException {
+        final AtomicBoolean leaseHeld = new AtomicBoolean(true);
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.SHARED));
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
+        writer.addDocument(buildDocument(1));
+
+        // A lease that can't be relied on for a while may yet be renewed.
+        leaseHeld.set(false);
+        assertThat(writer.isUnusable()).isFalse();
+
+        // But not once the writer has acted on it.
+        writer.flush();
+        leaseHeld.set(true);
+        assertThat(writer.isUnusable()).isTrue();
+        writer.close();
+    }
+
+    @Test
+    void testIsUnusable_onceLuceneHasClosedItsWriter() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        writer.addDocument(buildDocument(2));
+
+        // As Lucene does after an error it can't recover from.
+        ((LuceneIndexShardWriter) writer).getWriter().rollback();
+
+        assertThat(writer.isUnusable()).isTrue();
+        assertThatThrownBy(() -> writer.addDocument(buildDocument(3)))
+                .isInstanceOf(RuntimeException.class);
+
+        // Closing it frees the shard.
+        writer.close();
+        assertThat(writer.getDocumentCount()).isEqualTo(1);
+        final IndexShardWriter nextWriter = createWriter(indexShard);
+        nextWriter.addDocument(buildDocument(4));
+        nextWriter.close();
         assertThat(countCommittedDocuments(indexShard)).isEqualTo(2);
     }
 
     @Test
-    void testCommitListener_leaseLost_nothingIsSaidToBeCommitted() throws IOException {
-        final AtomicBoolean leaseHeld = new AtomicBoolean(true);
-        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
-        final IndexShardWriter writer = createWriter(indexShard);
-        final RecordingCommitListener listener = new RecordingCommitListener();
-        writer.setLeaseCheck(leaseHeld::get);
-        writer.setCommitListener(listener);
-        writer.addDocument(buildDocument(1));
-
-        leaseHeld.set(false);
-        writer.flush();
-        writer.close();
-
-        // The rows are left as they are, and the shard is marked so that whoever opens it next recovers
-        // the streams it may hold part of.
-        assertThat(listener.events).containsExactly("before");
-        assertThat(writer.needsPendingStreamRecovery()).isTrue();
-    }
-
-    @Test
-    void testCommitListener_leaseLostBeforeClose() throws IOException {
-        final AtomicBoolean leaseHeld = new AtomicBoolean(true);
-        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
-        final IndexShardWriter writer = createWriter(indexShard);
-        final RecordingCommitListener listener = new RecordingCommitListener();
-        writer.setLeaseCheck(leaseHeld::get);
-        writer.setCommitListener(listener);
-        writer.addDocument(buildDocument(1));
-
-        leaseHeld.set(false);
-        writer.close();
-
-        assertThat(listener.events).isEmpty();
-        assertThat(writer.needsPendingStreamRecovery()).isTrue();
-    }
-
-    @Test
-    void testCommitListener_failureToRecordDoesNotStopTheCommit() throws IOException {
+    void testFlushFails_writerIsStillUsable() throws IOException {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
         final IndexShardWriter writer = createWriter(indexShard);
-        writer.setCommitListener(new IndexShardCommitListener() {
-            @Override
-            public List<Long> beforeCommit() {
-                throw new RuntimeException("no database");
-            }
+        writer.addDocument(buildDocument(1));
+        final Path obstruction = obstructNextCommit(indexShard);
 
-            @Override
-            public void afterCommit(final List<Long> rowIds) {
-                throw new RuntimeException("no database");
-            }
+        writer.flush();
+        assertThat(writer.isUnusable()).isFalse();
 
-            @Override
-            public void commitFailed() {
-                throw new RuntimeException("no database");
+        // The next flush commits it.
+        Files.deleteIfExists(obstruction);
+        writer.flush();
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(1);
+        writer.close();
+    }
+
+    @Test
+    void testClose_cleanClose() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        writer.addDocument(buildDocument(1));
+        assertThat(writer.isClosedCleanly()).isFalse();
+
+        writer.close();
+
+        assertThat(writer.isClosedCleanly()).isTrue();
+    }
+
+    @Test
+    void testClose_leaseLost_notClean() throws IOException {
+        final AtomicBoolean leaseHeld = new AtomicBoolean(true);
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.SHARED));
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
+        writer.addDocument(buildDocument(1));
+        leaseHeld.set(false);
+
+        writer.close();
+
+        assertThat(writer.isClosedCleanly()).isFalse();
+    }
+
+    @Test
+    void testClose_failedCommit_notClean() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        obstructNextCommit(indexShard);
+
+        writer.close();
+
+        assertThat(writer.isClosedCleanly()).isFalse();
+    }
+
+    @Test
+    void testClose_whileAdding_everyDocumentTakenIsCommitted() throws Exception {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        final AtomicInteger added = new AtomicInteger();
+        final AtomicBoolean stop = new AtomicBoolean();
+        final Thread adder = new Thread(() -> {
+            while (!stop.get()) {
+                try {
+                    writer.addDocument(buildDocument(1));
+                    added.incrementAndGet();
+                } catch (final RuntimeException e) {
+                    // Refused once the close has begun.
+                    stop.set(true);
+                }
             }
         });
+        adder.start();
+        Thread.sleep(100);
 
-        writer.addDocument(buildDocument(1));
-        writer.flush();
         writer.close();
+        stop.set(true);
+        adder.join();
 
-        assertThat(countCommittedDocuments(indexShard)).isEqualTo(1);
-        assertThat(writer.needsPendingStreamRecovery()).isFalse();
+        assertThat(writer.isClosedCleanly()).isTrue();
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(added.get());
     }
 
     @Test
-    void testDeleteStreams() throws IOException {
+    void testFlush_commitListenerToldBeforeAndAfter() throws IOException {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
         final IndexShardWriter writer = createWriter(indexShard);
-        final RecordingCommitListener listener = new RecordingCommitListener();
-        writer.setCommitListener(listener);
-        for (long streamId = 1; streamId <= 3; streamId++) {
-            for (int i = 0; i < 10; i++) {
-                writer.addDocument(buildStreamDocument(streamId));
-            }
-        }
-        // Some of the documents to remove are committed and some are not.
+        final List<String> events = new ArrayList<>();
+        writer.setCommitListener(() -> {
+            events.add("before " + countCommittedDocumentsOrZero(indexShard));
+            return () -> events.add("after " + countCommittedDocumentsOrZero(indexShard));
+        });
+        writer.addDocument(buildDocument(1));
+
         writer.flush();
-        for (int i = 0; i < 5; i++) {
-            writer.addDocument(buildStreamDocument(2));
-            writer.addDocument(buildStreamDocument(3));
-        }
-        listener.events.clear();
 
-        writer.deleteStreams(Set.of(2L, 99L));
-
-        // The removal is committed, and the count follows what is left.
-        assertThat(listener.events).containsExactly("before", "after []");
-        assertThat(countCommittedDocuments(indexShard)).isEqualTo(25);
-        assertThat(writer.getDocumentCount()).isEqualTo(25);
-
-        // Removing them again changes nothing.
-        writer.deleteStreams(Set.of(2L));
-        assertThat(countCommittedDocuments(indexShard)).isEqualTo(25);
-
-        writer.deleteStreams(Set.of(1L, 3L));
+        assertThat(events).containsExactly("before 0", "after 1");
         writer.close();
-        assertThat(countCommittedDocuments(indexShard)).isZero();
+        // Not told of the close's commit, which is recorded with the close.
+        assertThat(events).hasSize(2);
     }
 
     @Test
-    void testDeleteStreams_refusedWithoutTheLease() throws IOException {
+    void testFlush_failedCommit_listenerNotToldAfter() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        final List<String> events = new ArrayList<>();
+        writer.setCommitListener(() -> {
+            events.add("before");
+            return () -> events.add("after");
+        });
+        writer.addDocument(buildDocument(1));
+        obstructNextCommit(indexShard);
+
+        writer.flush();
+
+        assertThat(events).containsExactly("before");
+        writer.close();
+    }
+
+    @Test
+    void testDeleteTaskDocuments_committedWithTheNextCommit() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        for (long taskId = 1; taskId <= 3; taskId++) {
+            for (int i = 0; i < 10; i++) {
+                writer.addDocument(buildTaskDocument(STREAM, taskId));
+            }
+        }
+        // Some of the documents to delete are committed and some are not.
+        writer.flush();
+        for (int i = 0; i < 5; i++) {
+            writer.addDocument(buildTaskDocument(STREAM, 2));
+        }
+
+        writer.deleteTaskDocuments(STREAM, 2);
+        writer.deleteTaskDocuments(STREAM, 99);
+        // Not committed by itself.
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(30);
+        // Added after the delete, so kept.
+        writer.addDocument(buildTaskDocument(STREAM, 2));
+        writer.flush();
+
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(21);
+        assertThat(writer.getDocumentCount()).isEqualTo(21);
+        writer.close();
+    }
+
+    @Test
+    void testDeleteTaskDocuments_anotherTasksCopyOfTheStreamStays() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        // The same stream indexed by two tasks, e.g. as it was reprocessed, and by a pipeline run without a
+        // task, whose documents carry no internal fields.
+        for (int i = 0; i < 10; i++) {
+            writer.addDocument(buildTaskDocument(STREAM, 1));
+            writer.addDocument(buildTaskDocument(STREAM, 2));
+            writer.addDocument(buildStreamDocument(STREAM));
+        }
+        // And another stream that the task did not index.
+        writer.addDocument(buildTaskDocument(STREAM + 1, 1));
+        writer.flush();
+
+        writer.deleteTaskDocuments(STREAM, 1);
+        writer.flush();
+
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(21);
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_TASK_ID, 1)).isOne();
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_TASK_ID, 2)).isEqualTo(10);
+        writer.close();
+    }
+
+    @Test
+    void testDeleteTaskDocuments_thenClose_countFollowsThePurge() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        for (long taskId = 1; taskId <= 2; taskId++) {
+            for (int i = 0; i < 10; i++) {
+                writer.addDocument(buildTaskDocument(STREAM, taskId));
+            }
+        }
+        writer.flush();
+
+        writer.deleteTaskDocuments(STREAM, 1);
+        writer.close();
+
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(10);
+        assertThat(writer.getDocumentCount()).isEqualTo(10);
+    }
+
+    @Test
+    void testDeleteTaskDocuments_refusedWithoutTheLease() throws IOException {
         final AtomicBoolean leaseHeld = new AtomicBoolean(true);
         final IndexShard indexShard = createShardOn(VolumeType.SHARED);
         final IndexShardWriter writer = createWriter(indexShard);
-        writer.setLeaseCheck(leaseHeld::get);
-        writer.addDocument(buildStreamDocument(1));
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
+        writer.addDocument(buildTaskDocument(STREAM, 1));
         writer.flush();
 
         leaseHeld.set(false);
 
-        assertThatThrownBy(() -> writer.deleteStreams(Set.of(1L)))
-                .isInstanceOf(IndexException.class);
+        assertThatThrownBy(() -> writer.deleteTaskDocuments(STREAM, 1)).isInstanceOf(IndexException.class);
         writer.close();
-        assertThat(countCommittedDocuments(indexShard)).isEqualTo(1);
     }
 
     @Test
-    void testDeleteStreams_refusedOnceClosed() throws IOException {
-        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
-        final IndexShardWriter writer = createWriter(indexShard);
-        writer.addDocument(buildStreamDocument(1));
+    void testDeleteTaskDocuments_refusedOnceClosed() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        writer.addDocument(buildTaskDocument(STREAM, 1));
         writer.close();
 
-        assertThatThrownBy(() -> writer.deleteStreams(Set.of(1L)))
-                .isInstanceOf(IndexException.class);
+        assertThatThrownBy(() -> writer.deleteTaskDocuments(STREAM, 1))
+                .isInstanceOf(WriterClosingException.class);
+    }
+
+    @Test
+    void testInternalFields_indexedButNotStored() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildTaskDocument(STREAM, 1));
+        writer.close();
+
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_STREAM_ID, STREAM)).isOne();
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_TASK_ID, 1)).isOne();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        try (final Directory directory = new NIOFSDirectory(dir);
+                final DirectoryReader reader = DirectoryReader.open(directory)) {
+            // So searches can't return them.
+            assertThat(reader.storedFields().document(0).getFields())
+                    .extracting(IndexableField::name)
+                    .doesNotContain(IndexConstants.INTERNAL_STREAM_ID, IndexConstants.INTERNAL_TASK_ID);
+        }
+    }
+
+    @Test
+    void testInternalFields_aValueOfAnIndexFieldWithAReservedNameIsIgnored() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        final IndexDocument document = buildTaskDocument(STREAM, 1);
+        // Text, which would clash with the internal field's type.
+        document.add(new FieldValue(LuceneIndexField.createField(IndexConstants.INTERNAL_TASK_ID),
+                ValString.create("text")));
+
+        writer.addDocument(document);
+        writer.close();
+
+        assertThat(countCommittedDocuments(indexShard, IndexConstants.INTERNAL_TASK_ID, 1)).isOne();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testIsFieldTypeClash_fieldTypeChangedSinceTheShardHadIt(final boolean flushed) throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        final IndexDocument number = new IndexDocument();
+        number.add(new FieldValue(LuceneIndexField.createIdField("Changed"), ValLong.create(1)));
+        writer.addDocument(number);
+        if (flushed) {
+            writer.flush();
+        }
+        final IndexDocument text = new IndexDocument();
+        text.add(new FieldValue(LuceneIndexField.createField("Changed"), ValString.create("text")));
+
+        final Throwable thrown = catchThrowable(() -> writer.addDocument(text));
+
+        assertThat(thrown).isNotNull();
+        assertThat(writer.isFieldTypeClash(thrown)).isTrue();
+        assertThat(writer.isUnusable()).isFalse();
+        writer.close();
+    }
+
+    @Test
+    void testIsFieldTypeClash_notForOtherRefusals() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+
+        assertThat(writer.isFieldTypeClash(new IllegalArgumentException(
+                "Document contains at least one immense term in field=\"Test\""))).isFalse();
+        assertThat(writer.isFieldTypeClash(new IllegalStateException("cannot change field"))).isFalse();
+        assertThat(writer.isFieldTypeClash(new IllegalArgumentException())).isFalse();
+        writer.close();
     }
 
     private IndexDocument buildStreamDocument(final long streamId) {
@@ -413,6 +606,131 @@ class TestIndexShardIO extends StroomUnitTest {
         d.add(new FieldValue(LuceneIndexField.createIdField(IndexConstants.STREAM_ID), ValLong.create(streamId)));
         d.add(new FieldValue(LuceneIndexField.createField("Test"), ValString.create("Test")));
         return d;
+    }
+
+    // A document as a processor task gives it, carrying the task's stream and id.
+    private IndexDocument buildTaskDocument(final long streamId, final long taskId) {
+        final IndexDocument d = buildStreamDocument(streamId);
+        d.setIndexedBy(streamId, taskId);
+        return d;
+    }
+
+    @Test
+    void testWriterId() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        assertThat(writer.getWriterId()).isNull();
+
+        writer.setWriterId("writer");
+
+        assertThat(writer.getWriterId()).isEqualTo("writer");
+        writer.close();
+    }
+
+    private int countCommittedDocumentsOrZero(final IndexShard indexShard) {
+        try {
+            return countCommittedDocuments(indexShard);
+        } catch (final IOException | RuntimeException e) {
+            return 0;
+        }
+    }
+
+    @Test
+    void testFlushFails_documentCountIsNotRecorded() throws IOException {
+        final IndexShardDao indexShardDao = Mockito.mock(IndexShardDao.class);
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShardDao, indexShard);
+        writer.addDocument(buildDocument(1));
+        final Path obstruction = obstructNextCommit(indexShard);
+
+        writer.flush();
+
+        // The shard holds no more than it did at its last commit.
+        Mockito.verify(indexShardDao, Mockito.never()).update(anyLong(), any(), any(), any(), any(), any());
+
+        Files.deleteIfExists(obstruction);
+        writer.flush();
+        Mockito.verify(indexShardDao).update(eq(indexShard.getId()), eq(1), any(), any(), any(), any());
+        writer.close();
+    }
+
+    @Test
+    void testCloseFailsAndLeaseGoes_shardRowIsOnlyChangedUnderTheLease() throws IOException {
+        final IndexShardDao indexShardDao = Mockito.mock(IndexShardDao.class);
+        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
+        final IndexShardWriter writer = createWriter(indexShardDao, indexShard);
+        // Held for as long as Lucene's writer is open, so it goes as the failed close rolls back. By then
+        // the shard may be another node's.
+        writer.setLeaseCheck(INSTANCE, () -> !writer.isUnusable());
+        writer.addDocument(buildDocument(1));
+        obstructNextCommit(indexShard);
+
+        writer.close();
+
+        // The database changes the row only if this process still holds the lease.
+        Mockito.verify(indexShardDao).update(eq(indexShard.getId()), any(), any(), any(), any(), eq(INSTANCE));
+    }
+
+    @Test
+    void testFlush_aShardWithNoLeaseIsChangedOnlyWhileNobodyHasALease() throws IOException {
+        final IndexShardDao indexShardDao = Mockito.mock(IndexShardDao.class);
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShardDao, indexShard);
+        writer.addDocument(buildDocument(1));
+
+        writer.flush();
+
+        Mockito.verify(indexShardDao).update(eq(indexShard.getId()), eq(1), any(), any(), any(), eq(null));
+        writer.close();
+    }
+
+    @Test
+    void testCloseFails_shardCanBeOpenedAgain() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        final Path obstruction = obstructNextCommit(indexShard);
+
+        writer.close();
+
+        // The document is not in the shard, and is not counted as if it were.
+        assertThat(writer.isUnusable()).isTrue();
+        assertThat(writer.getDocumentCount()).isZero();
+
+        // Lucene has let go of its lock on the shard.
+        Files.deleteIfExists(obstruction);
+        final IndexShardWriter nextWriter = createWriter(indexShard);
+        nextWriter.addDocument(buildDocument(2));
+        nextWriter.close();
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(1);
+    }
+
+    // Puts a file where the first commit of a shard writes one, so that it fails.
+    private Path obstructNextCommit(final IndexShard indexShard) throws IOException {
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        return Files.createDirectory(dir.resolve("pending_segments_1"));
+    }
+
+    @Test
+    void testOpen_emptyDirectory() throws IOException {
+        // As left by a node that died while it was creating the shard.
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        Files.createDirectories(IndexShardUtil.getIndexPath(indexShard, pathCreator));
+
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+
+        assertThat(countCommittedDocuments(indexShard)).isEqualTo(1);
+    }
+
+    @Test
+    void testOpen_emptyDirectoryOfAShardWithDocuments_isRefused() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
+        Files.createDirectories(IndexShardUtil.getIndexPath(indexShard, pathCreator));
+
+        assertThatThrownBy(() -> createWriter(indexShard))
+                .isInstanceOf(IndexException.class)
+                .hasMessageContaining("Unable to find any index shard data");
     }
 
     private IndexShard createShardOn(final VolumeType volumeType) throws IOException {
@@ -429,8 +747,12 @@ class TestIndexShardIO extends StroomUnitTest {
     }
 
     private IndexShardWriter createWriter(final IndexShard indexShard) {
+        return createWriter(null, indexShard);
+    }
+
+    private IndexShardWriter createWriter(final IndexShardDao indexShardDao, final IndexShard indexShard) {
         return new LuceneIndexShardWriter(
-                null, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory);
+                indexShardDao, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory);
     }
 
     private int countCommittedDocuments(final IndexShard indexShard) throws IOException {
@@ -438,6 +760,16 @@ class TestIndexShardIO extends StroomUnitTest {
         try (final Directory directory = new NIOFSDirectory(dir);
                 final DirectoryReader reader = DirectoryReader.open(directory)) {
             return reader.numDocs();
+        }
+    }
+
+    private int countCommittedDocuments(final IndexShard indexShard,
+                                        final String internalField,
+                                        final long value) throws IOException {
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        try (final Directory directory = new NIOFSDirectory(dir);
+                final DirectoryReader reader = DirectoryReader.open(directory)) {
+            return new IndexSearcher(reader).count(LongPoint.newExactQuery(internalField, value));
         }
     }
 
@@ -803,30 +1135,5 @@ class TestIndexShardIO extends StroomUnitTest {
                 .volume(volume)
                 .indexVersion(LuceneVersionUtil.getCurrentVersion())
                 .build();
-    }
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class RecordingCommitListener implements IndexShardCommitListener {
-
-        private final List<String> events = new ArrayList<>();
-        private List<Long> writtenRowIds = List.of();
-
-        @Override
-        public List<Long> beforeCommit() {
-            events.add("before");
-            return writtenRowIds;
-        }
-
-        @Override
-        public void afterCommit(final List<Long> rowIds) {
-            events.add("after " + rowIds);
-        }
-
-        @Override
-        public void commitFailed() {
-            events.add("failed");
-        }
     }
 }

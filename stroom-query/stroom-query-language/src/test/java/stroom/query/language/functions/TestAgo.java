@@ -101,7 +101,7 @@ class TestAgo {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "ago(5)|ago() takes a duration or a period, but is given a long",
             "ago(2024-01-01T00:00:00Z)|ago() takes a duration or a period, but is given a datetime",
             "ago('1d')|ago() takes a duration or a period, but is given a string. Cast it, as in toDuration(x)",

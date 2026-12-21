@@ -19,6 +19,7 @@ package stroom.index.impl;
 import stroom.docref.DocRef;
 import stroom.index.shared.AddField;
 import stroom.index.shared.DeleteField;
+import stroom.index.shared.IndexConstants;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.index.shared.UpdateField;
 import stroom.query.api.StringExpressionUtil;
@@ -82,6 +83,7 @@ public class IndexFieldServiceImpl implements IndexFieldService {
 
     @Override
     public Boolean addField(final AddField addField) {
+        checkNotReserved(NullSafe.get(addField.getIndexField(), IndexField::getFldName));
         if (checkEditPermission(addField.getIndexDocRef())) {
             indexFieldDao.addField(addField);
             return Boolean.TRUE;
@@ -91,6 +93,7 @@ public class IndexFieldServiceImpl implements IndexFieldService {
 
     @Override
     public Boolean updateField(final UpdateField updateField) {
+        checkNotReserved(NullSafe.get(updateField.getIndexField(), IndexField::getFldName));
         if (checkEditPermission(updateField.getIndexDocRef())) {
             indexFieldDao.updateField(updateField);
             return Boolean.TRUE;
@@ -105,6 +108,15 @@ public class IndexFieldServiceImpl implements IndexFieldService {
             return Boolean.TRUE;
         }
         return Boolean.FALSE;
+    }
+
+    // The names of the internal fields that every document a processor task indexes carries, which an index
+    // field of the same name would clash with.
+    private static void checkNotReserved(final String fieldName) {
+        if (IndexConstants.isInternalFieldName(fieldName)) {
+            throw new IllegalArgumentException("The field name '" + fieldName
+                                               + "' is reserved for Stroom's own use");
+        }
     }
 
     private boolean checkEditPermission(final DocRef docRef) {

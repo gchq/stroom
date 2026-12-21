@@ -29,8 +29,8 @@ import stroom.query.language.functions.ValuesConsumer;
 import stroom.util.shared.ResultPage;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -45,8 +45,8 @@ public class MockIndexShardDao implements IndexShardDao {
     private final AtomicLong generatedId = new AtomicLong();
     // The process that holds the lease on each leased shard.
     private final Map<Long, String> leases = new HashMap<>();
-    // The shards whose last writer stopped without a final commit.
-    private final Set<Long> needRecovery = new HashSet<>();
+    // The writer that has each open shard open.
+    private final Map<Long, String> writers = new HashMap<>();
 
     @Override
     public Optional<IndexShard> fetch(final long id) {
@@ -125,6 +125,52 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
+    public synchronized boolean markClosing(final long id, final String leaseInstanceId) {
+        final IndexShard indexShard = map.get(id);
+        final String holder = leases.get(id);
+        if (indexShard == null
+            || !IndexShardStatus.OPEN.equals(indexShard.getStatus())
+            || (holder != null && !holder.equals(leaseInstanceId))) {
+            return false;
+        }
+        map.put(id, indexShard.copy().status(IndexShardStatus.CLOSING).build());
+        return true;
+    }
+
+    @Override
+    public synchronized boolean markOpen(final long id, final String writerId) {
+        final IndexShard indexShard = map.get(id);
+        if (indexShard == null || !IndexShardStatus.OPENING.equals(indexShard.getStatus())) {
+            return false;
+        }
+        writers.put(id, writerId);
+        map.put(id, indexShard.copy().status(IndexShardStatus.OPEN).build());
+        return true;
+    }
+
+    @Override
+    public synchronized Optional<Set<Long>> closeWriter(final long id,
+                                                        final String writerId,
+                                                        final String leaseInstanceId,
+                                                        final Long pruneCommitsDelayMs,
+                                                        final boolean clean) {
+        if (!writerId.equals(writers.get(id)) || !Objects.equals(leaseInstanceId, leases.get(id))) {
+            return Optional.empty();
+        }
+        writers.remove(id);
+        leases.remove(id);
+        final IndexShard indexShard = map.get(id);
+        if (indexShard != null
+            && (IndexShardStatus.OPENING.equals(indexShard.getStatus())
+                || IndexShardStatus.OPEN.equals(indexShard.getStatus())
+                || IndexShardStatus.CLOSING.equals(indexShard.getStatus()))) {
+            map.put(id, indexShard.copy().status(IndexShardStatus.CLOSED).build());
+        }
+        // No record is kept of what tasks have written.
+        return Optional.of(Set.of());
+    }
+
+    @Override
     public synchronized boolean claimLease(final long id,
                                            final String nodeName,
                                            final String instanceId,
@@ -142,8 +188,10 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public synchronized int renewLeases(final String instanceId, final long leaseDurationMs) {
-        return findLeasedShardIds(instanceId).size();
+    public synchronized int renewLeases(final String instanceId,
+                                        final Collection<Long> shardIds,
+                                        final long leaseDurationMs) {
+        return (int) findLeasedShardIds(instanceId).stream().filter(shardIds::contains).count();
     }
 
     @Override
@@ -156,46 +204,15 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public synchronized boolean needsPendingStreamRecovery(final long id) {
-        return needRecovery.contains(id);
-    }
-
-    @Override
     public int releaseLapsedLeases(final long graceMs, final long replacedCommitRetentionMs) {
         // Leases here have no expiry time.
         return 0;
     }
 
     @Override
-    public synchronized void setNeedsPendingStreamRecovery(final long id) {
-        if (!leases.containsKey(id)) {
-            needRecovery.add(id);
-        }
-    }
-
-    @Override
-    public synchronized void clearPendingStreamRecovery(final long id) {
-        needRecovery.remove(id);
-    }
-
-    @Override
-    public synchronized List<IndexShard> findClosedShardsNeedingPendingStreamRecovery(final int limit) {
-        return map.values()
-                .stream()
-                .filter(indexShard -> needRecovery.contains(indexShard.getId()))
-                .filter(indexShard -> IndexShardStatus.CLOSED.equals(indexShard.getStatus()))
-                .limit(limit)
-                .toList();
-    }
-
-    @Override
     public synchronized boolean releaseLease(final long id,
                                              final String instanceId,
-                                             final Long pruneCommitsDelayMs,
-                                             final boolean recoverPendingStreams) {
-        if (recoverPendingStreams && instanceId.equals(leases.get(id))) {
-            needRecovery.add(id);
-        }
+                                             final Long pruneCommitsDelayMs) {
         if (!instanceId.equals(leases.get(id))) {
             return false;
         }
@@ -234,8 +251,9 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public void logicalDelete(final Long id) {
-        setStatus(id, IndexShardStatus.DELETED);
+    public synchronized boolean logicalDelete(final long id, final String instanceId) {
+        final String holder = leases.get(id);
+        return (holder == null || holder.equals(instanceId)) && setStatus(id, IndexShardStatus.DELETED);
     }
 
     @Override
@@ -244,35 +262,54 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public synchronized void reset(final Long id, final boolean recoverPendingStreams) {
+    public synchronized void reset(final Long id) {
         if (!leases.containsKey(id)) {
             setStatus(id, IndexShardStatus.CLOSED);
-            if (recoverPendingStreams) {
-                needRecovery.add(id);
-            }
         }
     }
 
     @Override
-    public synchronized void resetAfterRestart(final Long id, final String nodeName, final String instanceId) {
+    public synchronized void resetAfterRestart(final Long id,
+                                               final String nodeName,
+                                               final String instanceId,
+                                               final Long pruneCommitsDelayMs) {
         final String holder = leases.get(id);
         final IndexShard indexShard = map.get(id);
         final boolean heldUnderThisNodesName = indexShard != null && nodeName.equals(indexShard.getNodeName());
         if (holder == null || (!instanceId.equals(holder) && heldUnderThisNodesName)) {
             leases.remove(id);
             setStatus(id, IndexShardStatus.CLOSED);
-            needRecovery.add(id);
         }
     }
 
     @Override
-    public void update(final Long id,
-                       final Integer documentCount,
-                       final Long commitDurationMs,
-                       final Long commitMs,
-                       final Long fileSize) {
+    public synchronized int clearLeasesOfUnusableShardsAfterRestart(final String nodeName,
+                                                                    final String instanceId) {
+        final List<Long> cleared = leases.entrySet()
+                .stream()
+                .filter(entry -> !entry.getValue().equals(instanceId))
+                .map(Map.Entry::getKey)
+                .filter(id -> {
+                    final IndexShard indexShard = map.get(id);
+                    return indexShard != null
+                           && nodeName.equals(indexShard.getNodeName())
+                           && (IndexShardStatus.DELETED.equals(indexShard.getStatus())
+                               || IndexShardStatus.CORRUPT.equals(indexShard.getStatus()));
+                })
+                .toList();
+        cleared.forEach(leases::remove);
+        return cleared.size();
+    }
+
+    @Override
+    public synchronized void update(final Long id,
+                                    final Integer documentCount,
+                                    final Long commitDurationMs,
+                                    final Long commitMs,
+                                    final Long fileSize,
+                                    final String leaseInstanceId) {
         final IndexShard indexShard = map.get(id);
-        if (indexShard != null) {
+        if (indexShard != null && Objects.equals(leases.get(id), leaseInstanceId)) {
             map.put(id, indexShard
                     .copy()
                     .documentCount(documentCount)

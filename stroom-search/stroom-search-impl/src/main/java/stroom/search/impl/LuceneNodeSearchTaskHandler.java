@@ -32,6 +32,7 @@ import stroom.task.api.ExecutorProvider;
 import stroom.task.api.TaskContext;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 
@@ -100,6 +101,8 @@ class LuceneNodeSearchTaskHandler implements NodeSearchTaskHandler {
 
             // Stroom checks each row for what the index only narrows, or leaves to the check.
             final IndexSearchPlan plan = luceneSearcher.createSearchPlan(query.getDataSource());
+            plan.nearestMatchesWarnings(expression).forEach(warning ->
+                    coprocessors.getErrorConsumer().add(Severity.WARNING, () -> warning));
             final ExtractionDecorator extractionDecorator = extractionDecoratorFactory.create(task.getKey());
             final StoredDataQueue storedDataQueue = extractionDecorator.createStoredDataQueue(
                     coprocessors, query, expression, plan);

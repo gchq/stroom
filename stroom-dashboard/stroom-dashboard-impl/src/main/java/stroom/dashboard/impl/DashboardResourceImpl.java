@@ -114,7 +114,10 @@ class DashboardResourceImpl implements DashboardResource {
                                     DashboardResource.DOWNLOAD_SEARCH_RESULTS_PATH_PART,
                                     node),
                             () -> dashboardServiceProvider.get().downloadSearchResults(request),
-                            builder -> builder.post(Entity.json(request)));
+                            // Builds the whole download before replying
+                            builder -> nodeServiceProvider.get()
+                                    .withLongReadTimeout(builder)
+                                    .post(Entity.json(request)));
         } catch (final RuntimeException e) {
             LOGGER.debug(e.getMessage(), e);
             throw e;
@@ -140,7 +143,10 @@ class DashboardResourceImpl implements DashboardResource {
                                     DashboardResource.SEARCH_PATH_PART,
                                     node),
                             () -> dashboardServiceProvider.get().search(request),
-                            builder -> builder.post(Entity.json(request)));
+                            // A search that is not incremental waits for its results before replying
+                            builder -> nodeServiceProvider.get()
+                                    .withLongReadTimeout(builder)
+                                    .post(Entity.json(request)));
         } catch (final RuntimeException e) {
             LOGGER.debug(e.getMessage(), e);
             throw e;
@@ -167,7 +173,10 @@ class DashboardResourceImpl implements DashboardResource {
                                     DashboardResource.COLUMN_VALUES_PATH_PART,
                                     node),
                             () -> dashboardServiceProvider.get().getColumnValues(request),
-                            builder -> builder.post(Entity.json(request)));
+                            // Waits for the search before replying
+                            builder -> nodeServiceProvider.get()
+                                    .withLongReadTimeout(builder)
+                                    .post(Entity.json(request)));
         } catch (final RuntimeException e) {
             LOGGER.debug(e.getMessage(), e);
             throw e;

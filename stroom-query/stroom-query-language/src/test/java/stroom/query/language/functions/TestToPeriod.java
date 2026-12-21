@@ -52,7 +52,7 @@ class TestToPeriod {
     }
 
     @ParameterizedTest
-    @CsvSource({
+    @CsvSource(quoteCharacter = '"', value = {
             "PT1H,Use parseDuration",
             "P1DT1H,Use parseDuration",
             "1d2h,Use parseDuration",

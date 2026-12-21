@@ -10,7 +10,6 @@ import org.jooq.impl.DSL;
 import org.jooq.impl.Internal;
 
 import stroom.meta.impl.db.jooq.tables.Meta;
-import stroom.meta.impl.db.jooq.tables.MetaVal;
 
 
 /**
@@ -30,6 +29,4 @@ public class Indexes {
     public static final Index META_META_PROCESSOR_ID_CREATE_TIME = Internal.createIndex(DSL.name("meta_processor_id_create_time"), Meta.META, new OrderField[] { Meta.META.PROCESSOR_ID, Meta.META.CREATE_TIME }, false);
     public static final Index META_META_STATUS = Internal.createIndex(DSL.name("meta_status"), Meta.META, new OrderField[] { Meta.META.STATUS }, false);
     public static final Index META_META_STATUS_STATUS_TIME_IDX = Internal.createIndex(DSL.name("meta_status_status_time_idx"), Meta.META, new OrderField[] { Meta.META.STATUS, Meta.META.STATUS_TIME }, false);
-    public static final Index META_VAL_META_VAL_CREATE_TIME = Internal.createIndex(DSL.name("meta_val_create_time"), MetaVal.META_VAL, new OrderField[] { MetaVal.META_VAL.CREATE_TIME }, false);
-    public static final Index META_VAL_META_VAL_META_ID = Internal.createIndex(DSL.name("meta_val_meta_id"), MetaVal.META_VAL, new OrderField[] { MetaVal.META_VAL.META_ID }, false);
 }

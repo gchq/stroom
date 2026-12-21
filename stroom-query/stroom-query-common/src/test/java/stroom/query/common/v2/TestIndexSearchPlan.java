@@ -401,6 +401,48 @@ class TestIndexSearchPlan {
         assertThat(plan.kind(typed("Name", Condition.IN, "('a')"))).isEqualTo(Kind.EXACT);
     }
 
+    /// A search for the nearest matches of a field of vectors beside a part that Stroom checks is warned of, once a
+    /// field, as the check may leave out some of the matches.
+    @Test
+    void nearestMatchesBesideACheckAreWarnedOf() {
+        final ExpressionCondition checked = ExpressionCondition.builder().expression("Count > 1").build();
+
+        assertThat(PLAN.nearestMatchesWarnings(and(similar("failed login"), checked, similar("timeout"))))
+                .singleElement()
+                .asString()
+                .contains("The nearest matches of Vectors are found before Stroom checks")
+                .contains("fewer than the field's number of nearest matches may be shown");
+        assertThat(PLAN.nearestMatchesWarnings(and(and(typed("Count", Condition.GREATER_THAN, "1"),
+                similar("failed login")), checked)))
+                .hasSize(1);
+    }
+
+    /// No warning where nothing is checked, where the vector term only asks whether a row has a vector, or where
+    /// the vector term is negated, as that removes rows rather than finding the nearest matches.
+    @Test
+    void nearestMatchesAreNotWarnedOfOtherwise() {
+        final ExpressionCondition checked = ExpressionCondition.builder().expression("Count > 1").build();
+
+        assertThat(PLAN.nearestMatchesWarnings(null)).isEmpty();
+        assertThat(PLAN.nearestMatchesWarnings(and(similar("failed login"),
+                typed("Count", Condition.GREATER_THAN, "1")))).isEmpty();
+        assertThat(PLAN.nearestMatchesWarnings(and(similar("*"), checked))).isEmpty();
+        assertThat(PLAN.nearestMatchesWarnings(and(not(similar("failed login")), checked))).isEmpty();
+        assertThat(PLAN.nearestMatchesWarnings(and(checked))).isEmpty();
+    }
+
+    /// The refusal of a typed term of a field of vectors says how to find and to remove similar rows.
+    @Test
+    void theRefusalOfATypedVectorTermSaysHowToNegate() {
+        assertThat(IndexSearchPlan.similarMessage("Vectors"))
+                .contains("where similar(Vectors, 'text')")
+                .contains("not similar(Vectors, 'text'), which needs a similarity threshold");
+    }
+
+    private static ExpressionTerm similar(final String text) {
+        return ExpressionTerm.builder().field("Vectors").condition(Condition.EQUALS).value(text).build();
+    }
+
     private static IndexSearchPlan namesAndNodes() {
         return IndexSearchPlan.exactTerms(List.of(QueryField.createText("Name"), QueryField.createText("Node")));
     }

@@ -25,6 +25,7 @@ import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.util.shared.ResultPage;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -80,6 +81,44 @@ public interface IndexShardDao {
      */
     boolean setStatus(Long id, IndexShard.IndexShardStatus status);
 
+    /// Marks an open shard as closing, so it won't be used again at once, unless another process holds its
+    /// lease. A process that has lost a shard's lease may by then have had the shard taken from it, and
+    /// opened by another process, whose status it must not change.
+    ///
+    /// @param id              The database ID of the shard.
+    /// @param leaseInstanceId The process closing the shard.
+    /// @return True if the shard was open, and unleased or leased by that process, and is now closing.
+    boolean markClosing(long id, String leaseInstanceId);
+
+    /// Marks a shard that is being opened for writing as open, and records the writer that has it open, which
+    /// is what the rows of `index_shard_task` that the writer is given are compared with.
+    ///
+    /// @param id       The database ID of the shard.
+    /// @param writerId The new writer's id.
+    /// @return True if the shard was being opened and is now open. False if it has been deleted meanwhile.
+    boolean markOpen(long id, String writerId);
+
+    /// Closes a writer, in one transaction: if the writer closed cleanly, every row of `index_shard_task` it
+    /// was given is marked *committed* and the purges it did are removed, as closing committed all it had;
+    /// then the shard is marked closed, its writer id is cleared and the lease is given up. Nothing is done
+    /// unless the shard still has that writer, which is checked with the shard's row locked, so a writer that
+    /// has lost its shard can't mark another writer's rows or close the shard under it.
+    ///
+    /// @param id                  The database ID of the shard.
+    /// @param writerId            The writer's id.
+    /// @param leaseInstanceId     The process holding the lease the writer wrote under, or null if it had
+    ///                            none, as for a shard on a local volume.
+    /// @param pruneCommitsDelayMs How long from now the shard's replaced commits must be kept for, or null if
+    ///                            the writer left none behind.
+    /// @param clean               True if the writer closed cleanly, so its rows and purges were committed.
+    /// @return The ids of the tasks whose *written* rows were marked *committed*, which may now be complete,
+    /// or empty if the shard no longer had that writer, so nothing was done.
+    Optional<Set<Long>> closeWriter(long id,
+                                    String writerId,
+                                    String leaseInstanceId,
+                                    Long pruneCommitsDelayMs,
+                                    boolean clean);
+
     /// Claims the lease on a shard on a shared volume and marks the shard as opening, in one update, so
     /// that of two nodes that try to open a shard for writing only one can succeed.
     ///
@@ -90,13 +129,15 @@ public interface IndexShardDao {
     /// @return True if the lease was claimed, false if the shard is not closed or is leased already.
     boolean claimLease(long id, String nodeName, String instanceId, long leaseDurationMs);
 
-    /// Extends every lease held by a process that has not yet expired. A lease that has expired is left
-    /// alone, as its holder must stop writing before it can have the shard again.
+    /// Extends the leases a process holds on the given shards that have not yet expired. A lease that has
+    /// expired is left alone, as its holder must stop writing before it can have the shard again, and so is
+    /// one the process holds on a shard that is not given, which it has stopped relying on and must lapse.
     ///
     /// @param instanceId      The id of the process holding the leases.
+    /// @param shardIds        The ids of the shards whose leases the process still relies on.
     /// @param leaseDurationMs How long the leases last from now if they are not renewed again.
     /// @return The number of leases extended.
-    int renewLeases(String instanceId, long leaseDurationMs);
+    int renewLeases(String instanceId, Collection<Long> shardIds, long leaseDurationMs);
 
     /// Finds the shards a process holds an unexpired lease on.
     ///
@@ -112,27 +153,12 @@ public interface IndexShardDao {
     /// @param pruneCommitsDelayMs How long from now the shard's replaced commits must be kept for, or null
     ///                            if the writer left none behind.
     /// @return True if the lease was held by the process and has been given up.
-    default boolean releaseLease(final long id, final String instanceId, final Long pruneCommitsDelayMs) {
-        return releaseLease(id, instanceId, pruneCommitsDelayMs, false);
-    }
-
-    /// Gives up the lease on a shard as [#releaseLease(long, String, Long)] does, and can record in the
-    /// same update that the writer stopped without a final commit.
-    ///
-    /// @param id                    The database ID of the shard.
-    /// @param instanceId            The id of the process holding the lease.
-    /// @param pruneCommitsDelayMs   How long from now the shard's replaced commits must be kept for, or
-    ///                              null if the writer left none behind.
-    /// @param recoverPendingStreams True if the writer stopped without committing all it had been given,
-    ///                              so the streams the shard holds pending rows for must be recovered.
-    /// @return True if the lease was held by the process and has been given up.
-    boolean releaseLease(long id, String instanceId, Long pruneCommitsDelayMs, boolean recoverPendingStreams);
+    boolean releaseLease(long id, String instanceId, Long pruneCommitsDelayMs);
 
     /// Takes from their holders the leases that expired more than a grace period ago, which is how the
     /// shards of a node that has died, or can no longer reach the database, become usable again. Each
-    /// shard is left closed and unleased, and marked as not closed cleanly so that the streams it holds
-    /// pending rows for are recovered before it is next written to. A shard that has been deleted or
-    /// marked corrupt keeps that status and is not marked. One update, so a holder that renews
+    /// shard is left closed and unleased. A shard that has been deleted or marked corrupt keeps that
+    /// status. One update, so a holder that renews
     /// at the same moment either keeps its lease or loses it, never both.
     ///
     /// @param graceMs                   How long a lease must have been expired for. Treated as zero if
@@ -141,32 +167,6 @@ public interface IndexShardDao {
     ///                                  kept for before they are pruned.
     /// @return The number of shards taken.
     int releaseLapsedLeases(long graceMs, long replacedCommitRetentionMs);
-
-    /// Says whether a shard was last written to by a writer that stopped without a final commit, so that
-    /// the streams it holds pending rows for must be recovered before it is written to again.
-    ///
-    /// @param id The database ID of the shard.
-    /// @return True if the shard's pending streams need recovering.
-    boolean needsPendingStreamRecovery(long id);
-
-    /// Records that a shard was last written to by a writer that stopped without a final commit. For a
-    /// writer that can't say so as it gives up its lease, because the lease has already gone from the shard.
-    /// Does nothing if another process has leased the shard since, as that process recovered the shard's
-    /// streams when it opened it and may be part way through writing new ones.
-    ///
-    /// @param id The database ID of the shard.
-    void setNeedsPendingStreamRecovery(long id);
-
-    /// Records that a shard's pending streams have been marked for recovery.
-    ///
-    /// @param id The database ID of the shard.
-    void clearPendingStreamRecovery(long id);
-
-    /// Finds the closed shards whose pending streams need recovering.
-    ///
-    /// @param limit The most shards to return.
-    /// @return The shards, with their volumes.
-    List<IndexShard> findClosedShardsNeedingPendingStreamRecovery(int limit);
 
     /// Finds closed, unleased shards of an index partition that are on shared volumes, which any node may
     /// claim and write to.
@@ -188,10 +188,14 @@ public interface IndexShardDao {
     /// @param id The database ID of the shard.
     void clearPruneCommitsTime(long id);
 
-    /**
-     * Force the status of a shard to be deleted
-     */
-    void logicalDelete(Long id);
+    /// Marks a shard as deleted, unless another process holds the lease on it. That process may be writing
+    /// to the shard, and would not know it had been deleted, so documents it went on to add would be lost
+    /// when the shard's files were removed.
+    ///
+    /// @param id         The database ID of the shard.
+    /// @param instanceId The id of the process asking, which may hold the lease itself.
+    /// @return True if the shard has been marked as deleted.
+    boolean logicalDelete(long id, String instanceId);
 
     /// Says whether any process holds a lease on a shard, whether or not the lease has expired.
     ///
@@ -203,35 +207,42 @@ public interface IndexShardDao {
     /// holding the lease may close it, with [#releaseLease(long, String, Long)].
     ///
     /// @param id The database ID of the shard.
-    default void reset(final Long id) {
-        reset(id, false);
-    }
-
-    /// Marks a shard that was open as closed as [#reset(Long)] does, and can record in the same update
-    /// that the writer stopped without a final commit.
-    ///
-    /// @param id                    The database ID of the shard.
-    /// @param recoverPendingStreams True if the streams the shard holds pending rows for must be recovered.
-    void reset(Long id, boolean recoverPendingStreams);
+    void reset(Long id);
 
     /// Marks a shard that an earlier process on this node left open as closed, and clears the lease that
-    /// process held on it. That process did not close the shard, so the streams the shard holds pending
-    /// rows for are marked as needing recovery. For use on startup. Does nothing if the shard has since
+    /// process held on it. For use on startup. Does nothing if the shard has since
     /// been taken from this node and leased by another.
     ///
-    /// @param id         The database ID of the shard.
-    /// @param nodeName   The name of this node. Only a lease held under its name is cleared.
-    /// @param instanceId The id of the process that is starting, whose own leases are left alone.
-    void resetAfterRestart(Long id, String nodeName, String instanceId);
+    /// @param id                  The database ID of the shard.
+    /// @param nodeName            The name of this node. Only a lease held under its name is cleared.
+    /// @param instanceId          The id of the process that is starting, whose own leases are left alone.
+    /// @param pruneCommitsDelayMs How long from now any commits the earlier process had replaced must be
+    ///                            kept for, or null if it can have left none behind.
+    void resetAfterRestart(Long id, String nodeName, String instanceId, Long pruneCommitsDelayMs);
 
-    /**
-     * Update the details of the contents of a shard
-     *
-     * @param id               The database ID
-     * @param documentCount    The number of documents
-     * @param commitDurationMs commitDurationMs
-     * @param commitMs         commitMs
-     * @param fileSize         fileSize
-     */
-    void update(Long id, Integer documentCount, Long commitDurationMs, Long commitMs, Long fileSize);
+    /// Clears the leases that an earlier process on this node held on shards that are deleted or corrupt,
+    /// keeping their status. Nothing else would clear them, and a leased shard's files are never deleted. For
+    /// use on startup.
+    ///
+    /// @param nodeName   The name of this node. Only leases held under its name are cleared.
+    /// @param instanceId The id of the process that is starting, whose own leases are left alone.
+    /// @return The number of leases cleared.
+    int clearLeasesOfUnusableShardsAfterRestart(String nodeName, String instanceId);
+
+    /// Records the details of a shard's contents after a commit, if the writer that committed may still
+    /// change the shard's row: only while its process holds the shard's lease, or, for a shard on a local
+    /// volume, while nobody does.
+    ///
+    /// @param id               The database ID of the shard.
+    /// @param documentCount    The number of documents.
+    /// @param commitDurationMs How long the commit took.
+    /// @param commitMs         When the commit finished.
+    /// @param fileSize         The size of the shard's files.
+    /// @param leaseInstanceId  The process holding the lease the writer wrote under, or null if it had none.
+    void update(Long id,
+                Integer documentCount,
+                Long commitDurationMs,
+                Long commitMs,
+                Long fileSize,
+                String leaseInstanceId);
 }

@@ -224,7 +224,7 @@ class TestValDurationUtil {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "1M|'1M' is a period of months or years, so is not a duration. Use parsePeriod to read it. Text: '1M'.",
             "P1Y|'P1Y' is a period of months or years, so is not a duration. Use parsePeriod to read it. Text: 'P1Y'.",
             "0M|'0M' is a period of months or years, so is not a duration. Use parsePeriod to read it. Text: '0M'.",

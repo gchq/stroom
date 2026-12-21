@@ -23,18 +23,22 @@ import stroom.docref.DocRef;
 import stroom.gwt.workbench.client.app.editors.DocEditors.DocResource;
 import stroom.gwt.workbench.client.app.rest.RequestMatcher;
 import stroom.gwt.workbench.client.app.rest.RestFixtures;
+import stroom.gwt.workbench.client.app.rest.RestHandler;
 import stroom.gwt.workbench.client.app.rest.RestReply;
 import stroom.gwt.workbench.client.app.rest.UploadReply;
 import stroom.gwt.workbench.client.app.screen.ScreenHarness;
 import stroom.gwt.workbench.client.app.screen.StroomDom;
 import stroom.gwt.workbench.framework.client.play.Play;
 import stroom.gwt.workbench.framework.client.play.Query;
+import stroom.gwt.workbench.framework.client.play.Value;
 import stroom.gwt.workbench.framework.client.story.StoryContext;
 import stroom.gwt.workbench.framework.client.story.StoryLayout;
 import stroom.gwt.workbench.framework.client.story.StoryRegistry;
 
 import com.google.gwt.core.client.GWT;
 import com.google.gwt.user.client.ui.Widget;
+
+import java.util.List;
 
 /// The `App/Editors/DataConnectionEditor` stories, showing Stroom's real [DataConnectionEditor] (a
 /// Data Connection's tab: Settings, Documentation and Permissions) with fake REST replies.
@@ -47,6 +51,7 @@ import com.google.gwt.user.client.ui.Widget;
 /// | `POST /dataConnection/v1/testConnection` | Test Connection (Check CSV, Check Workbook) |
 /// | `POST /dataConnection/v1/detectColumns` | Detect Columns and Detect Attributes |
 /// | `POST /credentials/findCredentials` (and `getByName` for the saved one) | the credentials |
+/// | `POST /aws/v1/checkIdentity` | whether the `aws` configuration allows Athena's AWS identity ([AwsIdentityPlays]) |
 /// | the workbook's upload (`importfile.rpc`) | an Excel workbook chosen |
 /// | the Permissions tab's routes | the Permissions tab |
 public final class DataConnectionEditorStories {
@@ -64,6 +69,12 @@ public final class DataConnectionEditorStories {
             {"type": "DataConnection", "uuid": "dc-1", "name": "My Connection", "sourceType": "ATHENA",
               "athena": {"region": "eu-west-2", "workGroup": "stroom", "database": "logs",
                 "outputLocation": "s3://my-bucket/athena/", "maxDataScannedMb": 500}}""";
+
+    // An Amazon Athena connection whose AWS identity is a profile, with a role to assume
+    private static final String ATHENA_PROFILE_DOC = """
+            {"type": "DataConnection", "uuid": "dc-1", "name": "My Connection", "sourceType": "ATHENA",
+              "athena": {"region": "eu-west-2", "identity": {"source": "PROFILE", "profileName": "athena-readonly",
+                "roleArn": "ROLE", "externalId": "stroom"}}}""".replace("ROLE", AwsIdentityPlays.ROLE);
 
     // A CSV connection with data and one column
     private static final String CSV_DOC = """
@@ -95,6 +106,9 @@ public final class DataConnectionEditorStories {
     // DataConnectionResource.detectColumns(): the columns found
     private static final String DETECTED_COLUMNS = """
             [{"name": "team", "type": "TEXT"}, {"name": "size", "type": "LONG"}]""";
+
+    private static final String DEFAULT_SAVED_CREDENTIAL =
+            "{\"uuid\": \"c1\", \"name\": \"db-reader\", \"credentialType\": \"USERNAME_PASSWORD\"}";
 
     private static final String TEST_CONNECTION = "/dataConnection/v1/testConnection";
     private static final String UPDATE = "/dataConnection/v1/dc-1";
@@ -357,6 +371,139 @@ public final class DataConnectionEditorStories {
                     play.expect(play.getByRole("button", "Save")).toHaveAttribute("aria-disabled", "true");
                     DocEditors.expectNoProblems(play);
                 })
+                // Athena's AWS identity: a profile and a role, as saved, checked as shown, and nothing
+                // marked changed by reading it
+                .story("AthenaIdentity", context -> render(context, ATHENA_PROFILE_DOC, false))
+                .withPlay(play -> {
+                    play.waitFor(() -> play.expect(AwsIdentityPlays.source(play)).toHaveValue("AWS profile"));
+                    play.waitFor(() -> play.expect(AwsIdentityPlays.selectionBox(play, AwsIdentityPlays.PROFILE))
+                            .toHaveValue("athena-readonly"));
+                    play.expect(play.querySelector(AwsIdentityPlays.ROLE_ARN)).toHaveValue(AwsIdentityPlays.ROLE);
+                    play.expect(play.querySelector(AwsIdentityPlays.EXTERNAL_ID)).toHaveValue("stroom");
+                    play.expect(play.querySelector(AwsIdentityPlays.CREDENTIAL)).not().toBeVisible();
+                    play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.post(AwsIdentityPlays.CHECK)
+                                    .withJsonBodyContaining("""
+                                            {"identity": {"source": "PROFILE", "profileName": "athena-readonly",
+                                              "externalId": "stroom"}, "caller": "ATHENA"}""")
+                                    .toSpyMatcher());
+                    play.expect(play.getByRole("button", "Save")).toHaveAttribute("aria-disabled", "true");
+                    DocEditors.expectNoProblems(play);
+                })
+                // An Athena document with no identity shows, and saves, Stored credential with none
+                // chosen, so its queries are refused with the message the screen shows. Athena may
+                // not use no credentials, and has no S3 client settings to take them from
+                .story("AthenaNoIdentity", context -> render(context, ATHENA_DOC, false))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    final Query save = play.findByRole("button", "Save");
+                    play.waitFor(() -> play.expect(AwsIdentityPlays.source(play)).toHaveValue("Stored credential"));
+                    play.expect(play.querySelector(AwsIdentityPlays.CREDENTIAL)).toBeVisible();
+                    play.expect(play.querySelector(AwsIdentityPlays.ROLE_ARN)).toBeVisible();
+                    // An external ID only goes with a role
+                    play.expect(play.querySelector(AwsIdentityPlays.EXTERNAL_ID)).not().toBeVisible();
+                    play.click(AwsIdentityPlays.source(play));
+                    screen.findByRole("option", "AWS profile");
+                    final Value<List<String>> options = play.capture("options",
+                            screen.getAllByRole("option").textContents());
+                    play.expect("the sources", () -> options.get()).toEqual(List.of(
+                            "Stored credential", "AWS profile", "Stroom's default AWS identity"));
+                    play.keyboard("{Escape}");
+                    play.type(play.querySelector("#dataConnectionWorkGroup"), "2");
+                    play.tab();
+                    play.waitFor(() -> play.expect(save).not().toHaveAttribute("aria-disabled"));
+                    play.click(save);
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.put(UPDATE)
+                                    .withJsonBodyContaining(
+                                            "{\"athena\": {\"identity\": {\"source\": \"CREDENTIAL\"}}}")
+                                    .toSpyMatcher()));
+                    DocEditors.expectNoProblems(play);
+                })
+                // What the configuration refuses is still listed, marked, and its problems are shown
+                // above the identity without stopping a save
+                .story("AthenaIdentityRefused",
+                        context -> render(context, ATHENA_PROFILE_DOC, false,
+                                RestReply.json(AwsIdentityPlays.NOTHING_ALLOWED)))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.waitFor(() -> play.expect(play.getByText(
+                            "No AWS profiles are allowed. Ask an administrator to set aws.allowedProfiles."))
+                            .toBeVisible());
+                    play.waitFor(() -> play.expect(AwsIdentityPlays.selectionBox(play, AwsIdentityPlays.PROFILE))
+                            .toHaveValue("athena-readonly (not allowed)"));
+                    play.click(AwsIdentityPlays.source(play));
+                    screen.findByRole("option", "AWS profile (none allowed)");
+                    play.expect(screen.getByRole("option", "Stroom's default AWS identity (turned off)"))
+                            .toBeInTheDocument();
+                    play.keyboard("{Escape}");
+                    DocEditors.expectNoProblems(play);
+                })
+                // A key that changes nothing (Tab into and out of the role) leaves the document
+                // clean; typing in it marks it changed
+                .story("AthenaIdentityKeys", context -> render(context, ATHENA_PROFILE_DOC, false))
+                .withPlay(play -> {
+                    final Query save = play.findByRole("button", "Save");
+                    final Query role = play.querySelector(AwsIdentityPlays.ROLE_ARN);
+                    play.waitFor(() -> play.expect(role).toHaveValue(AwsIdentityPlays.ROLE));
+                    play.click(role);
+                    play.tab();
+                    play.tab(true);
+                    play.keyboard("{End}");
+                    play.expect(save).toHaveAttribute("aria-disabled", "true");
+                    play.type(role, "2");
+                    play.waitFor(() -> play.expect(save).not().toHaveAttribute("aria-disabled"));
+                    DocEditors.expectNoProblems(play);
+                })
+                // A save leaves out the fields hidden for the source chosen
+                .story("AthenaIdentityWritesShown", context -> render(context, ATHENA_PROFILE_DOC, false))
+                .withPlay(play -> {
+                    final Query save = play.findByRole("button", "Save");
+                    play.waitFor(() -> play.expect(AwsIdentityPlays.source(play)).toHaveValue("AWS profile"));
+                    AwsIdentityPlays.chooseSource(play, "Stroom's default AWS identity");
+                    play.waitFor(() -> play.expect(play.querySelector(AwsIdentityPlays.PROFILE)).not().toBeVisible());
+                    play.clear(play.querySelector(AwsIdentityPlays.ROLE_ARN));
+                    play.tab();
+                    // No role, so no external ID
+                    play.waitFor(() -> play.expect(play.querySelector(AwsIdentityPlays.EXTERNAL_ID))
+                            .not().toBeVisible());
+                    play.click(save);
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.put(UPDATE)
+                                    .withJsonBodyContaining(
+                                            "{\"athena\": {\"identity\": {\"source\": \"DEFAULT\"}}}")
+                                    .withBody("no profile, role or external ID",
+                                            body -> !AwsIdentityPlays.hasValue(body, "profileName")
+                                            && !AwsIdentityPlays.hasValue(body, "roleArn")
+                                            && !AwsIdentityPlays.hasValue(body, "externalId"))
+                                    .toSpyMatcher()));
+                    DocEditors.expectNoProblems(play);
+                })
+                // A check's reply that comes after a later check was sent is ignored
+                .story("AthenaLateCheckIgnored", context -> render(context, ATHENA_PROFILE_DOC, false, lateCheck()))
+                .withPlay(play -> {
+                    final Query role = play.querySelector(AwsIdentityPlays.ROLE_ARN);
+                    play.waitFor(() -> play.expect(role).toHaveValue(AwsIdentityPlays.ROLE));
+                    play.type(role, "2");
+                    play.tab();
+                    play.waitFor(() -> play.expect(play.getByText("New problem.")).toBeVisible());
+                    // The first check's reply comes after the second's
+                    play.sleep(2000);
+                    play.expect(play.getByText("New problem.")).toBeVisible();
+                    play.expect(play.queryByText("Old problem.")).toBeNull();
+                    DocEditors.expectNoProblems(play);
+                })
+                // Athena's identity, read only: it can be read, not changed
+                .story("AthenaIdentityReadOnly", context -> render(context, ATHENA_PROFILE_DOC, true))
+                .withPlay(play -> {
+                    play.waitFor(() -> play.expect(AwsIdentityPlays.source(play)).toHaveValue("AWS profile"));
+                    play.expect(play.querySelector(AwsIdentityPlays.SOURCE)).toHaveClass("selection-box--read-only");
+                    play.expect(play.querySelector(AwsIdentityPlays.PROFILE)).toHaveClass("selection-box--read-only");
+                    play.expect(play.querySelector(AwsIdentityPlays.ROLE_ARN)).toHaveAttribute("readonly");
+                    play.type(play.querySelector(AwsIdentityPlays.ROLE_ARN), "x");
+                    play.expect(play.querySelector(AwsIdentityPlays.ROLE_ARN)).toHaveValue(AwsIdentityPlays.ROLE);
+                    DocEditors.expectNoProblems(play);
+                })
                 .story("ReadOnly", context -> render(context, JDBC_DOC, true))
                 .withPlay(play -> {
                     final Query save = play.findByRole("button", "Save (read only)");
@@ -394,15 +541,48 @@ public final class DataConnectionEditorStories {
         play.click(play.screen().findByRole("option", type));
     }
 
+    // The identity check: the first reply comes late, with an old problem, and the others at once
+    // with a new one. Made for each rendering, so a rerun starts again
+    private static RestHandler lateCheck() {
+        final int[] checks = {0};
+        return request -> ++checks[0] == 1
+                ? RestReply.json("{\"defaultAllowed\": true, \"profiles\": [\"athena-readonly\"], "
+                                 + "\"problems\": [\"Old problem.\"]}").delayed(1500)
+                : RestReply.json("{\"defaultAllowed\": true, \"profiles\": [\"athena-readonly\"], "
+                                 + "\"problems\": [\"New problem.\"]}");
+    }
+
     private static Widget render(final StoryContext context, final String docJson, final boolean readOnly) {
-        return render(context, docJson, readOnly,
-                "{\"uuid\": \"c1\", \"name\": \"db-reader\", \"credentialType\": \"USERNAME_PASSWORD\"}");
+        return render(context, docJson, readOnly, RestReply.json(AwsIdentityPlays.ALL_ALLOWED));
+    }
+
+    private static Widget render(final StoryContext context,
+                                 final String docJson,
+                                 final boolean readOnly,
+                                 final RestReply check) {
+        return render(context, docJson, readOnly, DEFAULT_SAVED_CREDENTIAL, request -> check);
+    }
+
+    private static Widget render(final StoryContext context,
+                                 final String docJson,
+                                 final boolean readOnly,
+                                 final RestHandler check) {
+        return render(context, docJson, readOnly, DEFAULT_SAVED_CREDENTIAL, check);
     }
 
     private static Widget render(final StoryContext context,
                                  final String docJson,
                                  final boolean readOnly,
                                  final String savedCredential) {
+        return render(context, docJson, readOnly, savedCredential,
+                request -> RestReply.json(AwsIdentityPlays.ALL_ALLOWED));
+    }
+
+    private static Widget render(final StoryContext context,
+                                 final String docJson,
+                                 final boolean readOnly,
+                                 final String savedCredential,
+                                 final RestHandler check) {
         final RestFixtures fixtures = DocEditors.permissionRoutes(RestFixtures.builder())
                 .get(UPDATE, RestReply.json(docJson))
                 // A save, which stores an upload and forgets it, and then takes a while
@@ -413,6 +593,7 @@ public final class DataConnectionEditorStories {
                                 : 0))
                 .post("/credentials/findCredentials", RestReply.json(CREDENTIALS))
                 .post("/credentials/getByName", RestReply.json(savedCredential))
+                .post(AwsIdentityPlays.CHECK, check)
                 .post(TEST_CONNECTION, RestReply.json("{\"ok\": true, \"message\": \"Connected to MySQL 8.4.\"}"))
                 .post(DETECT_COLUMNS, RestReply.json(DETECTED_COLUMNS))
                 .upload(UploadReply.success("res-1", "teams.xlsx"))

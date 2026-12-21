@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestArgTypes {
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             // Text is only read as another type by a cast, which the message names.
             "abs('5')|abs() takes a number or a duration, but is given a string. Cast it, as in toDouble(x)",
             "getYear('2024-07-01')|getYear() takes a date or a datetime, but is given a string. Cast it, as in "
@@ -77,7 +77,7 @@ class TestArgTypes {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             // A boolean argument takes a number, of which 0 is false.
             "if(1, 'yes', 'no')|string yes",
             "if(0, 'yes', 'no')|string no",

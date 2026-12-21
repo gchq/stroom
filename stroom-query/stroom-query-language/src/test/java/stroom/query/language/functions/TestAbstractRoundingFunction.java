@@ -231,7 +231,7 @@ class TestAbstractRoundingFunction {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "floor(${field}, ${field})|expected to be a numeric or time period",
             "floor(${field}, ${field} + 1)|expected to be a numeric or time period",
             "floor(${field}, concat('1', ${field}))|floor() takes a long, a duration or a period as its 2nd "

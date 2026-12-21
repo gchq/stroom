@@ -20,6 +20,9 @@
   <!-- Inherit the core Web Toolkit stuff. -->
   <inherits name='com.google.gwt.user.User' />
 
-<!--  <source path="client" />-->
+  <!-- The AWS identity form, which picks stored credentials. -->
+  <inherits name='stroom.credentials.Credentials' />
+
+  <source path="client" />
   <source path="shared" />
 </module>

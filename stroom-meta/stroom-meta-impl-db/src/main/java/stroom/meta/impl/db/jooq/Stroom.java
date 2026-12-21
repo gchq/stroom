@@ -14,11 +14,9 @@ import org.jooq.impl.SchemaImpl;
 
 import stroom.meta.impl.db.jooq.tables.Meta;
 import stroom.meta.impl.db.jooq.tables.MetaFeed;
-import stroom.meta.impl.db.jooq.tables.MetaKey;
 import stroom.meta.impl.db.jooq.tables.MetaProcessor;
 import stroom.meta.impl.db.jooq.tables.MetaRetentionTracker;
 import stroom.meta.impl.db.jooq.tables.MetaType;
-import stroom.meta.impl.db.jooq.tables.MetaVal;
 
 
 /**
@@ -45,11 +43,6 @@ public class Stroom extends SchemaImpl {
     public final MetaFeed META_FEED = MetaFeed.META_FEED;
 
     /**
-     * The table <code>stroom.meta_key</code>.
-     */
-    public final MetaKey META_KEY = MetaKey.META_KEY;
-
-    /**
      * The table <code>stroom.meta_processor</code>.
      */
     public final MetaProcessor META_PROCESSOR = MetaProcessor.META_PROCESSOR;
@@ -63,11 +56,6 @@ public class Stroom extends SchemaImpl {
      * The table <code>stroom.meta_type</code>.
      */
     public final MetaType META_TYPE = MetaType.META_TYPE;
-
-    /**
-     * The table <code>stroom.meta_val</code>.
-     */
-    public final MetaVal META_VAL = MetaVal.META_VAL;
 
     /**
      * No further instances allowed
@@ -87,11 +75,9 @@ public class Stroom extends SchemaImpl {
         return Arrays.asList(
             Meta.META,
             MetaFeed.META_FEED,
-            MetaKey.META_KEY,
             MetaProcessor.META_PROCESSOR,
             MetaRetentionTracker.META_RETENTION_TRACKER,
-            MetaType.META_TYPE,
-            MetaVal.META_VAL
+            MetaType.META_TYPE
         );
     }
 }

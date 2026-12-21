@@ -17,13 +17,17 @@
 package stroom.dataconnection.client.component;
 
 import stroom.alert.client.event.AlertEvent;
+import stroom.aws.common.client.component.AwsIdentityController;
+import stroom.aws.common.shared.AwsCaller;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.core.client.LocationManager;
 import stroom.credentials.client.CredentialClient;
+import stroom.credentials.client.model.CredentialChoice;
 import stroom.credentials.client.model.CredentialListModel;
 import stroom.credentials.shared.Credential;
 import stroom.credentials.shared.CredentialType;
 import stroom.dataconnection.client.model.ConnectionPropertiesText;
-import stroom.dataconnection.client.model.CredentialChoice;
 import stroom.dataconnection.client.model.DataColumns;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.CsvSettings;
@@ -65,9 +69,10 @@ import java.util.function.Consumer;
 /// writes it back, and tests the connection, detects columns, loads CSV from a file and uploads,
 /// downloads and removes an Excel workbook. Read only as its document is.
 ///
-/// JDBC, Amazon Athena and LDAP each have their own credential picker, listing only the credentials
-/// they can use: usernames and passwords for JDBC and LDAP, AWS access keys for Athena. A stored
-/// credential the user can't see is kept until they pick another ([CredentialChoice]). The settings of
+/// JDBC and LDAP each have their own credential picker, listing only usernames and passwords. A
+/// stored credential the user can't see is kept until they pick another ([CredentialChoice]).
+/// Amazon Athena has the shared AWS identity ([AwsIdentityController]): a stored AWS access key, an
+/// AWS profile or Stroom's default identity, with an optional role to assume. The settings of
 /// every type are kept, so switching type and back loses nothing, and a value the document left
 /// unset is kept unset while its default is shown, so reading a document and writing it back changes
 /// nothing.
@@ -87,8 +92,8 @@ public class DataConnectionSettingsController extends Controller implements HasS
     private final CodeEditorController csvEditor;
     private final FileChooserController csvFile;
     private final FileChooserController excelFile;
+    private final AwsIdentityController athenaIdentity;
     private final CredentialChoice jdbcCredential = new CredentialChoice();
-    private final CredentialChoice athenaCredential = new CredentialChoice();
     private final CredentialChoice ldapCredential = new CredentialChoice();
 
     // The document as read, which a Save As copies the workbook from
@@ -116,6 +121,7 @@ public class DataConnectionSettingsController extends Controller implements HasS
     /// @param fileChooserProvider          Makes the controllers that read the CSV file and upload
     ///                                     the workbook.
     /// @param nameDialogProvider           Makes the dialog that asks for an attribute's name.
+    /// @param athenaIdentity               The controller of Athena's AWS identity, which this owns.
     @Inject
     public DataConnectionSettingsController(
             final EventBus eventBus,
@@ -125,7 +131,8 @@ public class DataConnectionSettingsController extends Controller implements HasS
             final LocationManager locationManager,
             final Provider<CodeEditorController> codeEditorControllerProvider,
             final Provider<FileChooserController> fileChooserProvider,
-            final Provider<NameDialogController> nameDialogProvider) {
+            final Provider<NameDialogController> nameDialogProvider,
+            final AwsIdentityController athenaIdentity) {
         super(eventBus);
         this.view = view;
         this.restFactory = restFactory;
@@ -141,14 +148,15 @@ public class DataConnectionSettingsController extends Controller implements HasS
         final ExcelSection excel = view.getExcel();
 
         jdbc.setCredentialModel(credentialModel(eventBus, CredentialType.USERNAME_PASSWORD));
-        athena.setCredentialModel(credentialModel(eventBus, CredentialType.AWS_KEY));
         ldap.setCredentialModel(credentialModel(eventBus, CredentialType.USERNAME_PASSWORD));
         jdbc.setOnCredentialChange(credential ->
                 onCredentialPicked(jdbcCredential, credential, jdbc::setCredentialNote));
-        athena.setOnCredentialChange(credential ->
-                onCredentialPicked(athenaCredential, credential, athena::setCredentialNote));
         ldap.setOnCredentialChange(credential ->
                 onCredentialPicked(ldapCredential, credential, ldap::setCredentialNote));
+
+        this.athenaIdentity = own(athenaIdentity).attach(athena.getIdentity());
+        athenaIdentity.setCaller(AwsCaller.ATHENA);
+        athenaIdentity.setOnChange(this::markChanged);
 
         // Plain text: CSV has no styling or formatting
         csvEditor = make(codeEditorControllerProvider).attach(csv.getEditor());
@@ -270,10 +278,7 @@ public class DataConnectionSettingsController extends Controller implements HasS
                 athena.getMinRefreshMinutes(),
                 AthenaConnectionSettings.DEFAULT_MIN_REFRESH_MINUTES));
         section.setMaxDataScannedMb(Objects.requireNonNullElse(athena.getMaxDataScannedMb(), 0));
-        showCredential(athena.getCredentialName(),
-                athenaCredential,
-                section::setCredential,
-                section::setCredentialNote);
+        athenaIdentity.read(athena.getIdentity());
     }
 
     private void readLdap(final DataConnectionDoc doc) {
@@ -434,7 +439,8 @@ public class DataConnectionSettingsController extends Controller implements HasS
                 : written;
     }
 
-    // No Athena settings for a document that has never had any, unless something is set
+    // No Athena settings for a document that has never had any, unless something is set or
+    // Athena is the chosen type
     private AthenaConnectionSettings writeAthena(final AthenaConnectionSettings stored) {
         final AthenaSection section = view.getAthena();
         final AthenaConnectionSettings previous = Objects.requireNonNullElse(
@@ -452,7 +458,7 @@ public class DataConnectionSettingsController extends Controller implements HasS
                         blankToNull(section.getDatabase()),
                         AthenaConnectionSettings.DEFAULT_DATABASE))
                 .outputLocation(blankToNull(section.getOutputLocation()))
-                .credentialName(athenaCredential.getName())
+                .identity(athenaIdentity.write())
                 .resultReuseMinutes(unsetIfDefault(previous.getResultReuseMinutes(),
                         section.getResultReuseMinutes(),
                         0))
@@ -462,9 +468,36 @@ public class DataConnectionSettingsController extends Controller implements HasS
                 // No limit stays unset
                 .maxDataScannedMb(unsetIfDefault(previous.getMaxDataScannedMb(), section.getMaxDataScannedMb(), 0))
                 .build();
-        return stored == null && written.equals(AthenaConnectionSettings.builder().build())
+        return isLeftUnset(stored, written, view.getType())
                 ? null
                 : written;
+    }
+
+    /// Whether a document is saved with no Athena settings: it never had any, nothing was entered,
+    /// and Athena isn't the chosen type. A new Athena document is saved with the identity it shows,
+    /// so its queries are refused with the message the identity form gives.
+    ///
+    /// @param stored  The Athena settings as stored, or `null` for none.
+    /// @param written The Athena settings as written.
+    /// @param type    The type chosen.
+    /// @return True if the document is saved with no Athena settings.
+    static boolean isLeftUnset(final AthenaConnectionSettings stored,
+                               final AthenaConnectionSettings written,
+                               final DataConnectionType type) {
+        return stored == null && isNothingEntered(written) && type != DataConnectionType.ATHENA;
+    }
+
+    /// Whether Athena settings written for a document that never had any hold nothing the user
+    /// entered. The AWS identity form shows a document with no identity as Stored credential with
+    /// none chosen, and writes that.
+    ///
+    /// @param written The Athena settings as written.
+    /// @return True if they hold nothing but what an empty form writes.
+    static boolean isNothingEntered(final AthenaConnectionSettings written) {
+        final AthenaConnectionSettings identityShown = AthenaConnectionSettings.builder()
+                .identity(AwsIdentity.builder().source(AwsIdentitySource.CREDENTIAL).build())
+                .build();
+        return written.equals(identityShown) || written.equals(AthenaConnectionSettings.builder().build());
     }
 
     // No LDAP settings for a document that has never had any, as for CSV

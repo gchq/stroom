@@ -219,7 +219,7 @@ class TestToDateTime {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "toDateTime(1h)|A duration can't be cast to a datetime",
             "toDateTime(1d)|A period can't be cast to a datetime",
             "toDateTime(1719824400000)|A long is not a datetime. Use fromEpoch(x, 'ms')",

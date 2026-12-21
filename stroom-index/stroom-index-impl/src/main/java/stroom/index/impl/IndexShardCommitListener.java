@@ -14,26 +14,14 @@
  * limitations under the License.
  */
 
-
 package stroom.index.impl;
 
-import java.util.List;
-
-/// Told about the commits of an index shard writer, so that the streams whose documents a commit makes
-/// safe can be recorded, and the streams that a failed commit has put in doubt can be recovered.
+/// Told of each commit a writer makes while it is open, so that what the commit makes safe can be recorded.
+/// Not told of the commit a writer makes as it closes, which is recorded with the close.
 public interface IndexShardCommitListener {
 
-    /// Called before a commit begins.
+    /// Called before a commit begins, to note what it will make safe.
     ///
-    /// @return The ids of the pending stream rows that the commit will make safe, to be passed to
-    /// [#afterCommit(List)] if it succeeds.
-    List<Long> beforeCommit();
-
-    /// Called after a commit has succeeded.
-    ///
-    /// @param rowIds What [#beforeCommit()] returned before the commit began.
-    void afterCommit(List<Long> rowIds);
-
-    /// Called after a commit has failed, when it is not known which documents reached the disk.
-    void commitFailed();
+    /// @return What to do once the commit has succeeded. Not run if the commit fails.
+    Runnable beforeCommit();
 }

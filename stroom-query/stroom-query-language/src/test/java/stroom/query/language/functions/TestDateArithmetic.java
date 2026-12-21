@@ -144,7 +144,7 @@ class TestDateArithmetic {
     // Text is only read as another type by a cast, and the types that an operator or function doesn't take are
     // refused when the expression is parsed.
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "formatISODuration(1d)|formatISODuration() takes a duration, but is given a period",
             "parseDuration(1d)|parseDuration() takes a string, but is given a period. Cast it, as in toString(x)",
             "parseDuration(61s)|parseDuration() takes a string, but is given a duration. Cast it, as in toString(x)",

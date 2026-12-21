@@ -29,6 +29,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestSelectionHandlerExpressionBuilder {
 
+    private static final String COMPONENT_ID = "table-abc";
+    private static final String FIELD = "UserId";
+
     @Test
     @SuppressWarnings("deprecation")
     void literalHasItsParametersRenamedAndItsValuesKeptApart() {
@@ -50,5 +53,77 @@ class TestSelectionHandlerExpressionBuilder {
         // A parameter in quotes is text, so is kept as it is.
         assertThat(((ExpressionTerm) fixed.getFirst().getExpression().getChildren().getFirst()).getLiteral())
                 .isEqualTo("('a, b', ${component.table1.selection.Feed}, '${Feed}')");
+    }
+
+    @Test
+    void legacyKeyWithSpaceIsNotQuoted() {
+        // gh-6256
+        final List<ComponentSelectionHandler> fixed = SelectionHandlerExpressionBuilder.fixLegacySelectionHandlers(
+                List.of(selectionHandler(COMPONENT_ID, "${User Id}")));
+
+        assertThat(fixed).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(operator("${component." + COMPONENT_ID + ".selection.User Id}"));
+    }
+
+    @Test
+    void legacyKeyWithoutSpaceIsQualified() {
+        final List<ComponentSelectionHandler> fixed = SelectionHandlerExpressionBuilder.fixLegacySelectionHandlers(
+                List.of(selectionHandler(COMPONENT_ID, "${UserId}")));
+
+        assertThat(fixed).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(operator("${component." + COMPONENT_ID + ".selection.UserId}"));
+    }
+
+    @Test
+    void legacyKeyWithNoComponentUsesWildcard() {
+        final List<ComponentSelectionHandler> fixed = SelectionHandlerExpressionBuilder.fixLegacySelectionHandlers(
+                List.of(selectionHandler(null, "${User Id}")));
+
+        assertThat(fixed).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(operator("${component.?.selection.User Id}"));
+    }
+
+    @Test
+    void qualifiedKeyWithSpaceIsUnchanged() {
+        final String value = "${component.other.selection.User Id}";
+        final List<ComponentSelectionHandler> fixed = SelectionHandlerExpressionBuilder.fixLegacySelectionHandlers(
+                List.of(selectionHandler(COMPONENT_ID, value)));
+
+        assertThat(fixed).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(operator(value));
+    }
+
+    @Test
+    void literalValueWithSpaceIsUnchanged() {
+        final List<ComponentSelectionHandler> fixed = SelectionHandlerExpressionBuilder.fixLegacySelectionHandlers(
+                List.of(selectionHandler(COMPONENT_ID, "jo bloggs")));
+
+        assertThat(fixed).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(operator("jo bloggs"));
+    }
+
+    @Test
+    void noHandlersGivesNoHandlers() {
+        assertThat(SelectionHandlerExpressionBuilder.fixLegacySelectionHandlers(List.of())).isEmpty();
+        assertThat(SelectionHandlerExpressionBuilder.fixLegacySelectionHandlers(null)).isNull();
+    }
+
+    private static ComponentSelectionHandler selectionHandler(final String componentId, final String value) {
+        return ComponentSelectionHandler.builder()
+                .id("handler")
+                .componentId(componentId)
+                .expression(operator(value))
+                .enabled(true)
+                .build();
+    }
+
+    private static ExpressionOperator operator(final String value) {
+        return ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field(FIELD)
+                        .condition(Condition.EQUALS)
+                        .value(value)
+                        .build())
+                .build();
     }
 }

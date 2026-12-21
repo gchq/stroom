@@ -1,10 +1,11 @@
 <!DOCTYPE ui:UiBinder SYSTEM "http://dl.google.com/gwt/DTD/xhtml.ent">
-<!-- A data volume: its type, path, status, limit and, for S3, its configuration -->
+<!-- A data volume: its type, path, status, limit and, for S3, its AWS identity and configuration -->
 <ui:UiBinder xmlns:ui="urn:ui:com.google.gwt.uibinder"
              xmlns:g="urn:import:com.google.gwt.user.client.ui"
              xmlns:l="urn:import:stroom.widget.selection.client"
              xmlns:form="urn:import:stroom.widget.form.client"
-             xmlns:ed="urn:import:stroom.editor.client.component">
+             xmlns:ed="urn:import:stroom.editor.client.component"
+             xmlns:aws="urn:import:stroom.aws.common.client.component">
     <g:FlowPanel styleName="max form">
 
         <form:FormGroup identity="fsVolumeType" label="Volume Type"
@@ -78,10 +79,13 @@
             <form:TextBox ui:field="byteLimit" addStyleNames="w-100"/>
         </form:FormGroup>
 
+        <!-- The AWS identity of an S3 volume, hidden for other volume types -->
+        <aws:AwsIdentityForm ui:field="identity"/>
+
         <form:FormGroup identity="fsVolumeConfig"
                         label="S3 Configuration"
                         addStyleNames="default-min-sizes dock-max"
-                        helpText="The S3 client settings for the volume as a JSON object, such as the bucket, region and credentials. Required for S3 volumes and must be empty for Standard volumes."
+                        helpText="The S3 client settings for the volume as a JSON object: region, bucket name, endpoint and so on. Choose the AWS identity above rather than setting credentials or assumeRole here. Required for S3 volumes and must be empty for Standard volumes."
                         screenReaderText="JSON object. Required for S3 volumes only.">
             <g:ResizeLayoutPanel addStyleNames="dock-max form-control-border">
                 <ed:CodeEditor ui:field="configEditor"/>

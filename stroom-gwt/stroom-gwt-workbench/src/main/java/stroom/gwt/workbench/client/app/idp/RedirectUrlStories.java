@@ -24,7 +24,6 @@ import stroom.gwt.workbench.client.app.screen.ScreenHarness;
 import stroom.gwt.workbench.framework.client.play.Play;
 import stroom.gwt.workbench.framework.client.story.StoryContext;
 import stroom.gwt.workbench.framework.client.story.StoryRegistry;
-import stroom.security.identity.client.component.LoginController;
 import stroom.util.client.RedirectUrlUtil;
 import stroom.widget.text.client.Label;
 
@@ -37,14 +36,10 @@ import java.util.Map;
 ///
 /// * `isSafeRootRelativePath` is Stroom's `RedirectUrlUtil.isSafeRootRelativePath` (GWT client code,
 ///   `stroom-core-client`), called directly;
-/// * `isSameOrigin` is Stroom's `LoginController.isSameOrigin` (private, called with JSNI by
-///   `IdpPage.isSameOrigin`) on a real sign in page, created (not shown) as the story renders. It
-///   compares with the page's own origin (`Window.Location`), which a story can't change, so the
-///   story page's origin stands for Stroom's in these checks.
+/// * `isSameOrigin` is Stroom's `RedirectUrlUtil.isSameOrigin`, which `LoginController` calls,
+///   called directly. It compares with the page's own origin (`$wnd.location.origin`), which a story
+///   can't change, so the story page's origin stands for Stroom's in these checks.
 public final class RedirectUrlStories {
-
-    // The rendering's sign in page, for isSameOrigin (a play's checks run after it renders)
-    private static LoginController loginPage;
 
     private RedirectUrlStories() {
         // Static utility
@@ -110,16 +105,8 @@ public final class RedirectUrlStories {
                     // Same host, other scheme: a downgrade (here, or an upgrade) isn't the same origin
                     expectSameOrigin(play, "${OTHER_SCHEME_ORIGIN}/x", false);
                     expectSameOrigin(play, "", false);
-                    // Stroom's isSameOrigin isn't null safe, as afterLogin() reloads the page for a
-                    // missing redirect_uri without calling it
-                    play.expect("isSameOrigin(null) throws a NullPointerException", () -> {
-                        try {
-                            IdpPage.isSameOrigin(loginPage, null);
-                            return false;
-                        } catch (final NullPointerException e) {
-                            return true;
-                        }
-                    }).toBe(true);
+                    // No redirect_uri isn't the same origin (afterLogin() reloads the page for one)
+                    expectSameOrigin(play, null, false);
                     expectNoProblems(play);
                 });
     }
@@ -132,7 +119,7 @@ public final class RedirectUrlStories {
     // ${ORIGIN} is the page's origin, ${OTHER_SCHEME_ORIGIN} the same host with the other scheme
     private static void expectSameOrigin(final Play play, final String uri, final boolean expected) {
         play.expect("isSameOrigin(" + describe(uri) + ")",
-                () -> IdpPage.isSameOrigin(loginPage, withOrigin(uri))).toBe(expected);
+                () -> RedirectUrlUtil.isSameOrigin(withOrigin(uri))).toBe(expected);
     }
 
     private static String withOrigin(final String uri) {
@@ -167,7 +154,7 @@ public final class RedirectUrlStories {
         play.expect(play.spy(ScreenHarness.UNHANDLED_REQUEST_SPY)).not().toHaveBeenCalled();
     }
 
-    // A sign in page (not shown), for its isSameOrigin
+    // The sign in screens' harness, whose spies the plays check
     private static Widget renderSignInPage(final StoryContext context) {
         final RestFixtures fixtures = RestFixtures.builder()
                 .get("/authentication/v1/fetchPasswordPolicy", RestReply.json("{\"allowPasswordResets\": false}"))
@@ -177,13 +164,6 @@ public final class RedirectUrlStories {
                 .injector(injector)
                 .build();
         IdpPage.setUp(harness, Map.of(), url -> {
-        });
-        final LoginController page = harness.own(injector.getLoginController());
-        loginPage = page;
-        harness.addCleanUp(() -> {
-            if (loginPage == page) {
-                loginPage = null;
-            }
         });
         harness.add(new Label("See the play function."));
         return harness.asWidget();

@@ -2242,6 +2242,21 @@ content can change its meaning, so the branch isn't run against real content unt
      refused, with the reason, when the expression is compiled or for the row; arithmetic of the two is still
      refused. And the parse functions give an error, with the reason, for text that they can't read, as they
      did, rather than null as this record said, as the author has named the form that they expect.
+   - **How master was merged**, 2026-12-21: master brought searches of vectors that can be negated with a
+     similarity threshold, stream attributes held in columns of `meta` rather than `meta_val`, and searches that
+     can be stopped while their query is built. These rules were kept in it. The index's query is built from what
+     the plan searches, then master's vector and `not` code builds it. A typed term of a field of vectors is still
+     refused, `Vector != 'text'` too; a field's rows similar to a text are removed by `not similar(Vector,
+     'text')`, which needs a threshold and a condition that narrows the rows, and `similar(Vector, '*')` finds the
+     rows that have a vector; the refusal says so. Decided then: where `similar()` is beside a part of the `where`
+     that Stroom checks, the search warns that the nearest matches are found before the check, so fewer may be
+     shown (`IndexSearchPlan.nearestMatchesWarnings`), rather than refusing such a search or saying nothing; a
+     query of an index that can't be built is reported once and the shards of its Lucene version are left out, as
+     master does, rather than ending the whole search; and Lucene 5.5.3's `not` keeps unwrapping a `not` of a
+     `not`. A term of the `Duration` attribute still reads a duration, as `1h`, and refuses part of a millisecond
+     (`MetaTermValues`), its rows are durations, and the times of `meta` are still datetimes. A selection's
+     parameter in a literal is renamed without quotes, as master's fix of a value does (gh-6256). `is null` of a
+     field of vectors, which Lucene leaves to Stroom's check, is left for later.
 
 Left for later, in no stage yet:
 

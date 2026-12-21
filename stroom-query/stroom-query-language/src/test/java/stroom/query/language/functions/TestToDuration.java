@@ -90,7 +90,7 @@ class TestToDuration {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "toDuration(2024-01-01T00:00:00Z)|A datetime can't be cast to a duration",
             "toDuration(1000)|A long is not a duration. Multiply it by a unit, as in x * 1ms",
             "toDuration('-5')|'-5' can't be read as a duration",

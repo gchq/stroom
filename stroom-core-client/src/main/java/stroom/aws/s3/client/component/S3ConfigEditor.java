@@ -22,11 +22,9 @@ import stroom.core.client.LocationManager;
 import stroom.dispatch.client.ExportFileCompleteUtil;
 import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
-import stroom.document.client.component.CodeTabController;
 import stroom.document.client.component.DocumentationTabController;
 import stroom.document.client.editor.DocumentEditor;
 import stroom.document.client.editor.LinkTabPanel;
-import stroom.document.client.editor.UnsetText;
 import stroom.security.client.component.DocumentUserPermissionsTabController;
 import stroom.svg.shared.SvgImage;
 import stroom.widget.button.client.ToolbarButton;
@@ -37,10 +35,10 @@ import com.google.gwt.core.client.GWT;
 import com.google.inject.Inject;
 import com.google.inject.Provider;
 import com.google.web.bindery.event.shared.EventBus;
-import edu.ycp.cs.dh.acegwt.client.ace.AceEditorMode;
 
-/// An S3 configuration's editor: its Config (properties), Documentation and Permissions tabs, with
-/// Download beside Save and Save As (see [DocumentEditor]).
+/// An S3 configuration's editor: its Config (the AWS identity and the S3 client settings),
+/// Documentation and Permissions tabs, with Download beside Save and Save As (see
+/// [DocumentEditor]).
 public class S3ConfigEditor extends DocumentEditor<S3ConfigDoc> {
 
     private static final S3ConfigResource S3_CONFIG_RESOURCE = GWT.create(S3ConfigResource.class);
@@ -56,7 +54,7 @@ public class S3ConfigEditor extends DocumentEditor<S3ConfigDoc> {
     ///
     /// @param eventBus             The application's event bus.
     /// @param view                 Its component.
-    /// @param codeTabProvider      Makes the code tab.
+    /// @param settingsProvider     Makes the Config tab: the AWS identity and the S3 client settings.
     /// @param documentationTabProvider Makes the Documentation tab's editor.
     /// @param permissionsProvider  Makes the Permissions tab.
     /// @param restFactory          Makes REST requests.
@@ -64,7 +62,7 @@ public class S3ConfigEditor extends DocumentEditor<S3ConfigDoc> {
     @Inject
     public S3ConfigEditor(final EventBus eventBus,
                           final LinkTabPanel view,
-                          final Provider<CodeTabController> codeTabProvider,
+                          final Provider<S3ConfigSettingsController> settingsProvider,
                           final Provider<DocumentationTabController> documentationTabProvider,
                           final Provider<DocumentUserPermissionsTabController> permissionsProvider,
                           final RestFactory restFactory,
@@ -78,13 +76,12 @@ public class S3ConfigEditor extends DocumentEditor<S3ConfigDoc> {
 
         addTab(CONFIG,
                 () -> {
-                    final CodeTabController config = codeTabProvider.get();
-                    config.setMode(AceEditorMode.PROPERTIES);
+                    final S3ConfigSettingsController config = settingsProvider.get();
                     config.setOnChange(this::onChange);
                     return config;
                 },
-                (config, docRef, doc) -> config.setText(doc.getData()),
-                (config, doc) -> doc.copy().data(UnsetText.asRead(config.getText(), doc.getData())).build());
+                (config, docRef, doc) -> config.read(doc),
+                S3ConfigSettingsController::write);
         addDocumentationTab(DOCUMENTATION,
                 documentationTabProvider,
                 S3ConfigDoc::getDescription,

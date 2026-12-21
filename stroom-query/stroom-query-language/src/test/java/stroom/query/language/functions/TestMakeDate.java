@@ -50,7 +50,7 @@ class TestMakeDate {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
+    @CsvSource(quoteCharacter = '"', delimiter = '|', value = {
             "makeDate(2024, 7, 1, 9)|'makeDate' makes a date from a year, a month and a day. Use makeDateTime() "
             + "for a time of day or a time zone",
             "makeDate(2024, 7, 1, 'Europe/London')|Use makeDateTime()",

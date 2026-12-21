@@ -68,6 +68,7 @@ import stroom.gwt.workbench.client.app.editors.PathwaysEditorStories;
 import stroom.gwt.workbench.client.app.editors.PlanBEditorStories;
 import stroom.gwt.workbench.client.app.editors.QueryEditorStories;
 import stroom.gwt.workbench.client.app.editors.ReportEditorStories;
+import stroom.gwt.workbench.client.app.editors.S3ConfigEditorStories;
 import stroom.gwt.workbench.client.app.editors.SqlTemporalStoreSettingsStories;
 import stroom.gwt.workbench.client.app.editors.StatisticStoreEditorStories;
 import stroom.gwt.workbench.client.app.editors.StoreEditorStories;
@@ -371,6 +372,8 @@ public final class AppStories {
         VisualisationEditorStories.addTo(registry);
         // App/Editors/CodeDocumentEditor
         CodeDocumentEditorStories.addTo(registry);
+        // App/Editors/S3ConfigEditor
+        S3ConfigEditorStories.addTo(registry);
         // App/AI/AskAiChatPanel
         AskAiChatPanelStories.addTo(registry);
         // App/AI/AskStroomAiDialog

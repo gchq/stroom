@@ -16,8 +16,6 @@
 
 package stroom.gwt.workbench.client.app.editors;
 
-import stroom.aws.s3.shared.S3ConfigDoc;
-import stroom.aws.s3.shared.S3ConfigResource;
 import stroom.docref.DocRef;
 import stroom.gwt.workbench.client.app.editors.DocEditors.DocResource;
 import stroom.gwt.workbench.client.app.rest.RestFixtures;
@@ -47,12 +45,12 @@ import java.util.List;
 
 /// The `App/Editors/CodeDocumentEditor` stories, showing Stroom's real code document editors with
 /// fake REST replies: `XsltEditor`, `TextConverterEditor`, `ScriptEditor`,
-/// `KafkaConfigEditor`, `S3ConfigEditor` and `XMLSchemaEditor`.
+/// `KafkaConfigEditor` and `XMLSchemaEditor` (`S3ConfigEditor` has its own, `S3ConfigEditorStories`).
 ///
 /// As their plugins do, each story fetches its document (`GET /xslt/v1/{uuid}`,
-/// `/textConverter/v1/...`, `/script/v1/...`, `/kafkaConfig/v1/...`, `/s3/v1/...`,
+/// `/textConverter/v1/...`, `/script/v1/...`, `/kafkaConfig/v1/...`,
 /// `/xmlSchema/v1/...`) and reads it into the editor ([DocEditors#open]). Download is
-/// `POST /kafkaConfig/v1/download` (and S3's), XML Schema's validation
+/// `POST /kafkaConfig/v1/download`, XML Schema's validation
 /// `POST /xmlSchema/v1/validate`, and the Permissions tab has its own routes.
 public final class CodeDocumentEditorStories {
 
@@ -84,10 +82,6 @@ public final class CodeDocumentEditorStories {
     private static final String KAFKA = """
             {"type": "KafkaConfig", "uuid": "kafka-1", "name": "My Kafka",
               "data": "bootstrap.servers=localhost:9092\\nacks=all", "description": "# Kafka docs"}""";
-
-    private static final String S3 = """
-            {"type": "S3Config", "uuid": "s3-1", "name": "My S3",
-              "data": "region=eu-west-2\\nbucket=my-bucket", "description": "# S3 docs"}""";
 
     private static final String SCHEMA = """
             {"type": "XMLSchema", "uuid": "schema-1", "name": "My Schema",
@@ -191,22 +185,6 @@ public final class CodeDocumentEditorStories {
                 })
                 // Read only: the Config tab, as 'KafkaConfig' shows it
                 .story("KafkaConfigReadOnly", context -> kafka(context, true))
-                .withPlay(play -> {
-                    expectTabs(play, "Config", "Documentation", "Permissions");
-                    play.waitFor(() -> play.expect(play.querySelector(ACE_INPUT)).not().toBeNull());
-                    play.expect(play.getByText("Read only", ".link-tab-panel__read-only-note")).toBeVisible();
-                    DocEditors.expectNoProblems(play);
-                })
-                .story("S3Config", context -> s3(context, false))
-                .withPlay(play -> {
-                    expectTabs(play, "Config", "Documentation", "Permissions");
-                    play.expect(play.getByRole("button", "Download S3 Configuration")).toBeInTheDocument();
-                    play.waitFor(() -> play.expect(play.querySelector(ACE_INPUT)).not().toBeNull());
-                    play.expect(play.getByRole("button", "Save")).toHaveAttribute("aria-disabled", "true");
-                    DocEditors.expectNoProblems(play);
-                })
-                // Read only: the Config tab, as 'S3Config' shows it
-                .story("S3ConfigReadOnly", context -> s3(context, true))
                 .withPlay(play -> {
                     expectTabs(play, "Config", "Documentation", "Permissions");
                     play.waitFor(() -> play.expect(play.querySelector(ACE_INPUT)).not().toBeNull());
@@ -370,20 +348,6 @@ public final class CodeDocumentEditorStories {
                 .build();
         return DocEditors.render(context, fixtures, readOnly,
                 (harness, injector) -> DocEditors.open(harness, docRef, injector.getKafkaConfigEditor(),
-                        DocResource.of(
-                                restFactory -> restFactory.create(resource).method(res -> res.fetch(docRef.getUuid())),
-                                (restFactory, doc) -> restFactory.create(resource)
-                                        .method(res -> res.update(doc.getUuid(), doc)))));
-    }
-
-    private static Widget s3(final StoryContext context, final boolean readOnly) {
-        final DocRef docRef = new DocRef(S3ConfigDoc.TYPE, "s3-1", "My S3");
-        final S3ConfigResource resource = GWT.create(S3ConfigResource.class);
-        final RestFixtures fixtures = fixtures("/s3/v1/s3-1", S3)
-                .post("/s3/v1/download", RestReply.json(DOWNLOAD_REPLY.replace("NAME", "my-s3.properties")))
-                .build();
-        return DocEditors.render(context, fixtures, readOnly,
-                (harness, injector) -> DocEditors.open(harness, docRef, injector.getS3ConfigEditor(),
                         DocResource.of(
                                 restFactory -> restFactory.create(resource).method(res -> res.fetch(docRef.getUuid())),
                                 (restFactory, doc) -> restFactory.create(resource)

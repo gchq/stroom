@@ -86,6 +86,13 @@ public final class ElasticIndexEditorStories {
                 {"fieldName": "Host", "virtualGroups": [
                   {"name": "Local", "expression": {"type": "operator", "op": "AND"}}]}]}""";
 
+    // The index, but with Embedding mapped with max_inner_product, whose scores go above 1, so it
+    // can't have a similarity threshold
+    private static final String MAXIMUM_INNER_PRODUCT_DOC = DOC.replace(
+            "\"nativeType\": \"dense_vector\",",
+            "\"nativeType\": \"dense_vector\","
+            + " \"denseVectorFieldConfig\": {\"vectorSimilarityFunction\": \"MAXIMUM_INNER_PRODUCT\"},");
+
     // No routes of a story's own
     private static final Consumer<RestFixtures.Builder> NO_ROUTES = routes -> {
     };
@@ -112,7 +119,8 @@ public final class ElasticIndexEditorStories {
 
     // The stories' routes: a story's own first, which win over the rest, and the field statistics'
     // replies (the last repeating)
-    private static RestFixtures fixtures(final Consumer<RestFixtures.Builder> routes,
+    private static RestFixtures fixtures(final String indexJson,
+                                         final Consumer<RestFixtures.Builder> routes,
                                          final RestReply stats,
                                          final RestReply... moreStats) {
         final RestFixtures.Builder builder = RestFixtures.builder();
@@ -120,7 +128,7 @@ public final class ElasticIndexEditorStories {
         builder.route(RequestMatcher.post(FIELD_STATS_PATH), stats, moreStats);
         return DocEditors.docSelectionRoutes(
                         DocEditors.permissionRoutes(builder))
-            .get("/elasticIndex/v1/el-events", RestReply.json(DOC))
+            .get("/elasticIndex/v1/el-events", RestReply.json(indexJson))
             .put("/elasticIndex/v1/el-events", request -> RestReply.json(request.getBody()))
             .post("/elasticIndex/v1/testIndex", RestReply.json(
                     "{\"ok\": true, \"message\": \"Connected to 3 nodes.\"}"))
@@ -580,6 +588,56 @@ public final class ElasticIndexEditorStories {
                             .toHaveAttribute("aria-disabled"));
                     DocEditors.expectNoProblems(play);
                 })
+                // A dense_vector field's similarity threshold is saved in the field's settings
+                .story("SimilarityThresholdSaved", context -> render(context, false))
+                .withPlay(play -> {
+                    openFields(play);
+                    selectField(play, "Embedding");
+                    final Play settings = openFieldSettings(play, "Embedding");
+                    final Query threshold = settings.getByLabelText("Similarity threshold");
+                    play.expect(threshold).toHaveValue("");
+                    play.type(threshold, "0.75");
+                    play.tab();
+                    final Query save = play.getByRole("button", "Save");
+                    play.waitFor(() -> play.expect(save).not().toHaveAttribute("aria-disabled"));
+                    play.click(save);
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.put("/elasticIndex/v1/el-events")
+                                    .withBodyContaining("\"similarityThreshold\":0.75").toSpyMatcher()));
+                    DocEditors.expectNoProblems(play);
+                })
+                // A field mapped with max_inner_product can't have a similarity threshold: the box
+                // says why under it, and Save takes the user to it rather than saving
+                .story("SimilarityThresholdMaximumInnerProduct", context -> render(context,
+                        MAXIMUM_INNER_PRODUCT_DOC, false, NO_ROUTES, RestReply.json(FIELD_STATS)))
+                .withPlay(play -> {
+                    openFields(play);
+                    selectField(play, "Embedding");
+                    final Play settings = openFieldSettings(play, "Embedding");
+                    final Query threshold = settings.getByLabelText("Similarity threshold");
+                    play.type(threshold, "0.75");
+                    play.tab();
+                    play.waitFor(() -> play.expect(settings.getByText(TextMatch.startingWith(
+                                    "A similarity threshold cannot be used with maximum inner product")))
+                            .toBeInTheDocument());
+                    final Query save = play.getByRole("button", "Save");
+                    play.waitFor(() -> play.expect(save).not().toHaveAttribute("aria-disabled"));
+                    play.click(save);
+                    play.waitFor(() -> play.expect(threshold).toHaveFocus());
+                    play.expect(threshold).toHaveAttribute("aria-invalid", "true");
+                    play.expect(play.spy(ScreenHarness.REQUEST_SPY)).not().toHaveBeenCalledWith(
+                            RequestMatcher.put("/elasticIndex/v1/el-events").toSpyMatcher());
+                    DocEditors.expectNoProblems(play);
+                })
+                // A read-only index's similarity threshold can't be changed
+                .story("SimilarityThresholdReadOnly", context -> render(context, true))
+                .withPlay(play -> {
+                    openFields(play);
+                    selectField(play, "Embedding");
+                    final Play settings = openFieldSettings(play, "Embedding");
+                    play.expect(settings.getByLabelText("Similarity threshold")).toHaveAttribute("readonly");
+                    DocEditors.expectNoProblems(play);
+                })
                 // Exact statistics are for a time range, and ask for exact counts
                 .story("InfoExactMode", context -> render(context, false))
                 .withPlay(play -> {
@@ -717,8 +775,18 @@ public final class ElasticIndexEditorStories {
                                  final Consumer<RestFixtures.Builder> routes,
                                  final RestReply stats,
                                  final RestReply... moreStats) {
+        return render(context, DOC, readOnly, routes, stats, moreStats);
+    }
+
+    // Shows the editor on the index whose JSON is given
+    private static Widget render(final StoryContext context,
+                                 final String indexJson,
+                                 final boolean readOnly,
+                                 final Consumer<RestFixtures.Builder> routes,
+                                 final RestReply stats,
+                                 final RestReply... moreStats) {
         final ElasticIndexResource resource = GWT.create(ElasticIndexResource.class);
-        final RestFixtures fixtures = fixtures(routes, stats, moreStats);
+        final RestFixtures fixtures = fixtures(indexJson, routes, stats, moreStats);
         return DocEditors.render(context, fixtures, readOnly, (harness, injector) -> DocEditors.open(harness,
                 DOC_REF,
                 injector.getElasticIndexEditor(),

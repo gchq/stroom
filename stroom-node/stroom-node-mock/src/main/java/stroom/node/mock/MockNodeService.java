@@ -66,6 +66,11 @@ public class MockNodeService implements NodeService {
     }
 
     @Override
+    public Builder withLongReadTimeout(final Builder builder) {
+        return builder;
+    }
+
+    @Override
     public <T_RESP> T_RESP remoteRestResult(final String nodeName,
                                             final Supplier<String> fullPathSupplier,
                                             final Supplier<T_RESP> localSupplier,

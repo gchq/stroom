@@ -52,7 +52,11 @@ public class GitRepoEditor extends DocumentEditor<GitRepoDoc> {
         super(eventBus, view);
 
         addTab(SETTINGS,
-                settingsProvider::get,
+                () -> {
+                    final GitRepoSettingsController settings = settingsProvider.get();
+                    settings.setDirtySupplier(this::isDirty);
+                    return settings;
+                },
                 GitRepoSettingsController::read,
                 GitRepoSettingsController::write);
         addDocumentationTab(DOCUMENTATION,

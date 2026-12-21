@@ -630,7 +630,21 @@ and Description has '"failed login"'
 
 - As Stroom can't split words as Elasticsearch or Solr does, `has` of such a field can't be in an `or` or a `not`
   with a part that the source can't search itself.
-- A field of vectors is searched with `similar()`: `where similar(Embedding, 'failed login')`.
+- A field of vectors is searched with `similar()`: `where similar(Embedding, 'failed login')`. It finds the field's
+  number of nearest matches. A field of vectors isn't compared with a value, so `Embedding = 'failed login'` and
+  `Embedding != 'failed login'` are refused.
+- `not similar()` removes the rows similar to the text. It needs a similarity threshold on the field, and another
+  condition, such as a feed or a time range, that narrows the rows, as the similarity of each row is worked out:
+
+  ```stroomql
+  where Feed = 'APP_LOGS'
+  and not similar(Embedding, 'health check')
+  ```
+
+- `similar(Embedding, '*')` finds the rows that have a vector, and `not similar(Embedding, '*')` those that haven't.
+- The nearest matches are found among the rows that the rest of the `where` finds in the index. Where a condition
+  beside `similar()` is one that Stroom checks afterwards, the nearest matches are found before it, so fewer than the
+  field's number may be shown, and the search warns of this.
 
 
 ## Dates, durations and periods

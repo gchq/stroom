@@ -31,9 +31,8 @@ import org.junit.jupiter.api.BeforeEach;
  * The reader/text feeds earn their keep here too - they have no parser, so no boundary, and must fall back
  * to the ordinary full sweep untouched.
  * <p>
- * Runs as its own class (own injector, with the database cleared after each class, and its content set up
- * again) so the config override cannot leak into the plain-mode run of the same corpus; belt and braces, the
- * mapper is still cleared after each test.
+ * Runs as its own class (own database, own injector, own setup) so the config override cannot leak into the
+ * plain-mode run of the same corpus; belt and braces, the mapper is still cleared after each test.
  */
 class TestSkeletonSweptStepping extends TestFullTranslationTaskAndStepping {
 

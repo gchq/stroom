@@ -19,6 +19,7 @@ package stroom.query.api.datasource;
 import stroom.docref.DocRef;
 import stroom.docref.HasDisplayValue;
 import stroom.util.shared.AbstractBuilder;
+import stroom.util.shared.NullSafe;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -32,7 +33,15 @@ public class DenseVectorFieldConfig {
 
     public static final Float DEFAULT_RERANK_SCORE_MINIMUM = 0.8f;
     private static final RerankModelType DEFAULT_RERANK_MODEL_TYPE = RerankModelType.OPEN_AI;
-    private static final int DEFAULT_RERANK_BATCH_SIZE = 1000;
+    /// The most rows sent to the rerank model in one call. A larger saved batch size is sent in
+    /// calls of this size, as a long reply from a chat model is more likely to be broken.
+    public static final int MAX_RERANK_BATCH_SIZE = 200;
+    private static final int DEFAULT_RERANK_BATCH_SIZE = 50;
+    private static final String SIMILARITY_THRESHOLD_MESSAGE =
+            "The similarity threshold must be a number from 0 to 1, or blank for none.";
+    private static final String MAXIMUM_INNER_PRODUCT_MESSAGE =
+            "A similarity threshold cannot be used with maximum inner product, as its scores are not "
+            + "limited to 0 to 1. Leave the threshold blank, or use another similarity function.";
 
     @JsonProperty
     private final DocRef embeddingModelRef;
@@ -61,6 +70,11 @@ public class DenseVectorFieldConfig {
     @JsonProperty
     private final Float rerankScoreMinimum;
 
+    // The lowest similarity score, from 0 to 1, at which a row counts as similar to a vector term's
+    // text, or null for none. Vector terms can only be negated when this is set.
+    @JsonProperty
+    private final Float similarityThreshold;
+
     @SuppressWarnings("checkstyle:LineLength")
     @JsonCreator
     public DenseVectorFieldConfig(@JsonProperty("embeddingModelRef") final DocRef embeddingModelRef,
@@ -71,7 +85,8 @@ public class DenseVectorFieldConfig {
                                   @JsonProperty("rerankModelRef") final DocRef rerankModelRef,
                                   @JsonProperty("rerankModelType") final RerankModelType rerankModelType,
                                   @JsonProperty("rerankBatchSize") final Integer rerankBatchSize,
-                                  @JsonProperty("rerankScoreMinimum") final Float rerankScoreMinimum) {
+                                  @JsonProperty("rerankScoreMinimum") final Float rerankScoreMinimum,
+                                  @JsonProperty("similarityThreshold") final Float similarityThreshold) {
         this.embeddingModelRef = embeddingModelRef;
         this.vectorSimilarityFunction = vectorSimilarityFunction;
         this.segmentSize = Objects.requireNonNullElse(segmentSize, 0);
@@ -81,6 +96,68 @@ public class DenseVectorFieldConfig {
         this.rerankModelType = Objects.requireNonNullElse(rerankModelType, DEFAULT_RERANK_MODEL_TYPE);
         this.rerankBatchSize = Objects.requireNonNullElse(rerankBatchSize, DEFAULT_RERANK_BATCH_SIZE);
         this.rerankScoreMinimum = Objects.requireNonNullElse(rerankScoreMinimum, DEFAULT_RERANK_SCORE_MINIMUM);
+        this.similarityThreshold = similarityThreshold;
+    }
+
+    /// Reads a similarity threshold as typed in a settings box.
+    ///
+    /// @param text The text typed, which may be `null` or blank.
+    /// @return The threshold, or `null` if the text is blank, meaning no threshold.
+    /// @throws IllegalArgumentException if the text is not a number from 0 to 1.
+    public static Float parseSimilarityThreshold(final String text) {
+        if (NullSafe.isBlankString(text)) {
+            return null;
+        }
+        // Checked as a double, so the browser, which does not round to float precision, and the server
+        // refuse the same values.
+        final double threshold;
+        try {
+            threshold = Double.parseDouble(text.trim());
+        } catch (final NumberFormatException e) {
+            throw new IllegalArgumentException(SIMILARITY_THRESHOLD_MESSAGE);
+        }
+        if (!isValidSimilarityThreshold(threshold)) {
+            throw new IllegalArgumentException(SIMILARITY_THRESHOLD_MESSAGE);
+        }
+        return (float) threshold;
+    }
+
+    /// Checks a similarity threshold that has been saved, as it may not have come through a settings box.
+    ///
+    /// @param threshold The threshold, or `null` for none.
+    /// @param similarityFunction The field's similarity function, or `null` if it is not known.
+    /// @return Why the threshold cannot be used, or `null` if it can be, or if there is none.
+    public static String checkSimilarityThreshold(final Float threshold,
+                                                  final VectorSimilarityFunctionType similarityFunction) {
+        if (threshold == null) {
+            return null;
+        }
+        if (!isValidSimilarityThreshold(threshold)) {
+            return SIMILARITY_THRESHOLD_MESSAGE;
+        }
+        if (VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT.equals(similarityFunction)) {
+            return MAXIMUM_INNER_PRODUCT_MESSAGE;
+        }
+        return null;
+    }
+
+    /// Checks a similarity threshold as typed in a settings box, for the box to say why it cannot be kept.
+    ///
+    /// @param text               The text typed, which may be `null` or blank for no threshold.
+    /// @param similarityFunction The field's similarity function, or `null` if it is not known.
+    /// @return Why the threshold cannot be used, or `null` if it can be, or if there is none.
+    public static String checkSimilarityThresholdText(final String text,
+                                                      final VectorSimilarityFunctionType similarityFunction) {
+        try {
+            return checkSimilarityThreshold(parseSimilarityThreshold(text), similarityFunction);
+        } catch (final IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
+    private static boolean isValidSimilarityThreshold(final double threshold) {
+        // NaN fails both comparisons.
+        return threshold >= 0 && threshold <= 1;
     }
 
     public DocRef getEmbeddingModelRef() {
@@ -119,6 +196,12 @@ public class DenseVectorFieldConfig {
         return rerankScoreMinimum;
     }
 
+    /// @return The lowest similarity score, from 0 to 1, at which a row counts as similar to a vector
+    /// term's text, or `null` if no threshold is set.
+    public Float getSimilarityThreshold() {
+        return similarityThreshold;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (o == null || getClass() != o.getClass()) {
@@ -133,7 +216,8 @@ public class DenseVectorFieldConfig {
                Objects.equals(rerankModelRef, that.rerankModelRef) &&
                rerankModelType == that.rerankModelType &&
                rerankBatchSize == that.rerankBatchSize &&
-               Objects.equals(rerankScoreMinimum, that.rerankScoreMinimum);
+               Objects.equals(rerankScoreMinimum, that.rerankScoreMinimum) &&
+               Objects.equals(similarityThreshold, that.similarityThreshold);
     }
 
     @Override
@@ -146,7 +230,8 @@ public class DenseVectorFieldConfig {
                 rerankModelRef,
                 rerankModelType,
                 rerankBatchSize,
-                rerankScoreMinimum);
+                rerankScoreMinimum,
+                similarityThreshold);
     }
 
     @Override
@@ -161,6 +246,7 @@ public class DenseVectorFieldConfig {
                ", rerankModelType=" + rerankModelType +
                ", rerankBatchSize=" + rerankBatchSize +
                ", rerankScoreMinimum=" + rerankScoreMinimum +
+               ", similarityThreshold=" + similarityThreshold +
                '}';
     }
 
@@ -243,6 +329,7 @@ public class DenseVectorFieldConfig {
         private RerankModelType rerankModelType = RerankModelType.OPEN_AI;
         private int rerankBatchSize = DEFAULT_RERANK_BATCH_SIZE;
         private Float rerankScoreMinimum = DEFAULT_RERANK_SCORE_MINIMUM;
+        private Float similarityThreshold;
 
         private Builder() {
         }
@@ -257,6 +344,7 @@ public class DenseVectorFieldConfig {
             this.rerankModelType = config.rerankModelType;
             this.rerankBatchSize = config.rerankBatchSize;
             this.rerankScoreMinimum = config.rerankScoreMinimum;
+            this.similarityThreshold = config.similarityThreshold;
         }
 
         public Builder embeddingModelRef(final DocRef embeddingModelRef) {
@@ -304,6 +392,14 @@ public class DenseVectorFieldConfig {
             return self();
         }
 
+        /// @param similarityThreshold The lowest similarity score, from 0 to 1, at which a row counts as
+        ///                            similar to a vector term's text, or `null` for none.
+        /// @return This builder.
+        public Builder similarityThreshold(final Float similarityThreshold) {
+            this.similarityThreshold = similarityThreshold;
+            return self();
+        }
+
         @Override
         protected Builder self() {
             return this;
@@ -319,7 +415,8 @@ public class DenseVectorFieldConfig {
                     rerankModelRef,
                     rerankModelType,
                     rerankBatchSize,
-                    rerankScoreMinimum);
+                    rerankScoreMinimum,
+                    similarityThreshold);
         }
     }
 }

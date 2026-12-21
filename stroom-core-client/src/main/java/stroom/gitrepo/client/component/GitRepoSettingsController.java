@@ -40,6 +40,7 @@ import com.google.web.bindery.event.shared.EventBus;
 
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /// A Git repository's Settings tab ([GitRepoSettings]): its settings, and pushing to, pulling from
 /// and checking the repository for updates with them. Read only as its document is.
@@ -61,6 +62,9 @@ public class GitRepoSettingsController extends Controller {
     // Held here rather than read back off the view, because the editor is a popup: it is only shown on
     // demand and the value has to survive between showings and into write()
     private HttpClientConfig httpClientConfiguration;
+
+    // Whether the document has unsaved changes; the server pushes, pulls and checks with the saved settings
+    private BooleanSupplier dirtySupplier = () -> false;
 
     /// Made by GIN, with its tab.
     ///
@@ -96,6 +100,14 @@ public class GitRepoSettingsController extends Controller {
         view.setOnPull(this::onGitRepoPull);
         view.setOnCheckForUpdates(this::onCheckForUpdates);
         watch(Contexts.READ_ONLY, view::setReadOnly);
+    }
+
+    /// Sets how to find out whether the document has unsaved changes, as pushing, pulling and
+    /// checking for updates use the saved settings, so are refused while there are any.
+    ///
+    /// @param dirtySupplier Says whether the document has unsaved changes.
+    public void setDirtySupplier(final BooleanSupplier dirtySupplier) {
+        this.dirtySupplier = Objects.requireNonNull(dirtySupplier, "dirtySupplier");
     }
 
     /// Shows a repository's settings.
@@ -176,6 +188,11 @@ public class GitRepoSettingsController extends Controller {
 
     // Called when Git Push button is pressed
     private void onGitRepoPush() {
+        // The server pushes the saved settings, so unsaved changes would be ignored
+        if (dirtySupplier.getAsBoolean()) {
+            AlertEvent.fireWarn(this, "Save the Git settings before pushing.", null);
+            return;
+        }
         // Use the gitRepoDoc saved in read(), if available
         if (gitRepoDoc != null) {
             commitDialogProvider.get().show(this, this::requestGitRepoPush);
@@ -215,6 +232,11 @@ public class GitRepoSettingsController extends Controller {
 
     // Called when the Git Pull button is pressed
     private void onGitRepoPull() {
+        // The server pulls with the saved settings, so unsaved changes would be ignored
+        if (dirtySupplier.getAsBoolean()) {
+            AlertEvent.fireWarn(this, "Save the Git settings before pulling.", null);
+            return;
+        }
         if (gitRepoDoc != null) {
             final GitRepoDoc doc = write(gitRepoDoc);
             restFactory
@@ -244,6 +266,11 @@ public class GitRepoSettingsController extends Controller {
 
     // Called when the check for updates button is pressed
     private void onCheckForUpdates() {
+        // The server checks the saved settings, so unsaved changes would be ignored
+        if (dirtySupplier.getAsBoolean()) {
+            AlertEvent.fireWarn(this, "Save the Git settings before checking for updates.", null);
+            return;
+        }
         if (gitRepoDoc != null) {
 
             final GitRepoDoc doc = write(gitRepoDoc);

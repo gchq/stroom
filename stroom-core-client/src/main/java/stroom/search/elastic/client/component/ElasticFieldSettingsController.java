@@ -20,6 +20,7 @@ import stroom.docref.DocRef;
 import stroom.explorer.client.component.DocSelectionController;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.datasource.ConditionSet;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.client.model.SimpleFieldSelectionListModel;
@@ -239,6 +240,10 @@ public class ElasticFieldSettingsController extends Controller {
             }
             view.setRerankTextFieldOptions(textFields);
             view.setDenseVectorValues(values.getNearestNeighbourCount(),
+                    values.getSimilarityThreshold(),
+                    NullSafe.get(row.getField(),
+                            ElasticIndexField::getDenseVectorFieldConfig,
+                            DenseVectorFieldConfig::getVectorSimilarityFunction),
                     values.getRerankBatchSize(),
                     values.getRerankTextField(),
                     values.getRerankScoreField(),
@@ -247,12 +252,13 @@ public class ElasticFieldSettingsController extends Controller {
     }
 
     // Writes the vector search settings to the field's settings, unless the minimum rerank score
-    // isn't a score: then nothing is written, but the index is still told, as input it can't keep is
-    // a change (Save is enabled, and refuses, taking the user to the box, which says why)
+    // isn't a score or the similarity threshold can't be kept: then nothing is written, but the
+    // index is still told, as input it can't keep is a change (Save is enabled, and refuses, taking
+    // the user to the box, which says why)
     private void onDenseVectorChange() {
         if (canEdit() && isDenseVector(row)) {
             final Float scoreMinimum = view.getRerankScoreMinimum();
-            if (scoreMinimum == null) {
+            if (scoreMinimum == null || !view.isSimilarityThresholdValid()) {
                 fireChanged(row.getName());
             } else {
                 final ElasticDenseVectorFormValues values = new ElasticDenseVectorFormValues(
@@ -262,7 +268,8 @@ public class ElasticFieldSettingsController extends Controller {
                         view.getRerankBatchSize(),
                         view.getRerankTextField(),
                         view.getRerankScoreField(),
-                        scoreMinimum);
+                        scoreMinimum,
+                        view.getSimilarityThreshold());
                 final ElasticIndexFieldSettings existing = model.findSettings(row.getName());
                 final ElasticDenseVectorSettings existingDenseVector = NullSafe.get(existing,
                         ElasticIndexFieldSettings::getDenseVector);

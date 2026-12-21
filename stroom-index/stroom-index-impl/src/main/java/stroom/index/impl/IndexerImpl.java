@@ -37,13 +37,13 @@ class IndexerImpl implements Indexer {
 
     @Override
     public void addDocument(final IndexShardKey indexShardKey, final IndexDocument document) {
-        addDocument(indexShardKey, document, null);
+        addDocument(indexShardKey, document, IndexRunTracker.NONE);
     }
 
     @Override
     public void addDocument(final IndexShardKey indexShardKey,
                             final IndexDocument document,
-                            final PendingStreamTracker tracker) {
+                            final IndexRunTracker tracker) {
         if (document != null) {
             activeShardsCache.get(indexShardKey).addDocument(document, tracker);
         }

@@ -49,16 +49,27 @@ import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.query.language.functions.ref.LeftOut;
+import stroom.search.elastic.search.ElasticSearchTaskHandler.FieldScores;
 import stroom.search.elastic.search.ElasticSearchTaskHandler.RerankTarget;
+import stroom.search.elastic.search.ElasticSearchTaskHandler.ScoringOutcome;
 import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
 import stroom.search.elastic.shared.ElasticIndexFieldSettings;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.Severity;
 import stroom.util.time.StroomDuration;
 
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.json.JsonData;
+import dev.langchain4j.data.document.Metadata;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.scoring.ScoringModel;
+import dev.langchain4j.rag.content.Content;
+import dev.langchain4j.rag.content.aggregator.ContentAggregator;
+import dev.langchain4j.rag.content.aggregator.ReRankingContentAggregator;
 import jakarta.json.Json;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonValue;
@@ -66,22 +77,33 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.invocation.InvocationOnMock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.io.IOException;
 import java.io.StringReader;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -95,6 +117,9 @@ import static org.mockito.Mockito.when;
 /// Elasticsearch returns them.
 @ExtendWith(MockitoExtension.class)
 class TestElasticSearchTaskHandler {
+
+    private static final String VECTOR_FIELD = "vec";
+    private static final String OTHER_VECTOR_FIELD = "other_vec";
 
     @Mock
     private ValuesConsumer valuesConsumer;
@@ -581,6 +606,70 @@ class TestElasticSearchTaskHandler {
                 .hasMessageContaining("Rerank model");
     }
 
+    @Test
+    void testTargetWithTooManyTextsIsLeftOutWithAWarning() {
+        final OpenAIModelDoc model = OpenAIModelDoc.builder().uuid("model-uuid").name("model").build();
+        final RerankTarget few = new RerankTarget("few.vector", "few.text", "few.score", model, 0.5F, 50);
+        final RerankTarget atLimit = new RerankTarget("limit.vector", "limit.text", "limit.score", model, 0.5F, 50);
+        final RerankTarget tooMany = new RerankTarget("many.vector", "many.text", "many.score", model, 0.5F, 50);
+        final ElasticQueryParams queryParams = new ElasticQueryParams();
+        queryParams.addKnnFieldQuery("few.vector", "text");
+        for (int i = 0; i < ElasticSearchTaskHandler.MAX_RERANK_TEXTS; i++) {
+            queryParams.addKnnFieldQuery("limit.vector", "text " + i);
+        }
+        for (int i = 0; i <= ElasticSearchTaskHandler.MAX_RERANK_TEXTS; i++) {
+            queryParams.addKnnFieldQuery("many.vector", "text " + i);
+        }
+
+        final List<RerankTarget> targets = ElasticSearchTaskHandler.leaveOutTargetsWithTooManyTexts(
+                List.of(few, atLimit, tooMany), queryParams, errorConsumer);
+
+        assertThat(targets)
+                .containsExactly(few, atLimit);
+        final ArgumentCaptor<Supplier<String>> messageCaptor = ArgumentCaptor.captor();
+        verify(errorConsumer).add(eq(Severity.WARNING), messageCaptor.capture());
+        assertThat(messageCaptor.getValue().get())
+                .contains("'many.score' will not be scored")
+                .contains("has " + (ElasticSearchTaskHandler.MAX_RERANK_TEXTS + 1) + " texts")
+                .contains("'many.vector'");
+    }
+
+    @Test
+    void testEachHitKeepsItsHighestScoreOverEveryText() {
+        // Scores for each hit, by text.
+        final Map<String, Map<String, Double>> scores = Map.of(
+                "cats", Map.of("cat pic", 0.9, "dog pic", 0.6, "fish pic", 0.1),
+                "dogs", Map.of("cat pic", 0.2, "dog pic", 0.95, "fish pic", 0.3));
+        final ScoringModel scoringModel = mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), anyString())).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            final Map<String, Double> textScores = scores.get(invocation.<String>getArgument(1));
+            return Response.from(segments.stream()
+                    .map(segment -> textScores.get(segment.text()))
+                    .toList());
+        });
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+        final List<Content> hits = List.of(
+                content("1", "cat pic"),
+                content("2", "dog pic"),
+                content("3", "fish pic"));
+
+        final Map<String, Double> docIdToScoreMap = new HashMap<>();
+        ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                new LinkedHashSet<>(List.of("cats", "dogs")),
+                hits,
+                docIdToScoreMap);
+
+        // The fish hit is under the minimum for every text, so it has no score.
+        assertThat(docIdToScoreMap)
+                .containsOnly(entry("1", 0.9), entry("2", 0.95));
+        verify(scoringModel, times(1)).scoreAll(anyList(), eq("cats"));
+        verify(scoringModel, times(1)).scoreAll(anyList(), eq("dogs"));
+    }
+
     // --------------------------------------------------------------------------------
     // Field name helpers
     // --------------------------------------------------------------------------------
@@ -733,8 +822,9 @@ class TestElasticSearchTaskHandler {
                 .highlight("a", List.of("<em>x</em>", "<em>x</em>")));
 
         handler.processResultBatch(fieldIndex("a"),
-                hitValues(fieldIndex("a"), Set.of(), Set.of(), Set.of()), List.of(), new ElasticQueryParams(),
-                resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit));
+                hitValues(fieldIndex("a"), Set.of(), Set.of(), Set.of()), List.of(), Set.of(),
+                new ElasticQueryParams(), resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit),
+                new HashSet<>());
 
         verify(resultStore).addHighlights(Set.of("<em>x</em>"));
         captureRows(1);
@@ -748,10 +838,10 @@ class TestElasticSearchTaskHandler {
         };
 
         handler(false).processResultBatch(fieldIndex("a"),
-                hitValues(fieldIndex("a"), Set.of(), Set.of(), Set.of()), List.of(), new ElasticQueryParams(),
+                hitValues(fieldIndex("a"), Set.of(), Set.of(), Set.of()), List.of(), Set.of(), new ElasticQueryParams(),
                 resultStore, failingConsumer, errorConsumer, new AtomicLong(),
                 List.of(hit("1", """
-                        {"a": ["x"]}""")));
+                        {"a": ["x"]}""")), new HashSet<>());
 
         verify(errorConsumer).add(exception);
     }
@@ -837,8 +927,8 @@ class TestElasticSearchTaskHandler {
                                     final List<Hit<ObjectNode>> hits,
                                     final AtomicLong hitCount) {
         handler(false).processResultBatch(fieldIndex,
-                hitValues(fieldIndex, dateFieldNames, ipFieldNames, manyValuesFieldNames), List.of(),
-                new ElasticQueryParams(), resultStore, valuesConsumer, errorConsumer, hitCount, hits);
+                hitValues(fieldIndex, dateFieldNames, ipFieldNames, manyValuesFieldNames), List.of(), Set.of(),
+                new ElasticQueryParams(), resultStore, valuesConsumer, errorConsumer, hitCount, hits, new HashSet<>());
     }
 
     private ElasticHitValues hitValues(final FieldIndex fieldIndex,
@@ -1015,7 +1105,8 @@ class TestElasticSearchTaskHandler {
 
         final FieldIndex fieldIndex = fieldIndex("tags");
         handler(false).processResultBatch(fieldIndex, hitValues(fieldIndex, Set.of(), Set.of(), Set.of("tags")),
-                List.of(), queryParams, resultStore, valuesConsumer, errorConsumer, hitCount, hits);
+                List.of(), Set.of(), queryParams, resultStore, valuesConsumer, errorConsumer, hitCount, hits,
+                new HashSet<>());
 
         assertThat(captureRows(1).getFirst())
                 .containsExactly(ValList.ofAny(List.of(ValString.create("A"), ValString.create("B"))));
@@ -1076,8 +1167,9 @@ class TestElasticSearchTaskHandler {
         json.append("]}");
 
         handler(false).processResultBatch(fieldIndex("tags"),
-                hitValues(fieldIndex("tags"), Set.of(), Set.of(), Set.of()), List.of(), queryParams,
-                resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit("1", json.toString())));
+                hitValues(fieldIndex("tags"), Set.of(), Set.of(), Set.of()), List.of(), Set.of(), queryParams,
+                resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit("1", json.toString())),
+                new HashSet<>());
 
         assertThat(captureRows(1)).hasSize(1);
         assertThat(reasons).containsExactly(WhereCheck.TOO_MANY_VALUES);
@@ -1192,6 +1284,352 @@ class TestElasticSearchTaskHandler {
             fieldIndex.create(fieldName);
         }
         return fieldIndex;
+    }
+
+    @Test
+    void testFailedCallForOneTextKeepsTheOtherTextsScores() {
+        final ScoringModel scoringModel = mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), eq("cats"))).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream()
+                    .map(segment -> segment.text().equals("cat pic")
+                            ? 0.9
+                            : 0.1)
+                    .toList());
+        });
+        when(scoringModel.scoreAll(anyList(), eq("dogs"))).thenThrow(new RuntimeException("model unavailable"));
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+        final List<Content> hits = List.of(
+                content("1", "cat pic"),
+                content("2", "dog pic"));
+
+        final Map<String, Double> docIdToScoreMap = new HashMap<>();
+        final ScoringOutcome outcome = ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                new LinkedHashSet<>(List.of("dogs", "cats")),
+                hits,
+                docIdToScoreMap);
+
+        assertThat(docIdToScoreMap)
+                .containsOnly(entry("1", 0.9));
+        // The dog hit might have scored for "dogs", so the minimum must not cut it.
+        assertThat(outcome.notScoredDocIds())
+                .containsOnly("2");
+        assertThat(outcome.firstProblem())
+                .isEqualTo("model unavailable");
+    }
+
+    @Test
+    void testNoFailureLeavesNothingUnscored() {
+        final ScoringModel scoringModel = mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), anyString())).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream().map(segment -> 0.1).toList());
+        });
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+
+        final ScoringOutcome outcome = ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                Set.of("cats"),
+                List.of(content("1", "fish pic")),
+                new HashMap<>());
+
+        assertThat(outcome.notScoredDocIds())
+                .isEmpty();
+        assertThat(outcome.firstProblem())
+                .isNull();
+    }
+
+    @Test
+    void testHitsAreSentInCallsOfTheBatchLimit() {
+        final int limit = DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE;
+        final ScoringModel scoringModel = mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), anyString())).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream().map(segment -> 0.9).toList());
+        });
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+        final List<Content> hits = IntStream.range(0, limit + 5)
+                .mapToObj(i -> content(String.valueOf(i), "pic " + i))
+                .toList();
+
+        final Map<String, Double> docIdToScoreMap = new HashMap<>();
+        ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator, Set.of("cats"), hits, docIdToScoreMap);
+
+        assertThat(docIdToScoreMap)
+                .hasSize(limit + 5);
+        final ArgumentCaptor<List<TextSegment>> captor = ArgumentCaptor.captor();
+        verify(scoringModel, times(2)).scoreAll(captor.capture(), eq("cats"));
+        assertThat(captor.getAllValues())
+                .extracting(List::size)
+                .containsExactly(limit, 5);
+    }
+
+    @Test
+    void testScoreMinimumKeepsItsDecimalValue() {
+        // 0.8F widened directly is 0.800000011920929, which would leave out a score of 0.8.
+        assertThat(ElasticSearchTaskHandler.toMinScore(0.8F))
+                .isEqualTo(0.8);
+        assertThat(ElasticSearchTaskHandler.toMinScore(0F))
+                .isEqualTo(0.0);
+    }
+
+    @Test
+    void testSecondVectorFieldForTheSameScoreFieldIsLeftOut() {
+        final OpenAIModelDoc model = OpenAIModelDoc.builder().uuid("model-uuid").name("model").build();
+        final RerankTarget first = new RerankTarget("doc.vecA", "doc.text", "doc.score", model, 0.5F, 50);
+        final RerankTarget second = new RerankTarget("doc.vecB", "doc.text", "doc.score", model, 0.5F, 50);
+        final RerankTarget other = new RerankTarget("other.vec", "other.text", "other.score", model, 0.5F, 50);
+
+        final List<RerankTarget> targets = ElasticSearchTaskHandler.leaveOutTargetsSharingScoreField(
+                List.of(first, second, other), errorConsumer);
+
+        assertThat(targets)
+                .containsExactly(first, other);
+        final ArgumentCaptor<Supplier<String>> messageCaptor = ArgumentCaptor.captor();
+        verify(errorConsumer).add(eq(Severity.WARNING), messageCaptor.capture());
+        assertThat(messageCaptor.getValue().get())
+                .contains("'doc.vecB' will not be reranked")
+                .contains("'doc.score'")
+                .contains("'doc.vecA'");
+    }
+
+    @Test
+    void testTargetsWithTheirOwnScoreFieldsAreAllKept() {
+        final OpenAIModelDoc model = OpenAIModelDoc.builder().uuid("model-uuid").name("model").build();
+        final RerankTarget first = new RerankTarget("a.vector", "a.text", "a.score", model, 0.5F, 50);
+        final RerankTarget second = new RerankTarget("b.vector", "b.text", "b.score", model, 0.5F, 50);
+
+        final List<RerankTarget> targets = ElasticSearchTaskHandler.leaveOutTargetsSharingScoreField(
+                List.of(first, second), errorConsumer);
+
+        assertThat(targets)
+                .containsExactly(first, second);
+        verifyNoInteractions(errorConsumer);
+    }
+
+    @Test
+    void testOnlyHitsInAFailedCallAreLeftUnscored() {
+        final int limit = DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE;
+        final ScoringModel scoringModel = mock(ScoringModel.class);
+        // The first call of 200 works, and every hit in it is below the minimum. The second fails.
+        when(scoringModel.scoreAll(anyList(), anyString()))
+                .thenAnswer((final InvocationOnMock invocation) -> {
+                    final List<TextSegment> segments = invocation.getArgument(0);
+                    return Response.from(segments.stream().map(segment -> 0.1).toList());
+                })
+                .thenThrow(new RuntimeException("model unavailable"));
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+        final List<Content> hits = IntStream.range(0, limit + 5)
+                .mapToObj(i -> content(String.valueOf(i), "pic " + i))
+                .toList();
+
+        final ScoringOutcome outcome = ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                Set.of("cats"),
+                hits,
+                new HashMap<>());
+
+        // The hits in the first call were scored, below the minimum, so the minimum still cuts them.
+        assertThat(outcome.notScoredDocIds())
+                .containsExactlyInAnyOrderElementsOf(IntStream.range(limit, limit + 5)
+                        .mapToObj(String::valueOf)
+                        .toList());
+        assertThat(outcome.firstProblem())
+                .isEqualTo("model unavailable");
+    }
+
+    @Test
+    void testHitInAFailedCallForOneTextButScoredForAnotherIsNotUnscored() {
+        final ScoringModel scoringModel = mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), eq("cats"))).thenThrow(new RuntimeException("model unavailable"));
+        when(scoringModel.scoreAll(anyList(), eq("dogs"))).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream().map(segment -> 0.9).toList());
+        });
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+
+        final Map<String, Double> docIdToScoreMap = new HashMap<>();
+        final ScoringOutcome outcome = ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                new LinkedHashSet<>(List.of("cats", "dogs")),
+                List.of(content("1", "dog pic")),
+                docIdToScoreMap);
+
+        assertThat(docIdToScoreMap)
+                .containsOnly(entry("1", 0.9));
+        assertThat(outcome.notScoredDocIds())
+                .isEmpty();
+    }
+
+    @Test
+    void testStoppedSearchIsPassedOnNotTreatedAsAFailedCall() {
+        final ContentAggregator aggregator = mock(ContentAggregator.class);
+        when(aggregator.aggregate(any())).thenThrow(new TaskTerminatedException());
+
+        assertThatThrownBy(() -> ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                new LinkedHashSet<>(List.of("cats", "dogs")),
+                List.of(content("1", "cat pic")),
+                new HashMap<>()))
+                .isInstanceOf(TaskTerminatedException.class);
+        verify(aggregator, times(1)).aggregate(any());
+    }
+
+    @Test
+    void testHitFoundByARerankedVectorAndBelowTheMinimumIsCut() {
+        assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of()))
+                .isTrue();
+    }
+
+    @Test
+    void testHitFoundByARerankedVectorAndScoredIsKept() {
+        assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD)), Set.of(), Map.of("1", 0.9), Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitMatchedOnlyByAPlainTermIsKept() {
+        // feed = x OR vec = cats, where the hit matched only feed = x.
+        assertThat(isCut("1", Set.of(), Set.of(), Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitFoundByALeftOutVectorIsKept() {
+        // The other vector field had too many texts to rerank.
+        assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD), knnName(OTHER_VECTOR_FIELD)),
+                Set.of(OTHER_VECTOR_FIELD), Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitNotScoredIsKept() {
+        // It had no rerank text, or a failed call left it unscored.
+        assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of("1")))
+                .isFalse();
+    }
+
+    @Test
+    void testHitWithNoTextForAnotherFieldIsStillCutByTheFieldThatFoundIt() {
+        // vec = x OR other_vec = y. Only vec found the hit, and it scored below the minimum there.
+        // It has no text for other_vec, but other_vec did not find it, so that does not save it.
+        assertThat(ElasticSearchTaskHandler.isCutByScoreMinimum("1",
+                Set.of(knnName(VECTOR_FIELD)),
+                Map.of(VECTOR_FIELD, new FieldScores(Map.of(), Set.of()),
+                        OTHER_VECTOR_FIELD, new FieldScores(Map.of(), Set.of("1"))),
+                Set.of()))
+                .isTrue();
+    }
+
+    @Test
+    void testHitEitherFieldFoundIsKeptIfOneCouldNotScoreIt() {
+        assertThat(ElasticSearchTaskHandler.isCutByScoreMinimum("1",
+                Set.of(knnName(VECTOR_FIELD), knnName(OTHER_VECTOR_FIELD)),
+                Map.of(VECTOR_FIELD, new FieldScores(Map.of(), Set.of()),
+                        OTHER_VECTOR_FIELD, new FieldScores(Map.of(), Set.of("1"))),
+                Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitScoredByAnotherFieldIsKept() {
+        assertThat(ElasticSearchTaskHandler.isCutByScoreMinimum("1",
+                Set.of(knnName(VECTOR_FIELD)),
+                Map.of(VECTOR_FIELD, new FieldScores(Map.of(), Set.of()),
+                        OTHER_VECTOR_FIELD, new FieldScores(Map.of("1", 0.9), Set.of())),
+                Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitWithNoIdIsKept() {
+        assertThat(isCut(null, Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testScrollIsClearedWhenTheSearchIsStopped() throws IOException {
+        final ElasticsearchClient elasticClient = mock(ElasticsearchClient.class);
+        final AtomicBoolean interruptedDuringClear = new AtomicBoolean(true);
+        when(elasticClient.clearScroll(any(Function.class))).thenAnswer(invocation -> {
+            interruptedDuringClear.set(Thread.currentThread().isInterrupted());
+            return null;
+        });
+
+        Thread.currentThread().interrupt();
+        try {
+            ElasticSearchTaskHandler.clearScrollQuietly(elasticClient, "scroll-1");
+
+            // The stop is still seen by the code after the clear.
+            assertThat(Thread.currentThread().isInterrupted())
+                    .isTrue();
+        } finally {
+            // Clear the flag so it does not leak into other tests.
+            Thread.interrupted();
+        }
+        verify(elasticClient).clearScroll(any(Function.class));
+        // The request is sent without the interrupt, which would make the client give up at once.
+        assertThat(interruptedDuringClear.get())
+                .isFalse();
+    }
+
+    @Test
+    void testFailedScrollClearIsNotPassedOn() throws IOException {
+        final ElasticsearchClient elasticClient = mock(ElasticsearchClient.class);
+        when(elasticClient.clearScroll(any(Function.class))).thenThrow(new IOException("cluster gone"));
+
+        ElasticSearchTaskHandler.clearScrollQuietly(elasticClient, "scroll-1");
+
+        verify(elasticClient).clearScroll(any(Function.class));
+        assertThat(Thread.currentThread().isInterrupted())
+                .isFalse();
+    }
+
+    @Test
+    void testNoScrollIsNotCleared() {
+        final ElasticsearchClient elasticClient = mock(ElasticsearchClient.class);
+
+        ElasticSearchTaskHandler.clearScrollQuietly(elasticClient, null);
+
+        verifyNoInteractions(elasticClient);
+    }
+
+    private static boolean isCut(final String docId,
+                                 final Set<String> matchedQueryNames,
+                                 final Set<String> leftOutVectorFields,
+                                 final Set<String> notScoredDocIds) {
+        return isCut(docId, matchedQueryNames, leftOutVectorFields, Map.of(), notScoredDocIds);
+    }
+
+    private static boolean isCut(final String docId,
+                                 final Set<String> matchedQueryNames,
+                                 final Set<String> leftOutVectorFields,
+                                 final Map<String, Double> scores,
+                                 final Set<String> notScoredDocIds) {
+        return ElasticSearchTaskHandler.isCutByScoreMinimum(docId,
+                matchedQueryNames,
+                Map.of(VECTOR_FIELD, new FieldScores(scores, notScoredDocIds)),
+                leftOutVectorFields);
+    }
+
+    private static String knnName(final String vectorField) {
+        return SearchExpressionQueryBuilder.getKnnQueryName(vectorField);
+    }
+
+    /// @return The text of a hit, with its document id in the `id` metadata, as sent to the rerank model.
+    private static Content content(final String id, final String text) {
+        return Content.from(TextSegment.from(text, Metadata.from("id", id)));
     }
 
     private static Hit<ObjectNode> hit(final String id, final String fieldsJson) {

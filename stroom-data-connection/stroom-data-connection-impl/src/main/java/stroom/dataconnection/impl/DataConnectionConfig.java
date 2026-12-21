@@ -106,7 +106,6 @@ public class DataConnectionConfig extends AbstractConfig implements IsStroomConf
     private final CacheConfig fieldCache;
     private final List<String> allowedAthenaWorkGroups;
     private final List<String> allowedAthenaOutputLocations;
-    private final boolean allowDefaultAwsCredentials;
     private final ByteSize maxStoredDataSize;
     private final CacheConfig tableCache;
     private final List<String> allowedLdapUrlPatterns;
@@ -114,7 +113,7 @@ public class DataConnectionConfig extends AbstractConfig implements IsStroomConf
 
     /// Creates the configuration with its default values.
     public DataConnectionConfig() {
-        this(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        this(null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     /// Creates the configuration from JSON or YAML. Any value not supplied takes its default.
@@ -129,8 +128,6 @@ public class DataConnectionConfig extends AbstractConfig implements IsStroomConf
     /// @param fieldCache                 The cache of the columns each SQL query returns.
     /// @param allowedAthenaWorkGroups    Regular expressions an Athena `region/workgroup` must match one of.
     /// @param allowedAthenaOutputLocations Regular expressions an Athena output location must match one of.
-    /// @param allowDefaultAwsCredentials True to let Athena documents with no credential use Stroom's own
-    ///                                   AWS identity.
     /// @param maxStoredDataSize          The most data, such as CSV, a document may hold.
     /// @param tableCache                 The cache of the rows parsed from each document's stored data.
     /// @param allowedLdapUrlPatterns     Regular expressions an LDAP URL must match one of.
@@ -148,7 +145,6 @@ public class DataConnectionConfig extends AbstractConfig implements IsStroomConf
             @JsonProperty("fieldCache") final CacheConfig fieldCache,
             @JsonProperty("allowedAthenaWorkGroups") final List<String> allowedAthenaWorkGroups,
             @JsonProperty("allowedAthenaOutputLocations") final List<String> allowedAthenaOutputLocations,
-            @JsonProperty("allowDefaultAwsCredentials") final Boolean allowDefaultAwsCredentials,
             @JsonProperty("maxStoredDataSize") final ByteSize maxStoredDataSize,
             @JsonProperty("tableCache") final CacheConfig tableCache,
             @JsonProperty("allowedLdapUrlPatterns") final List<String> allowedLdapUrlPatterns,
@@ -169,7 +165,6 @@ public class DataConnectionConfig extends AbstractConfig implements IsStroomConf
                 DataConnectionConfig::createDefaultFieldCache);
         this.allowedAthenaWorkGroups = NullSafe.list(allowedAthenaWorkGroups);
         this.allowedAthenaOutputLocations = NullSafe.list(allowedAthenaOutputLocations);
-        this.allowDefaultAwsCredentials = Objects.requireNonNullElse(allowDefaultAwsCredentials, false);
         this.maxStoredDataSize = Objects.requireNonNullElse(maxStoredDataSize, DEFAULT_MAX_STORED_DATA_SIZE);
         this.tableCache = Objects.requireNonNullElseGet(
                 tableCache,
@@ -221,17 +216,6 @@ public class DataConnectionConfig extends AbstractConfig implements IsStroomConf
     @JsonProperty("allowedAthenaOutputLocations")
     public List<String> getAllowedAthenaOutputLocations() {
         return allowedAthenaOutputLocations;
-    }
-
-    /// @return True if Athena documents with no credential may use Stroom's own AWS identity.
-    @JsonPropertyDescription("Whether an Amazon Athena Data Connection that names no credential may use " +
-            "Stroom's own AWS identity from the default credentials chain: its instance or container role, " +
-            "web identity, environment or profile. Any user who can create a document could then query " +
-            "whatever that identity can read, so it is off by default and documents must name an AWS access " +
-            "key credential, which needs Use permission.")
-    @JsonProperty("allowDefaultAwsCredentials")
-    public boolean isAllowDefaultAwsCredentials() {
-        return allowDefaultAwsCredentials;
     }
 
     /// @return The regular expressions a JDBC URL must match one of.
@@ -343,7 +327,6 @@ public class DataConnectionConfig extends AbstractConfig implements IsStroomConf
                ", fieldCache=" + fieldCache +
                ", allowedAthenaWorkGroups=" + allowedAthenaWorkGroups +
                ", allowedAthenaOutputLocations=" + allowedAthenaOutputLocations +
-               ", allowDefaultAwsCredentials=" + allowDefaultAwsCredentials +
                ", maxStoredDataSize=" + maxStoredDataSize +
                ", tableCache=" + tableCache +
                ", allowedLdapUrlPatterns=" + allowedLdapUrlPatterns +

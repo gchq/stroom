@@ -266,17 +266,9 @@ public final class FsTarget implements InternalTarget, SegmentOutputStreamProvid
             throw new IllegalStateException("Attempt to unlock data that is already unlocked");
         }
 
-        // Write the meta data
-        if (!attributeMap.isEmpty()) {
-            try {
-                metaService.addAttributes(meta, attributeMap);
-            } catch (final RuntimeException e) {
-                LOGGER.error("unlock() - Failed to persist attributes in new transaction... will ignore");
-            }
-        }
-
         LOGGER.debug("unlock() - meta: {}", meta);
-        this.meta = metaService.updateStatus(meta, Status.LOCKED, Status.UNLOCKED);
+        // Store the attributes in the same update that unlocks the data.
+        this.meta = metaService.updateStatus(meta, Status.LOCKED, Status.UNLOCKED, attributeMap);
     }
 
     @Override

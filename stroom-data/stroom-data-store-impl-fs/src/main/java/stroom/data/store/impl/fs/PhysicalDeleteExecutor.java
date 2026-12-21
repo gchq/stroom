@@ -632,7 +632,7 @@ public class PhysicalDeleteExecutor {
                             File deletion total duration: {}
                             Directory deletion total duration: {}
                             meta_volume deletion total duration: {}
-                            meta/meta_val deletion total duration: {}
+                            meta deletion total duration: {}
                             Total streams count: {}
                             Successful streams count: {}
                             Failed streams count: {}
