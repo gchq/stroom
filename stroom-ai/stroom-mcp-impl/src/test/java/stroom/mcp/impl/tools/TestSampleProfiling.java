@@ -97,7 +97,7 @@ class TestSampleProfiling {
 
     @Test
     void fragmentsFollowTheEnvironmentsOwnWrapper() {
-        // Seen on live: every fragment wrapper is an <Events> one in event-logging:3; the server proposed records:2.
+        // Every fragment wrapper is an <Events> one in event-logging:3; otherwise the server proposes records:2.
         converter("w1", "Event Logging v3.4.2 Fragments", "/Format Handling", TextConverterType.XML_FRAGMENT,
                 LIVE_WRAPPER);
         converter("ds", "CSV", "/Feeds", TextConverterType.DATA_SPLITTER, "<dataSplitter/>");

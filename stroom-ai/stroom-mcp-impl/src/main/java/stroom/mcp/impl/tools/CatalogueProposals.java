@@ -626,7 +626,8 @@ final class CatalogueProposals {
     }
 
     // The errors, with one filled-in recognised_by where one of them is a way that couldn't be told what it would
-    // be (seen with local models: the same wrong recognised_by sent up to 8 times, each refused with the shape only).
+    // be (otherwise a local model may send the same wrong recognised_by up to 8 times, each refused with the shape
+    // only).
     private static String said(final List<MappingError> errors, final List<EventType> types) {
         final List<String> out = new ArrayList<>();
         errors.forEach(error -> out.add((error.dotted().isEmpty()

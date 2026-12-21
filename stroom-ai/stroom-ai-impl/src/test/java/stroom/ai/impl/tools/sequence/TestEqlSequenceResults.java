@@ -94,7 +94,7 @@ class TestEqlSequenceResults {
     @Test
     void anEntityWhoseFirstSequenceHasNoTimeIsSummarisedFromItsTimedOnes() {
         // Before, the summary's null-safe min and max unboxed two nulls and threw a NullPointerException, failing
-        // the whole call (seen when Elasticsearch left the events' fields out).
+        // the whole call (as when Elasticsearch leaves the events' fields out).
         final List<Step> steps = twoSteps();
         final List<Row> rows = EqlSequenceResults.rows(List.of(
                 untimedPair("alice", 1),

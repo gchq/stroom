@@ -253,8 +253,7 @@ class BuildDocumentation {
         return translationBuilds.notesInBuild(build);
     }
 
-    /// The Field mapping layout the user asked for, else the applicable AGENTS doc's, else by event type (asked for by
-    /// the user).
+    /// The Field mapping layout the user asked for, else the applicable AGENTS doc's, else by event type.
     ///
     /// @param session The session, for the AGENTS docs' audit.
     /// @param ref     The pipeline or index documented.
@@ -620,8 +619,8 @@ class BuildDocumentation {
         return made;
     }
 
-    /// What became of the documentation doc, said plainly: seen, a doc just created came back as updated: false, and
-    /// the agent spent two or three calls checking it had been written.
+    /// What became of the documentation doc, said plainly: otherwise a doc just created comes back as updated:
+    /// false, and the agent spends two or three calls checking it has been written.
     ///
     /// @param existing The doc in the build that was updated, or null.
     /// @param beside   The doc outside it a working copy was made of, or null.

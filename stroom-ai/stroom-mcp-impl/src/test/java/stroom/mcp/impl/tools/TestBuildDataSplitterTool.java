@@ -120,9 +120,9 @@ class TestBuildDataSplitterTool {
 
     @Test
     void recordsSpanningLinesInAQuotedValueAreNotSavedUntilTheSpecSaysSo() {
-        // Seen with Netskope: the quote added, "Every line parsed" on the text profiled, and 40 records further in
-        // split in two by processing, their second parts matching no rule; found only after the streams were
-        // processed. The agent had given buffer_size, so the streams weren't measured at all.
+        // E.g. Netskope's: the quote added, "Every line parsed" on the text profiled, and records further in
+        // split in two by processing, their second parts matching no rule, found only after the streams are
+        // processed. Given buffer_size by the agent, the streams aren't measured at all.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", CSV), List.of()));
         Mockito.when(world.streamReader.recordLengths(7L, '"')).thenReturn(new StreamReader.PartLengths(List.of(

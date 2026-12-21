@@ -123,7 +123,7 @@ class TestIndexFields {
 
     @Test
     void columnsNotInTheIndexAreRefusedNamingTheFieldTheyBecame() {
-        // Seen in Ask Stroom AI: EventSource.User.Id, the Events path, chosen in place of user.name.
+        // Otherwise EventSource.User.Id, the Events path, is chosen in place of user.name.
         Mockito.when(queryService.findFields(any())).thenReturn(new ResultPage<>(List.of(
                 QueryField.createKeyword("user.name"), QueryField.createId("StreamId"))));
         final Map<String, Object> plan = new LinkedHashMap<>();

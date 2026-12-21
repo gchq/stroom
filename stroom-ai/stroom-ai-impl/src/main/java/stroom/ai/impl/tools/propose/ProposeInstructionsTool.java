@@ -67,8 +67,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /// `propose_instructions` - offers the user standing instructions (an AGENTS doc) for a folder, as a diff with a
-/// 'Review and apply' button, as propose_documentation_change offers a document's documentation (asked for by the
-/// user: rules drafted from their own chats, [InstructionEvidenceTool], reviewed as an XSLT edit proposal is). It
+/// 'Review and apply' button, as propose_documentation_change offers a document's documentation (rules drafted
+/// from their own chats, [InstructionEvidenceTool], reviewed as an XSLT edit proposal is). It
 /// changes nothing itself. For a folder whose AGENTS doc exists, the button applies the change to the doc's editor,
 /// unsaved, for the user to save (which needs Edit); for a folder with none, applying it creates the doc and saves
 /// it (which needs Create in the folder).

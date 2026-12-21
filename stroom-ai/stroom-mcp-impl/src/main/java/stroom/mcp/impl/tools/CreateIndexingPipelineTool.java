@@ -349,8 +349,8 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
         this.decisionsProvider = decisions;
     }
 
-    /// A discovery pipeline of its own, the last resort where this Stroom has no discovery template at all (asked
-    /// for by the user: discovery's fallback is as the events one's). Made as the discovery templates are: the
+    /// A discovery pipeline of its own, the last resort where this Stroom has no discovery template at all
+    /// (discovery's fallback is as the events one's). Made as the discovery templates are: the
     /// parser for the raw data the discovery plan names, a record count, one record a split, the discovery XSLT, the
     /// schema filter on the JSON group, and the Elasticsearch indexing filter.
     private Map<String, Object> standaloneDiscovery(final ToolCall call,

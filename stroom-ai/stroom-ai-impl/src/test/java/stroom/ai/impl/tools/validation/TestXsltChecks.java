@@ -250,7 +250,7 @@ class TestXsltChecks {
 
     @Test
     void testJsonToXmlWithoutAGuardIsAWarning() {
-        // Seen in a test environment: "empty sequence", a fatal error that stopped processing.
+        // Otherwise "empty sequence", a fatal error that stops processing.
         final String sheet = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"3.0\">"
                              + "<xsl:template match=\"/\"><xsl:variable name=\"j\" select=\"json-to-xml(.)\"/>"
                              + "<xsl:variable name=\"g\" select=\"if (normalize-space(.)) then json-to-xml(.) "

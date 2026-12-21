@@ -794,8 +794,8 @@ public final class EventFieldDocs {
         final String shown = FieldDocs.combinedPath(paths);
         final List<String> names = members.stream().flatMap(m -> readFrom(m.entry()).stream()).toList();
         final String from = typeFrom(c, members, grouped);
-        // Asked by the row's own path, not its first type's: seen, Process/Action's values asked as Authenticate/
-        // Action's, and Create's and Delete's Object as View/Object.
+        // Asked by the row's own path, not its first type's: otherwise Process/Action's values are asked as
+        // Authenticate/Action's, and Create's and Delete's Object as View/Object.
         final String said = description != null
                 ? description
                 : c.described().of(shown.replace("\n", " | "), source, values,

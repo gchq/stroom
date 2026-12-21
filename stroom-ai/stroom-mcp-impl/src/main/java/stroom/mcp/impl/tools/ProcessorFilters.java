@@ -114,7 +114,7 @@ class ProcessorFilters {
     /// The feeds each pipeline's filters read, as [PipelineFeeds#filterFeeds] reads them (Feed EQUALS, one or
     /// several between commas, IS_DOC_REF and IN_DICTIONARY, or the feed of the stream an Id term picks), as
     /// written. Before, only a top-level Feed term's value (or feed document's name) was read, which missed the
-    /// feeds a dictionary names (seen on a production Stroom: 6 of 40 filters).
+    /// feeds a dictionary names.
     ///
     /// @param filters Processor filters.
     /// @return The feeds each pipeline's filters read, by the pipeline's UUID.
@@ -143,8 +143,8 @@ class ProcessorFilters {
     /// The feeds a processor filter reads, lower-cased: Feed EQUALS (one, or several between commas), IS_DOC_REF
     /// (the feed doc: its name is in the reference, with no value), IN_DICTIONARY (the feeds a Dictionary lists,
     /// and its imports'), or with no Feed term, the feed of the first stream its Id terms pick (the server's
-    /// filters on sample streams). Seen on a production Stroom: 34 filters named their feed by IS_DOC_REF and 6 by
-    /// a dictionary, which reading the value alone missed.
+    /// filters on sample streams). Filters often name their feed by IS_DOC_REF or by a dictionary, which reading
+    /// the value alone misses.
     ///
     /// @param terms A filter's terms.
     /// @param known Dictionaries and streams already read, across one walk of the filters (see [PipelineFeeds]).

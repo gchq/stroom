@@ -479,10 +479,9 @@ class IndexPlans {
     }
 
     /// The plan with each field whose source can hold several values in one event (a repeatable element on its
-    /// path, by the event-logging schema: Data, say) marked multiple, so the indexing XSLT writes them all. Seen
-    /// (asked about by the user): written with value-of, two ports were indexed as the one number "80 443", two
-    /// tags as "a b". Unmarked when the schema can't be read: the fields are then written as single values, as
-    /// before.
+    /// path, by the event-logging schema: Data, say) marked multiple, so the indexing XSLT writes them all. Written
+    /// with value-of, two ports would be indexed as the one number "80 443", two tags as "a b". Unmarked when the
+    /// schema can't be read: the fields are then written as single values, as before.
     ///
     /// @param plan A plan.
     /// @return It, its repeatable fields marked.

@@ -325,8 +325,8 @@ class TestSourceTypeModules extends XsltRuns {
 
     @Test
     void aRecordPassedOverHasItsNumberReadAsTheGroupsOwnAreRead() {
-        // Stroom moves to a record's location only when one is read: a record passed over without reading it left
-        // later log lines naming earlier records (seen with the dispatcher in the aggregated feed walks). Each record
+        // Stroom moves to a record's location only when one is read: a record passed over without reading it leaves
+        // later log lines naming earlier records (as with the dispatcher of an aggregated feed). Each record
         // is read once: by the group's rules, or by the template passing it over.
         final Modules modules = modules();
         final XmlElement sheet = XmlParser.parse(modules.security());

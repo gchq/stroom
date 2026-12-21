@@ -152,9 +152,8 @@ class TestCreateFeedTool {
 
     @Test
     void aFeedOfTheSameNameIsRefusedBeforeAnythingOrCarriedOnWithInItsOwnBuild() {
-        // Seen on the local stack: Stroom refused the duplicate only after the user confirmed it, as a bare 500, and
-        // the new build's folder was left empty. Now refused first, saying where the feed is; in its own build,
-        // carried on.
+        // Otherwise Stroom refuses the duplicate only after the user confirms it, as a bare 500, and the new
+        // build's folder is left empty. Refused first, saying where the feed is; in its own build, carried on.
         feeds.feedAt("System/Feeds/ACME", "ACME-VPN-V1.0", "f1");
 
         final ToolResult refused = call("{\"build\": \"onboard-acme\", \"name\": \"ACME-VPN-V1.0\"}",

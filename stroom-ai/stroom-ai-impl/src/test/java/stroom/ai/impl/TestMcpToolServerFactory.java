@@ -66,7 +66,7 @@ class TestMcpToolServerFactory {
         @Override
         public StoredSecret get(final String name) {
             return switch (name) {
-                // A stored secret has its credential (upstream requires it, since 7.14's f6cdd41c40).
+                // A stored secret has its credential (upstream 7.14 requires it).
                 case "token" -> new StoredSecret(new Credential(), new AccessTokenSecret("secret-token"), null);
                 case "userpass" -> new StoredSecret(new Credential(), new UsernamePasswordSecret("user", "pass"),
                         null);

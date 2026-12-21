@@ -326,7 +326,7 @@ class TestEventChecks {
     @Test
     @SuppressWarnings("unchecked")
     void aFindingTheUserAcceptedIsListedApartAndDoesNotFailTheCheck() {
-        // Seen (Azure onboarding): an empty element the user called benign could not be accepted.
+        // Otherwise an empty element the user calls benign can't be accepted.
         final String events = EVENT.replace("<Device>", "<Device><Name/>").replace("<Generator>g</Generator>",
                 "<Generator>g</Generator><Device><Location><Room/></Location></Device>");
 

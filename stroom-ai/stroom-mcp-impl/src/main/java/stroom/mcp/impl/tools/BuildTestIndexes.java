@@ -46,11 +46,11 @@ import java.util.Optional;
 import java.util.Set;
 
 /// The build's test index, where a build's indexing pipeline writes while the build is open, the way an events
-/// pipeline writes to the build's test feed ([OutputFeeds]): a build never writes into a production index. Seen in an
-/// eval (a later build on a promoted aggregated feed): a working copy of the group's indexing pipeline, processed in
-/// the build, indexed its sample Events into the live production index, every document without the build's new
-/// fields ("Attempt to index unknown field", the fields only added at promotion), 192 documents duplicated there and
-/// no way to take them out.
+/// pipeline writes to the build's test feed ([OutputFeeds]): a build never writes into a production index.
+/// Otherwise, in a later build on a promoted aggregated feed, a working copy of the group's indexing pipeline,
+/// processed in the build, would index its sample Events into the live production index, every document without
+/// the build's new fields ("Attempt to index unknown field", the fields only added at promotion), the documents
+/// duplicated there and no way to take them out.
 ///
 /// A Lucene index doc outside the build, named by a build pipeline's IndexingFilter, gets a test index in the build
 /// that mirrors it (its settings and fields) with the fields of the pipeline's kept index plan added, named

@@ -177,7 +177,7 @@ public class BuiltInToolsModule extends AbstractModule {
         bind(RetentionFacts.class).to(StroomRetentionFacts.class);
         // Bound here, not made just in time: Stroom's app injector is a child of a bootstrap injector, and Guice
         // makes a just-in-time class in the bootstrap injector where it can, which has no chat database, so its
-        // optional AiDao was left out and no chat's zone was saved (chats 198 and 199).
+        // optional AiDao would be left out and no chat's zone saved.
         bind(ChatBrowserZones.class);
 
         // The guides and conventions bundled for agents, bound by the module that bundles them (stroom-mcp-impl).

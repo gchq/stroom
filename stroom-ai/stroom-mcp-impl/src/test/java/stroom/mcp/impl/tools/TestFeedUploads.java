@@ -208,8 +208,8 @@ class TestFeedUploads {
 
     @Test
     void aPathIsQuotedSoNeitherShellExpandsAnythingInIt() {
-        // Seen in review: the path went in double quotes with only " escaped, so $(...) and backticks in a path
-        // the agent gave would run in the user's terminal.
+        // Otherwise, in double quotes with only " escaped, $(...) and backticks in a path the agent gives would
+        // run in the user's terminal.
         final Map<String, String> sub = FeedUploads.commands("u", List.of("$(id).json")).getFirst();
         assertThat(sub.get("bash")).contains("--data-binary '@$(id).json' ");
         assertThat(sub.get("powershell")).contains("--data-binary '@$(id).json' ");

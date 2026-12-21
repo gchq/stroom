@@ -502,7 +502,7 @@ class StartOnboardingTool extends AbstractBuiltInTool {
     }
 
     /// The stream ids given: a list, one id, or ids in a string, separated by commas. A list item may itself be
-    /// such a string, e.g. `["[1, 2]"]` (seen from a small model), and blank items are dropped.
+    /// such a string, e.g. `["[1, 2]"]` (as a small model may write it), and blank items are dropped.
     ///
     /// @param call The call.
     /// @param name The argument that gives them, e.g. `stream_ids`.

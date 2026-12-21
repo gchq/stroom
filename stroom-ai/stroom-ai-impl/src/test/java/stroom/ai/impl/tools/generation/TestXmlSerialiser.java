@@ -107,8 +107,8 @@ class TestXmlSerialiser {
 
     @Test
     void anElementWrittenAloneDeclaresTheNamespacesOfItsNameAndAttributesFirst() {
-        // The element copied, declaring what it uses, then its ancestors' declarations added: seen reading back an
-        // xsl:for-each, whose text the reader compares.
+        // The element copied, declaring what it uses, then its ancestors' declarations added: as when reading back
+        // an xsl:for-each, whose text the reader compares.
         final XmlElement root = XmlParser.parse("<a xmlns=\"d\" xmlns:x=\"X\" xmlns:y=\"Y\"><b><x:c y:at=\"1\" "
                                                 + "q=\"2\"><e/></x:c></b></a>");
         final XmlElement c = root.childElements().getFirst().childElements().getFirst();

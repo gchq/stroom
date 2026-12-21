@@ -1058,8 +1058,8 @@ public final class LocalCheck {
                 }))
                 .toList();
         // Every record it catches has a rule from its own values (an alert, a service starting, a configuration
-        // saved): seen, an agent folded the draft's rules into 'other' as Unknown and the user had to decline the
-        // form.
+        // saved): otherwise an agent may fold the draft's rules into 'other' as Unknown and the user has to decline
+        // the form.
         final boolean covered = !shown.rules().isEmpty() && shown.left().isEmpty();
         final boolean allowed = hasText(rule.allowUnknown());
         if (allowed && (!plain.isEmpty() || covered) && !rule.keepUnknown()) {
@@ -2163,7 +2163,7 @@ public final class LocalCheck {
             checkSameNodes();
             checkLeftOver();
             unread(wanted, seen, suggested);
-            // Once a record, not once a check: seen, 60 extract entries over 8,600 records took 9 s, three times
+            // Once a record, not once a check: e.g. 60 extract entries over 8,600 records take 9 s, three times
             // over. Worked out here, within the check's time limit for regexes.
             checked.extracted();
             problems.addAll(sharedTypeIds(checked));
@@ -2200,7 +2200,7 @@ public final class LocalCheck {
             final Set<String> seen = new LinkedHashSet<>();
             final List<Map<String, Object>> flats = checked.xmlFlats();
             for (int n = 0; n < records.size(); n++) {
-                // An XML record's paths too: seen, fields_seen [] and no word on unread fields for a whole XML
+                // An XML record's paths too: otherwise fields_seen [] and no word on unread fields for a whole XML
                 // sample.
                 final Map<?, ?> fields = records.get(n) instanceof final Map<?, ?> map
                         ? map
@@ -2683,7 +2683,7 @@ public final class LocalCheck {
         }
 
         // The layouts of the values the time format doesn't read, each with an example, and what to do about them:
-        // seen, a stream's times in several layouts, each record of the others written with no time.
+        // e.g. a stream's times in several layouts, each record of the others otherwise written with no time.
         private static String otherLayouts(final FieldMapping entry, final List<String> values) {
             final Map<String, String> layouts = new LinkedHashMap<>();
             for (final String value : values) {
@@ -2719,7 +2719,7 @@ public final class LocalCheck {
                 texts.forEach(text -> readWords.addAll(ToolText.findall(WORD, text)));
             }
             List<String> unread = seen.stream()
-                    // The array for_each reads item by item is read: seen, said to be read by nothing.
+                    // The array for_each reads item by item is read: otherwise said to be read by nothing.
                     .filter(k -> !k.equals(mapping.forEach()))
                     .filter(k -> !derived.contains(k) && !suggested.contains(k) && !MappingFacts.readsInput(mapping, k))
                     .filter(k -> !(xml && readWords.containsAll(ToolText.findall(WORD, k))))
@@ -2739,8 +2739,8 @@ public final class LocalCheck {
             }
             if (!unread.isEmpty()) {
                 // A parsed field no output reads is lost from every event: often one the request asked for (a
-                // source address). Every one is listed: seen, a list cut at 12 cost about 20 calls working out the
-                // rest from the field inventory and the mapping.
+                // source address). Every one is listed: a list cut at 12 costs about 20 calls working out the rest
+                // from the field inventory and the mapping.
                 warnings.add("fields in the sample that nothing reads (" + unread.size() + " of " + seen.size()
                              + "): " + ToolText.repr(unread)
                              + ": map each to the element that means it (a Data entry if nothing else fits), or "
@@ -2756,8 +2756,8 @@ public final class LocalCheck {
                 }
             }
             if (untold > 0) {
-                // Said, not passed over in silence: seen, a clean check of 1000 XML records whose every rule
-                // tested a field extracted from an xpath, so no record was checked against its rule.
+                // Said, not passed over in silence: e.g. a clean check of 1000 XML records whose every rule tests a
+                // field extracted from an xpath, so no record is checked against its rule.
                 notChecked.add("the rule " + untold + " of the " + records.size() + " sample records fall to can't "
                                + "be told here (a condition on an xpath, or on a field extracted from one): Unknown "
                                + "and TypeId were not checked for them; step_sample shows what they become");

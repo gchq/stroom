@@ -32,9 +32,9 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Reading a source type group's XSLT back (`rebuild_mapping`): its rules read as its rules, never the generator's
-/// helper templates, which a group names its own (its mode before the name). Seen in the module hand-edit e2e: a
-/// group of one rule with no condition (no xsl:choose, its record template calling the group's own check of fields
-/// no rule reads before its rule) read that check as its rule, "no Event written", and kept no entry.
+/// helper templates, which a group names its own (its mode before the name). Otherwise a group of one rule with no
+/// condition (no xsl:choose, its record template calling the group's own check of fields no rule reads before its
+/// rule) reads that check as its rule, "no Event written", and keeps no entry.
 class TestXsltReaderSourceTypeGroups extends XsltRuns {
 
     private static final String COMMON_HREF = "uuid='c0000000-0000-0000-0000-000000000001', name='PEGA common'";

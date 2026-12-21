@@ -42,8 +42,8 @@ public final class DocumentationText {
         // Static only.
     }
 
-    /// `titled`: the documentation with its name as its title, in place of any title the agent gave it. Seen in
-    /// production: a title naming V1.2 on the documentation of the V1.1 pipeline, whose name the doc carries.
+    /// `titled`: the documentation with its name as its title, in place of any title the agent gave it. Otherwise
+    /// a title can name V1.2 on the documentation of the V1.1 pipeline, whose name the doc carries.
     ///
     /// @param markdown The documentation, or null.
     /// @param name     The doc's name.

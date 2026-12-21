@@ -64,9 +64,9 @@ class TestPipelineIndex {
 
     @Test
     void testAPipelineCreatedAfterTheIndexWasReadIsInTheNextOne() {
-        // Seen in e2e: find_pipeline_templates read the index, a sibling pipeline was created, and
-        // describe_template then missed it among the template's children for a few minutes. The index is read
-        // afresh on every call.
+        // Otherwise, once find_pipeline_templates has read the index and a sibling pipeline is created,
+        // describe_template misses it among the template's children for a few minutes. The index is read afresh on
+        // every call.
         Mockito.when(docFinder.findByName(PipelineDoc.TYPE, "*", true)).thenReturn(List.of(A));
         assertThat(pipelineIndex.read()).containsOnlyKeys("a");
         Mockito.when(docFinder.findByName(PipelineDoc.TYPE, "*", true)).thenReturn(List.of(A, B));
@@ -136,9 +136,9 @@ class TestPipelineIndex {
 
     @Test
     void testContentIsSearchedWhileTheIndexHasNotBeenBuiltSoTheSearchStartsIt() {
-        // Stroom's findInContent starts the index's first build (and waits a moment for it). Seen in TestE2eCef:
-        // asked only once the index was ready, draft_cef_mapping never found an XSLT writing CEF on a node where
-        // nothing else had started the index.
+        // Stroom's findInContent starts the index's first build (and waits a moment for it). Asked only once the
+        // index is ready, draft_cef_mapping would never find an XSLT writing CEF on a node where nothing else has
+        // started the index.
         final DocRef cefXslt = new DocRef(XsltDoc.TYPE, "cef", "Vault CEF");
         final ContentIndex contentIndex = Mockito.mock(ContentIndex.class);
         Mockito.when(contentIndex.isReady()).thenReturn(false);

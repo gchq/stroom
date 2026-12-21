@@ -42,8 +42,8 @@ import java.util.function.Function;
 /// A StroomQL query whose condition is `in dictionary` on a Lucene index (a Stroom index) finds nothing once the
 /// dictionary has more words than Stroom's `stroom.search.maxBooleanClauseCount`: Stroom searches each word (its
 /// imports' words too, as it combines them) as one clause of a Lucene boolean query, and Lucene refuses a query of
-/// more clauses than that. Seen (TestE2eLuceneClauseLimit): at the limit the query found its 3 rows, one word over
-/// it found none, without an error or a warning. Such a query is refused before it runs, naming the dictionary, its
+/// more clauses than that. E.g. (TestE2eLuceneClauseLimit) at the limit a query finds its 3 rows, one word over
+/// it none, without an error or a warning. Such a query is refused before it runs, naming the dictionary, its
 /// word count, the limit and the ways round. Elasticsearch is not limited this way (Stroom sends its terms in
 /// chunks).
 public class LuceneClauseLimit {

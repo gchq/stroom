@@ -95,8 +95,8 @@ class TestDescribeFeedTool {
     @Test
     @SuppressWarnings("unchecked")
     void testAPipelineStroomCantLoadIsListedAndTheRestStillDescribed() {
-        // Seen in production: one pipeline on the feed set a property its element type no longer has; Stroom
-        // refused to load it, and describe_feed failed.
+        // One pipeline on the feed sets a property its element type no longer has; Stroom refuses to load it,
+        // which otherwise fails describe_feed.
         Mockito.when(processorFilters.all()).thenReturn(List.of(filter("bad", "Old-Events"),
                 filter("good", "ACME-Events")));
         pipeline("bad", "Old-Events");

@@ -3518,8 +3518,8 @@ public final class DraftMapping {
                    && KindFields.messagesNotKinds(name, kinds).isEmpty();
         }
 
-        // Past 64 values, kinds repeat: each value in two records or more on average. Seen when the limit was
-        // raised to 200: a mail log's msgid (a message's id, a value a record) drafted as 200 kinds.
+        // Past 64 values, kinds repeat: each value in two records or more on average. With a limit of 200, a mail
+        // log's msgid (a message's id, a value a record) would be drafted as 200 kinds.
         private boolean repeats(final String name, final int kinds) {
             final long held = values.get(name).stream().filter(value -> !HeldText.isNil(value)).count();
             return kinds <= FEW_KINDS || kinds * 2L <= held;
@@ -4002,7 +4002,7 @@ public final class DraftMapping {
             if (spec == null || !List.of("syslog", "cef", "key_value").contains(spec.kind())) {
                 return;
             }
-            // Syslog's NILVALUE, and many key=value logs' "none": seen written as a user called '-'.
+            // Syslog's NILVALUE, and many key=value logs' "none": otherwise written as a user called '-'.
             final Set<String> nil = new HashSet<>();
             records.forEach(r -> r.forEach((k, v) -> {
                 if ("-".equals(ToolText.strip(ToolText.str(v))) && !"msgid".equals(k) && !"structured".equals(k)) {

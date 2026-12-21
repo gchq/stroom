@@ -523,8 +523,8 @@ class TestStepSampleTool {
 
     @Test
     void stepSampleStopsBeforeTheTimeLimitRunsOutAndRecordsNoCleanStep() {
-        // Seen with Stroom's internal identity provider (a token for the MCP server lives 5 minutes): a call that
-        // outlasted its time failed part way. Here the session's time for a call leaves none for stepping once the
+        // With Stroom's internal identity provider (a token for the MCP server lives 5 minutes), a call that
+        // outlasts its time fails part way. Here the session's time for a call leaves none for stepping once the
         // margin is kept: the first record is stepped, then it stops.
         world.records(4, AN_EVENT);
         final ToolCallContext context = world.contextBuilder()

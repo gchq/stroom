@@ -91,8 +91,8 @@ class TestPipelineTemplates {
 
     @Test
     void testADanglingXsltIsSkippedAndNamedNotAFailure() {
-        // Seen on live in VS Code: the explorer listed an XSLT whose document was deleted, and describe_template
-        // failed with Stroom's 500, so the agent never saw the template's children and contract.
+        // The explorer can list an XSLT whose document is deleted; otherwise describe_template fails with Stroom's
+        // 500, so the agent never sees the template's children and contract.
         final String own = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"2.0\">"
                            + "<xsl:import href=\"shared-lib\"/><xsl:template match=\"/\"/></xsl:stylesheet>";
         final String lib = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"2.0\">"
@@ -124,7 +124,7 @@ class TestPipelineTemplates {
 
     @Test
     void testAPipelineStroomCantBuildIsLeftOutOfTheTemplateSearch() {
-        // Seen live: a State Store loader with an element type this Stroom doesn't have failed the whole search.
+        // Otherwise a State Store loader with an element type this Stroom doesn't have fails the whole search.
         add("t", "json-in v3", "System/Acme/Bases", null);
         add("b", "State Store Loader", "System/Standard Pipelines", null);
         PipelineLayers.given(pipelineService, "t", jsonTranslationTemplate("t"));

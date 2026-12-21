@@ -355,8 +355,9 @@ class TranslationBuilds {
         return new Kept(mappingToChange(context, target, null, null, null).mapping(), null);
     }
 
-    /// generate's result, compiled as Stroom compiles it: seen, an XSLT saved ok:true whose every record failed at
-    /// stepping with "Variable kv has not been declared" (an xpath of $kv, an extract's name). One that doesn't
+    /// generate's result, compiled as Stroom compiles it: otherwise an XSLT can be saved ok:true whose every
+    /// record fails at stepping with "Variable kv has not been declared" (an xpath of $kv, an extract's name). One
+    /// that doesn't
     /// compile isn't saved.
     ///
     /// @param mapping The mapping.

@@ -222,8 +222,8 @@ class TestHandEditGate {
                 .doesNotContain("rebuild_mapping uuid=");
     }
 
-    // A field the agent's change changes that the user edited by hand too: theirs to decide, field by field (asked
-    // for by the user: "keep their hand edit or overwrite it with the proposed field").
+    // A field the agent's change changes that the user edited by hand too: theirs to decide, field by field (keep
+    // their hand edit or overwrite it with the proposed field).
 
     @Test
     void aFieldChangedByHandAndByTheAgentIsTheUsersToDecide() {
@@ -235,8 +235,7 @@ class TestHandEditGate {
         final Map<String, Object> asked = save(plan(email()));
         assertThat(asked).containsEntry("status", "needs_guidance").doesNotContainKey("uuid");
         assertThat(code()).isEqualTo(edited);
-        // First, one question: overwrite the XSLT with the change, or decide field by field (asked for by the
-        // user).
+        // First, one question: overwrite the XSLT with the change, or decide field by field.
         final Map<?, ?> upfront = (Map<?, ?>) asked.get("hand_edit");
         assertThat((String) upfront.get("question")).contains("changes 1 field the edit changed too: user.name");
         assertThat(upfront.get("options")).isEqualTo(Map.of("overwrite", "Overwrite the XSLT with the change",

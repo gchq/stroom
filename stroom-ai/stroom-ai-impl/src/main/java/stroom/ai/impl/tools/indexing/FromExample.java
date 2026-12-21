@@ -238,9 +238,8 @@ final class FromExample {
                     : spec);
             aliased.add(path);
         } else if (byComponent && given != null && sameAsComponent(path, given) && ecs.leftToComponent(path, type)) {
-            // The example maps an ECS field just as ecs@mappings does: left to the component, not copied (asked
-            // for by the user: an amended indexing pipeline's template mapped the ECS base fields again,
-            // explicitly).
+            // The example maps an ECS field just as ecs@mappings does: left to the component, not copied
+            // (otherwise an amended indexing pipeline's template maps the ECS base fields again, explicitly).
             left.add(path);
             toEcs.add(path);
         } else if (given != null) {

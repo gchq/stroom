@@ -27,8 +27,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 // An xs:choice whose branch is a sequence of several elements: event-logging 3.0.0-3.4.2 EventSource's
-// [Device, Client, Server] | [Door], and Location's Desk | [Rack, Position] in every version. Seen in a local model's
-// build against 3.4.2: Device and Client refused as alternatives, the client's address then put in Data.
+// [Device, Client, Server] | [Door], and Location's Desk | [Rack, Position] in every version. Otherwise, against
+// 3.4.2, Device and Client are refused as alternatives, and the client's address is put in Data.
 class TestXsltGeneratorChoiceBranches extends XsltRuns {
 
     private static final String XSD_342 = resource("event-logging-v3.4.2.xsd");

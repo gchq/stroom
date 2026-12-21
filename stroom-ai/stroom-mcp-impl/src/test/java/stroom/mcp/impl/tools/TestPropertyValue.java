@@ -33,7 +33,7 @@ class TestPropertyValue {
 
     @Test
     void aPropertyNamedAsTheDescriptionsNameItIsReadAsThatProperty() {
-        // Seen ("schema guessing"): agents wrote properties as the descriptions named them, translationFilter.xslt.
+        // Agents write properties as the descriptions name them ("schema guessing"), e.g. translationFilter.xslt.
         final PropertyValue expected = PropertyValue.document("translationFilter", "xslt", UUID, "XSLT");
 
         assertThat(PropertyValue.of("translationFilter.xslt=" + UUID)).isEqualTo(expected);

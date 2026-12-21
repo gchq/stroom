@@ -23,7 +23,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// XSLTs that write Events in an environment's fork of the event-logging schema (a namespace of its own, with the same
-/// elements; seen: `file://xml/schema/accounting/events`), read as if they wrote `event-logging:3`. What a
+/// elements; e.g. `file://xml/schema/accounting/events`), read as if they wrote `event-logging:3`. What a
 /// translation maps doesn't depend on the namespace it writes in, so the readers ([XsltReader], [MappingRebuild])
 /// stay as they are and read a fork's XSLT once its namespace is renamed.
 final class ForkedEvents {

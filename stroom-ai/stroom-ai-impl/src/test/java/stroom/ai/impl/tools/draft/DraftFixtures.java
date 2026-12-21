@@ -198,8 +198,8 @@ class DraftFixtures {
 
     /// A mail log's key=value lines, more of them than a dry run reads (2,000): deliver and
     /// reject in turn, with [#RARE_DELIVER_FIELD] in one deliver record and [#RARE_REJECT_FIELD] in one reject record,
-    /// both near the head, between the records a dry run spreads over the lines. Seen in the planted features e2e:
-    /// a field only three records near a stream's head held was missed by the draft, and no rule read it.
+    /// both near the head, between the records a dry run spreads over the lines. Otherwise a field only three
+    /// records near a stream's head hold can be missed by the draft, and no rule read it.
     ///
     /// @return The sample's text.
     static String rareFieldsSample() {

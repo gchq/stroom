@@ -141,7 +141,7 @@ class TestChatBrowserZones {
     void madeInAChildInjectorAsStroomIsTheZoneIsSavedWithTheChat() {
         // Stroom's app injector is a child of a bootstrap injector that has no chat database. A class Guice makes
         // just in time is made in the bootstrap injector if it can be, and an optional dependency the bootstrap
-        // injector lacks is then left out: the zone was held in memory but never saved (chats 198 and 199).
+        // injector lacks is then left out: the zone is held in memory but never saved.
         final List<Element> zoneBindings = Elements.getElements(new BuiltInToolsModule()).stream()
                 .filter(element -> element instanceof final Binding<?> binding
                                    && binding.getKey().equals(Key.get(ChatBrowserZones.class)))

@@ -619,7 +619,7 @@ final class SharedXslt {
 
     // The literal elements (or JSON keys) a call sits inside, outermost first, below Event or the document map.
     // A call in a template of its own (a mode, or a named template) continues from where that template is applied:
-    // seen live, shared templates called in a networkSource mode applied inside Network/Connect/Source.
+    // e.g. shared templates called in a networkSource mode applied inside Network/Connect/Source.
     private static List<String> within(final Element call, final Set<Element> seen, final Set<String> namespaces) {
         final List<String> path = new ArrayList<>();
         Node node = call.getParentNode();

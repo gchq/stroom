@@ -276,7 +276,7 @@ class TestProposeVisualisationTool {
 
     @Test
     void aConversionTheTableCantMakeRecommendsWhatItCan() {
-        // Asked for in testing: a pie chart converted to a time series, when the table has no time.
+        // A pie chart converted to a time series, when the table has no time.
         dashboardTab(List.of(linksTable()), false, CONVERTED_TEXT);
         Mockito.when(chartLibraries.isGenerated(OLD_CHART)).thenReturn(true);
         Mockito.when(documentAccess.canEdit(OLD_CHART)).thenReturn(true);

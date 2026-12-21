@@ -522,7 +522,7 @@ public final class EqlSequenceResults {
         }
 
         // Plain if/else on Long: a conditional mixing Long and long unboxes, so two nulls threw a
-        // NullPointerException (seen when an entity's first sequence had no time).
+        // NullPointerException (as when an entity's first sequence has no time).
         private static Long min(final Long a, final Long b) {
             if (a == null) {
                 return b;

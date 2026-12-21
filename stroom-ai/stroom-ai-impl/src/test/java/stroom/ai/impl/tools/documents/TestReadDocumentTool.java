@@ -155,8 +155,8 @@ class TestReadDocumentTool {
 
     @Test
     void anMcpSessionReadsDocumentsAsSaved() {
-        // Seen in end-to-end testing: over /mcp every read but a find failed, "read_document can only be used in a
-        // chat". An MCP session has a workspace, but no tabs.
+        // Otherwise over /mcp every read but a find fails, "read_document can only be used in a chat". An MCP
+        // session has a workspace, but no tabs.
         viewable.addAll(Set.of(XSLT.getUuid(), TOP.getUuid()));
         xsltContent("<xsl:stylesheet/>");
         dictionary(TOP, "1.1.1.1");
@@ -508,8 +508,8 @@ class TestReadDocumentTool {
 
     @Test
     void aLargeKeptMappingIsSavedToTheWorkspaceRatherThanShown() {
-        // Seen in a chat: a CEF XSLT's kept plan (15 KB, its not-sent list mostly) was shown whole, making a
-        // 38.5 KB reply, while the XSLT's own parts had been saved to the workspace as too large to show.
+        // Otherwise a CEF XSLT's kept plan (15 KB, its not-sent list mostly) is shown whole, making a 38.5 KB
+        // reply, while the XSLT's own parts are saved to the workspace as too large to show.
         Mockito.when(workspace.limits()).thenReturn(new AiWorkspaceConfig(null, null, null, null, 400, null, null,
                 null, null, null, null, null, null));
         viewable.add(XSLT.getUuid());
@@ -529,8 +529,8 @@ class TestReadDocumentTool {
                 .contains("/documents/xslt-uuid/mapping.json")
                 .contains("jq tool")
                 .doesNotContain("EventSource/Generator");
-        // Seen in chats 184-186: the agent queried the saved file's .events[] and .common[] at the top level, as a
-        // draft's file holds them, some 15 jq queries, eight failing or empty; here the mapping is under .mapping.
+        // An agent may query the saved file's .events[] and .common[] at the top level, as a draft's file holds
+        // them, and get failing or empty results; here the mapping is under .mapping.
         assertThat(result)
                 .contains("Its top-level keys: kind, schema_version, mapping.")
                 .contains(".mapping.common[] (6 items, each {path, field, value, default})")
@@ -618,8 +618,7 @@ class TestReadDocumentTool {
     @Test
     @SuppressWarnings("unchecked")
     void anElementAloneIsReadFromTheEventSchema() {
-        // Seen in chats 182 and 183: read_document {"element": "EventDetail"}, no uuid or type, refused for want of
-        // a uuid.
+        // read_document {"element": "EventDetail"}, with no uuid or type, isn't refused for want of a uuid.
         assertThat(toolWithSchemas().execute(new ToolCall(null, ToolName.READ_DOCUMENT.id(),
                 "{\"element\":\"EventDetail\"}"), ToolCalls.inChat(1, workspace)).structuredContent())
                 .containsEntry("path", "Event/EventDetail")

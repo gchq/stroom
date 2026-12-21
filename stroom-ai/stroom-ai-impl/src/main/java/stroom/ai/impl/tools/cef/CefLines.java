@@ -353,8 +353,8 @@ public final class CefLines {
                 final String rest = splitHeader(line).rest();
                 final Matcher shifted = SHIFTED.matcher(rest);
                 if (shifted.lookingAt() && CefKeys.SEVERITIES.contains(shifted.group(1))) {
-                    // Seen in a pipeline written by hand: 'Secret viewed: a=b|c' as the name, its | not escaped, so
-                    // 'c' was read as the severity and the real one began the extension.
+                    // E.g. a pipeline written by hand: 'Secret viewed: a=b|c' as the name, its | not escaped, so
+                    // 'c' is read as the severity and the real one begins the extension.
                     flag("an unescaped | in the header's name or class id (in '" + header.get(5) + "|" + header.get(6)
                          + "'): escape it as \\|", line);
                 } else {

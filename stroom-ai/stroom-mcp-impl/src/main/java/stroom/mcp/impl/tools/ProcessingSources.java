@@ -209,9 +209,9 @@ class ProcessingSources {
     }
 
     /// Events streams Stroom marked deleted when their raw stream was processed again (an events pipeline updated and
-    /// reprocessed), named with the Events now in their place. Seen in production: after the parent events pipeline was
-    /// updated, indexing was given the earlier Events streams' ids, and the filter selected streams Stroom no longer
-    /// processes.
+    /// reprocessed), named with the Events now in their place. Otherwise, after the parent events pipeline is
+    /// updated, indexing can be given the earlier Events streams' ids, and the filter selects streams Stroom no
+    /// longer processes.
     ///
     /// @param metas Events streams.
     /// @throws ToolRefusal if any was superseded.

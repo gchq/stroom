@@ -544,8 +544,8 @@ class TestFieldPlan {
 
     @Test
     void aFieldOfSeveralValuesIsWrittenWholeOnEitherBackend() {
-        // Asked about by the user: written with value-of, two ports were indexed as the one number "80 443" (an
-        // invalid number for Elasticsearch), two tags as "a b". A field the schema lets repeat writes each value.
+        // Written with value-of, two ports would be indexed as the one number "80 443" (an invalid number for
+        // Elasticsearch), two tags as "a b". A field the schema lets repeat writes each value.
         final List<PlannedField> fields = List.of(PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id"),

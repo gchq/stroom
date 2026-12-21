@@ -478,8 +478,8 @@ class IndexChecks {
         final Dashboard unsorted = dashboard.unsorted();
         final ExpressionOperator byStream = byStream(streamIds);
         // Checks that passed earlier in the session, of these streams in this index as the same code wrote them,
-        // aren't run again: seen on a long stream, a call outlasted the user's token, and the next one started
-        // from the start.
+        // aren't run again: otherwise, on a long stream, a call that outlasts the user's token leaves the next one
+        // to start from the start.
         final Map<String, Map<String, Object>> passed = passedChecks(dashboard.source().getUuid(), streamIds,
                 expected, pipelineUuid);
         final List<String> unfinished = new ArrayList<>();
@@ -1085,8 +1085,8 @@ class IndexChecks {
     /// traced when that document holds the value searched for, and is the hit's: its EventId the hit's, or, when
     /// stepping numbers it otherwise, the only document the record gives, holding what the hit's other columns
     /// show. Stepping one record may not number it as processing did: Stroom's IdEnrichmentFilter counts the
-    /// Events it reads, and seen on the live Stroom (verify_index), every record stepped alone was numbered 1
-    /// (EventId 1 traced, every other hit failed, and the agent told the user the tracer was off by one).
+    /// Events it reads, so every record stepped alone is numbered 1 (otherwise EventId 1 is traced, every other
+    /// hit fails, and the agent may tell the user the tracer is off by one).
     ///
     /// @param row     The hit, by column.
     /// @param check   What was searched: `field`, `condition`, `value` (none for the documents check).

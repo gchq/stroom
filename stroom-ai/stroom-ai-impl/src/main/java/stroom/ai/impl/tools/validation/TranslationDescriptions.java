@@ -121,9 +121,9 @@ public final class TranslationDescriptions {
     /// An indexing XSLT's fields, each its name and source: an Elasticsearch document's dotted key path (each
     /// map's key, then the value's own), or a Lucene record's data name. A variable is read as what it holds. A
     /// field a template writes for whatever element it is applied to (an object several actions share) is named
-    /// from that template's own keys, with the template's mode: its source is relative to that element. Seen in VS
-    /// Code: an indexing XSLT described as '[Event] map/map/string' outputs, 36 of them, which say nothing of the
-    /// fields; the agent read them out of a file the client spilled them to, and its model fell into a loop.
+    /// from that template's own keys, with the template's mode: its source is relative to that element. Otherwise
+    /// an indexing XSLT is described as '[Event] map/map/string' outputs (36 of them, say), which say nothing of the
+    /// fields; an agent reading them out of a file the client spilled them to can fall into a loop.
     ///
     /// @param root An XSLT's root element.
     /// @return The fields (`field`, `source` and, for JSON, `type`), or null when the XSLT writes neither.

@@ -59,8 +59,8 @@ public final class FieldDocs {
     /// The layouts; an AGENTS doc's Documentation section or the user picks one.
     public static final List<String> LAYOUTS = List.of(BY_EVENT_TYPE, COMPACT);
     /// Groups of fields (event types, action elements, CEF kinds) sharing at least this share of their fields (a
-    /// path's action element counted as any) are shown together, under one heading naming each (asked for by the
-    /// user: Send and Receive, say).
+    /// path's action element counted as any) are shown together, under one heading naming each (Send and Receive,
+    /// say).
     public static final double SIMILAR = 0.75;
     /// A field nothing describes, whose sampled values share no kind.
     public static final String NOT_DESCRIBED = "Not described: no plan or schema covers it.";

@@ -125,8 +125,8 @@ public final class TemplateMappings {
 
     /// The fields a mapping keeps but doesn't index (`"index": false`), and the objects it doesn't parse at all
     /// (`"enabled": false`, everything below kept in _source only). Stroom searches neither (it lists them as not
-    /// queryable; Elasticsearch itself may still search a keyword by its doc values): asked about by the user, a
-    /// verification search on one finds nothing, as if the documents were missing.
+    /// queryable; Elasticsearch itself may still search a keyword by its doc values): a verification search on one
+    /// finds nothing, as if the documents were missing.
     ///
     /// @param mappings A mapping.
     /// @return The fields and objects.

@@ -99,7 +99,7 @@ class TestSyslogHeaders {
 
     @Test
     void longStructuredDataDoesNotOverflowTheStack() {
-        // Seen with other regexes: a repetition of one character at a time recursed past the stack's depth.
+        // With other regexes, a repetition of one character at a time recurses past the stack's depth.
         final String value = "x".repeat(200_000);
         final String line = "<14>1 2026-11-09T10:00:00Z host app - - [id@1 a=\"" + value + "\" b=\"\\]\"] message";
         final Matcher m = Pattern.compile(SplitterDryRun.SYSLOG_5424).matcher(line);

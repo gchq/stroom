@@ -83,7 +83,7 @@ class TestMcpApprovals {
 
     @Test
     void whatTheCallActsOnIsShownFirst() {
-        // Seen in review: the target's uuid came after a long XSLT, past the cut, so the user never saw it.
+        // Otherwise the target's uuid comes after a long XSLT, past the cut, so the user never sees it.
         final String arguments = "{\"xslt\":\"" + "<x/>".repeat(500) + "\",\"pipeline_uuid\":\"p-1\","
                                  + "\"build\":\"fortios\",\"options\":{\"name\":\"nested\"}}";
 

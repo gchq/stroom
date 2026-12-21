@@ -384,9 +384,9 @@ class TestCheckXsltTool {
     @Test
     @SuppressWarnings("unchecked")
     void aFlattenerOfTheEventsIsNotCheckedForEventElementNames() {
-        // Seen in a reference environment: a flattener reading the fork's Events and writing data pairs in the
-        // fork's namespace, a hand-off to the next XSLT, was refused once per pair: "No element 'data' exists
-        // anywhere in the environment's fork of the event-logging schema".
+        // A flattener reading the fork's Events and writing data pairs in the fork's namespace, a hand-off to the
+        // next XSLT, is otherwise refused once per pair: "No element 'data' exists anywhere in the environment's
+        // fork of the event-logging schema".
         holdingFork();
 
         final Map<String, Object> forked = call(flattener(FORK_NS));

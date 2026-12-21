@@ -3065,8 +3065,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
 
         // Where the user's answers in this call are kept until the XSLT is saved: the call's own target, else, for a
-        // source type group the build's scope names (no name or group given), the build and the group planned (seen
-        // in TestE2eAggregatedFeedWalks: kept nowhere, two reviews were asked in turn for 40 rounds).
+        // source type group the build's scope names (no name or group given), the build and the group planned
+        // (otherwise kept nowhere, two reviews are asked in turn, round after round).
         private String choicesTarget() {
             final String target = request.target();
             if (NullSafe.isNonBlankString(target) || build == null || group == null

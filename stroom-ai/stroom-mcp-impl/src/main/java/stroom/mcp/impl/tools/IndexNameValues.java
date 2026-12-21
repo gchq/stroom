@@ -37,8 +37,8 @@ import java.util.regex.Pattern;
 /// as `feed`. Its value is known only where the XSLT writes the field as a fixed text, or as the stream's feed name
 /// (`stroom:feed-name()`, perhaps lower- or upper-cased), and then once for each feed the pipeline processes. Any
 /// other variable (a value read from the event, or a field written in more than one way) stays a variable, taken as
-/// any value. Seen in review: two production children of a `{feed}-events` template, for different feeds, compared
-/// as the same unresolved name, so neither told the feeds apart.
+/// any value. Otherwise two production children of a `{feed}-events` template, for different feeds, compare as
+/// the same unresolved name, so neither tells the feeds apart.
 final class IndexNameValues {
 
     // <string key="feed">...</string>, any prefix: a field the XSLT writes in Stroom's JSON XML.

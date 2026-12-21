@@ -55,8 +55,8 @@ public record Way(List<Condition> when, List<String> names) {
     /// @param loc    Where it is.
     /// @return It, or null (with the errors noted) if it doesn't read.
     public static Way read(final ModelReader reader, final Object input, final List<Object> loc) {
-        // Seen (local models): the same call made up to 8 times with a way written as a condition's text, or as a
-        // condition alone, each refused "Input should be a valid dictionary or instance of Way".
+        // Otherwise a local model may make the same call up to 8 times with a way written as a condition's text,
+        // or as a condition alone, each refused "Input should be a valid dictionary or instance of Way".
         if (input instanceof final Map<?, ?> map && isACondition(map)) {
             reader.error(loc, "model_type", "A condition is given where a way is wanted: " + hint(input), input);
             return null;

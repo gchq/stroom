@@ -148,8 +148,8 @@ public class AnswerLinks {
     /// @param chatId The chat the text is in.
     /// @param text   Text a tool wrote (a form's message), in Markdown, its documents linked by their UUIDs.
     /// @return The text with each document link checked by its UUID ([#checkedDocLinks]); no names are linked, as
-    /// the tool that wrote it linked what it means (a name matched there was linked to the wrong document: seen,
-    /// the index a form was to create linked to the feed of its name).
+    /// the tool that wrote it linked what it means (a name matched there can be linked to the wrong document: e.g.
+    /// the index a form is to create linked to the feed of its name).
     public String checkLinks(final int chatId, final String text) {
         if (NullSafe.isBlankString(text)) {
             return text;

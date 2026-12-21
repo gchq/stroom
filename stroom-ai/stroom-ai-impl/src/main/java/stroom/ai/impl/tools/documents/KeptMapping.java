@@ -320,9 +320,9 @@ public final class KeptMapping {
         return markdown.stripTrailing() + "\n\n" + section;
     }
 
-    /// What `read_document` gives of an XSLT's kept mapping: by default a summary, as the whole mapping (1,400
-    /// lines for one translation) was seen spilled by a client to a file, which the agent read in parts and then
-    /// sent back whole to regenerate the XSLT.
+    /// What `read_document` gives of an XSLT's kept mapping: by default a summary, as a client may spill the whole
+    /// mapping (1,400 lines for one translation) to a file, which the agent then reads in parts and sends back whole
+    /// to regenerate the XSLT.
     ///
     /// @param kept  The kept mapping.
     /// @param uuid  The XSLT's UUID.

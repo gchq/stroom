@@ -24,8 +24,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The layout of a JSON object saved to the workspace as too large to show. Seen in chats 184-186: a kept mapping
-/// saved with the mapping under `.mapping` queried as if at the top level, eight of some 15 jq queries failing.
+/// The layout of a JSON object saved to the workspace as too large to show, so that a kept mapping saved under
+/// `.mapping` isn't queried as if it were at the top level, its jq queries failing.
 class TestSavedJsonLayout {
 
     @Test

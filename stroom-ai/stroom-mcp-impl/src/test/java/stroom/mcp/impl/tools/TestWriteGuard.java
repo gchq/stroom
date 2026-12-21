@@ -121,8 +121,8 @@ class TestWriteGuard {
 
     @Test
     void aPathWithoutSystemIsUnderSystemTheExplorersOneRoot() {
-        // Seen (Delinea SecretServer): 'Feeds/Test/...' and '/Feeds/Test/...' refused for want of System/, though
-        // Stroom's own folder tools take '/Feeds/Test' and refuse find_documents' 'System / Feeds / Test'.
+        // Otherwise 'Feeds/Test/...' and '/Feeds/Test/...' are refused for want of System/, though Stroom's own
+        // folder tools take '/Feeds/Test' and refuse find_documents' 'System / Feeds / Test'.
         world.folder("System/Feeds/Test");
         for (final String given : List.of("Feeds/Test/Delinea", "/Feeds/Test/Delinea",
                 "System / Feeds / Test / Delinea", "/System/Feeds/Test/Delinea")) {

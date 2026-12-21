@@ -356,8 +356,8 @@ final class ElasticDocument {
         if (!field.multiple()) {
             return indent + "<xsl:if test=\"" + FieldPlans.quoted(at) + "\">" + single + "</xsl:if>";
         }
-        // Several values (repeated Data elements, say) as an array of them. Seen (asked about by the user): with
-        // value-of over them all, two ports came out as the one number "80 443", two tags as the string "a b". A
+        // Several values (repeated Data elements, say) as an array of them. With value-of over them all, two
+        // ports would come out as the one number "80 443", two tags as the string "a b". A
         // union's values each once: the same user named as actor and as the one authenticated is one value.
         final String each = FieldPlans.branches(at).size() > 1
                 ? "distinct-values(" + at + ")"

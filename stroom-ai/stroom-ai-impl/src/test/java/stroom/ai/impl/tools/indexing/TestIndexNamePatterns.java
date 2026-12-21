@@ -25,9 +25,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The index templates the tools build cover the pipeline's exact index name, a variable's part a wildcard (asked
-/// for by the user: `acme-events-v1*` also covered `acme-events-v10`); check_index_template warns of a pattern
-/// ending in a digit then `*`.
+/// The index templates the tools build cover the pipeline's exact index name, a variable's part a wildcard
+/// (`acme-events-v1*` would also cover `acme-events-v10`); check_index_template warns of a pattern ending in a
+/// digit then `*`.
 class TestIndexNamePatterns {
 
     private static final List<PlannedField> FIELDS = List.of(

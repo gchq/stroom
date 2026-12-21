@@ -770,8 +770,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void aNewDocumentationDocSaysPlainlyItWasCreated() {
-        // Seen (Delinea SecretServer): a doc just created came back as updated: false, and the agent spent two or
-        // three calls checking it had been written.
+        // Otherwise a doc just created comes back as updated: false, and the agent spends two or three calls
+        // checking it has been written.
         world.pipeline(BUILD, "ACME-Events", "p");
 
         final Map<String, Object> made = world.call(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", "

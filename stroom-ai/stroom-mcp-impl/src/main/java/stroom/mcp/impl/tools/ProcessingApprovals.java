@@ -246,9 +246,9 @@ class ProcessingApprovals {
     }
 
     /// The step before processing into an index this pipeline wrote to: the user has it dropped, from a request shown
-    /// for the cluster admin to copy (or, for Lucene, a button that opens the index). Asked for by
-    /// the user: the drop was only a line in the approval form, which carries no button, and an updated indexing
-    /// pipeline went on into the index it had written to, with that index's earlier documents and mapping.
+    /// for the cluster admin to copy (or, for Lucene, a button that opens the index). Otherwise the drop is only a
+    /// line in the approval form, which carries no button, and an updated indexing pipeline goes on into the index
+    /// it had written to, with that index's earlier documents and mapping.
     ///
     /// @param links       How the caller links to Stroom.
     /// @param pipeline    The pipeline.

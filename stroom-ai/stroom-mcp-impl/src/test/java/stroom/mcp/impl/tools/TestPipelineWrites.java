@@ -280,7 +280,7 @@ class TestPipelineWrites {
         // JSON lines need the root map.
         assertThat(writes.jsonArrayParser(elements, List.of(PropertyValue.document("translationFilter", "xslt",
                 "x2", "XSLT")), false)).isEmpty();
-        // With no mapping (an XSLT written by hand, or none yet), the sample decides: seen, never set otherwise.
+        // With no mapping (an XSLT written by hand, or none yet), the sample decides: otherwise it is never set.
         final List<PropertyValue> unmapped = List.of(PropertyValue.document("translationFilter", "xslt", "x3",
                 "XSLT"));
         assertThat(writes.jsonArrayParser(elements, unmapped, false)).isEmpty();

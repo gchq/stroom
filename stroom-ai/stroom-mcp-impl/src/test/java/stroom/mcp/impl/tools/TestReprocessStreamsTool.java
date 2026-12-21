@@ -65,8 +65,7 @@ class TestReprocessStreamsTool {
 
     @Test
     void reprocessingRunsOneTaskAtATimeAndLeavesSupersedingToStroom() {
-        // An events pipeline in a build: the user approves, and the filter is created enabled (asked for by the
-        // user).
+        // An events pipeline in a build: the user approves, and the filter is created enabled.
         translationInBuild();
         w.idFilter("p1", 3, 5);
         w.output(6, 99, "Events", "p1", 3);

@@ -57,8 +57,8 @@ class TestPipelineOutputs {
 
     @Test
     void anIndexingOrKafkaPipelineWritesNoOutputStream() {
-        // Seen in Stroom: an Events pipeline that writes only on error, and an indexing pipeline, each waited out
-        // two timeouts.
+        // Otherwise an Events pipeline that writes only on error, and an indexing pipeline, each wait out two
+        // timeouts.
         PipelineLayers.given(pipelineService, "i", PipelineLayers.of(PipelineLayers.layer("i")
                 .chain("xsltFilter", "XSLTFilter", "indexingFilter", "ElasticIndexingFilter",
                         "streamAppender", "StreamAppender")));

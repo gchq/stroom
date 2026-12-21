@@ -452,8 +452,8 @@ class TestEventTools {
 
     @Test
     void fetchEventsWritesAnEventsStreamsRecordsAsAnEventsFileSearchEventsReads() {
-        // Seen in a UniFi OS chat: the streamId form joined Events records, each a document with its own XML
-        // declaration, so search_events on the file failed with a raw SAX error.
+        // The streamId form joins Events records, each a document with its own XML declaration: otherwise
+        // search_events on the file fails with a raw SAX error.
         final StreamReader streamReader = Mockito.mock(StreamReader.class);
         final List<String> segments = streams.get(11L);
         final List<String> records = List.of(segments.get(0) + segments.get(2) + segments.get(4),

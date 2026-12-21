@@ -114,8 +114,8 @@ class TestMcpWorkspaces {
 
     @Test
     void callsMadeAtOnceMakeOneWorkspace() throws Exception {
-        // Seen in review: the chat was made inside AtomicReference.updateAndGet, which runs again when another
-        // thread sets it first, so calls made at once each made a hidden chat (and finding it then found several).
+        // Otherwise, made inside AtomicReference.updateAndGet, which runs again when another thread sets it first,
+        // calls made at once each make a hidden chat (and finding it then finds several).
         final AiChat chat = Mockito.mock(AiChat.class);
         Mockito.when(chat.getId()).thenReturn(42);
         final CountDownLatch bothLooking = new CountDownLatch(2);
@@ -137,7 +137,7 @@ class TestMcpWorkspaces {
 
     @Test
     void aWorkspaceIsDeletedOnlyOnceTheCallsUsingItHaveEnded() {
-        // Seen in review: a session ended while a call ran had its workspace deleted under the call.
+        // Otherwise a session ended while a call runs has its workspace deleted under the call.
         Mockito.doAnswer(invocation -> {
             invocation.<Runnable>getArgument(0).run();
             return null;

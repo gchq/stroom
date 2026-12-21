@@ -57,8 +57,8 @@ import java.util.Map;
 
 /// `instruction_evidence` - what the user's own Stroom AI chats say about how they want things done, as evidence for
 /// standing instructions (AGENTS docs): the answers they gave the agent's forms, grouped by question, and what they
-/// wrote. Only the calling user's chats, within the configured window ([AiInstructionSuggestionsConfig]). Asked
-/// for by the user: choices made again and again in chats were lost when each chat ended.
+/// wrote. Only the calling user's chats, within the configured window ([AiInstructionSuggestionsConfig]).
+/// Otherwise choices made again and again in chats are lost when each chat ends.
 ///
 /// Forms can quote sample data and document names, so its result counts as untrusted content; nothing it gives is
 /// a rule until the user applies one.

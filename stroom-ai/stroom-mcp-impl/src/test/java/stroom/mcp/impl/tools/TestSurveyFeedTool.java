@@ -1636,7 +1636,7 @@ class TestSurveyFeedTool {
         stream(12, "ACME-VPN", 0, sourceLines(30, "Database"), false);
         stream(11, "ACME-VPN", 0, sourceLines(30, "Security"), false);
         // The first stream's read outlasts the call's time limit. The limit is long enough that the call's work
-        // before that read can't use it up on a loaded machine (seen with 50 ms: no stream read at all), and the read
+        // before that read can't use it up on a loaded machine (with 50 ms, no stream is read at all), and the read
         // longer still, so the second stream is never reached.
         Mockito.when(streamReader.readHead(eq(12L), anyInt(), anyInt())).thenAnswer(invocation -> {
             Thread.sleep(1_500);

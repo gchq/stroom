@@ -221,7 +221,7 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                 : securityContext.asUserResult(user, call);
     }
 
-    // The answer, given up on as unavailable if not had within the first answer's time (seen with a paused paid
+    // The answer, given up on as unavailable if not had within the first answer's time (e.g. a paused paid
     // endpoint, which may take minutes to start). The call itself ends with its own timeout or the run's stop.
     private ModelSideCalls.Answer withinFirstAnswer(final Supplier<ModelSideCalls.Answer> call) {
         final CompletableFuture<ModelSideCalls.Answer> future = new CompletableFuture<>();

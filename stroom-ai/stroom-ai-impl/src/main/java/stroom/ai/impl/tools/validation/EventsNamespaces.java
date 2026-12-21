@@ -39,9 +39,9 @@ public final class EventsNamespaces {
 
     /// Stroom's standard event-logging namespace (of every version, 4.x as much as 3.x).
     public static final String STANDARD = HeldSchemas.EVENT_LOGGING_NS;
-    /// What the agent is told about a schema filter's schema group when Events are in a forked namespace. Seen in
-    /// testing: the agent believed moving Events between a forked namespace and event-logging:3 needed the schema
-    /// filter's schema group changed, and stopped to ask.
+    /// What the agent is told about a schema filter's schema group when Events are in a forked namespace.
+    /// Otherwise an agent may believe moving Events between a forked namespace and event-logging:3 needs the schema
+    /// filter's schema group changed, and stop to ask.
     public static final String SCHEMA_GROUP_NOTE = "A schema filter's schema group (e.g. EVENTS) only narrows the "
                                                    + "schemas it may use: the output's own namespace and "
                                                    + "xsi:schemaLocation pick the schema, so one group holding "

@@ -37,8 +37,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-/// The build's test feed, where a pipeline processing the existing feeds a build works from writes its Events (asked
-/// for by the user): set on the pipeline's StreamAppender (its feed property) in the build, and taken off again at
+/// The build's test feed, where a pipeline processing the existing feeds a build works from writes its Events: set
+/// on the pipeline's StreamAppender (its feed property) in the build, and taken off again at
 /// promotion. The test feed itself is made by [BuildFeeds#makeTestFeed].
 class OutputFeeds {
 
@@ -154,8 +154,7 @@ class OutputFeeds {
                 : new DocRef(FeedDoc.TYPE, named.getLast().uuid(), named.getLast().name());
         boolean made = false;
         if (found == null) {
-            // Seen in Ask Stroom AI: an earlier build's test feed held the name, and every filter failed on Stroom's
-            // 500.
+            // Otherwise an earlier build's test feed holding the name fails every filter on Stroom's 500.
             final FeedDoc feed = buildFeeds.makeTestFeed(build, freeFeedName(proposed), sources);
             found = new DocRef(FeedDoc.TYPE, feed.getUuid(), feed.getName());
             made = true;

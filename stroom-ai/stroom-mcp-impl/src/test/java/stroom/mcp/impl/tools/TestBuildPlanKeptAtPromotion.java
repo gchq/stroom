@@ -28,8 +28,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Whether a promoted build holds nothing but what its promotion left in the workspace on purpose: then
-/// build_status reports it promoted. Seen in e2e (TestE2ePromotionSwitchOver): the feed's survey, kept at
-/// promotion, made the build read as a plan still to do, its next a copy_pipeline.
+/// build_status reports it promoted. Otherwise the feed's survey, kept at promotion, makes the build read as a plan
+/// still to do, its next a copy_pipeline.
 class TestBuildPlanKeptAtPromotion {
 
     private final FakeBuildFacts facts = new FakeBuildFacts();

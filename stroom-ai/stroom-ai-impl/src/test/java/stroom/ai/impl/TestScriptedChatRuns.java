@@ -488,8 +488,8 @@ class TestScriptedChatRuns {
 
     @Test
     void aTurnCarriedOnAfterAFormIsGivenAsTheModelMadeIt() {
-        // Seen with a model server that keeps what it has read (llama.cpp): after each form the steps were given in
-        // a different shape from the one the model had made them in, so the server read the whole turn again.
+        // A model server that keeps what it has read (llama.cpp) reads the whole turn again if, after each form,
+        // the steps are given in a different shape from the one the model made them in.
         final McpToolset toolset = mcpServer("stroom", trusted("stroom"), List.of(tool("search", READ_ONLY)),
                 request -> textResult("Found " + request.arguments().get("query") + ".", false));
         ask("Which feeds had errors, and from where?");

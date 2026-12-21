@@ -32,9 +32,8 @@ class TestProcessingSources {
 
     @Test
     void supersededEventsStreamsAreRefusedNamingTheEventsNowInTheirPlace() {
-        // Seen in production: after the parent events pipeline was updated and reprocessed, indexing was given the
-        // earlier Events streams' ids, which Stroom had marked deleted, and the filter selected nothing it would
-        // process.
+        // After the parent events pipeline is updated and reprocessed, indexing can be given the earlier Events
+        // streams' ids, which Stroom has marked deleted, and the filter would select nothing it processes.
         final ProcessingWorld w = new ProcessingWorld();
         final Meta gone = Meta.builder().id(3808).typeName("Events").status(Status.DELETED).parentDataId(3807L)
                 .pipelineUuid("ev").build();

@@ -649,7 +649,7 @@ class TestSessionGraph {
     // --------------------------------------------------------------------------------
 
 
-    // The old code: every pair of sessions compared (as of 3f3996637e), how each pair links kept by id.
+    // The old code: every pair of sessions compared, how each pair links kept by id.
     private static final class OldLinks {
 
         static List<Link> links(final List<Session> sessions,

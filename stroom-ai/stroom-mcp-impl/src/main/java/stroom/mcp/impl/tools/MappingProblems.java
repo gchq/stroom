@@ -46,8 +46,8 @@ final class MappingProblems {
                                    + "regex is \\[). Only the JSON of your call doubles each backslash (\\[ is "
                                    + "\"\\\\[\" in JSON); the server puts them in the XSLT as they are, so nothing "
                                    + "escapes them again.";
-    /// The shape of a mapping, whole, for a reply that refuses one: seen, a mapping sent without input and a rule
-    /// without name, after the agent guessed the structure from the description.
+    /// The shape of a mapping, whole, for a reply that refuses one: otherwise an agent guessing the structure from
+    /// the description may send a mapping without input and a rule without name.
     static final Map<String, Object> MAPPING_EXAMPLE = example();
 
     private static final Set<String> STRUCTURAL = Set.of("missing", "model_type", "model_attributes_type",

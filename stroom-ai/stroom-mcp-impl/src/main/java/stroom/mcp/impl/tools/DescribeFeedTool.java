@@ -321,8 +321,8 @@ class DescribeFeedTool extends AbstractBuiltInTool {
             }
             described.pipelines.add(entry);
         } catch (final PipelineUnreadableException e) {
-            // Seen in production: a pipeline whose stored structure Stroom no longer loads ('Attempt to set
-            // property "compressionLevel" on element "rollingFileAppender" but property is unknown') failed the
+            // A pipeline whose stored structure Stroom no longer loads ('Attempt to set property
+            // "compressionLevel" on element "rollingFileAppender" but property is unknown') would otherwise fail the
             // whole feed's description. It is listed with the reason; the rest of the feed is still described.
             final Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("pipeline", pipelineName);

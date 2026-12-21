@@ -50,7 +50,7 @@ import java.util.UUID;
 /// the chat), the call allowed by the policies, the consent rules' verdict (in the chat, [ToolConsent]'s), the same
 /// guard ([ToolCallGuard]) and the same audit as a direct call ([AiAuditLog]).
 ///
-/// The safe option where a step would need the user (decided for `run_skill`, as the design left it open): a call
+/// The safe option where a step would need the user: a call
 /// that could change anything (a write, even to the workspace, as over MCP that needs the user's approval), or
 /// that the consent rules would ask the user about, is refused in a code run and never made, so a skill run for
 /// many people never makes a change nobody looked at. A step can't ask the user anything either (its context has

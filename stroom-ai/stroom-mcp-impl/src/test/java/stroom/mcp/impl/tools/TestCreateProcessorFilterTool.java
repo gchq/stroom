@@ -306,7 +306,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void noScopeAndNoSampleIsRefusedSayingWhatIsMissing() {
-        // Seen (a local model): told "Give either stream_ids (the sample) or feed, not both" when it gave neither.
+        // Otherwise a call giving neither is told "Give either stream_ids (the sample) or feed, not both".
         translationInBuild(true);
 
         final ToolResult result = call(Map.of());

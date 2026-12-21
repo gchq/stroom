@@ -1774,8 +1774,8 @@ class TestSourceTypeGroups {
 
     @Test
     void whereANewGroupsEventsGoIsTakenAsTheUserSaidOnceItsFormCouldntBeShown() {
-        // Seen over /mcp: the client answered the placement form with an error, and as own_output_feed was read
-        // only after asking, every call was refused the same way.
+        // Where the client answers the placement form with an error, own_output_feed read only after asking would
+        // refuse every call the same way.
         world.forms = true;
         world.unshowable.add("Source type group 'PEGA security'");
         final Map<String, Object> asked = new LinkedHashMap<>(args(security(), "PEGA security",

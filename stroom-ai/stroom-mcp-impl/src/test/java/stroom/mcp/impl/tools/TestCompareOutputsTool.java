@@ -45,8 +45,8 @@ class TestCompareOutputsTool {
 
     @Test
     void recordsAreSteppedSpreadOverTheStreams() {
-        // Seen in production: 200 records stepped from one stream took 132 s of write_documentation, each step
-        // dearer the further in it was (Stroom reads the stream from its start). An even share from each stream, a
+        // E.g. 200 records stepped from one stream take 132 s of write_documentation, each step dearer the further
+        // in it is (Stroom reads the stream from its start). An even share from each stream, a
         // short stream's leftover taken from the others, in stream order.
         final Map<Long, Integer> sizes = Map.of(1L, 300, 2L, 10, 3L, 300, 4L, 300, 5L, 300);
         world.stepper = (stream, at) -> at.getRecordIndex() < sizes.get(stream)

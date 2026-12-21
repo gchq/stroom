@@ -98,7 +98,7 @@ class TestToolGroups {
 
     @Test
     void anActivationToolOfAGroupThatIsOnIsAnsweredAsAlreadyOn() {
-        // Seen (Azure onboarding): activate_indexing called again once the group was on was told it was no such tool.
+        // Otherwise activate_indexing called again once the group is on is told it is no such tool.
         final ToolGroups groups = ToolGroups.of(builtIns("ls", "start_onboarding", "draft_index_mapping",
                 "verify_index"), Map.of(), McpToolset.EMPTY, 2);
 

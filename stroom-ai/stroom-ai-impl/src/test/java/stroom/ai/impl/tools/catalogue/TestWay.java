@@ -28,9 +28,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A way of recognising an event type given in another form: the refusal shows the way it would be (seen with local
-/// models, the same wrong call made up to 8 times when told only "Input should be a valid dictionary or instance of
-/// Way").
+/// A way of recognising an event type given in another form: the refusal shows the way it would be (otherwise a
+/// local model may make the same wrong call up to 8 times when told only "Input should be a valid dictionary or
+/// instance of Way").
 class TestWay {
 
     @Test

@@ -208,7 +208,7 @@ class TestIndexChecks {
 
     @Test
     void aFieldOfSeveralValuesIsComparedByEachValue() {
-        // Asked about by the user: a dashboard shows a field of several values separated by commas.
+        // A dashboard shows a field of several values separated by commas.
         assertThat(IndexChecks.sameValue("80, 443", "443")).isTrue();
         assertThat(IndexChecks.sameValue("80,443", "80")).isTrue();
         assertThat(IndexChecks.sameValue("[80, 443]", "443")).isTrue();

@@ -29,11 +29,11 @@ import java.util.regex.Pattern;
 
 /// Text mangled by a Windows code page round trip, repaired.
 ///
-/// Seen in VS Code on Windows: an agent wrote a doc body to a file and read it back with Windows PowerShell, which
-/// reads and writes the ANSI code page (cp1252), so each UTF-8 character came back as two or three (an em dash as
-/// 'â€”', a right quote as 'â€™', é as 'Ã©'). It then spent a stalled terminal command trying to fix them. Text a tool
-/// is given is repaired here instead: a run of characters that are the cp1252 reading of one UTF-8 character's bytes
-/// is put back as that character. Anything else is left as it is.
+/// E.g. an agent in VS Code on Windows that writes a doc body to a file and reads it back with Windows PowerShell,
+/// which reads and writes the ANSI code page (cp1252), gets each UTF-8 character back as two or three (an em dash as
+/// 'â€”', a right quote as 'â€™', é as 'Ã©'), and can spend a stalled terminal command trying to fix them. Text a
+/// tool is given is repaired here instead: a run of characters that are the cp1252 reading of one UTF-8
+/// character's bytes is put back as that character. Anything else is left as it is.
 public final class MojibakeRepair {
 
     // How many times text mangled more than once is put back.

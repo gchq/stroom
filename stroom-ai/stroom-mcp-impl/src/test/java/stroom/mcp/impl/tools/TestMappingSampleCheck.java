@@ -545,7 +545,7 @@ class TestMappingSampleCheck {
                           + "which reports the element written after it (often Data) as unexpected. Give the entry "
                           + "a default, or any_of with a field that is filled.");
 
-        // A value the mapping's nil_values leaves out is empty too: seen, '-' counted as a value.
+        // A value the mapping's nil_values leaves out is empty too: otherwise '-' is counted as a value.
         final String dashed = sample.replace("<note>b</note>", "<cmd>-</cmd><note>b</note>");
         json.put("nil_values", List.of("-"));
         assertThat(strings(MappingSampleCheck.check(TranslationMapping.fromJson(json), List.of(dashed), null,

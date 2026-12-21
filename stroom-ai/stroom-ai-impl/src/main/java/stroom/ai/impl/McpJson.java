@@ -30,10 +30,9 @@ import tools.jackson.databind.json.JsonMapper;
 ///
 /// The SDK's [ElicitRequest] names its type in its `mode` property, which its records also have as a property.
 /// Jackson 3.2 refuses to write a type that has both ("Conflict between type id property 'mode' and bean property
-/// with same name"), so with the SDK's mapper every form Stroom's MCP endpoint asked a client to show failed to be
-/// sent, and the call waited until it timed out (seen when Jackson was uplifted from 3.1.2 to 3.2.4, with MCP SDK
-/// 2.0.1; 2.1.0 declares it the same way). Here `mode` is the type's existing property, as it is: written once, and
-/// read as the type.
+/// with same name"), so with the SDK's mapper every form Stroom's MCP endpoint asks a client to show fails to be
+/// sent, and the call waits until it times out (Jackson 3.2.4 with MCP SDK 2.0.1; 2.1.0 declares it the same way).
+/// Here `mode` is the type's existing property, as it is: written once, and read as the type.
 public final class McpJson {
 
     // From the mapper the SDK uses by default (JacksonMcpJsonMapperSupplier's).

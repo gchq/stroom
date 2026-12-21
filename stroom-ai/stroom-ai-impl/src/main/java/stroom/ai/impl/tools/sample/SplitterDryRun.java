@@ -1434,8 +1434,9 @@ public final class SplitterDryRun {
 
     // Syslog lines, some of them relayed (a relay's header before the source's own) and some not, in one stream (a
     // relay forwarding some sources while others send directly): one regex whose relay header may be there or not, so
-    // a kind of event is one kind however its line came (seen as two parts: a login relayed and a login sent directly
-    // were two rules, sharing a TypeId, which the mapping's check refused, and two questions to the user). The relayed
+    // a kind of event is one kind however its line came (otherwise two parts: a login relayed and a login sent
+    // directly would be two rules, sharing a TypeId, which the mapping's check refuses, and two questions to the
+    // user). The relayed
     // sources in another header format than the direct ones can't share a regex: a part each, the relayed first. One
     // spec when the lines are all of one kind (four in five relayed are read as relayed).
     private static List<SplitterSpec> syslogParts(final String rfc, final List<String> lines, final String variant) {

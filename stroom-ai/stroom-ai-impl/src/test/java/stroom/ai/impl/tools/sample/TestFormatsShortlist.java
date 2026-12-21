@@ -128,7 +128,7 @@ class TestFormatsShortlist {
 
     @Test
     void aKeyInTextLinesIsGivenByHand() {
-        // Not inferred (the user's decision: guessing which token of free text ties lines is guesswork): the guide's
+        // Not inferred (guessing which token of free text ties lines is guesswork): the guide's
         // spec for PostgreSQL's session id, given as the agent would.
         final String sample = resource("postgres-lines.log");
         final List<Map<String, String>> sessions = SplitterDryRun.dryRun(POSTGRES, sample, 1_000).records();

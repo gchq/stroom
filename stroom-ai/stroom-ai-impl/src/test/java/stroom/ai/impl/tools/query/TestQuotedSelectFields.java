@@ -29,7 +29,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A field named in a StroomQL select in double quotes is that text in every row, not the field: validate_stroomql
-/// and run_stroomql say to write it as ${...} (seen when a query of the Stream Store selected "Create Time").
+/// and run_stroomql say to write it as ${...} (e.g. a query of the Stream Store selecting "Create Time").
 class TestQuotedSelectFields {
 
     private static final List<String> FIELDS = List.of("Feed", "Create Time", "Status");

@@ -120,8 +120,8 @@ class TestHeldCandidates {
 
     @Test
     void aRecordsOwnFieldComesBeforeAHeldReadingAndUnlikeNamesAreNotJoined() {
-        // Seen in an e2e walk: a collector's LogFilePath says the source, and its message holds syslog lines whose
-        // key=value bodies name a mailbox; the syslog `app` joined by `mailbox` (user names) was offered first.
+        // A collector's LogFilePath says the source, and its message holds syslog lines whose key=value bodies
+        // name a mailbox; otherwise the syslog `app` joined by `mailbox` (user names) is offered first.
         final List<Map<String, Object>> records = new ArrayList<>();
         for (int i = 0; i < 60; i++) {
             final Map<String, Object> record = new LinkedHashMap<>();

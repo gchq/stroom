@@ -27,8 +27,8 @@ class TestTimeZones {
 
     @Test
     void aTimeReadFromSeveralFieldsNamesThemAll() {
-        // Seen in the event-time e2e test: a record's own time with its container's as the fallback (any_of) failed
-        // the draft with a NullPointerException where the zone question named what it reads.
+        // Otherwise a record's own time with its container's as the fallback (any_of) fails the draft with a
+        // NullPointerException where the zone question names what it reads.
         assertThat(TimeZones.readFrom(Map.of("path", "EventTime/TimeCreated", "any_of", List.of("rt", "time"))))
                 .isEqualTo("rt' or 'time");
         assertThat(TimeZones.readFrom(Map.of("field", "ts"))).isEqualTo("ts");

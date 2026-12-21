@@ -28,8 +28,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A field of an array of objects in an index plan: every user an event names, once each by login name (asked for by
-/// the user).
+/// A field of an array of objects in an index plan: every user an event names, once each by login name.
 class TestPlannedObjects {
 
     private static final String USERS = """

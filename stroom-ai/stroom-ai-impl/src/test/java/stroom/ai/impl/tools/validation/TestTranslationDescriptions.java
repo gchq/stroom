@@ -65,7 +65,7 @@ class TestTranslationDescriptions {
     @Test
     @SuppressWarnings("unchecked")
     void testAnIndexingXsltIsDescribedByItsFields() {
-        // Seen in VS Code: an indexing XSLT described as '[Event] map/map/string' outputs, 36 of them, which say
+        // Otherwise an indexing XSLT is described as '[Event] map/map/string' outputs, 36 of them, which say
         // nothing of the fields.
         final String indexing = """
                 <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" \
