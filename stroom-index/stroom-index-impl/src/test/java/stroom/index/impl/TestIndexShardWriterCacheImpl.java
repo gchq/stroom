@@ -915,6 +915,20 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
+    void testOpenNewShard_leaseLostAsItOpens_notTakenForAVolumeFailure() {
+        // Lucene's lock refuses to change a file once the lease has gone, with a plain IOException.
+        Mockito.when(indexShardLeases.leaseCheck(SHARD)).thenReturn(() -> false);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
+                .thenThrow(new UncheckedIOException(new IOException("The lease on the index shard is no longer held")));
+
+        // Its volume is fine, so it isn't avoided, nor the shard put out of use.
+        assertThatThrownBy(() -> open(writerCache, SHARD))
+                .isInstanceOf(UncheckedIOException.class)
+                .isNotInstanceOf(ShardBrokenException.class);
+        Mockito.verify(indexShardLeases).release(SHARD, null);
+    }
+
+    @Test
     void testOpenShardWithDocuments_volumeFails_failsAsAFaultOfThisNode() {
         Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)
                 .copy()

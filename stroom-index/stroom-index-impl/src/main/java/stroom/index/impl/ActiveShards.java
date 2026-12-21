@@ -366,14 +366,34 @@ public class ActiveShards {
     }
 
     // Nothing could take the document however long it waited: no shard is chosen, none is busy or being made,
-    // and the partition is at its cap by a choice that no shard has left since.
+    // no shard made for a field type clash is still to take in its document and join the chosen shards, no
+    // choice is being made or due, e.g. as a shard left, or as one kept out after leaving at fault may be
+    // tried again, and the partition is at its cap.
     private boolean isHopeless(final Tries tries) {
         final Choice seen = choice;
+        final boolean clashShardWaiting;
+        synchronized (this) {
+            clashShardWaiting = !heldBack.isEmpty();
+        }
         return !tries.anyBusy
+               && !clashShardWaiting
                && !choiceWanted
+               && !choosing.get()
+               && !isHoldOverSinceChoice(clock.getAsLong())
                && !makingLock.isLocked()
                && seen.chosen().isEmpty()
                && seen.counted() >= shardsPerPartition * CAP_MULTIPLE;
+    }
+
+    // Whether a shard kept out of the chosen shards after leaving at fault has been out for LEFT_AT_FAULT_HOLD
+    // since the shards were last chosen, so that they are chosen again to try it, rather than wait for the
+    // refresh.
+    private boolean isHoldOverSinceChoice(final long nowMs) {
+        final long holdMs = LEFT_AT_FAULT_HOLD.toMillis();
+        final long choiceMs = choiceTriedMs;
+        return leftAtFaultMs.values()
+                .stream()
+                .anyMatch(leftMs -> leftMs + holdMs <= nowMs && leftMs + holdMs > choiceMs);
     }
 
     // A field type clash with a shard made for this document, e.g. as other documents of the old type have
@@ -740,7 +760,8 @@ public class ActiveShards {
         }
         final long sinceMs = nowMs - choiceTriedMs;
         if ((sinceMs >= shardListRefresh.toMillis()
-             || (choiceWanted && sinceMs >= LEAST_CHOICE_INTERVAL.toMillis()))
+             || (choiceWanted && sinceMs >= LEAST_CHOICE_INTERVAL.toMillis())
+             || isHoldOverSinceChoice(nowMs))
             && choosing.compareAndSet(false, true)) {
             final boolean wanted = choiceWanted;
             try {

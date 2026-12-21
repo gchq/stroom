@@ -683,7 +683,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
         } catch (final UncheckedIOException | IndexException e) {
             // Only a plain IndexException, e.g. the shard's directory couldn't be made: its subclasses say
             // something more particular, e.g. that the shard is busy or broken.
-            if (empty && (e instanceof UncheckedIOException || e.getClass() == IndexException.class)) {
+            // Not if the lease has gone, as Lucene's lock refuses to change a file then, with an IOException.
+            if (empty
+                && (e instanceof UncheckedIOException || e.getClass() == IndexException.class)
+                && fileCalls.getLeaseHeld().getAsBoolean()) {
                 throw new ShardVolumeFailedException("Unable to open index shard " + indexShard.getId()
                                                      + ", which has no documents, as its volume failed: "
                                                      + e.getMessage(), e);

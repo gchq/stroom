@@ -527,6 +527,120 @@ class TestActiveShards {
     }
 
     @Test
+    void testClashShardStillToTakeItsDocument_otherDocumentsWaitForIt() {
+        createTypedActiveShards(1);
+        // Long enough that only failing at once fails the test.
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 100, indexShardKey, Duration.ofSeconds(5), Duration.ofSeconds(10),
+                ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+        addTyped(activeShards, "a");
+        final AtomicBoolean firstBroken = new AtomicBoolean();
+        final AtomicBoolean clashShardOpen = new AtomicBoolean();
+        final CountDownLatch clashShardOpening = new CountDownLatch(1);
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            final long id = invocation.<Long>getArgument(0);
+            if (id == 1L && firstBroken.get()) {
+                throw new ShardBrokenException("unreadable index");
+            }
+            if (id == 2L && !clashShardOpen.get()) {
+                clashShardOpening.countDown();
+                throw new ShardBusyException("opening");
+            }
+            return typedWriters.get(id);
+        });
+        final CompletableFuture<Void> maker = CompletableFuture.runAsync(() -> {
+            threadType.set("b");
+            activeShards.addDocument(new IndexDocument());
+        });
+        awaitLatch(clashShardOpening);
+        // The old shard breaks, which leaves the partition at its cap with only the shard made for the clash,
+        // held back for its document, which opens two seconds later.
+        firstBroken.set(true);
+        CompletableFuture.runAsync(() -> {
+            ThreadUtil.sleep(2_000);
+            clashShardOpen.set(true);
+        });
+
+        addTyped(activeShards, "b");
+
+        assertThat(maker).succeedsWithin(Duration.ofSeconds(10));
+        assertThat(typedAdds(2)).isEqualTo(2);
+        assertThat(countShards()).isEqualTo(2);
+    }
+
+    @Test
+    void testChoiceBeingMadeAtTheCap_documentWaitsForIt() {
+        final MockIndexShardDao dao = Mockito.spy(new MockIndexShardDao());
+        final AtomicBoolean broken = new AtomicBoolean(true);
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (broken.get()) {
+                dao.markCorrupt(invocation.<Long>getArgument(0), null, "checksum failed");
+                throw new ShardBrokenException("marked as corrupt");
+            }
+            return anotherIndexShardWriter;
+        });
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, dao,
+                new MockIndexShardCreator(() -> tempDir, dao), 1, 100, indexShardKey, Duration.ofSeconds(5),
+                Duration.ofSeconds(10), ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+        // Every new shard is found corrupt, until no more may be made.
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument())).isInstanceOf(IndexException.class);
+        // An operator deletes them, and the shards are chosen again by a query that is slow.
+        broken.set(false);
+        dao.setStatus(1L, IndexShardStatus.DELETED);
+        dao.setStatus(2L, IndexShardStatus.DELETED);
+        final CountDownLatch inQuery = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        Mockito.doAnswer(invocation -> {
+            inQuery.countDown();
+            awaitLatch(release);
+            return invocation.callRealMethod();
+        }).doCallRealMethod().when(dao).findShardsToChoose(any(), any(), any());
+        activeShards.chooseAgain();
+        clockOffsetMs.addAndGet(ActiveShards.LEAST_CHOICE_INTERVAL.toMillis());
+        final CompletableFuture<Void> chooser = CompletableFuture.runAsync(() ->
+                activeShards.addDocument(new IndexDocument()));
+        awaitLatch(inQuery);
+
+        final CompletableFuture<Void> other = CompletableFuture.runAsync(() ->
+                activeShards.addDocument(new IndexDocument()));
+
+        // It waits for the choice being made, rather than fail on the one it replaces.
+        ThreadUtil.sleep(300);
+        assertThat(other).isNotDone();
+        release.countDown();
+        assertThat(chooser).succeedsWithin(Duration.ofSeconds(10));
+        assertThat(other).succeedsWithin(Duration.ofSeconds(10));
+        Mockito.verify(anotherIndexShardWriter, times(2)).addDocument(any());
+    }
+
+    @Test
+    void testShardsOutAfterTheirVolumeFailed_triedAgainOnceTheirTimeOutEnds() {
+        final AtomicBoolean volumeFailed = new AtomicBoolean(true);
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (volumeFailed.get()) {
+                throw new ShardVolumeFailedException("volume failed",
+                        new UncheckedIOException(new IOException("Volume path not found")));
+            }
+            return anotherIndexShardWriter;
+        });
+        // A refresh far later than their time out, so only its end has the shards chosen again, and a busy wait
+        // long enough that the first document fails only once nothing could take it.
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 100, indexShardKey, Duration.ofSeconds(5), Duration.ofSeconds(10),
+                Duration.ofHours(1), this::now);
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument())).isInstanceOf(IndexException.class);
+        assertThat(countShards()).isEqualTo(2);
+        // The volume is back.
+        volumeFailed.set(false);
+        clockOffsetMs.addAndGet(ActiveShards.LEFT_AT_FAULT_HOLD.toMillis());
+
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(countShards()).isEqualTo(2);
+    }
+
+    @Test
     void testRepeatedCorruption_heldToTheCapADay() {
         // Each new shard is found corrupt as it opens, which marks it so.
         Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
