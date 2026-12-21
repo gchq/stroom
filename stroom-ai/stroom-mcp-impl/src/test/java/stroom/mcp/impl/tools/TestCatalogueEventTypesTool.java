@@ -3620,12 +3620,48 @@ class TestCatalogueEventTypesTool {
         assertThat(CatalogueEventTypesTool.unaccounted(List.of(added), null)).isEmpty();
     }
 
+    @Test
+    void eachEventTypesFieldsLeftAsDataAreTakenInTurnSoOneTypeDoesntFillTheRows() {
+        // Otherwise the first type's own fields fill every row, the set's other types not said at all.
+        final List<String> many = new ArrayList<>();
+        for (int n = 0; n < CatalogueEventTypesTool.MOST_UNACCOUNTED_SHOWN + 2; n++) {
+            many.add("event.M" + n + " (44/44)");
+        }
+        final Map<String, List<String>> data = new LinkedHashMap<>();
+        data.put("View-MailItems", many);
+        data.put("Authorise-TeamMemberAdded", List.of("event.Members (10/10)", "event.ChannelName (10/10)"));
+        data.put("Create-InboxRule", List.of("event.Parameters (30/30)"));
+
+        final String section = CatalogueEventTypesTool.unaccounted(List.of(eventType("View-MailItems"),
+                eventType("Authorise-TeamMemberAdded"), eventType("Create-InboxRule")), withToAccount(data));
+
+        assertThat(section).contains("| `Authorise-TeamMemberAdded` | event.Members | 10 of 10 |",
+                "| `Authorise-TeamMemberAdded` | event.ChannelName | 10 of 10 |",
+                "| `Create-InboxRule` | event.Parameters | 30 of 30 |", "And 5 more.");
+        assertThat(section.indexOf("event.M0")).isLessThan(section.indexOf("event.Members"));
+        assertThat(section.indexOf("event.Parameters")).isLessThan(section.indexOf("event.M1 "));
+        assertThat(section.lines().filter(line -> line.startsWith("| `")).count())
+                .isEqualTo(CatalogueEventTypesTool.MOST_UNACCOUNTED_SHOWN);
+    }
+
     private static CatalogueCheckResult withToAccount(final String typeId, final List<String> data) {
-        final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(data, List.of(),
-                List.of(), "Authorise", List.of(), Map.of());
+        return withToAccount(Map.of(typeId, data));
+    }
+
+    private static CatalogueCheckResult withToAccount(final Map<String, List<String>> data) {
+        final Map<String, CatalogueCheckResult.Typing> typing = new LinkedHashMap<>();
+        data.forEach((typeId, lines) -> typing.put(typeId, new CatalogueCheckResult.Typing(0, lines.size(), Map.of(),
+                0, new CatalogueCheckResult.DataToAccount(lines, List.of(), List.of(), "Authorise", List.of(),
+                        Map.of()))));
         return new CatalogueCheckResult(Map.of(), List.of(), CatalogueCheckResult.Uncatalogued.NONE,
-                CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(),
-                Map.of(typeId, new CatalogueCheckResult.Typing(0, data.size(), Map.of(), 0, toAccount)));
+                CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(), typing);
+    }
+
+    private static EventType eventType(final String typeId) {
+        return Catalogue.fromJson(Map.of("event_types", List.of(Map.of("type_id", typeId, "title", typeId,
+                "description", "An event.", "event_detail", "Authorise", "recognised_by", List.of(Map.of("when",
+                        List.of(Map.of("field", "Operation", "equals", typeId)), "names", List.of())),
+                "basis", "agent_knowledge", "confidence", "high")))).eventTypes().getFirst();
     }
 
     @Test

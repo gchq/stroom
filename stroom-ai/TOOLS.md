@@ -6729,7 +6729,7 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   in only some of its type's records (`fill` short of `N of N`) is taken back out and listed in `to_check` with
   why ("fills an element the schema requires in only N of M records: ..."). Above a set's table the confirmation also lists
   its event types' Data fields still to account for (neither placed nor kept as Data with why) as **Fields left as
-  Data without a reason**, at most 10 (`CatalogueEventTypesTool.unaccounted`). A pair placement is vetted by its own
+  Data without a reason**, at most 10, taken from each event type in turn (`CatalogueEventTypesTool.unaccounted`). A pair placement is vetted by its own
   values (the check's `values`, keyed `<list> (<name>)` as `fill` is), not its list's. The section's table has a Now column: Left as Data, Applied: the
   schema requires its element, or Placed by the agent (the type writes its field anywhere). Then raised, never
   blocking: `focused_look` (`by_type`, `open`: the fields the look places still open, those the vetting set aside

@@ -3589,7 +3589,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     /// The set's Data fields the agent neither placed nor kept as Data with why, put to the user above its table:
     /// confirmed without them, they stay Data with nothing said (a team's added members, say, after its action element
-    /// changed). At most [#MOST_UNACCOUNTED_SHOWN], the rest counted in one line.
+    /// changed). At most [#MOST_UNACCOUNTED_SHOWN], taken from each event type in turn, the rest counted in one line.
     ///
     /// @param set   The event types put to the user, as they stand.
     /// @param check The catalogue's check.
@@ -3598,22 +3598,29 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (check == null || check.typing() == null) {
             return "";
         }
-        final List<String> rows = new ArrayList<>();
-        int more = 0;
+        // Each type's fields in turn (its first, then its second, ...), so one type with many doesn't fill the rows.
+        final List<EventType> typed = new ArrayList<>();
+        final List<List<String>> lines = new ArrayList<>();
+        int total = 0;
         for (final EventType type : set) {
             final CatalogueCheckResult.Typing typing = check.typing().get(type.typeId());
-            if (typing == null || typing.toAccount() == null) {
-                continue;
-            }
-            for (final String line : typing.toAccount().data()) {
-                if (rows.size() >= MOST_UNACCOUNTED_SHOWN) {
-                    more++;
-                    continue;
-                }
-                rows.add("| `" + type.typeId() + "` | " + CatalogueTables.cell(fieldOfLine(line)) + " | "
-                         + CatalogueTables.cell(fillOfLine(line)) + " |");
+            if (typing != null && typing.toAccount() != null && !typing.toAccount().data().isEmpty()) {
+                typed.add(type);
+                lines.add(typing.toAccount().data());
+                total += typing.toAccount().data().size();
             }
         }
+        final List<String> rows = new ArrayList<>();
+        for (int at = 0; rows.size() < MOST_UNACCOUNTED_SHOWN && rows.size() < total; at++) {
+            for (int t = 0; t < typed.size() && rows.size() < MOST_UNACCOUNTED_SHOWN; t++) {
+                if (at < lines.get(t).size()) {
+                    final String line = lines.get(t).get(at);
+                    rows.add("| `" + typed.get(t).typeId() + "` | " + CatalogueTables.cell(fieldOfLine(line)) + " | "
+                             + CatalogueTables.cell(fillOfLine(line)) + " |");
+                }
+            }
+        }
+        final int more = total - rows.size();
         if (rows.isEmpty()) {
             return "";
         }
