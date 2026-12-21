@@ -117,11 +117,12 @@ expected:
       typed_at_least: 4
     - select: {text: FileAccessed}
       paths: ["View/File/Path|View/File/Name|View/File/Id|View/Document/Path|View/Document/Name|View/Document/Id\
-          |View/Object/Name|View/Object/Id"]
+          |View/Document/Title|View/Document/Reference|View/Object/Name|View/Object/Id"]
       typed_at_least: 3
     - select: {text: FileModified}
-      paths: ["Update/After/File/Path|Update/After/File/Name|Update/After/File/Id|Update/After/Document/Name\
-          |Update/After/Document/Id|Update/After/Object/Name|Update/After/Object/Id"]
+      paths: ["Update/After/File/Path|Update/After/File/Name|Update/After/File/Id|Update/After/Document/Path\
+          |Update/After/Document/Name|Update/After/Document/Id|Update/After/Document/Title\
+          |Update/After/Document/Reference|Update/After/Object/Name|Update/After/Object/Id"]
       typed_at_least: 3
 reference:
   # The user chose to cut values longer than the JSON parser keeps (user_knows): recorded with the draft.
