@@ -27,13 +27,12 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Typed placements decided in the catalogue (decided by the user 2026-11-21), through the REAL tools on a real
-/// Stroom. Seen in chat 182 (Microsoft 365's audit log, seven event types): the translated events had almost nothing
-/// typed in EventDetail (Update-InboxRule 0 typed leaves against 24 Data), as the catalogue placed no object and the
-/// build was then given stand-ins. Here each event type places its fields at their schema homes (an Email's subject
-/// and recipients, a Move's folders, an Update's group), a set refused while one leaves an element the schema
-/// requires empty; drafted, built and processed, the events are schema-valid with those elements typed and the
-/// fields left over kept as Data, each once.
+/// Typed placements decided in the catalogue, through the REAL tools on a real Stroom. Without them, translated events
+/// (e.g. of Microsoft 365's audit log) have almost nothing typed in EventDetail (Update-InboxRule 0 typed leaves
+/// against 24 Data), as the catalogue places no object and the build is then given stand-ins. Here each event type
+/// places its fields at their schema homes (an Email's subject and recipients, a Move's folders, an Update's group), a
+/// set refused while one leaves an element the schema requires empty; drafted, built and processed, the events are
+/// schema-valid with those elements typed and the fields left over kept as Data, each once.
 @SuppressWarnings("unchecked")
 class TestE2eCatalogueTypedPlacements extends AbstractE2eTest {
 
@@ -133,7 +132,7 @@ class TestE2eCatalogueTypedPlacements extends AbstractE2eTest {
         assertThat(textAt(byType.get("Update-TeamMemberAdded"), "EventDetail/Update/After/Group/Name"))
                 .isEqualTo("Finance");
 
-        // Typed leaves and Data below each action element, counted: what chat 182 lacked.
+        // Typed leaves and Data below each action element, counted.
         assertThat(typed(sent)).isGreaterThanOrEqualTo(4);
         assertThat(typed(byType.get("Move-MailToDeletedItems"))).isGreaterThanOrEqualTo(2);
         assertThat(typed(byType.get("Update-TeamMemberAdded"))).isGreaterThanOrEqualTo(2);

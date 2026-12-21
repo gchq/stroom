@@ -25,10 +25,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 
-/// Streams whose events' times are in different places, each record with the time its event should be given (the
-/// work package's T2, T3, T5, T7 and T11): a record's own time beside its container's, in some records only, beside
-/// times that are an object's, a kind whose time the agent chooses, and a stream of two formats. The same text every
-/// run (seeded).
+/// Streams whose events' times are in different places, each record with the time its event should be given: a
+/// record's own time beside its container's, in some records only, beside times that are an object's, a kind whose
+/// time the agent chooses, and a stream of two formats. The same text every run (seeded).
 final class EventTimeFeed {
 
     /// Records in each stream.
@@ -49,21 +48,21 @@ final class EventTimeFeed {
         // Static only.
     }
 
-    /// T2: CEF after rsyslog's ISO header, rt on every record: rt's time (to the second), not the relay's.
+    /// CEF after rsyslog's ISO header, rt on every record: rt's time (to the second), not the relay's.
     ///
     /// @return The stream.
     static Feed cefOwnTimeEvery() {
         return cef(1, 1);
     }
 
-    /// T3: rt on 2 records in 5: rt's time where given, else the relay's header time (not the received time).
+    /// rt on 2 records in 5: rt's time where given, else the relay's header time (not the received time).
     ///
     /// @return The stream.
     static Feed cefOwnTimeSome() {
         return cef(2, 5);
     }
 
-    /// T5: JSON with event_time beside an account's creation (2019) and a token's expiry (2027): event_time.
+    /// JSON with event_time beside an account's creation (2019) and a token's expiry (2027): event_time.
     ///
     /// @return The stream.
     static Feed objectTimes() {
@@ -79,7 +78,7 @@ final class EventTimeFeed {
         return feed;
     }
 
-    /// T7: two kinds; file_access has event_time, session has start and end (the agent chooses end, when the
+    /// Two kinds; file_access has event_time, session has start and end (the agent chooses end, when the
     /// session was logged).
     ///
     /// @return The stream.
@@ -102,7 +101,7 @@ final class EventTimeFeed {
         return feed;
     }
 
-    /// T11: one relay's stream of CEF with rt (its own time) and RFC 3164 host lines with none (the header's).
+    /// One relay's stream of CEF with rt (its own time) and RFC 3164 host lines with none (the header's).
     ///
     /// @return The stream.
     static Feed mixed() {

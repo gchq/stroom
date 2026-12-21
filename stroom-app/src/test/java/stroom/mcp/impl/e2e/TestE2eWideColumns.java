@@ -29,12 +29,12 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A headerless delimited feed of 150 columns built and processed end to end (reported 2026-12-02: an ERP feed of
-/// about 150 fields). The Data Splitter schema allows at most 100 children in an element, so a data element a column
-/// can't be written: the converter writes the cells unnamed, by position, the source notes' column list names the
-/// columns it documents, the draft names the rest by their place, and the translation reads each at its place. The
-/// sample is surveyed, its converter saved, its translation drafted, catalogued, built, stepped and processed, with
-/// the REAL tools on a real Stroom.
+/// A headerless delimited feed of 150 columns built and processed end to end (e.g. an ERP feed of about 150 fields).
+/// The Data Splitter schema allows at most 100 children in an element, so a data element a column can't be written: the
+/// converter writes the cells unnamed, by position, the source notes' column list names the columns it documents, the
+/// draft names the rest by their place, and the translation reads each at its place. The sample is surveyed, its
+/// converter saved, its translation drafted, catalogued, built, stepped and processed, with the REAL tools on a real
+/// Stroom.
 @SuppressWarnings("unchecked")
 class TestE2eWideColumns extends AbstractE2eTest {
 

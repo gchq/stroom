@@ -35,12 +35,12 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A feed whose translation was written by hand in Stroom, never by the tools, and a build to change it (decided by
-/// the user, 2026-11-24): after the survey, the build is offered to start from the existing pipeline; the user takes
-/// it, so the pipeline is copied as a new version, its XSLT read back into a mapping (proven against the original on
-/// the feed's records) and the catalogue read back from it confirmed, the agent adds the field the user asked for,
-/// and the new version is promoted as V1.1 beside the original, which is left as it was. Driving the REAL tools on a
-/// real Stroom, as the agent would by following `next`.
+/// A feed whose translation was written by hand in Stroom, never by the tools, and a build to change it: after the
+/// survey, the build is offered to start from the existing pipeline; the user takes it, so the pipeline is copied as a
+/// new version, its XSLT read back into a mapping (proven against the original on the feed's records) and the catalogue
+/// read back from it confirmed, the agent adds the field the user asked for, and the new version is promoted as V1.1
+/// beside the original, which is left as it was. Driving the REAL tools on a real Stroom, as the agent would by
+/// following `next`.
 @SuppressWarnings("unchecked")
 class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
 
@@ -79,7 +79,7 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
 
         // 1. The build works from the feed; the survey comes first, then the plan says the catalogue's first call
         // asks how the build starts.
-        // start_build's advice is the survey, never a copy (eval case 97, 2026-11-25: both models copied the
+        // start_build's advice is the survey, never a copy (otherwise the agent copies the
         // hand-written pipeline straight from it, skipping the survey and the catalogue's offer).
         final Map<String, Object> started = json("start_build", args("build", BUILD, "feeds", List.of(FEED)));
         dump("start_build", started.get("next"));
@@ -94,8 +94,8 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
         assertThat(nextTool(status)).isEqualTo(CATALOGUE);
         assertThat(String.valueOf(map(status, "next").get("then"))).contains("how the build starts",
                 "'" + ORIGINAL + "'");
-        // A copy before the user chooses is refused (eval cases 97 and 104 on Haiku: copied straight after the
-        // survey, so the user never chose how the build starts).
+        // A copy before the user chooses is refused (a copy straight after the
+        // survey leaves the user never choosing how the build starts).
         final int formsBeforeCopy = client.forms().size();
         assertThat(refusal("copy_pipeline", args("build", BUILD, "source_uuid", original.pipeline(), "new_name",
                 VERSION))).contains("'" + ORIGINAL + "'", "catalogue_event_types build=" + BUILD,
@@ -112,7 +112,7 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
         client.answeringWith(McpTestClient::agree);
         dump("catalogue_event_types start", chosen);
         assertThat(chosen).containsEntry("status", "start_from_existing");
-        // The pipeline and the options shown first, the form short (decided by the user 2026-12-17).
+        // The pipeline and the options shown first, the form short.
         assertThat(tablesShown().subList(tablesBefore, tablesShown().size())).anySatisfy(table -> assertThat(table)
                 .contains("An existing pipeline already translates what this build is to: '" + ORIGINAL + "'",
                         "not built by Stroom AI: its XSLT was written by hand", "4 event types",
@@ -148,8 +148,8 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
                 .containsEntry("no_event", 1);
         assertThat((List<String>) map(rebuilt, "catalogue").get("event_types"))
                 .containsExactlyInAnyOrder("vpn-login", "vpn-login-failed", "vpn-logout", "vpn-config-change");
-        // The sample's field the original never reads is left out on purpose, as the original leaves it (decided by
-        // the user, 2026-11-25; seen in eval case 105): the regenerated XSLT doesn't log it as a field no rule reads.
+        // The sample's field the original never reads is left out on purpose, as the original leaves it: the
+        // regenerated XSLT doesn't log it as a field no rule reads.
         assertThat(String.valueOf(rebuilt.get("left_out"))).startsWith("left out, as the original: src_ip ");
         final Map<String, Object> keptMapping = (Map<String, Object>) KeptMapping.readMapping(
                 readXslt(copyXslt).getDescription()).orElseThrow().payload().get("mapping");
@@ -158,8 +158,8 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
         // 5. The catalogue read back, checked against the sample and confirmed, its summary naming its origin.
         final Map<String, Object> afterRebuild = json("build_status", args("build", BUILD));
         assertThat(nextTool(afterRebuild)).isEqualTo(CATALOGUE);
-        // Not changed before the user confirms what the original translates (seen in eval case 97 on Haiku and
-        // Sonnet: the field added straight after the read-back).
+        // Not changed before the user confirms what the original translates (otherwise the
+        // field is added straight after the read-back).
         final String early = refusal("build_translation_xslt", args("uuid", copyXslt, "changes", CHANGE, "stream_ids",
                 List.of(original.raw()), "change", "Source IP written"));
         assertThat(early).contains("Not yet: catalogue_event_types build=" + BUILD, "Nothing was saved");
@@ -167,15 +167,15 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
                 List.of(original.raw())));
         dump("catalogue listed", listed);
         assertThat(String.valueOf(listed.get("origin"))).startsWith("4 event types from '" + ORIGINAL + "'");
-        // The catalogue read back is the proposal: its confirmation is next (seen in eval case 106 on Haiku).
+        // The catalogue read back is the proposal: its confirmation is next.
         assertThat(String.valueOf(map(map(listed, "next"), "call").get("arguments"))).contains("confirm=true");
         final Map<String, Object> shown = json(CATALOGUE, args("build", BUILD, "confirm", true));
         dump("catalogue shown", shown);
         assertThat(String.valueOf(shown.get("table"))).startsWith("4 event types from '" + ORIGINAL + "'");
         final int formsBeforeConfirming = client.forms().size();
         confirmedCatalogue(BUILD);
-        // The heartbeat, which the original translates to no Event, is left so (seen in eval case 105 on Sonnet:
-        // put to the user as an Unknown event, and an Unknown rule added to the copy).
+        // The heartbeat, which the original translates to no Event, is left so (not
+        // put to the user as an Unknown event, nor an Unknown rule added to the copy).
         assertThat(formsSince(formsBeforeConfirming)).anySatisfy(form -> assertThat(form.message()).startsWith(
                 "Leave the uncatalogued records (those no event type recognises) untranslated (no Event), as '"
                 + ORIGINAL + "' leaves them"));
@@ -222,7 +222,7 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
 
     @Test
     void aCopysXsltThatCantBeReadBackIsDraftedAnewIntoTheCopy() {
-        // Decided by the user (2026-11-25): rebuild_mapping refusing (the XSLT makes its events in a function, no
+        // rebuild_mapping refusing (the XSLT makes its events in a function, no
         // template per record) lifts the read-back gate; the plan says why and offers drafting the translation anew,
         // draft_translation_mapping allowed for the build, saved into the copy (a child of the same template).
         final String feed = "UNREADVPN";

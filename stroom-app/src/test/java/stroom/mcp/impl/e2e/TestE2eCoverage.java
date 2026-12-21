@@ -65,11 +65,10 @@ class TestE2eCoverage extends AbstractE2eTest {
     private static final String HEADER = "time,user,host,action,resource\n";
     private static final String SAMPLE = HEADER + "2026-10-01T10:00:00,alice,ws01,login,\n"
                                          + "2026-10-01T10:05:00,bob,ws02,login,\n";
-    // 300 records, the two views (records 151 and 291) well past the first 110. Stroom's split filter (100 records
-    // a split) queues a location per record and stops keeping them once 10 more than a split are unread: the XSLT
-    // read the number only for the records it logged, so in testing every miss after that was logged without one,
-    // and none was found (FINDINGS, Stroom's XSLT engine). Stepping goes a record at a time, so only processing
-    // shows it.
+    // 300 records, the two views (records 151 and 291) well past the first 110. Stroom's split filter (100 records a
+    // split) queues a location per record and stops keeping them once 10 more than a split are unread: the XSLT reads
+    // the number only for the records it logs, so every miss after that is logged without one, and none is found
+    // (FINDINGS, Stroom's XSLT engine). Stepping goes a record at a time, so only processing shows it.
     private static final String LATER = HEADER + IntStream.rangeClosed(1, 300)
             .mapToObj(n -> switch (n) {
                 case 151 -> "2026-10-02T09:01:00,carol,ws03,view,Payroll\n";
@@ -158,7 +157,7 @@ class TestE2eCoverage extends AbstractE2eTest {
         final Map<String, Object> cefStep = stepSample(forwarding, eventsFirst);
         assertThat(cefStep.get("verdict")).as("the CEF pipeline steps clean (sending nothing): %s",
                 said(list(cefStep, "groups"))).isEqualTo("clean");
-        // Decided by the user (2026-12-02): a build's feed filter is a window of what the feed holds, ending now; a
+        // A build's feed filter is a window of what the feed holds, ending now; a
         // filter for streams to come (here, created after tomorrow) is refused, and made only at promotion.
         final String soon = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
         assertThat(refusal("create_processor_filter", args("pipeline_uuid", forwarding, "feed", FEED,

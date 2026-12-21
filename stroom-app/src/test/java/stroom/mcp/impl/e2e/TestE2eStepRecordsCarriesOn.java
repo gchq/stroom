@@ -38,9 +38,9 @@ import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// step_records on a record deep in a large multi-part stream, through the real tools on a real Stroom, with a call's
-/// time for stepping too short for Stroom's capture to reach it in one call (seen 2026-12-03: SAP SM20 records in
-/// part 29 of a large stream, each call made again capturing the stream from part 0 and cut at the same place). The
-/// capture now starts at the part asked for (gh-6149), so the record here is deep within the last part.
+/// time for stepping too short for Stroom's capture to reach it in one call (e.g. SAP SM20 records in part 29 of a
+/// large stream: a capture from part 0, made again each call, is cut at the same place). The capture starts at the
+/// part asked for (gh-6149), so the record here is deep within the last part.
 ///
 /// The first call is cut before the capture reaches the record, and says where the capture had got to; the stepping
 /// session is kept, so the capture goes on after the call returns, and the calls made again carry on from where it
@@ -112,7 +112,7 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
                 .doesNotContainKey("records_not_reached");
         assertThat(number(again.get("records_stepped"))).isEqualTo(1);
 
-        // The session is kept after a walk that found its record too (seen 2026-12-04: the next record captured the
+        // The session is kept after a walk that found its record too (otherwise the next record captures the
         // stream again from part 0), so the next record is stepped in one call.
         final Map<String, Object> next = json("step_records", args("pipeline_uuid", pipelineUuid,
                 "locations", List.of(Map.of("stream", stream, "part", PARTS - 1, "record", DEEP_RECORD + 1))));

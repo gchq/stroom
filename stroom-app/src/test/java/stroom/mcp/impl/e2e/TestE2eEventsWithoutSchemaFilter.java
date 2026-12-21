@@ -33,10 +33,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A hand-written events pipeline with no schema filter after its translation, through the REAL tools on a real
-/// Stroom (decided 2026-11-25): stepping checks the translation's Events against the event-logging schema Stroom
-/// holds and says so; Events that fail it block the step, as a schema filter's errors would. Before, stepping left
-/// them to check_events, and processing wrote them invalid.
+/// A hand-written events pipeline with no schema filter after its translation, through the REAL tools on a real Stroom:
+/// stepping checks the translation's Events against the event-logging schema Stroom holds and says so; Events that fail
+/// it block the step, as a schema filter's errors would. Otherwise stepping would leave them to check_events, and
+/// processing would write them invalid.
 class TestE2eEventsWithoutSchemaFilter extends AbstractE2eTest {
 
     private static final String STAMP = String.valueOf(System.currentTimeMillis() % 100_000);

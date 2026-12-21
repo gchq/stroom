@@ -30,7 +30,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A field holding the same value in every document, asked for by the user (the organisation the events are
+/// A field holding the same value in every document (e.g. the organisation the events are
 /// from): planned as `{name, type: constant, value}`, mapped `constant_keyword` with its value by the index template,
 /// not written by the indexing XSLT, and found in every document by a search on it, in Elasticsearch and through
 /// Stroom (verify_index counting every event as holding it). Driving the REAL tools on a real Stroom and

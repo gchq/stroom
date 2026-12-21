@@ -60,7 +60,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// instead of answering it, end to end, with only the chat model replaced by a scripted model server
 /// ([FakeModelServer]).
 ///
-/// Seen in external testing (2026-11-26): the agent showed the same form again instead of replying. Tried with a new
+/// Otherwise the agent may show the same form again instead of replying. Tried with a new
 /// stream arriving in the feed between the form being shown and the call being made again, and without one.
 class TestAskStroomAiSteerOverSourceForm extends AbstractAiIntegrationTest {
 

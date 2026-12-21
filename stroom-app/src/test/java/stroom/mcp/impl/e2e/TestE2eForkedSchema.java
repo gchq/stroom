@@ -44,11 +44,10 @@ import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An environment with its own fork of the event-logging schema, through the REAL tools on a real Stroom. Seen in
-/// testing: an environment whose Events are all written in a fork (`file://xml/schema/accounting/events`) whose
-/// schema is in the EVENTS group beside event-logging's; the tools only knew event-logging:3, so the Events were
-/// profiled as none, check_events refused them, and the agent dropped the environment's common import to write
-/// event-logging:3 instead.
+/// An environment with its own fork of the event-logging schema, through the REAL tools on a real Stroom. Some
+/// environments write all their Events in a fork (`file://xml/schema/accounting/events`) whose schema is in the EVENTS
+/// group beside event-logging's; tools that know only event-logging:3 profile such Events as none, check_events
+/// refuses them, and the agent drops the environment's common import to write event-logging:3 instead.
 ///
 /// The fork here is the test's own, made as environments make theirs: event-logging 4.1.0 with event-logging:3
 /// replaced by [#FORK_NS] wherever it appears, its version and id kept, its namespace as its system id, and one extra
@@ -454,7 +453,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
                 .containsEntry("namespace", FORK_NS)
                 .containsEntry("schema_version", VERSION);
         assertThat(jsonOf(charge.get("children"))).contains("Account", "Amount");
-        // element alone, no uuid or type (seen in chats 182 and 183: refused for want of a uuid): event-logging's
+        // element alone, no uuid or type (not refused for want of a uuid): event-logging's
         // newest, the fork named for its own elements.
         final Map<String, Object> detail = json("read_document", args("element", "EventDetail"));
         assertThat(detail).containsEntry("path", "Event/EventDetail");
@@ -718,7 +717,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
     }
 
     // The exact check's expected count is the Events' own, read in the fork's namespace by the plan's path, not one
-    // given or read from the index (seen in chat 177: the index verified against itself).
+    // given or read from the index (else the index is verified against itself).
     @SuppressWarnings("unchecked")
     private static void countedFromTheEvents(final Map<String, Object> verified, final String value) {
         final List<Map<String, Object>> checks = (List<Map<String, Object>>) verified.get("checks");

@@ -41,8 +41,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// What Stroom AI searches IS_NOT_NULL as on Elasticsearch (`MisleadingSearches.elasticsearchNullAs`), against a
 /// real cluster: Stroom searches EQUALS '*' as `exists`, which a document holding an empty string meets, so on a
-/// string field IS_NOT_NULL is MATCHES_REGEX '.+', which it doesn't. Seen in testing: told EQUALS '*' was any
-/// value, the agent saw it would pass on empty strings, and dropped checks of fields that were populated.
+/// string field IS_NOT_NULL is MATCHES_REGEX '.+', which it doesn't. Told EQUALS '*' is any
+/// value, an agent sees it would pass on empty strings, and drops checks of fields that are populated.
 ///
 /// Document 1 has a value in each field, document 2 an empty string in each string field (and no number), and
 /// document 3 none.

@@ -47,7 +47,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A build of three feeds of one source (decided by the user, 2026-11-25), on a real Stroom through the REAL tools:
+/// A build of three feeds of one source, on a real Stroom through the REAL tools:
 /// two feeds of one shape in one folder (one of them dormant, its only stream 200 days old), and one in another
 /// folder with a field the others lack and its own time zone, whose AGENTS doc gives `## Fields` differently and
 /// whose readers differ. Every feed is surveyed in turn; their differences, volumes and the AGENTS conflict are
@@ -96,8 +96,7 @@ class TestE2eSeveralFeedsBuild extends AbstractE2eTest {
         client.answeringWith(form -> zones(form, feeds));
         final Map<String, Object> compared = json("compare_feeds", args("build", build));
         dump("compare_feeds", compared);
-        // The differences and where each AGENTS value is from shown first, the form short (decided by the user
-        // 2026-12-17).
+        // The differences and where each AGENTS value is from shown first, the form short.
         assertThat(String.join("\n", tablesShown().subList(tablesBefore, tablesShown().size())))
                 .contains("Fields in some feeds only:** site (" + feeds.b() + ")",
                         "| fields: user | user.name | /Feeds/MANYF/Site-A |",
@@ -182,7 +181,7 @@ class TestE2eSeveralFeedsBuild extends AbstractE2eTest {
         final Map<String, Object> copy = agreed("copy_pipeline", args("build", build, "source_uuid",
                 written.pipeline(), "new_name", name + "-Events-V1.1"));
         // A copy of a hand-written translation is promoted once its XSLT is read back and the catalogue read back
-        // with it confirmed (promote_build's gate, 2026-11-25).
+        // with it confirmed (promote_build's gate).
         final String copyXslt = list(copy, "copied_documents").stream()
                 .filter(doc -> "XSLT".equals(doc.get("type")))
                 .map(doc -> (String) doc.get("uuid"))

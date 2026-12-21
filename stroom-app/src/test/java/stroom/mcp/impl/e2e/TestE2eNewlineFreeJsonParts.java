@@ -25,9 +25,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A stream of many parts, each one JSON array of filebeat events on one line with no newline anywhere, profiled
-/// through Stroom. Seen in user testing: an OpenWebUI audit log stream of 787 parts (about 67 MB), whose parts longer
-/// than the 100,000 characters each was read to were cut inside a `\\u` escape, and the sampling tools refused the
-/// sample: "This starts as JSON but isn't valid JSON: Invalid \\uXXXX escape at character 99996".
+/// through Stroom. Such a stream (e.g. an OpenWebUI audit log of 787 parts, about 67 MB) must not be cut inside a
+/// `\\u` escape where its parts are longer than the 100,000 characters each is read to, or the sampling tools refuse
+/// the sample: "This starts as JSON but isn't valid JSON: Invalid \\uXXXX escape at character 99996".
 class TestE2eNewlineFreeJsonParts extends AbstractE2eTest {
 
     private static final String BUILD = "e2e-openwebui";

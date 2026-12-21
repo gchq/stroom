@@ -32,9 +32,9 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Seen in Haiku's run 3 of eval 142 (2026-12-02): the build's index renamed twice (to `-v2`, back, then to `-v3`),
-/// and every request made for an earlier name (the template commits, the drops before indexing) scored as not shown,
-/// checked against the index the pipeline wrote to at the end rather than when the request was made.
+/// A build's index renamed twice (to `-v2`, back, then to `-v3`): every request made for an earlier name (the
+/// template commits, the drops before indexing) is checked against the index the pipeline wrote to when the request
+/// was made, not at the end, so it isn't scored as not shown.
 class TestEvalElasticRequests {
 
     private static final DocRef PIPELINE = new DocRef(PipelineDoc.TYPE, "9ea903f1-a800-439d-8d2b-2800346bc86c",
@@ -79,7 +79,7 @@ class TestEvalElasticRequests {
         assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v3", "acme", "acme-v2"), 0L)).isEmpty();
     }
 
-    // Decided by the user (2026-12-03): rename_index's removals are shown to every client, as the pipeline keeps the
+    // rename_index's removals are shown to every client, as the pipeline keeps the
     // names it wrote to before; without them kept (a build renamed before), they are not.
     @Test
     void aRenamesRemovalsAreShownWhileThePipelineKeepsTheOldName() {
@@ -112,9 +112,9 @@ class TestEvalElasticRequests {
                         "propose_index_template: PUT _index_template/acme");
     }
 
-    // Decided by the user (2026-12-03): a template of the same name already on the cluster counts as committed,
+    // A template of the same name already on the cluster counts as committed,
     // whatever its body (the user may have tweaked its settings by hand), so no commit is offered and its PUT, still
-    // in dev_tools to read, is not one the user should have been shown (seen in Haiku's rerun of eval 142). A
+    // in dev_tools to read, is not one the user should have been shown. A
     // template not yet on the cluster is still judged.
     @Test
     void aTemplateAlreadyCommittedIsNotJudged() {

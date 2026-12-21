@@ -70,7 +70,7 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
     private static final String CONVERTER = "ACME-LOGONS-Converter";
     private static final String EVENTS = "ACME-LOGONS-Events";
     // The feed's own folder, where promotion puts the feed; its Events documents go in its role's version folder
-    // (role first, then version: decided by the user, 2026-11-17).
+    // (role first, then version).
     private static final String PROMOTED_FOLDER = "System/Acme/ACME-LOGONS";
     private static final String PROMOTED_EVENTS_FOLDER = PROMOTED_FOLDER + "/Events/V1.0";
     private static final String CSV_SAMPLE = """

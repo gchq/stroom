@@ -35,14 +35,13 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An aggregated feed whose source type is held inside a string field, through the REAL tools on a real Stroom (seen
-/// in external testing, 2026-11-17): a wrapper's `event` holds escaped JSON naming its logger (`logger_name`) in some
-/// records, key=value pairs (`logger_name=`) in others, XML naming it in an attribute (`<Log logger=...>`) in others,
-/// and plain text in the rest. The survey offers the reading joining the formats (`event>logger_name |
-/// event>xml:@logger`) and the user takes it; record_source_types writes a row a logger and the `(no value)` row
-/// for the text records; a source type group of JSON, key=value, XML and text records alike is built, and its
-/// pipeline, processed, translates exactly its source types' records, the text ones among them, passing the rest
-/// over.
+/// An aggregated feed whose source type is held inside a string field, through the REAL tools on a real Stroom: a
+/// wrapper's `event` holds escaped JSON naming its logger (`logger_name`) in some records, key=value pairs
+/// (`logger_name=`) in others, XML naming it in an attribute (`<Log logger=...>`) in others, and plain text in the
+/// rest. The survey offers the reading joining the formats (`event>logger_name | event>xml:@logger`) and the user takes
+/// it; record_source_types writes a row a logger and the `(no value)` row for the text records; a source type group of
+/// JSON, key=value, XML and text records alike is built, and its pipeline, processed, translates exactly its source
+/// types' records, the text ones among them, passing the rest over.
 @SuppressWarnings("unchecked")
 class TestE2eHeldSourceTypes extends AbstractE2eTest {
 
@@ -85,7 +84,7 @@ class TestE2eHeldSourceTypes extends AbstractE2eTest {
                 .filter(form -> form.message().contains("mixes several sources"))
                 .findFirst()
                 .orElseThrow();
-        // The detail in the table shown before the form (decided by the user 2026-12-17), its pipes escaped.
+        // The detail in the table shown before the form, its pipes escaped.
         assertThat(asked.message()).doesNotContain("read inside a held field");
         assertThat(tablesShown()).last().asString().contains("| " + READING.replace("|", "\\|") + " | ",
                 "read inside a held field", "records with no value");

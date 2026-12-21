@@ -28,9 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// An aggregated feed whose source types write different envelopes, through the REAL tools on a real Stroom: an
 /// SAP-like security audit export (delimited lines with a header) and an application's JSON arrays, in parts of the
-/// same streams (decided by the user, 2026-12-04: a format per source type). Before, the survey decided one format
-/// and skipped every part of the other ("reads as delimited, not json array; skipped"), so one source type was
-/// never seen.
+/// same streams (a format per source type). Were the survey to decide one format and skip every part of the other
+/// ("reads as delimited, not json array; skipped"), one source type would never be seen.
 ///
 /// The build's survey reads every part in its own format, profiles each source type with its envelope format, and
 /// record_source_types shows each one's; the group chosen (the delimited source type) is surveyed again within its
@@ -38,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// the group reads its records.
 ///
 /// A group's pipeline over streams whose parts are in another envelope is walked through processing where every
-/// envelope is a record a line (decided by the user, 2026-12-04: structured events in a mixed feed are one a line):
+/// envelope is a record a line (structured events in a mixed feed are one a line):
 /// each group's Data Splitter reads its delimited lines and keeps the JSON lines whole, parsed in the XSLT as held
 /// JSON, and each group translates its own records and passes over the other's. A JSON array beside delimited lines
 /// can't be one pipeline's (its parser is fixed): record_source_types warns of such a group.
@@ -108,7 +107,7 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", FEED, "build", BUILD, "stream_ids",
                 List.of(first, second), "source_type_field", FIELD));
         dump("survey_feed " + BUILD, surveyed);
-        // The census first (decided by the user, 2026-12-04): every record's source type, in each part's envelope.
+        // The census first: every record's source type, in each part's envelope.
         assertThat(map(surveyed, "census")).containsEntry("complete", true);
         assertThat(list(map(surveyed, "census"), "values").stream()
                 .mapToLong(value -> number(value.get("records"))).sum()).isEqualTo(240);
@@ -120,7 +119,7 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         // Each source type's envelope shown with its profile; the delimited one chosen for this build's group.
         final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED));
         assertThat(shown).containsEntry("status", "needs_review");
-        // Each source type's record format in its own column (since 2026-12-18).
+        // Each source type's record format in its own column.
         assertThat(String.valueOf(shown.get("table"))).contains("| Delimited |", "| JSON array |");
         final String sapRow = rowName(shown, SAP);
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of(sapRow), null));
@@ -139,7 +138,7 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         // Surveyed within the group's scope: its parts read in its format, the JSON source type's passed over.
         final long third = storeParts(FEED, List.of(Map.entry(Map.of("Feed", FEED), jsonArray(110, 20)),
                 Map.entry(Map.of("Feed", FEED), delimited(130, 20))));
-        // The build's sample was the feed's streams then (decided by the user, 2026-12-04): widened to every
+        // The build's sample was the feed's streams then: widened to every
         // stream, which replaces it; the streams the group's survey read stay read.
         final Map<String, Object> scoped = json("survey_feed", args("feed", FEED, "build", BUILD, "max_streams",
                 3));
@@ -159,7 +158,7 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
 
     @Test
     void eachGroupOfAFeedOfLineEnvelopesIsBuiltAndProcessesItsOwnRecords() {
-        // Decided by the user, 2026-12-04: structured events in a mixed feed are one a line, so a group's Data
+        // Structured events in a mixed feed are one a line, so a group's Data
         // Splitter carries the feed's lines, whatever their envelope: an SAP-like export's NUL-separated lines
         // (their message's parts separated by US) and an application's JSON lines, in parts of the same streams.
         createFeed("line-envelopes-src", LINES_FEED);

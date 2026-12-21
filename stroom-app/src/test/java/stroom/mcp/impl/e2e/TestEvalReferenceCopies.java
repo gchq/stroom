@@ -80,7 +80,7 @@ class TestEvalReferenceCopies {
             "44_custom_tilde_delimited", "45_jsonl_gelf", "46_jsonl_ecs_input", "47_kv_fortios_native",
             "48_jsonl_damaged_lines", "49_jsonl_soap_payload", "50_kv_mail_repeated_keys", "51_kv_unicode_ansi",
             "52_postgres_multiline_sql", "53_cri_container_partial_lines");
-    // TODO phase 1 (lane A): the cases whose reference mappings use what the generator reads only once the event
+    // TODO: the cases whose reference mappings use what the generator reads only once the event
     //  type catalogue's conditions land (`not`, the `catch_all` flag): their copies are made the cases' then, and this
     //  set removed.
     private static final Set<String> AWAITING_GENERATOR = Set.of("19_jsonl_message_layouts",

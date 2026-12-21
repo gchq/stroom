@@ -55,11 +55,10 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A tool that shows a table and then asks a form, in Stroom AI's own chat: the table and the form come in the same
-/// call, so the model can't end its turn between them (decided by the user 2026-12-16; seen in chats 220 and 223:
-/// Claude Haiku, given catalogue_event_types' `needs_showing` table, told the user "the form is up" and ended its
-/// turn, and no form was ever shown). The catalogue is proposed through the real tools over /mcp; the chat then runs
-/// `catalogue_event_types confirm=true` through the real chat service, a scripted model calling it once and then
-/// answering, as Haiku did.
+/// call, so the model can't end its turn between them (otherwise a model given catalogue_event_types'
+/// `needs_showing` table can tell the user "the form is up" and end its turn, and no form is ever shown). The
+/// catalogue is proposed through the real tools over /mcp; the chat then runs `catalogue_event_types confirm=true`
+/// through the real chat service, a scripted model calling it once and then answering.
 class TestAskStroomAiTableThenForm extends AbstractAiIntegrationTest {
 
     private static final String CATALOGUE = "catalogue_event_types";
@@ -106,7 +105,7 @@ class TestAskStroomAiTableThenForm extends AbstractAiIntegrationTest {
         final DocRef modelRef = asUser(user, this::fakeModel);
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
         final String confirm = JsonUtil.writeValueAsString(Map.of("build", build, "confirm", true), false);
-        // Called once, then the model ends its turn, as Haiku did, whatever the result said.
+        // Called once, then the model ends its turn, as a model may, whatever the result said.
         model.callTool(CATALOGUE, confirm)
                 .answer("The form is up: accept the event types there.");
 

@@ -27,7 +27,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A template whose decoration step, an XSLT the template sets, runs after the build's translation, driving the real
-/// tools as the agent would (2026-12-02): stepping judges the Events as the pipeline writes them, after the decoration
+/// tools as the agent would: stepping judges the Events as the pipeline writes them, after the decoration
 /// step, and the documentation says what the step adds.
 @SuppressWarnings("unchecked")
 class TestE2eTemplateDecorator extends AbstractE2eTest {

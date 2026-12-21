@@ -35,13 +35,13 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An aggregated feed whose source is told only by two fields together, through the REAL tools on a real Stroom
-/// (decided 2026-11-17): the wrapper's own `system` (Teams, Skype for Business) and, inside the escaped JSON its
-/// `event` holds, `logger_name` (System, Application), each pair's events with keys of their own; and a few records
-/// whose `event` is plain text (no logger: the `(no value)` row). The survey offers the pair `system +
-/// event>logger_name` first, with the evidence that neither alone tells the shapes apart; record_source_types writes
-/// a row a pair, each matching both parts, and the `(no value)` row; a source type group of two of the pairs is
-/// built, and its pipeline, processed, translates exactly those pairs' records, passing the rest over.
+/// An aggregated feed whose source is told only by two fields together, through the REAL tools on a real Stroom: the
+/// wrapper's own `system` (Teams, Skype for Business) and, inside the escaped JSON its `event` holds, `logger_name`
+/// (System, Application), each pair's events with keys of their own; and a few records whose `event` is plain text (no
+/// logger: the `(no value)` row). The survey offers the pair `system + event>logger_name` first, with the evidence that
+/// neither alone tells the shapes apart; record_source_types writes a row a pair, each matching both parts, and the
+/// `(no value)` row; a source type group of two of the pairs is built, and its pipeline, processed, translates exactly
+/// those pairs' records, passing the rest over.
 @SuppressWarnings("unchecked")
 class TestE2eCompositeSourceTypes extends AbstractE2eTest {
 
@@ -88,7 +88,7 @@ class TestE2eCompositeSourceTypes extends AbstractE2eTest {
                 .filter(form -> form.message().contains("mixes several sources"))
                 .findFirst()
                 .orElseThrow();
-        // The detail in the table shown before the form (decided by the user 2026-12-17).
+        // The detail in the table shown before the form.
         assertThat(asked.message()).doesNotContain("within system = ");
         assertThat(tablesShown()).last().asString().contains("| " + PAIR + " | ", " pairs: ", "within system = ",
                 "neither alone tells the sources", "proposed source types: ");

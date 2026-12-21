@@ -27,9 +27,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A delimited column holding XML (`xml_fields`), read through its nodes, built, stepped and processed end to end
-/// with the REAL tools on a real Stroom (an external report of 2026-12-20: the generated XSLT logged "No rule reads
-/// field payload" for the column, so stepping counted every record with an error and processing wrote an Error stream
-/// beside the valid Events).
+/// with the REAL tools on a real Stroom (otherwise the generated XSLT logs "No rule reads field payload" for the
+/// column, so stepping counts every record with an error and processing writes an Error stream beside the valid
+/// Events).
 @SuppressWarnings("unchecked")
 class TestE2eHeldXmlFields extends AbstractE2eTest {
 

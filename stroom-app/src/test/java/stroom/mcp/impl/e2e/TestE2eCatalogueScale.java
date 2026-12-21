@@ -30,14 +30,13 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A catalogue of 300 event types (seen: 304 kinds in one build), lean: generated key=value lines, no indexing.
-/// Proposals add event types in batches, as an agent sends them, never the catalogue whole; every reply is compact
-/// (counts and problems, within a budget, as TestE2eSourceDocs measures replies), the full listing saved to the
-/// workspace; the high-confidence event types are confirmed in one form for the source type group, shown as a short
-/// summary by action (every row in the source notes), then the medium and then the low ones a form each
-/// (decided by the user 2026-11-20: never many forms; seen: 304 kinds would have been some 30). A client outside
-/// Stroom takes at most 40,000 characters of a reply (seen in eval case 68 on Haiku: replies of 61,000 to 93,000
-/// characters saved by Claude Code to files of its own): past it, a reply is given in outline, saved whole to the
+/// A catalogue of 300 event types (a build may hold 304 kinds), lean: generated key=value lines, no indexing. Proposals
+/// add event types in batches, as an agent sends them, never the catalogue whole; every reply is compact (counts and
+/// problems, within a budget, as TestE2eSourceDocs measures replies), the full listing saved to the workspace; the
+/// high-confidence event types are confirmed in one form for the source type group, shown as a short summary by action
+/// (every row in the source notes), then the medium and then the low ones a form each (never many forms: 304 kinds
+/// would be some 30). A client outside Stroom takes at most 40,000 characters of a reply (Claude Code saves replies of
+/// 61,000 to 93,000 characters to files of its own): past it, a reply is given in outline, saved whole to the
 /// workspace, and read from there as the agent reads it.
 class TestE2eCatalogueScale extends AbstractE2eTest {
 
@@ -83,7 +82,7 @@ class TestE2eCatalogueScale extends AbstractE2eTest {
                 "[.. | objects | .type_id? // empty] | unique | length"))))
                 .as("every event type in the saved listing").isEqualTo(String.valueOf(TYPES));
 
-        // ### Asked about one of them (decided by the user 2026-11-20): explained, nothing changed.
+        // ### Asked about one of them: explained, nothing changed.
         final String notesBefore = notesDocText(build);
         final Map<String, Object> given = client.jsonAsGiven(CATALOGUE, args("build", build, "explain",
                 List.of("process-code150")));
@@ -125,7 +124,7 @@ class TestE2eCatalogueScale extends AbstractE2eTest {
                 .doesNotContain("Translated as");
         // Five rows of the action, then the rest counted: not a row each.
         assertThat(summaries.getFirst().lines().filter(line -> line.contains("| `Process-Code"))).hasSize(5);
-        // The medium and the low each with the agent's doubt (decided by the user 2026-12-07).
+        // The medium and the low each with the agent's doubt.
         assertThat(summaries.get(1)).contains("**Event types the agent isn't sure of**")
                 .contains("| Process | `Process-Code100` ", "E2E: unsure of Process-Code100",
                         "And 90 more worth a look")
@@ -153,7 +152,7 @@ class TestE2eCatalogueScale extends AbstractE2eTest {
     // The check of all 300, given in outline: what the agent acts on whole, the rest read from the saved file.
     private void outlinedAsAnAgentReadsIt(final Map<String, Object> given) {
         assertThat(WholeResults.outlined(given)).as("past 40,000 characters, given in outline: %s", given).isTrue();
-        // No table for the user: only confirm=true's result carries it (decided by the user 2026-11-23).
+        // No table for the user: only confirm=true's result carries it.
         assertThat(given).containsKeys("status", "recorded", "hint", "next").doesNotContainKey("table");
         assertThat(map(checkOf(given), "counts")).as("counted").containsEntry("event_types", TYPES);
         assertThat(checkOf(given)).containsKeys("problems", "overlaps", "uncatalogued", "several");

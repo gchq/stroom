@@ -31,18 +31,18 @@ import java.util.List;
 import java.util.Map;
 
 /// The source type field changed part-way through onboarding an aggregated feed, through the REAL tools on a real
-/// Stroom (seen in external /mcp testing of a PEGA feed, 2026-12-07): the user first nominated
+/// Stroom, on a PEGA feed: the user first nominated
 /// `event.logger_name` (dozens of values) as the source type field, a group of loggers was chosen and catalogued,
 /// then they switched to `event.appender_ref` (four values) and chose group "Audit" of PEGA and SECURITYEVENT. The
-/// tester then saw conditions on `event.appender_ref` refused as conditions on "the build's source type field"
+/// user then saw conditions on `event.appender_ref` refused as conditions on "the build's source type field"
 /// (allowed in a group of several), and drop rules on `event.logger_name` refused or flagged.
 ///
 /// After the switch the build's scope is the new field's, its two source types, and nothing of the old field is
-/// kept as the source type field: the scope, the registry, the catalogue's check. Found by this repro (2026-12-07):
+/// kept as the source type field: the scope, the registry, the catalogue's check. Previously,
 /// once every stream of the build's sample was read, survey_feed ignored `source_type_field`, so the old field,
 /// scope and group stood; where the switch's call named the streams it landed, but the registry and the scope kept
-/// the old field's rows, and the old group's catalogue was offered as another group's. Decided by the user
-/// (2026-12-07): the sample is surveyed again under the new field, record_source_types replaces the old field's rows
+/// the old field's rows, and the old group's catalogue was offered as another group's. Now
+/// the sample is surveyed again under the new field, record_source_types replaces the old field's rows
 /// and says so, and catalogue_event_types drops the old field's catalogue and says what went.
 @SuppressWarnings("unchecked")
 class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
@@ -97,8 +97,8 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         softly.assertThat(sources.get("field")).as("the survey's source type field").isEqualTo(APPENDER_READING);
         final Map<String, Object> scope = (Map<String, Object>) sources.getOrDefault("scope", Map.of());
         softly.assertThat(String.valueOf(scope)).as("the survey's scope after the switch").doesNotContain(SECURITY);
-        // The registry is written afresh for the new field only by record_source_types (decided by the user,
-        // 2026-12-07): until then the survey sends the agent there, and reads nothing through the old scope.
+        // The registry is written afresh for the new field only by record_source_types: until
+        // then the survey sends the agent there, and reads nothing through the old scope.
         softly.assertThat(String.valueOf(resurveyed.get("hint"))).as("the survey after the switch")
                 .contains("call record_source_types");
         final String listed = replyText(CATALOGUE, args("build", build, "stream_ids", raw));
@@ -119,7 +119,7 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         softly.assertAll();
     }
 
-    // The tester's sequence: catalogued under the logger, the field switched to the appender, the source types
+    // The sequence: catalogued under the logger, the field switched to the appender, the source types
     // recorded again and group Audit of two chosen (the table reviewed as the tool asks); then everything the
     // build keeps, asserted as it should be and logged as it is.
     private void switchedAndRecordedAgain(final String build, final String feed, final boolean namingStreams) {
@@ -240,8 +240,8 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         // A proposal set conditioned on the appender: allowed in a group of two.
         final String proposed = proposedText(build, raw, appenderProposals());
         dump("OBSERVED catalogue appender proposals", proposed);
-        // In a group of several a condition on the source type field is recorded, at most worth a look (decided
-        // 2026-12-04); never refused, and the old field is never called the source type field.
+        // In a group of several a condition on the source type field is recorded, at most worth a look; never
+        // refused, and the old field is never called the source type field.
         softly.assertThat(proposed).as("the appender proposals").contains("\"recorded\":true")
                 .doesNotContain(LOGGER + ": " + SOURCE_TYPE_FIELD_SAID);
         softly.assertThat(problemsSaid(proposed)).as("the appender proposals' problems")

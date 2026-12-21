@@ -43,14 +43,14 @@ import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A feed that takes several kinds of log, each in its own format, told apart only by a part's receipt header (decided
-/// by the user 2026-12-18: rare in real data, so tested end to end), surveyed through the REAL tools: firewall CEF, DNS
-/// key=value and proxy JSON lines (synthetic, `aggregated/header-formats/`, made by its header-formats-generator.py),
-/// a part a kind from a collector, each part's `LogType` header saying its kind and its `RemoteHost` the collector,
-/// each collector sending every kind. The survey offers `meta:LogType` in its source type field form, with what its
-/// values' parts hold, and never `meta:RemoteHost` (each of its values' parts in every format); the user's pick is
-/// theirs. `meta:RemoteHost` given by the agent before the user was asked is only suggested. Over a feed whose parts
-/// are all one format, no header is offered.
+/// A feed that takes several kinds of log, each in its own format, told apart only by a part's receipt header (rare in
+/// real data, so tested end to end), surveyed through the REAL tools: firewall CEF, DNS key=value and proxy JSON lines
+/// (synthetic, `aggregated/header-formats/`, made by its header-formats-generator.py), a part a kind from a collector,
+/// each part's `LogType` header saying its kind and its `RemoteHost` the collector, each collector sending every kind.
+/// The survey offers `meta:LogType` in its source type field form, with what its values' parts hold, and never
+/// `meta:RemoteHost` (each of its values' parts in every format); the user's pick is theirs. `meta:RemoteHost` given by
+/// the agent before the user was asked is only suggested. Over a feed whose parts are all one format, no header is
+/// offered.
 @SuppressWarnings("unchecked")
 class TestE2eHeaderSourceTypes extends AbstractE2eTest {
 
@@ -167,7 +167,7 @@ class TestE2eHeaderSourceTypes extends AbstractE2eTest {
                 .filter(form -> form.message().contains(FORM))
                 .findFirst()
                 .orElseThrow();
-        // Offered as choices since 4b84fad66ae (a last Another field option showing a box), no longer examples.
+        // Offered as choices (a last Another field option showing a box), not examples.
         return McpTestClient.choices((Map<?, ?>) ((Map<?, ?>) asked.requestedSchema().get("properties"))
                 .get("answer"));
     }

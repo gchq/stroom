@@ -49,8 +49,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// event in an Elasticsearch index (the user as the indexing normalised it, its host, time, StreamId and EventId, and
 /// nothing that says what it is) and in an Events stream in Stroom (its EventDetail element, Action and TypeId, a key
 /// under the element, the user as the source wrote it, and a wrong time). With no roles given, the events are
-/// classified from their Events XML, read by StreamId and EventId: a user seen only in web proxy events (chat 190)
-/// gets activity periods, where they used to get nothing; a user with endpoint, proxy and VPN events gets the schema's
+/// classified from their Events XML, read by StreamId and EventId: a user seen only in web proxy events
+/// gets activity periods; a user with endpoint, proxy and VPN events gets the schema's
 /// pairs (a lock to its unlock, a process from its start to its end) and a VPN tunnel's up and down, under names of
 /// its own, inferred from their alternation. The user and the time are the index's, never the XML's.
 ///
@@ -120,7 +120,7 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
 
     @Test
     void aSourceWhoseClusterCantBeReachedIsLeftOutWithItsReasonAndTheOthersAreRead() {
-        // Chat 195: one source whose cluster refused ("missing authentication credentials") failed the timeline.
+        // Otherwise one source whose cluster refuses ("missing authentication credentials") fails the timeline.
         final DocRef unreachable = elasticCluster("E2E unreachable cluster " + indexName, "http://localhost:1");
         final ExplorerNode created = create(ElasticIndexDoc.TYPE, "E2E unreachable " + indexName, templateFolder());
         asUser(admin, () -> elasticIndexStore.writeDocument(elasticIndexStore.readDocument(created.getDocRef())

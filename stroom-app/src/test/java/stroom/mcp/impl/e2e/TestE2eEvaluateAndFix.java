@@ -73,7 +73,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// first, the input never read, the events' inventory, a suggested fix proven, the report saved beside the pipeline
 /// with nothing else changed) and the fix's 1 to 4 (locate the reported event, reproduce it, a fix proven to change
 /// only the reported field, applied in a new version of the pipeline (a promoted pipeline and the code it runs are
-/// never changed in place, decided by the user 2026-11-17), documented and promoted beside the original, which is
+/// never changed in place), documented and promoted beside the original, which is
 /// left as it was).
 @SuppressWarnings("unchecked")
 class TestE2eEvaluateAndFix extends AbstractE2eTest {

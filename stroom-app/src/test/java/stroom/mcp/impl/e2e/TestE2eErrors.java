@@ -132,7 +132,7 @@ class TestE2eErrors extends AbstractE2eTest {
         final List<ElicitFormRequest> asked = client.forms().subList(formsBefore, client.forms().size());
         assertThat(asked).as("the user confirms what is recorded").extracting(ElicitFormRequest::message)
                 .anyMatch(message -> message.contains("benign"));
-        // The reason in the details shown first, the form one line (decided by the user 2026-12-17).
+        // The reason in the details shown first, the form one line.
         assertThat(tablesShown().subList(tablesBefore, tablesShown().size())).as("the details shown first")
                 .anyMatch(table -> table.contains(reason));
         final Map<String, Object> third = stepSample(pipeline, List.of(raw));

@@ -209,8 +209,8 @@ class TestElasticEsql_EndToEnd extends AbstractCoreIntegrationTest {
 
     @Test
     void testOnlyTheFieldsTheDocListsAreRead() {
-        // A geo_point field, of a type Stroom doesn't support, so the doc doesn't list it (decided by the user
-        // 2026-11-28): ES|QL reads it no more than a Stroom search does.
+        // A geo_point field, of a type Stroom doesn't support, so the doc doesn't list it: ES|QL reads it no more
+        // than a Stroom search does.
         final ElasticTestNode.Response mapped = node.request("PUT", "/" + indexName + "/_mapping", """
                 {"properties": {"source": {"properties": {"geo": {"type": "geo_point"}}}}}""");
         assertThat(mapped.isSuccess()).as(mapped.body()).isTrue();

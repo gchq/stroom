@@ -25,8 +25,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Bodies of `Key value` parts separated by ` - ` (NetScaler's SSLVPN messages; seen in chat 163, where the agent
-/// wrote some 25 extract entries by hand and one took the next field with every logout's method): the draft reads
+/// Bodies of `Key value` parts separated by ` - ` (NetScaler's SSLVPN messages, where
+/// extract entries written by hand can take the next field with a logout's method): the draft reads
 /// them as pairs, and the XSLT generated from them steps clean in a real pipeline, each value to its own dash, a
 /// quoted value to its closing quote (a dash inside it kept). Driving the REAL tools on a real Stroom.
 @SuppressWarnings("unchecked")

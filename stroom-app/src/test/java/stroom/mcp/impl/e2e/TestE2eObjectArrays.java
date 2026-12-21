@@ -49,8 +49,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Multi-valued fields and arrays of objects over `/mcp` on a real Stroom and Elasticsearch (decided by the user
-/// 2026-11-27), on a small index of mail events holding an ordinary object array (`Attachments`, flattened by
+/// Multi-valued fields and arrays of objects over `/mcp` on a real Stroom and Elasticsearch,
+/// on a small index of mail events holding an ordinary object array (`Attachments`, flattened by
 /// Elasticsearch) and a nested one (`Recipients`): describe_data_source groups each array's leaves and says whether
 /// it keeps their pairing; a search naming two leaves of the ordinary array matches across objects and is warned,
 /// while one of the nested array matches within one object (Stroom's search makes it a nested query); the timeline
@@ -108,7 +108,7 @@ class TestE2eObjectArrays extends AbstractE2eTest {
                           + "match different objects; Events XML keeps each object whole): Name, Scanned")
                 .doesNotContain("SentFrom")
                 .doesNotContain("Headers");
-        // esql_query reads only the fields Stroom lists (decided by the user 2026-11-28), as Stroom's searches do:
+        // esql_query reads only the fields Stroom lists, as Stroom's searches do:
         // not the geo_point and flattened fields, nor the nested array's leaves (ES|QL reads none of a nested field).
         final Map<String, Object> bare = json("esql_query", args("index", mail.getUuid(), "pipeline", "| LIMIT 1"));
         LOGGER.info(() -> "esql_query bare: " + JsonUtil.writeValueAsString(bare, true));
@@ -117,7 +117,7 @@ class TestE2eObjectArrays extends AbstractE2eTest {
                 .doesNotContain("Headers")
                 .doesNotContain("Recipients");
         assertThat(String.valueOf(bare.get("query"))).doesNotContain("KEEP");
-        // The tool's description says so, not each result (decided by the user 2026-11-28); the doc's fields are
+        // The tool's description says so, not each result; the doc's fields are
         // fresh, so none is left out.
         assertThat(bare).doesNotContainKey("fields_read").doesNotContainKey("missing_fields");
         assertThat(McpTestClient.text(client.call("esql_query", args("index", mail.getUuid(), "pipeline",

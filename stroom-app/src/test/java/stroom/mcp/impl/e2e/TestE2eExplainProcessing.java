@@ -39,8 +39,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// explain_processing against a real Stroom: its filters, trackers and tasks, the meta query that says whether a
-/// filter selects a stream, and the jobs, nodes and cluster state it reads, for stalls made on purpose (asked for by
-/// the user: why is this pipeline not processing?).
+/// filter selects a stream, and the jobs, nodes and cluster state it reads, for stalls made on purpose (the question
+/// answered: why is this pipeline not processing?).
 class TestE2eExplainProcessing extends AbstractE2eTest {
 
     private static final String SAMPLE = "time,user,action\n2026-10-28T10:00:00Z,alice,login\n";

@@ -39,8 +39,8 @@ import java.util.regex.Pattern;
 ///
 /// Each result is checked against Stroom as it was when the call was made, not as it is once the build is done:
 /// that check reads the index the pipeline writes to, and a build may rename its index after (`rename_index`), so a
-/// request made for the earlier name (the template's commit, the drop before indexing) would fail it then (seen in
-/// Haiku's run 3 of eval 142, 2026-12-02: renamed to `-v2`, back, then to `-v3`). The renames made after a call are
+/// request made for the earlier name (the template's commit, the drop before indexing) would fail it then (e.g. one
+/// renamed to `-v2`, back, then to `-v3`). The renames made after a call are
 /// undone for it, from their results (`was` and `index name`).
 final class EvalElasticRequests {
 
@@ -126,7 +126,7 @@ final class EvalElasticRequests {
     }
 
     // Whether a request is the PUT of a template the result says is already committed to the cluster: one of that
-    // name there counts as committed whatever its body (decided by the user 2026-12-03, as the user may have tweaked
+    // name there counts as committed whatever its body (as the user may have tweaked
     // its settings by hand), so no commit is offered for it.
     private static boolean alreadyCommitted(final String request, final Map<?, ?> result) {
         final Matcher put = PUT_TEMPLATE.matcher(request);

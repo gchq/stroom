@@ -27,12 +27,12 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A catalogue of event types read item by item, through the REAL tools on a real Stroom (seen in a Haiku eval run
-/// of case 69, 2026-11-20): each record a batch holding several alerts, the catalogue reading each alert as its own
-/// record (`reading` with `for_each`); the draft drafted whole batches, said every event type was not in the
-/// sample, and its rules matched nothing. Now the draft reads the items as the catalogue does: its rules'
-/// conditions and fields relative to the item, the batch's own fields with `scope: record`, its counts of items;
-/// processed, each alert is translated by its event type's rule, as many of each as the check counted.
+/// A catalogue of event types read item by item, through the REAL tools on a real Stroom: each record a batch holding
+/// several alerts, the catalogue reading each alert as its own record (`reading` with `for_each`). A draft of whole
+/// batches would say every event type was not in the sample, its rules matching nothing; the draft reads the items as
+/// the catalogue does: its rules' conditions and fields relative to the item, the batch's own fields with
+/// `scope: record`, its counts of items; processed, each alert is translated by its event type's rule, as many of
+/// each as the check counted.
 @SuppressWarnings("unchecked")
 class TestE2eCatalogueRepeatedItems extends AbstractE2eTest {
 
@@ -71,7 +71,7 @@ class TestE2eCatalogueRepeatedItems extends AbstractE2eTest {
         final Map<String, Object> reading = args("input", "json", "json_layout", "array", "for_each", "alerts");
         final List<Map<String, Object>> proposals = new ArrayList<>();
         for (final Map.Entry<String, String> type : TYPE_IDS.entrySet()) {
-            // The alert's type, which the schema requires, placed (decided by the user 2026-11-21).
+            // The alert's type, which the schema requires, placed.
             proposals.add(withKeys(eventType(type.getValue(), "Alert", "high", when("tags", "equals",
                     type.getKey())), "actor", "recipient", "placements", List.of(args("path", "Type", "value",
                     "Other"))));
@@ -113,8 +113,7 @@ class TestE2eCatalogueRepeatedItems extends AbstractE2eTest {
                 Collectors.counting()))).isEqualTo(counts);
         assertThat(written).extracting(event -> textAt(event, "EventSource/Device/HostName"))
                 .containsOnly("mx-gw1", "mx-gw2");
-        // A list of values (an alert's tags) a Data per value, not one Data of them run together (decided by the
-        // user, 2026-11-20).
+        // A list of values (an alert's tags) a Data per value, not one Data of them run together.
         assertThat(jsonOf(drafted.get("events"))).contains("\"data_name\":\"tags\",\"field\":\"tags\","
                                                           + "\"repeat\":true");
         assertThat(tags(written.getFirst())).containsExactly("inbound", "malware", "high");

@@ -30,10 +30,10 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A key of JSON held in a key of JSON held in a field, placed in its element, through the REAL tools on a real
-/// Stroom (seen in external testing, 2026-11-26): a single-source feed whose `event` is JSON text, its `original`
-/// JSON text again, whose `details` is JSON text holding the search's `query_text`. Placed in Query/Raw by the
-/// catalogue, the query text was written there and as Data too. Placed by the field's name, and by an xpath.
+/// A key of JSON held in a key of JSON held in a field, placed in its element, through the REAL tools on a real Stroom:
+/// a single-source feed whose `event` is JSON text, its `original` JSON text again, whose `details` is JSON text
+/// holding the search's `query_text`. Placed in Query/Raw by the catalogue, the query text could be written there and
+/// as Data too. Placed by the field's name, and by an xpath.
 @SuppressWarnings("unchecked")
 class TestE2eNestedHeldJsonPlacement extends AbstractE2eTest {
 
@@ -45,8 +45,8 @@ class TestE2eNestedHeldJsonPlacement extends AbstractE2eTest {
     // The JSON texts holding the query, each kept whole as Data.
     private static final Set<String> HELD_JSON_TEXTS = Set.of("event", "event.original", "event.original.details");
 
-    // H2: the key of JSON held in held JSON is a field of its own, so the catalogue takes a placement naming it (at
-    // efef7c74fd: "no record has the field", the JSON only read one level down).
+    // H2: the key of JSON held in held JSON is a field of its own, so the catalogue takes a placement naming it
+    // (otherwise "no record has the field", the JSON only read one level down).
     @Test
     void aQueryTextHeldThreeDeepIsAFieldThePlacementNames() {
         final String build = "nested-held-1";
@@ -58,7 +58,7 @@ class TestE2eNestedHeldJsonPlacement extends AbstractE2eTest {
         assertPlacedNotData(build, raw, "E2E-NESTED-HELD");
     }
 
-    // H1: placed by an xpath, as the agent did where the field wasn't one: the field it reads isn't kept as Data
+    // H1: placed by an xpath, as an agent may where the field isn't one: the field it reads isn't kept as Data
     // too, nor the held JSON text holding it.
     @Test
     void aQueryTextPlacedByAnXpathIsNotAlsoData() {

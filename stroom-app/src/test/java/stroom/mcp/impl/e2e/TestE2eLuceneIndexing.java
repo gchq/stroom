@@ -274,8 +274,8 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
         final Map<String, Object> index = agreed("create_index_doc", Map.of("build", csv.build(), "backend", "lucene",
                 "name", indexName, "time_field", plan.get("time_field")));
         dump("create_index_doc", index);
-        // The plan drafted for this index in the session: its fields added with no plan passed again (seen: a
-        // 50-field plan pasted five times).
+        // The plan drafted for this index in the session: its fields added with no plan passed again (not,
+        // e.g., a 50-field plan pasted five times).
         final List<String> made = index.get("fields") instanceof final Map<?, ?> fields
                                   && fields.get("added") instanceof final List<?> added
                 ? added.stream().map(String::valueOf).toList()
@@ -322,8 +322,8 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
         assertThat(result).as("verification searches pass, each hit traced to its event")
                 .containsEntry("passed", true);
 
-        // A search Stroom answers with nothing is refused, from the index's own field list (found reviewing the
-        // tools: the analyzers weren't read, so a range on a Lucene text field ran, and found nothing).
+        // A search Stroom answers with nothing is refused, from the index's own field list (its analyzers read:
+        // otherwise a range on a Lucene text field runs, and finds nothing).
         assertThat(refusal("search_events", Map.of("index", uuidOf(index), "where", List.of(Map.of(
                 "field", "UserId", "condition", "GREATER_THAN", "value", "b")))))
                 .contains("UserId GREATER_THAN 'b': UserId is a text field in Lucene");
@@ -336,7 +336,7 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
                 "stream_ids", events, "source_pipeline_uuid", csv.pipelineUuid()));
         final String approval = formsText(client.forms().subList(formsBeforeReprocess, client.forms().size()));
         assertThat(approval).as("the approval").contains("Create processor filter and reprocess 1 stream(s)");
-        // Its details shown first, the form one line (decided by the user 2026-12-17).
+        // Its details shown first, the form one line.
         assertThat(String.join("\n", tablesShown().subList(tablesBeforeReprocess, tablesShown().size())))
                 .as("the approval's details say the build's index is emptied first").contains("deleted first");
         processAll();
@@ -361,7 +361,7 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
 
         final String markdown = "# " + pipeline.get("name") + "\n\n## Output\n\nLucene index " + indexName + ".\n";
         // Documentation without stream_ids takes the streams the build's record says the pipeline last stepped
-        // clean on (seen in testing: prompts and agents left stream_ids out, and every documentation call was
+        // clean on (prompts and agents leave stream_ids out, and every documentation call would otherwise be
         // refused once first), the field mapping still going down to the field with the values the sample gave.
         final Map<String, Object> unasked = client.json("write_documentation", Map.of("build", csv.build(),
                 "pipeline_uuid", pipelineUuid, "markdown", markdown, "change", "Created"));
@@ -416,7 +416,7 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
                 .map(field -> field.get("path"))
                 .toList();
         // The agent's field for the outcome takes its path, so the tool's own field for it (OutcomeSuccess) gives way:
-        // one field a path the agent names, not two (asked for by the user, 2026-11-09).
+        // one field a path the agent names, not two.
         assertThat(paths).as("v2's Success replaces v1's OutcomeSuccess, and nothing else differs")
                 .containsExactlyInAnyOrder("record/data[Success]/@value", "record/data[OutcomeSuccess]/@value");
         // The copy's code changed, so it is stepped clean before it processes, as for any pipeline.

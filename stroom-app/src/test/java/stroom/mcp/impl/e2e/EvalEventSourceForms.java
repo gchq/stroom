@@ -108,7 +108,7 @@ final class EvalEventSourceForms {
     /// The values an element's question doesn't offer: each value must be in the label of an option of a question
     /// asking the element (titled with it, whole or its last part), in some EventSource form, or in a row of a table
     /// the chat showed naming the element (its first cell, e.g. `| System/Environment | Header 'Environment' |
-    /// Production (4 parts), PreProduction (1 part) |`: since 2026-12-17 an option's label names a header's first
+    /// Production (4 parts), PreProduction (1 part) |`: an option's label names a header's first
     /// value only, the others shown in the chat above the form), as a word of its own (so `Production` isn't found in
     /// `PreProduction`).
     ///
@@ -259,9 +259,9 @@ final class EvalEventSourceForms {
     }
 
     /// The options offering JSON (an object or array, `{...}` or `[...]`) or each source type's names as a list
-    /// (`type=name, ...`) as one value (seen in Haiku eval 156, 2026-12-16: the System form's System/Name offered
-    /// `'{"ExchangeOnline": "Exchange Online", "MicrosoftTeams": "Microsoft Teams"}' (suggested)`, and the user chose
-    /// it, so the JSON text would be every event's System/Name). The value is read from the label without the
+    /// (`type=name, ...`) as one value (e.g. the System form's System/Name offering
+    /// `'{"ExchangeOnline": "Exchange Online", "MicrosoftTeams": "Microsoft Teams"}' (suggested)`: were it
+    /// chosen, the JSON text would be every event's System/Name). The value is read from the label without the
     /// element a Device option names, what it says of whose it is and its quotes.
     ///
     /// @param forms The chat's forms.
@@ -301,8 +301,8 @@ final class EvalEventSourceForms {
     }
 
     /// The required EventSource elements the agent was asked to suggest values for (an accepted draft's
-    /// `event_source_proposals_wanted`) that no EventSource form asked (seen in Haiku eval 156, 2026-12-16: Device
-    /// was wanted, then a header matched to Device/Location/Site left it unasked). An element is asked by a question
+    /// `event_source_proposals_wanted`) that no EventSource form asked (e.g. Device
+    /// wanted, then a header matched to Device/Location/Site leaving it unasked). An element is asked by a question
     /// titled with it, whole or its last part (`Environment`), or with one of its direct children (a Device set's
     /// `Device/HostName`); the optional values' form asks none.
     ///
@@ -338,8 +338,8 @@ final class EvalEventSourceForms {
                 .toList();
     }
 
-    /// The stream meta headers given that the agent never reached (decided by the user 2026-12-17; seen in chat 236:
-    /// a large draft's outline cut its meta_headers to 3 of 7, so 4 were never matched nor asked): a header is
+    /// The stream meta headers given that the agent never reached (e.g. where a
+    /// large draft's outline cuts its meta_headers to 3 of 7, so 4 are never matched nor asked): a header is
     /// reached where an accepted draft call names it in `event_source_headers` (matched to an element, or to "" for
     /// none), suggests it in `event_source_proposals` (`meta:<Header>`), or an EventSource form offers it in an
     /// option's label (`Header '<Header>' ...`). Any case.
@@ -596,8 +596,8 @@ final class EvalEventSourceForms {
     }
 
     /// @param form A form.
-    /// @return Its heading: its schema's title (e.g. `EventSource System`; since 2026-12-17 the EventSource forms'
-    /// messages don't repeat it), else, for a chat from before forms had titles, its message up to where it says the
+    /// @return Its heading: its schema's title (e.g. `EventSource System`; the EventSource forms' messages
+    /// don't repeat it), else, for a chat from before forms had titles, its message up to where it says the
     /// form's place or goes on (e.g. `EventSource System` of `EventSource System (1 of 4): ...`); empty for none.
     static String heading(final EvalTimelineScore.Form form) {
         if (form.schema() != null && form.schema().get("title") instanceof final String title && !title.isBlank()) {

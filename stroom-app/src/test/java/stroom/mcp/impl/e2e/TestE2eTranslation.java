@@ -40,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// stream), validation and documentation; and 3, promotion of the CSV build (layout, created folders, version history,
 /// the emptied build folder, the disabled filter with no minimum creation time, tags), the documentation written again
 /// after promotion through a working copy, and a fix after promotion: a working copy of the promoted pipeline refused
-/// (a promoted pipeline and the code it runs are never changed in place, decided by the user 2026-11-17), the fix
+/// (a promoted pipeline and the code it runs are never changed in place), the fix
 /// made in a new version under the names proposed for it, promoted beside the original, which is left as it was.
 ///
 /// Part 2 (the reported field fix, reprocessed once and superseded) and the CSV case's own steps are covered by
@@ -106,8 +106,8 @@ class TestE2eTranslation extends AbstractE2eTest {
         assertThat(result).doesNotContainKey("promoted_with_warnings");
         final List<String> promoted = strings(result, "promoted");
         assertThat(promoted).hasSizeGreaterThanOrEqualTo(5);
-        // Asked for by the user: the same layout they approved, and a link to open each folder in Stroom. Role first,
-        // then version (decided by the user, 2026-11-17): the pipeline under the feed's folder, its name holding no
+        // The same layout the user approved, and a link to open each folder in Stroom. Role first,
+        // then version: the pipeline under the feed's folder, its name holding no
         // version, so V1.0.
         final String placed = dest + "/Events/V1.0";
         assertThat(String.valueOf(result.get("layout"))).startsWith(dest + "/")
@@ -138,13 +138,13 @@ class TestE2eTranslation extends AbstractE2eTest {
                 .containsEntry("enabled", false));
         final ProcessorFilter stored = securityContext.asProcessingUserResult(() -> processorFilterService
                 .fetch((int) number(made.getFirst().get("filter_id"))).orElseThrow());
-        // No minimum creation time (asked for by the user): enabled, it processes the feed's existing data too.
+        // No minimum creation time: enabled, it processes the feed's existing data too.
         assertThat(stored.isEnabled()).isFalse();
         assertThat(stored.getMinMetaCreateTimeMs()).isNull();
         assertThat(folderOf(csv.pipelineUuid())).isEqualTo(placed);
         assertThat(tags(csv.pipelineUuid())).containsExactly("mcp-generated");
 
-        // Documented again after promotion (seen in VS Code): through a working copy, written back by promoting
+        // Documented again after promotion: through a working copy, written back by promoting
         // the build again, not a second doc of its name in a new workspace folder.
         final Map<String, Object> redo = agreed("write_documentation", args("build", csv.build(),
                 "pipeline_uuid", csv.pipelineUuid(),
@@ -228,9 +228,8 @@ class TestE2eTranslation extends AbstractE2eTest {
         assertThat(documentsNamed(csv.pipelineName() + " backup", "XSLT")).isEmpty();
     }
 
-    /// promote_build names every document without a destination in one refusal (seen in testing: one failed call
-    /// per type), and a destination path works with or without `System/` (TOOLS.md, promote_build), pinned on a
-    /// real Stroom.
+    /// promote_build names every document without a destination in one refusal (not one failed call per type), and a
+    /// destination path works with or without `System/` (TOOLS.md, promote_build), pinned on a real Stroom.
     @Test
     void everyDocumentWithoutADestinationIsNamedInOneRefusal() {
         final String build = "e2e-places";
@@ -240,8 +239,8 @@ class TestE2eTranslation extends AbstractE2eTest {
                 "code", CSV_SPLITTER));
         final Map<String, Object> xslt = json("save_xslt", args("build", build, "name", feed + "-Events", "code",
                 CSV_XSLT));
-        // With no folder for the feed, nothing has a place (with one, each role's documents are laid out under it:
-        // decided by the user, 2026-11-17).
+        // With no folder for the feed, nothing has a place (with one, each role's documents are laid out under
+        // it).
         final String refused = refusal("promote_build", args("build", build, "destinations", Map.of()));
         dump("promote_build refused", refused);
         assertThat(refused).as("all, in one refusal").contains("No destination for", "Feed '" + feed + "'",

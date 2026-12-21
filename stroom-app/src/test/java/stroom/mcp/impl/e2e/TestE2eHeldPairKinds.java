@@ -30,11 +30,11 @@ import java.util.function.IntFunction;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The kinds of event a source writes as key=value pairs two held levels down, found by the survey and the catalogue
-/// without the user naming them, through the REAL tools (a probe, 2026-12-08, of a user's report): JSON records whose
-/// `message` holds JSON whose `msg` holds a preamble then pairs, the kind in one key. Until then the survey's kind
-/// fields were taken one held level down only and its shapes signed a held text by keys named like kind fields only,
-/// so a kind key of another name (`pxEventType`) left the survey with one shape per logger and the catalogue's seed
-/// one Unknown-Other; and a syslog header before the pairs (`CaseAudit: user=alice`) was read as a pair.
+/// without the user naming them, through the REAL tools: JSON records whose `message` holds JSON whose `msg` holds a
+/// preamble then pairs, the kind in one key. Were the survey's kind fields taken one held level down only, and its
+/// shapes to sign a held text by keys named like kind fields only, a kind key of another name (`pxEventType`) would
+/// leave the survey with one shape per logger and the catalogue's seed one Unknown-Other; and a syslog header before
+/// the pairs (`CaseAudit: user=alice`) must not be read as a pair.
 @SuppressWarnings("unchecked")
 class TestE2eHeldPairKinds extends AbstractE2eTest {
 
@@ -100,7 +100,7 @@ class TestE2eHeldPairKinds extends AbstractE2eTest {
         return listed;
     }
 
-    // As the probe's sample: 36 CaseAudit records with pairs (user, case and operator events, the kind in the key
+    // 36 CaseAudit records with pairs (user, case and operator events, the kind in the key
     // given), 12 of two other loggers with none.
     private static String lines(final IntFunction<String> preamble, final String key) {
         final StringBuilder out = new StringBuilder();

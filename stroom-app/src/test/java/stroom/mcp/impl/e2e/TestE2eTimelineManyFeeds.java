@@ -57,13 +57,12 @@ import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// `activity_timeline` reading many feeds (decided with the user 2026-11-25), over `/mcp` on a real Stroom and
-/// Elasticsearch: an index fed by two feeds through two versions of its indexing pipeline whose index plans put the
-/// host in different fields (one timeline, each event's host from its own version's field, each stream traced to its
-/// version by the processor filters, a feed neither selects read from its Events XML, the roles from the AGENTS
-/// doc's `## Event types`); a source whose types the catalogue of its streams' translation gives roles (no typeRoles,
-/// no model, no Events XML read); and a period with more events than a timeline reads, given a day at a time with
-/// none read.
+/// `activity_timeline` reading many feeds, over `/mcp` on a real Stroom and Elasticsearch: an index fed by two feeds
+/// through two versions of its indexing pipeline whose index plans put the host in different fields (one timeline, each
+/// event's host from its own version's field, each stream traced to its version by the processor filters, a feed
+/// neither selects read from its Events XML, the roles from the AGENTS doc's `## Event types`); a source whose types
+/// the catalogue of its streams' translation gives roles (no typeRoles, no model, no Events XML read); and a period
+/// with more events than a timeline reads, given a day at a time with none read.
 ///
 /// The node is [ElasticTestNode]'s (`STROOM_TEST_ELASTIC_URL`): skipped without one unless
 /// `STROOM_TEST_ELASTIC_REQUIRED=true`. The indexes made there are removed after each test.
@@ -154,7 +153,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
 
         final Map<String, Object> result = json("activity_timeline", args("entity", "pat", "sources",
                 List.of(index.getUuid()), "time_from", DAY + "T00:00:00Z", "time_to", DAY + "T18:00:00Z",
-                // The spans view this test is of (the default is both views since 2026-11-29, whose
+                // The spans view this test is of (the default is the levels view; the spans view's
                 // characterising reads the Events XML for what the index can't give).
                 "time_zone", "UTC", "view", "spans"));
         dump("activity_timeline, two versions", result);
@@ -212,7 +211,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
 
         final Map<String, Object> result = json("activity_timeline", args("entity", "jbloggs", "sources",
                 List.of(index.getUuid()), "time_from", DAY + "T00:00:00Z", "time_to", DAY + "T18:00:00Z",
-                // The spans view this test is of (the default is both views since 2026-11-29, whose
+                // The spans view this test is of (the default is the levels view; the spans view's
                 // characterising reads the Events XML for what the index can't give).
                 "time_zone", "UTC", "view", "spans"));
         dump("activity_timeline, catalogue roles", result);

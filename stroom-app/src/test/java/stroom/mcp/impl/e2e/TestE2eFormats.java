@@ -242,7 +242,7 @@ class TestE2eFormats extends AbstractE2eTest {
         cases.put("kv_quoted", Case.of("key=value", TEXT, "user", List.of("alice", "bob smith", "carol")));
         cases.put("json_lines", Case.of("json lines", JSON, "user.name", USERS));
         cases.put("json_array_nested", Case.of("json array", JSON, "actor.user", USERS));
-        // Times converted to UTC with their milliseconds, whatever the offset or zone (asked for by the user); a
+        // Times converted to UTC with their milliseconds, whatever the offset or zone; a
         // zone the source names kept as TimeZoneName; the sending host read from stream meta (MyHostName).
         cases.put("json_offsets", Case.of("json lines", JSON, "user.name", USERS)
                 .withHeaders(Map.of("MyHostName", "gw-host-01"))

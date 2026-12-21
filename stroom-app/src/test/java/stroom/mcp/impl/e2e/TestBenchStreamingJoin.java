@@ -47,8 +47,8 @@ import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The streaming join's benchmark, one worker against four on the same joins (asked for by the product owner,
-/// 2026-11-23), before the default of 4 is kept: a proxy index and an endpoint index of [#EVENTS] events each
+/// The streaming join's benchmark, one worker against four on the same joins, before the
+/// default of 4 is kept: a proxy index and an endpoint index of [#EVENTS] events each
 /// ([#USERS] users), joined as "download then copy within 2 minutes" (every event read), the same with a
 /// `lowercase` transform on one side (a Painless runtime field), and as "users who did both" (keys only), each with
 /// 1 and then 4 workers. For each it prints the elapsed time, the rows read, the keys merged,

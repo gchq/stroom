@@ -29,7 +29,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// What promotion reads from a build's name and its record, on a real Stroom through the REAL tools (chat 195): a
+/// What promotion reads from a build's name and its record, on a real Stroom through the REAL tools: a
 /// build name the workspace hasn't got is refused naming the user's builds, never shown as a new build's empty
 /// plan; and a role location recorded before typed answers were checked that is no folder ("System/feed's
 /// location") is dropped and asked again, never laid out as the user's choice.
@@ -48,7 +48,7 @@ class TestE2ePromotionRecords extends AbstractE2eTest {
                 "Event Data (JSON)", jsonProperties(), RAW, vpnSample());
         json("start_build", args("build", build, "feeds", List.of(feed)));
 
-        // Seen in chat 195: "endpoint-logs" for the build "endpoint-logs-v1.0" gave "step 1 of 16, create the feed".
+        // Otherwise "endpoint-logs" for the build "endpoint-logs-v1.0" gives "step 1 of 16, create the feed".
         final String status = refusal("build_status", args("build", "promrec"));
         assertThat(status).contains("No build 'promrec' in the workspace").contains(build)
                 .doesNotContain("create_feed");

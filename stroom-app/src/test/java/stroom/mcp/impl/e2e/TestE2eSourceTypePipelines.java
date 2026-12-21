@@ -47,7 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 ///   counted, never warned of; a second build on the feed is refused while one is open; a second group in a build
 ///   is refused;
 /// * a later build changing a promoted group alone (its scope naming the group, no source type added): nothing asked,
-///   a promoted pipeline and the code it runs change only by a new version (decided by the user, 2026-11-17): a new
+///   a promoted pipeline and the code it runs change only by a new version: a new
 ///   version of the group's XSLT, a working copy of its pipeline refused, copy_pipeline running the new XSLT in the
 ///   pipeline's new version, the registry's rows of the group moved to it, production left as it was; promoted, the
 ///   new pipeline and its XSLT go in a version folder beside the old ones (left as they were), importing the original
@@ -183,7 +183,7 @@ class TestE2eSourceTypePipelines extends AbstractE2eTest {
         final Map<String, Map<String, Object>> rows = rows(uuidOf(map(integration, "registry")));
         assertThat((Map<String, Object>) rows.get("PegaIntegration").get("pipeline"))
                 .containsEntry("name", integrationName).containsEntry("uuid", own);
-        // The group's XSLT is named for the group, as its pipeline is (chat 185).
+        // The group's XSLT is named for the group, as its pipeline is.
         assertThat(rows.get("PegaIntegration")).containsEntry("output_feed", outputFeed)
                 .containsEntry("group_xslt", Map.of("uuid", integrationUuid, "name", integrationName));
         assertThat((Map<String, Object>) rows.get("PegaSecurityEvent").get("pipeline"))
@@ -229,13 +229,13 @@ class TestE2eSourceTypePipelines extends AbstractE2eTest {
                 TestE2eSourceTypeGroups.securityMapping(), stream);
         final String securityUuid = uuidOf(map(security, "xslt"));
         final String commonUuid = uuidOf(map(security, "common"));
-        // Its default name, with V1.0 (decided by the user, 2026-11-17): its later versions named by the test.
+        // Its default name, with V1.0: its later versions named by the test.
         final String baseName = feed + " " + SECURITY;
         final String pipelineName = baseName + " V1.0";
         final String pipeline = uuidOf(agreed("create_pipeline", args("build", first, "group", SECURITY,
                 "template_uuid", template)));
         promote(first, Map.of("Pipeline", folder));
-        // The common module and helpers under the feed, each a role of its own (decided by the user, 2026-11-17),
+        // The common module and helpers under the feed, each a role of its own,
         // with the registry beside the feed; the group's XSLT and pipeline in the group's folder there, by role then
         // version.
         assertThat(folderOf(commonUuid)).endsWith("PegaWc/Common/V1.0");
@@ -247,7 +247,7 @@ class TestE2eSourceTypePipelines extends AbstractE2eTest {
 
         // A later build changes the security group alone: its scope names the group, no source type added. The
         // change goes to a new version of the group's XSLT, nothing asked (a promoted pipeline and the code it runs
-        // are never changed in place, decided by the user 2026-11-17).
+        // are never changed in place).
         final String later = "pega-wc-2";
         json("start_build", args("build", later, "feeds", List.of(feed)));
         client.answeringWith(answering(List.of(), null));

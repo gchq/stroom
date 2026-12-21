@@ -81,7 +81,7 @@ class TestE2eInstructions extends AbstractE2eTest {
         assertThat(handed).as("start_build hands back the same standing instructions")
                 .containsExactly("Global " + STAMP, "Build " + STAMP);
 
-        // ### required imports (asked for by the user: every translation imports a Stream-Meta XSLT)
+        // ### required imports (every translation imports a Stream-Meta XSLT)
         // The shared XSLT the build's AGENTS doc requires, as an environment keeps one: a named template.
         final String lib = create(XsltDoc.TYPE, shared, "System").getUuid();
         editXslt(lib, doc -> doc.copy().data("<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "

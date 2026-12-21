@@ -66,8 +66,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// `Local`, the chat's browser sends its zone (Australia/Sydney) with the request, and `get_current_date`, called
 /// without `timeZone`, must answer in it.
 ///
-/// Chat 197 (2026-11-29): the user edited and resent the first question of an existing chat, on a node started
-/// since the chat was last asked, and `get_current_date` said the user's time zone wasn't known, so UTC.
+/// Otherwise, where the user edits and resends the first question of an existing chat, on a node started since the
+/// chat was last asked, `get_current_date` says the user's time zone isn't known, so UTC.
 class TestAskStroomAiBrowserTimeZone extends AbstractAiIntegrationTest {
 
     private static final String ZONE = "Australia/Sydney";
@@ -174,8 +174,8 @@ class TestAskStroomAiBrowserTimeZone extends AbstractAiIntegrationTest {
 
     @Test
     void anEditedAndResentFirstQuestionIsAnsweredInTheBrowsersZone() {
-        // Chat 197: the chat's first question was asked before this node started (here: with no zone recorded for
-        // the chat on this node), and the user edited and resent it, from a browser whose zone is Sydney.
+        // The chat's first question was asked before this node started (here: with no zone recorded for the chat on
+        // this node), and the user edited and resent it, from a browser whose zone is Sydney.
         model.answer("Hello.")
                 .callTool(TOOL, "{}")
                 .answer("Today is the date given.");

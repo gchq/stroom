@@ -45,8 +45,8 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Record field names holding white space through the survey, then searched in an index (decided by the user
-/// 2026-12-13), with the REAL tools on a real Stroom and Elasticsearch: an aggregated feed whose source type field is
+/// Record field names holding white space through the survey, then searched in an index,
+/// with the REAL tools on a real Stroom and Elasticsearch: an aggregated feed whose source type field is
 /// a padded, double-spaced JSON key, surveyed and its source types recorded under the field's normalised name; and
 /// an index whose fields' names hold spaces (as Data names of spaced record fields index), searched with
 /// search_events and with sequence_query, whose review query selects the spaced fields by reference, so each row

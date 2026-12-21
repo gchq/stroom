@@ -114,10 +114,10 @@ class TestE2eGenerator extends AbstractE2eTest {
 
     @Test
     void dataGroupedInTheDataItsDataParentNamesIsWrittenProcessedAndDocumentedUnderIt() {
-        // Asked for by the user: Data arrays (data_parent), through to the artifacts made: a JSON array's values
+        // Data arrays (data_parent), through to the artifacts made: a JSON array's values
         // each a Data of the one named for them, an xpath's (the text's links), and a Data two deep; a record with
         // none writes no container. The Events stream holds them so, and the documentation's rows name each by its
-        // XPath under the Data it is in, with the sample's values (seen: TWITTER's mention and link rows under
+        // XPath under the Data it is in, with the sample's values (not, e.g., TWITTER's mention and link rows under
         // Document, with no values).
         final List<Map<String, Object>> fields = new ArrayList<>(List.of(
                 Map.of("path", "EventDetail/TypeId", "value", "Post"),
@@ -203,8 +203,8 @@ class TestE2eGenerator extends AbstractE2eTest {
 
     @Test
     void aTypeIdTheSameForDifferentKindsIsRefusedAndJoinedFieldsTellThemApart() {
-        // Asked for by the user: a TypeId from the category alone ('User' for logons and logoffs alike, seen in two
-        // SecretServer runs) is refused, saying the standing instructions' TypeId format comes first; the category
+        // A TypeId from the category alone ('User' for logons and logoffs alike, e.g. for
+        // SecretServer) is refused, saying the standing instructions' TypeId format comes first; the category
         // and action joined tell the kinds apart, through to the Events stream and the documentation.
         final String build = "gen-type-ids";
         final String feed = "GEN-TYPE-IDS";

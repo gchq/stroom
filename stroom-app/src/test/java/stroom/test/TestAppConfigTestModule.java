@@ -44,8 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// The content index (the explorer's content search) a test class's injector makes must hold only the documents in
 /// the database it was given: each test class's injector makes its own, and the database is cleared after each
-/// class, but the index's files were in the test JVM's home directory, so the next class's index started from the
-/// last one's and found documents that no longer existed (seen as class-order effects in the e2e suites).
+/// class; were the index's files in the test JVM's home directory, the next class's index would start from the
+/// last one's and find documents that no longer exist (class-order effects in the e2e suites).
 class TestAppConfigTestModule extends AbstractAiIntegrationTest {
 
     private static final Duration WAIT = Duration.ofSeconds(60);

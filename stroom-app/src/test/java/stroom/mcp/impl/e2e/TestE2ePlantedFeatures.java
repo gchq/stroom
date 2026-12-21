@@ -40,9 +40,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A mail gateway's feed onboarded with features planted where sampling passes them by ([PlantedFeed]): every one of
-/// them has to be found, mapped, and not reported missing, however rare. Seen in testing: a long quoted list of
-/// recipients overflowed the stack of the splitter's regex (in the tools' checks and in Stroom's Data Splitter), and a
-/// field the Events held early in their stream was documented as "not in the sample".
+/// them has to be found, mapped, and not reported missing, however rare. A long quoted list of recipients can
+/// overflow the stack of the splitter's regex (in the tools' checks and in Stroom's Data Splitter), and a field the
+/// Events hold early in their stream can be documented as "not in the sample".
 @SuppressWarnings("unchecked")
 class TestE2ePlantedFeatures extends AbstractE2eTest {
 

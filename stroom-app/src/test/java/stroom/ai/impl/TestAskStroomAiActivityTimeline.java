@@ -226,7 +226,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
 
     @Test
     void theTimelineIsInTheUsersStroomTimeZonePreference() {
-        // Chat 197: the summary and chart were in UTC though the user's preference named their zone.
+        // Otherwise the summary and chart are in UTC though the user's preference names their zone.
         final DocRef modelRef = asUser(user, this::fakeModel);
         final Map<String, Object> arguments = timeline();
         arguments.remove("time_zone");
@@ -255,15 +255,15 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         assertThat(timeline.error()).as(timeline.text()).isFalse();
         assertThat(timeline.text()).contains("Times are in Australia/Canberra (+1")
                 .contains("), the user's Stroom time zone preference.");
-        // The chart's title gives its range of time and the zone's offset (decided by the user 2026-11-29).
+        // The chart's title gives its range of time and the zone's offset.
         assertThat(timeline.charts().get(onlyChart(timeline)))
                 .containsPattern("\\(GMT \\+1[01]:00(?: / \\+1[01]:00)?\\)");
     }
 
     @Test
     void aBarsEventsArePagedSortedAndFilteredInTheChartsZoneForTheChatsOwnerOnly() {
-        // Chat 197 follow-up (2026-11-29): a bar's events in a paged, sortable, filterable grid, their times as the
-        // chart's, through the resource the chat's client calls.
+        // A bar's events in a paged, sortable, filterable grid, their times as the chart's, through the resource the
+        // chat's client calls.
         final DocRef modelRef = asUser(user, this::fakeModel);
         final Map<String, Object> arguments = timeline();
         arguments.remove("time_zone");
@@ -304,10 +304,10 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
             final List<String> times = first.getEvents().stream().map(AiSpanEvent::getTime).toList();
             assertThat(times).allMatch(time -> time.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"))
                     .isSortedAccordingTo(Comparator.reverseOrder());
-            // Every column of the events table, the six shown by default first (decided by the user 2026-11-30).
+            // Every column of the events table, the six shown by default first.
             assertThat(first.getColumns()).extracting(AiSpanEventField::getId).startsWith("TIME", "EVENT", "TYPE",
                     "HOST", "ACCOUNT", "OBJECT").contains("source", "StreamId", "EventId", "span");
-            // No two headed alike (the events table's object beside the default Object was, 2026-12-01).
+            // No two headed alike (otherwise the events table's object is headed like the default Object).
             assertThat(first.getColumns()).extracting(field -> field.getName().toLowerCase(Locale.ROOT))
                     .doesNotHaveDuplicates();
             assertThat(first.getEvents()).allSatisfy(event -> assertThat(event.get("source")).isNotBlank());
@@ -368,7 +368,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     @Test
     void theLooseItemsAreClassifiedInParallelBatchesAsTheUser() {
         // A batch an item, so the batches run in parallel on worker threads, where reading the model's API key by
-        // name needs the user (chat 195: every batch failed "Attempt to elevate permissions without a current
+        // name needs the user (otherwise every batch fails "Attempt to elevate permissions without a current
         // user").
         configMapperSpy.setConfigValueMapper(AiConfig.class, config -> {
             final PropertyPath path = Objects.requireNonNullElse(config.getBasePath(),
@@ -378,8 +378,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                             null, null, null, null, null, null, null, null, null, null, 1, null, null, 4)));
         });
         final DocRef modelRef = asUser(user, this::fakeModel);
-        // Both views, so the spans view's lanes are asked with the model effort (the levels alone are the default
-        // since 2026-11-30).
+        // Both views, so the spans view's lanes are asked with the model effort (the levels alone are the
+        // default).
         final Map<String, Object> both = new LinkedHashMap<>(timeline());
         both.put("view", "both");
         model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
@@ -441,7 +441,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 .contains("sent to the model in", "call(s) outside this conversation")
                 .contains("\"Q3 finance proposal\"")
                 .doesNotContain(MESSAGE);
-        // Chat 197: the timeline's chart ready for the reply, and gantt_chart's, are each a marker for the model,
+        // The timeline's chart ready for the reply, and gantt_chart's, are each a marker for the model,
         // the block kept with the result, never given to the model to retype.
         final String readyId = onlyChart(timeline);
         assertThat(timeline.text()).doesNotContain("```mermaid");
@@ -452,8 +452,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         final String block = chart.charts().get(id);
         final MermaidGantt gantt = MermaidGanttParser.parse(block);
         assertThat(gantt.taskCount()).isPositive();
-        // Its range of time and zone (decided by the user 2026-11-29), e.g. "(2026-11-16 00:00 \u2013 2026-11-23 00:00
-        // (UTC))".
+        // Its range of time and zone, e.g. "(2026-11-16 00:00 \u2013 2026-11-23 00:00 (UTC))".
         assertThat(block).containsPattern("title What jsmith was working on \\(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} "
                                           + "\u2013 \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} \\(UTC\\)\\)")
                 .contains("section Q3 finance proposal");
@@ -484,8 +483,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
 
     @Test
     void theLevelsDashboardHoldsTheLevelsDownToTheDetailChosenAndItsTableListsAClickedBarsEvents() {
-        // Decided by the user 2026-11-30: the detail is chosen when the dashboard is built (here given, as a form
-        // would wait for the user), its Data Connection holding only those levels; the timeline's events beside it.
+        // The detail is chosen when the dashboard is built (here given, as a form would wait for the user), its Data
+        // Connection holding only those levels; the timeline's events beside it.
         final DocRef modelRef = asUser(user, this::fakeModel);
         asUser(user, this::installECharts);
         final ExplorerNode folder = asUser(user, () -> explorerService.ensureFolderPath(DocPath.fromParts(
@@ -547,8 +546,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         assertThat(rows).hasSize((int) doc.getCsv().getData().lines().count() - 1);
         final VisResult bars = results(response, VisResult.class);
         assertThat((List<?>) JsonUtil.readValue(bars.getJsonData(), Map.class).get("values")).hasSize(rows.size());
-        // Its lanes are days, each drawn over its own day by time of day, as the chat's chart draws them (decided by
-        // the user 2026-11-30); the check finds every lane a day.
+        // Its lanes are days, each drawn over its own day by time of day, as the chat's chart draws them; the
+        // check finds every lane a day.
         final Map<String, Object> chartSettings = JsonUtil.readValue(chart.getJson(), Map.class);
         assertThat(chartSettings).containsEntry("lane", "day").containsEntry("timeOfDay", "true");
         final Map<String, String> mappings = TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS, null,
@@ -658,7 +657,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         final VisComponentSettings chart = (VisComponentSettings) component(saved, "vis").getSettings();
         assertThat(query.getDataSource()).isEqualTo(dataConnection);
         assertThat(chart.getVisualisation()).isEqualTo(visualisation);
-        // The chart draws its own table, unfiltered (chat 195: drawn from the filtered one, a click narrowed it).
+        // The chart draws its own table, unfiltered (drawn from the filtered one, a click would narrow it).
         assertThat(chart.getTableId()).isEqualTo(TimelineDashboardConfig.CHART_TABLE_ID);
         final TableComponentSettings chartTable = (TableComponentSettings) saved.getComponents().stream()
                 .filter(component -> TimelineDashboardConfig.CHART_TABLE_ID.equals(component.getId()))
@@ -719,8 +718,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 .allSatisfy(row -> assertThat(row.getValues().get(1)).endsWith("Z"));
 
         // Another build's documents of the name (here the Data Connection described as another build's) are left
-        // for the dashboard built on them, and the button writes its own beside them, numbered (the headless round
-        // of 2026-11-30: a second build of the same period redrew the first's dashboard).
+        // for the dashboard built on them, and the button writes its own beside them, numbered (otherwise a
+        // second build of the same period redraws the first's dashboard).
         asUser(user, () -> dataConnectionStore.writeDocument(dataConnectionStore.readDocument(dataConnection).copy()
                 .description("A snapshot of another build.").build()));
         final AiUserActionResult beside = asUser(user, () -> userActionService.doUserAction(chat.getId(),
@@ -1048,7 +1047,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     }
 
     // The chat's messages once the run has answered (or failed) and has ended, the user agreeing to characterise
-    // with the model when asked (decided by the user, 2026-11-26: always asked first), at the Standard level.
+    // with the model when asked (always asked first), at the Standard level.
     // A form's answers: Standard for the model effort; every other field (the lanes, where all of the person's
     // activity is on one host) its default, the recommendation.
     @SuppressWarnings("unchecked")
@@ -1076,8 +1075,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                         : null;
                 // A form is answered once its run waits for the user, as EvalChat.ask does: the form is stored
                 // before the run stops for it (a parked form's call unwinds first), and a form answered in between
-                // is cancelled as no longer waited for (seen: "The tool that asked is no longer waiting for an
-                // answer" on a loaded machine). Until then it is left for the next look.
+                // is cancelled as no longer waited for ("The tool that asked is no longer waiting for an answer",
+                // as on a loaded machine). Until then it is left for the next look.
                 if (form != null && form.status() == ElicitationRecord.Status.PENDING && waitingForUser(chatId)) {
                     answer(chat, message.getId(), form);
                 }

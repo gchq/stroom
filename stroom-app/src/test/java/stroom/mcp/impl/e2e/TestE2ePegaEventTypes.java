@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Pega's event types, through the REAL tools on a real Stroom (the motivating test of the event type catalogue,
-/// stroom-ai/DESIGN.md; seen in testing, 2026-11-19): Pega Platform logs in a shipper's JSON lines, each record's Pega
+/// stroom-ai/DESIGN.md): Pega Platform logs in a shipper's JSON lines, each record's Pega
 /// log (`log_type`: App, Integration, Security, Alert, Cluster) its source type, read inside the JSON string `event`.
 /// A logger says where a record came from, not what happened: one logger writes several event types.
 /// `SecurityEventLogger` (under the Security log) writes operator, access group, password and ruleset changes, told
@@ -95,7 +95,7 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
                 "patterns", "exact", "reviewed", shown.get("review_id"), "group", GROUP));
         dump("record_source_types", scoped);
         assertThat(strings(scoped, "scope")).containsExactlyInAnyOrderElementsOf(SCOPE);
-        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        // The census first, then the survey of the group.
         json("survey_feed", args("feed", FEED, "build", BUILD));
 
         // ### The draft's seed, one event type per logger: those whose records are several are warned first, and
@@ -104,8 +104,8 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
         dump("listed", listed);
         final List<Map<String, Object>> seed = list(map(listed, "evidence"), "seed");
         assertThat(jsonOf(seed)).contains(SECURITY, SOAP);
-        // Each given the action element the seed leaves out, as the agent must: since 2026-12-03 each proposal is
-        // recorded on its own merits, and one without (its records Unknown) is refused, unchecked for several.
+        // Each given the action element the seed leaves out, as the agent must: each proposal is recorded on its own
+        // merits, and one without (its records Unknown) is refused, unchecked for several.
         final List<Map<String, Object>> adding = new ArrayList<>();
         seed.forEach(seeded -> adding.add(processPlaced(withKeys(seeded, "op", "add", "event_detail", "Process"))));
         final Map<String, Object> seeded = proposed(BUILD, raw, adding);
@@ -146,8 +146,8 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
         final String rules = JsonUtil.writeValueAsString(drafted.get("events"), false);
         assertThat(rules).contains(EXPECTED.keySet().toArray(String[]::new));
         // Each event type listed by the name event_types= takes; one type's rules read by it, in full, from the draft
-        // the server holds, a small part of the whole (decided by the user 2026-12-15; seen: a 4.8 MB draft dug
-        // into with jq and read_file).
+        // the server holds, a small part of the whole (rather than a draft of
+        // megabytes dug into with jq and read_file).
         assertThat(map(map(draft, "mapping_outline"), "event_types")).containsKeys(
                 EXPECTED.keySet().toArray(String[]::new));
         final Map<String, Object> page = json("draft_translation_mapping", args("build", BUILD, "event_types",
@@ -171,8 +171,8 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
                 "template_uuid", templateUuid("translation", "Event Data (JSON)"))));
         final Map<String, Object> stepped = stepSample(pipeline, raw);
         assertThat(stepped).as("stepped clean: %s", stepped).containsEntry("verdict", "clean");
-        // Every catalogued event type stepped at least once, past the head of the stream where need be (seen in chat
-        // 182: nothing said whether the build's event types were among the records stepped).
+        // Every catalogued event type stepped at least once, past the head of the stream where need be (otherwise
+        // nothing says whether the build's event types were among the records stepped).
         assertThat(map(stepped, "stepped_by_event_type").keySet()).as("the event types stepped: %s",
                 stepped.get("not_stepped")).containsExactlyInAnyOrderElementsOf(EXPECTED.keySet());
         assertThat(stepped).doesNotContainKey("not_stepped");
@@ -210,9 +210,9 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
 
     @Test
     void aOneRecordPartWhoseEventHoldsAnEscapedMultiLineValueIsCataloguedAsTheSurveyAndFetchReadIt() {
-        // Seen in user testing (2026-11-30): a shipper's JSON lines, a stream's part of one record whose event held
-        // an escaped stack trace; survey_feed and fetch_events read it, and every catalogue_event_types call refused
-        // "This starts as JSON but isn't valid JSON", the stream's text unescaped as if a model had sent it.
+        // A shipper's JSON lines, a stream's part of one record whose event holds an escaped stack trace: survey_feed
+        // and fetch_events read it, and catalogue_event_types must not refuse it as "This starts as JSON but isn't
+        // valid JSON" by unescaping the stream's text as if a model had sent it.
         final String text = textResource(MULTI_LINE_SAMPLE);
         int n = 0;
         // The record holding a stack trace, and the one holding a SOAP XML fragment logged with its line breaks.

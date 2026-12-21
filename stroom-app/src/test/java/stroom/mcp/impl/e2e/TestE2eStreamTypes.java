@@ -177,7 +177,7 @@ class TestE2eStreamTypes extends AbstractE2eTest {
 
     @Test
     void part2AReferenceBuildIsPlannedAsReferenceDataAndLookupsWaitForIt() {
-        // Asked for by the user: a table to look values up in was planned as an events onboarding.
+        // A table to look values up in is planned as reference data, not as an events onboarding.
         final String build = "st-plan-ref-" + STAMP;
         final String feed = "ST-PLAN-USERS-" + STAMP;
         final Map<String, Object> started = json("start_build", args("build", build, "kind", "reference"));
@@ -381,7 +381,7 @@ class TestE2eStreamTypes extends AbstractE2eTest {
         assertThat(strings(draft, "notes")).as("the draft names the current translation's lookups")
                 .anyMatch(note -> note.contains("Ask the user whether the new version keeps these lookups"));
 
-        // A translation is saved only into a catalogued build (decided by the user, 2026-12-01: the catalogue
+        // A translation is saved only into a catalogued build (the catalogue
         // gate): refused first, naming the catalogue; surveyed and catalogued, then saved.
         assertThat(refusal("build_translation_xslt", args("mapping", badgeMapping(false), "stream_ids",
                 List.of(eventsRaw), "build", build, "name", eventsFeed + "-Events-V2")))
@@ -418,8 +418,8 @@ class TestE2eStreamTypes extends AbstractE2eTest {
         assertThat(userName(stepOutput((String) keeping.get("uuid"), eventsRaw, 1, "translationFilter")))
                 .as("the new version's lookup fills the event")
                 .isEqualTo("Bob Brown");
-        // A build on an existing translation is surveyed and catalogued first, whichever route makes it (decided by
-        // the user, 2026-11-25), before its translation is saved (2026-12-01): done by now.
+        // A build on an existing translation is surveyed and catalogued first, whichever route makes it, before its
+        // translation is saved: done by now.
         assertThat(map(client.json("build_status", args("build", build)), "steps"))
                 .as("the catalogue done before the translation").containsEntry("catalogue", "done");
 

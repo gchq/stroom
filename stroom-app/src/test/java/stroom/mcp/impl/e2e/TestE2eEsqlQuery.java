@@ -245,7 +245,7 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
 
     @Test
     void elasticsearchsRefusalsQuoteTheirPlaceAndHintAtTheSlip() {
-        // Seen in chat 205: the model couldn't map Elasticsearch's line L:C onto its pipeline, and made the same
+        // Otherwise a model can't map Elasticsearch's line L:C onto its pipeline, and makes the same
         // slips (indexing, another dialect's function, a range as an IP, a number in CONCAT) again.
         final DocRef index = seededIndex(100, false);
 
@@ -274,7 +274,7 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
 
     @Test
     void theTimelinesPairKeyCheckCountsThePeopleOfEachValue() {
-        // The aggregation activity_timeline runs on a pair's key (chat 205: a client IP all of an index's users
+        // The aggregation activity_timeline runs on a pair's key (e.g. a client IP all of an index's users
         // came from, taken for a key): a value several people used, and values of one person's own, of a number
         // field (compared as text).
         final DocRef index = seededIndex(100, false);

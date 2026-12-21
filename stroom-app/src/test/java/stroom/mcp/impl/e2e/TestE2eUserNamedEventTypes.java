@@ -27,8 +27,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An event type the user names in the chat that the build's sample has no record of (decided by the user,
-/// 2026-12-09): proposed with `basis: user_named` (no documentation kept), it is put to the user as the
+/// An event type the user names in the chat that the build's sample has no record of:
+/// proposed with `basis: user_named` (no documentation kept), it is put to the user as the
 /// documentation's are, in plain words, and the whole feed searched for it, newest streams first; the records found
 /// join the build's sample, so the catalogue counts them.
 @SuppressWarnings("unchecked")
@@ -67,7 +67,7 @@ class TestE2eUserNamedEventTypes extends AbstractE2eTest {
         dump("searched", searched);
         assertThat(asked).first().asString().startsWith("You named 1 event type(s) the build's sample has no record "
                                                         + "of (listed above).").doesNotContain("documentation");
-        // The types named in the table shown before the short form (decided by the user 2026-12-17).
+        // The types named in the table shown before the short form.
         assertThat(tablesShown()).anySatisfy(table -> assertThat(table).startsWith("You named 1 event type(s)")
                 .contains(NAMED));
         assertThat(searched).containsEntry("status", "documented_searched");

@@ -68,7 +68,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The person tools' default sources from what is attached to the chat (decided by the user 2026-11-28), with two
+/// The person tools' default sources from what is attached to the chat, with two
 /// Elastic Index docs holding the people's events: an attached dashboard's source read alone; an attached table's
 /// query read alone, under its conditions (as the filter) and in its time range (as the period), the result saying
 /// so; only a table attached with the latest question. Run in a chat with no form to ask, so the attachment's sources

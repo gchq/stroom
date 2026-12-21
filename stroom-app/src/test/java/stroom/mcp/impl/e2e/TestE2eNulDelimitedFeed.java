@@ -28,11 +28,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A feed of NUL-separated audit lines (an ERP audit feed's shape, 2026-12-04), its streams' first parts of a record or
+/// A feed of NUL-separated audit lines (an ERP audit feed's shape), its streams' first parts of a record or
 /// two, onboarded end to end: survey, catalogue, the inferred Data Splitter, pipeline, stepping, processing and
-/// check_events. Seen: a first part of one record, read alone, had its NULs taken out and its fields run together
-/// (in the catalogue's evidence and the inferred spec), was read as a header (the survey a record short), and
-/// messages holding " - " and quotes were said to run on into the next field, holding indexing.
+/// check_events. Otherwise a first part of one record, read alone, has its NULs taken out and its fields run
+/// together (in the catalogue's evidence and the inferred spec), is read as a header (the survey a record short),
+/// and messages holding " - " and quotes are said to run on into the next field, holding indexing.
 @SuppressWarnings("unchecked")
 class TestE2eNulDelimitedFeed extends AbstractE2eTest {
 

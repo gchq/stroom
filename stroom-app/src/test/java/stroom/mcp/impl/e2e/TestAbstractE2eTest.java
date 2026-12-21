@@ -31,7 +31,7 @@ class TestAbstractE2eTest {
 
     @Test
     void aMappingOfManyFieldsIsDescribedOverAsManyRoundsAsItTakes() {
-        // 400 fields, 25 a round (case 140's mapping asked for more than six rounds' worth).
+        // 400 fields, 25 a round (a large mapping may ask for more than six rounds' worth).
         final List<Map<String, Object>> calls = new ArrayList<>();
         final Map<String, Object> done = AbstractE2eTest.answered("write_documentation", Map.of("build", "b"),
                 call -> {

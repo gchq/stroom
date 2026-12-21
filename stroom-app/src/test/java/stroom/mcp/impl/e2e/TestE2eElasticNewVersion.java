@@ -42,7 +42,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A new version of a promoted Elasticsearch indexing pipeline, walked through the REAL tools on a real Stroom and
-/// Elasticsearch as an agent would (decided by the user, 2026-11-17: a promoted pipeline changes only by a new
+/// Elasticsearch as an agent would (a promoted pipeline changes only by a new
 /// version, and a production index is never written into or dropped):
 ///
 /// * a promoted events pipeline and a promoted indexing pipeline writing a production index `<name>-v1`, its

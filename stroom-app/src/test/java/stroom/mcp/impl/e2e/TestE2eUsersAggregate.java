@@ -31,7 +31,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Every user an event names, indexed once each by login name (asked for by the user): Events holding several users
+/// Every user an event names, indexed once each by login name: Events holding several users
 /// (the sender as the event's user and the Send's source, recipients and copies), each with a login name, an email
 /// address and an organisation, indexed into Elasticsearch through an indexing pipeline whose plan has a `users`
 /// field of objects made distinct by `Id`. Driving the REAL tools on a real Stroom and Elasticsearch: the plan, the
@@ -179,7 +179,7 @@ class TestE2eUsersAggregate extends AbstractE2eTest {
         assertThat(agreedTemplate).containsEntry("agreed", true);
         final Map<String, Object> properties = map(map(map(map(agreedTemplate, "template"), "template"),
                 "mappings"), "properties");
-        // Each a planned keyword, so ignore_above 8191 (decided by the user 2026-12-03).
+        // Each a planned keyword, so ignore_above 8191.
         final Map<String, Object> keyword = obj("type", "keyword", "ignore_above", 8191);
         assertThat(map(properties, "users")).as("users mapped as an object of its items")
                 .isEqualTo(obj("properties", obj("login", keyword, "email", keyword, "organisation", keyword)));
@@ -204,8 +204,8 @@ class TestE2eUsersAggregate extends AbstractE2eTest {
         assertThat((List<Map<String, Object>>) hit.get("users")).as("the document's users, as indexed")
                 .extracting(user -> user.get("login")).containsExactly("bob", "carol", "dave");
 
-        // A cluster whose connection test fails is refused before any doc is made, naming those that pass (seen in
-        // chat 177: the doc made on ES_PROD, then its test failed, and nothing could move it).
+        // A cluster whose connection test fails is refused before any doc is made, naming those that pass (otherwise
+        // the doc is made on a cluster whose test then fails, and nothing can move it).
         final DocRef unreachable = elasticCluster(FIXTURE_CLUSTER + " (unreachable)", "http://localhost:1");
         assertThat(refusal("create_index_doc", args("build", mail.build(), "backend", "elasticsearch", "name", index,
                 "time_field", "@timestamp", "index_name", index, "cluster_uuid", unreachable.getUuid())))
@@ -245,7 +245,7 @@ class TestE2eUsersAggregate extends AbstractE2eTest {
                 List.of(mail.events())));
         assertThat(String.valueOf(written.get("field_mapping"))).contains("users.login", "users.email",
                 "users.organisation");
-        // What reprocessing does, from the pipeline's indexing filter, never a document id scheme (seen in chat 177:
+        // What reprocessing does, from the pipeline's indexing filter, never a document id scheme (not, e.g.,
         // "The document _id is <StreamId>-<EventId>").
         assertThat(String.valueOf(written.get("field_mapping")))
                 .contains("Stroom writes each document as a bulk `create` with no id")
@@ -254,8 +254,8 @@ class TestE2eUsersAggregate extends AbstractE2eTest {
 
     @Test
     void anIndexThatAlreadyHoldsDocumentsStopsTheFirstRunUntilItIsDropped() {
-        // Seen in testing: a build's first run went into a data stream of the same name that already held
-        // documents, found only by verify_index's counts, and the agent went on to hand-write the XSLT.
+        // Otherwise a build's first run may go into a data stream of the same name that already holds documents,
+        // found only by verify_index's counts, and the agent goes on to hand-write the XSLT.
         final Onboarded mail = onboard(new Case("exists-" + STAMP, "Event Data (Text)", SAMPLE, CSV_SPLITTER,
                 XSLT));
         final String index = "e2e-exists-" + STAMP + "-v1";

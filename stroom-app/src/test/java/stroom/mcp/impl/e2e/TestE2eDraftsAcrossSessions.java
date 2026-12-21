@@ -33,7 +33,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A build's draft translation mapping is kept with the build, for the user: a new MCP session of the same user
-/// (e.g. one their client started again after giving up on a call, seen in eval case 36) applies changes= to it;
+/// (e.g. one their client started again after giving up on a call) applies changes= to it;
 /// another user's session never gets it.
 class TestE2eDraftsAcrossSessions extends AbstractE2eTest {
 

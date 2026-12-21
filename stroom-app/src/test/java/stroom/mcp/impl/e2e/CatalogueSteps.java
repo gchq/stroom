@@ -71,7 +71,7 @@ public final class CatalogueSteps {
 
     /// As [#cataloguedAsSeeded(McpTestClient, String, List)], answering the check's `unplaced` as an agent would:
     /// an event type whose action element needs a User (an Authenticate, say) is given the records' user field at
-    /// `User/Id` (since 2026-12-03 the seed's event types are recorded one by one, and the seed places nothing
+    /// `User/Id` (the seed's event types are recorded one by one, and the seed places nothing
     /// there).
     ///
     /// @param mcp       The client.
@@ -126,7 +126,7 @@ public final class CatalogueSteps {
     /// @return The last answer.
     public static Map<String, Object> confirmedCatalogue(final McpTestClient mcp, final String build) {
         // A catalogue of no event types (every record the catch-all's) goes on as the test means it: the form asking
-        // whether it should (decided by the user 2026-12-03) is answered so; every other form as the client would.
+        // whether it should is answered so; every other form as the client would.
         final Function<ElicitFormRequest, ElicitResult> was = mcp.answering();
         mcp.answeringWith(form -> String.valueOf(form.message()).contains(NONE_CATALOGUED)
                 ? AbstractE2eTest.choosing(ALL_TO_CATCH_ALL).apply(form)

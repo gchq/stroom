@@ -342,7 +342,7 @@ class TestE2ePlanWalk extends AbstractE2eTest {
         return run("promote_build", fill(call, "destinations", destinations()));
     }
 
-    // Asked for by the user: promotion waits for documentation the build's own change left behind, but a hand edit
+    // Promotion waits for documentation the build's own change left behind, but a hand edit
     // of the XSLT only warns, so a user's own edits never hold a promotion up. Both put back afterwards.
     private void promotionAndStaleDocumentation() {
         // In full: each document's type, name and uuid.

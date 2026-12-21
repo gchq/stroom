@@ -66,7 +66,7 @@ public final class McpTestClient {
     // The most short forms' details one call shows first in turn, each followed by the call made again.
     private static final int MOST_SHOWN_FIRST = 4;
     private static final String CATALOGUE = "catalogue_event_types";
-    // The starts of the catalogue's short forms' details (2026-12-17), shown before the form of the same call.
+    // The starts of the catalogue's short forms' details, shown before the form of the same call.
     private static final Pattern CATALOGUE_SHORT_FORM_DETAIL = Pattern.compile("^(An existing pipeline already "
                                                                                + "translates|Its translation XSLT '"
                                                                                + "|The catalogue's drop rules:|Not "
@@ -77,8 +77,7 @@ public final class McpTestClient {
                                                                                + "sample has no record of:|not "
                                                                                + "found in the feed \\(");
 
-    // A confirmation or approval's details, shown first even where it is bound to a table shown (decided by the
-    // user 2026-12-17).
+    // A confirmation or approval's details, shown first even where it is bound to a table shown.
     private static final Pattern CONSENT_DETAIL = Pattern.compile("a short form asks the user to (confirm|approve): ");
 
     private final McpTools mcpTools;
@@ -188,8 +187,8 @@ public final class McpTestClient {
     }
 
     /// Calls a tool (`tools/call`) as an agent following its hint does: a short form's detail shown first
-    /// (`needs_showing`, its next call the same call, then asking the user in a short form; decided by the user
-    /// 2026-12-17, every form's detail shown first over /mcp too) is kept as shown ([#tablesShown]) and the call made
+    /// (`needs_showing`, its next call the same call, then asking the user in a short form; every form's detail
+    /// shown first over /mcp too) is kept as shown ([#tablesShown]) and the call made
     /// again with the same arguments, for its form. The catalogue's other tables, shown before a form of another call,
     /// are the caller's to read.
     ///
@@ -346,7 +345,7 @@ public final class McpTestClient {
 
     /// The text a user agreeing types in each box the option chosen needs text in (its `x-stroom-typed-for`'s
     /// `required_for`, else every option showing it), left blank in the answers: as Stroom's form never sends such
-    /// a box blank (decided by the user 2026-12-16), [#TYPED].
+    /// a box blank, [#TYPED].
     ///
     /// @param schema  The form's schema.
     /// @param answers The answers so far, by field.
@@ -405,7 +404,7 @@ public final class McpTestClient {
 
     /// @param field A form's field.
     /// @return Its choices' values, in order: its `enum`, else its `oneOf` list's `const` values (an open question's
-    /// options, decided by the user 2026-12-14); null where it has neither.
+    /// options); null where it has neither.
     public static List<String> choices(final Map<?, ?> field) {
         if (field == null) {
             return null;

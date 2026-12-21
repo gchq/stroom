@@ -35,7 +35,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// `sequence_query`'s role=target steps with logonForms (decided by the user, 2026-11-25: on the actor scope's
+/// `sequence_query`'s role=target steps with logonForms (on the actor scope's
 /// terms), over `/mcp` on a real Stroom and Elasticsearch: a person logs on at a workstation (written `CORP\jsmith`),
 /// then within 10 minutes another account resets their password there (the target written `jsmith@corp.example`);
 /// their own reset of their own password is left out. Matched exactly by default, neither written form is the

@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A dense vector field of a Lucene index, written by a hand-edited indexing XSLT and searched through the REAL tools
-/// over `/mcp` on a real Stroom (asked for by the user: the tools don't build vector fields, but describe and search
+/// over `/mcp` on a real Stroom (the tools don't build vector fields, but describe and search
 /// them). On Lucene the pipeline writes text, and Stroom embeds it as it indexes, with the field's embedding model:
 /// here [FakeEmbeddingServer], giving each user's name a fixed vector, so the nearest document is known. A StroomQL
 /// condition on the field reaches Stroom's own kNN search.

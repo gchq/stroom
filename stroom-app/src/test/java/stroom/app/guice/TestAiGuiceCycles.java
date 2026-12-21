@@ -44,8 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// Checks that the AI chat's and MCP endpoint's classes don't depend on each other in a circle that only a
 /// `Provider` would break. Guice can only break such a circle by proxying an interface, and fails when the
-/// object is first made if a class is in it (seen: BuildPlan, StroomBuildFacts, BuildChecks, GeneratedDrift
-/// and TranslationDocs, once MappingDrift was no longer an interface between them). Building the injector in
+/// object is first made if a class is in it (e.g. BuildPlan, StroomBuildFacts, BuildChecks, GeneratedDrift
+/// and TranslationDocs, with no interface such as MappingDrift between them). Building the injector in
 /// `Stage.TOOL` makes no objects, so it doesn't find this itself: the graph is walked instead.
 class TestAiGuiceCycles {
 

@@ -33,9 +33,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// A generated translation promoted to production, then edited by hand there; later the user asks the agent to
 /// change the pipeline (here, to write the source's IP address too, as a fix for its Error streams would). The
 /// change goes into a new version of the pipeline made in a new build (copy_pipeline; a promoted pipeline and the
-/// code it runs are never changed in place, decided by the user 2026-11-17), carrying the hand edit over, and is
+/// code it runs are never changed in place), carrying the hand edit over, and is
 /// promoted beside production, which is left as it was. Driving the REAL tools on a real Stroom, for each kind of
-/// hand edit (asked for by the user):
+/// hand edit:
 ///
 /// 1. XSL the generator doesn't write (an xsl:iterate): the agent's generated change is refused with the user's two
 ///    choices, the mapping can't be rebuilt from the XSLT, and only code written to keep the edit is saved;
@@ -160,8 +160,8 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
 
     @Test
     void aProductionEditMadeAfterTheNewVersionWasCopiedStaysInProductionNothingAsked() {
-        // Found reviewing the tools: production edited by hand after its working copy was taken lost the edit when
-        // the copy was promoted (but for the backup). A new version is promoted beside production, never over it,
+        // Were a working copy promoted over production, a hand edit made to production after the copy was taken
+        // would be lost (but for the backup). A new version is promoted beside production, never over it,
         // so a later production edit stays there and nothing is put to the user.
         final Production production = promoted();
         final Version version = newVersion(production, "prodedit-fix4");
@@ -189,7 +189,7 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
 
     @Test
     void aWorkingCopyOfProductionCodeFromAnOlderBuildIsRefusedAtPromotion() {
-        // A build opened before new versions became the only way (decided by the user, 2026-11-17) may hold a
+        // A build opened before new versions became the only way may hold a
         // working copy of a production XSLT, changed: promotion refuses it rather than writing it back over
         // production, and changes nothing.
         final Production production = promoted();

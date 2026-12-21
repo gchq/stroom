@@ -62,7 +62,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An identity source over `/mcp` on a real Stroom and Elasticsearch (decided by the user 2026-11-27): an activity
+/// An identity source over `/mcp` on a real Stroom and Elasticsearch: an activity
 /// index read by logon id, and the accounts each person holds in an Elastic Index with nested accounts (named by the
 /// AGENTS doc's `- identity:` line), in a flat Elastic Index (one document an account, read by ES|QL) and in a Lucene
 /// index (read by Stroom's search), the last two given for one call. activity_timeline links an account the person

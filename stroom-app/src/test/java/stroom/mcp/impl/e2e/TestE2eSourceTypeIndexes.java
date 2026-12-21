@@ -61,7 +61,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 ///
 /// * each source type group has an index of its own, even where two groups' Events go into the same feed: each
 ///   group's indexing pipeline's processor filter selects only its group's pipeline's Events, so its index holds its
-///   group's documents alone (decided 2026-11-14); the first build's backend and naming are the feed's shared
+///   group's documents alone; the first build's backend and naming are the feed's shared
 ///   decisions, kept in its registry and inherited by the next build (a change refused);
 /// * another group's index only at the user's word (`share_index_with`): refused without it, in the draft and at
 ///   promotion; shared, the plan is the union of the groups' fields; a field of another type and a field of another
@@ -215,7 +215,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 .filter(form -> form.message().contains("clash with index " + index))
                 .toList();
         assertThat(clashForms).hasSize(1);
-        // The form short and plain, each clash shown first (decided by the user 2026-12-17).
+        // The form short and plain, each clash shown first.
         assertThat(clashForms.getFirst().message()).doesNotContain("**", "|", "`");
         assertThat(String.join("\n", tablesShown().subList(clashTablesBefore, tablesShown().size())))
                 .contains("Field " + typeField, "Field " + hostField);
@@ -425,8 +425,8 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 integrationIndex + " - Indexing", "template_uuid", indexing, "xslt_uuid", integrationXslt,
                 "events_stream_ids", integrationEvents, "index_uuid", integrationIndexDoc)));
         assertThat(stepSample(integrationIndexing, integrationEvents)).containsEntry("verdict", "clean");
-        // The integration pipeline's Events, by stream id, from the Events feed both groups write to. Decided by
-        // the user (2026-12-02): an indexing pipeline in a build takes stream ids only; a feed scope is refused.
+        // The integration pipeline's Events, by stream id, from the Events feed both groups write to. An indexing
+        // pipeline in a build takes stream ids only; a feed scope is refused.
         assertThat(refusal("create_processor_filter", args("pipeline_uuid", integrationIndexing, "feed",
                 eventsFeed, "stream_type", "Events", "created_after", "2000-01-01T00:00:00.000Z",
                 "source_pipeline_uuid", integration))).contains("An indexing pipeline in a build takes stream_ids "
@@ -460,10 +460,10 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
     @Test
     void aNewVersionOfAProductionIndexingPipelineIndexesIntoTheBuildsTestIndexNotTheProductionOne() {
-        // Seen in an eval (case 61): a later build's working copy of the group's indexing pipeline, processed in the
+        // What this guards against: a later build's working copy of the group's indexing pipeline, processed in the
         // build, indexed the sample's Events into the live production index, each document without the build's new
-        // fields, and the documents could not be taken out again. A copy is now always a new version (decided by the
-        // user, 2026-11-17), writing to the same Lucene index: still the build's test index while in the build.
+        // fields, and the documents could not be taken out again. A copy is always a new version, writing to the
+        // same Lucene index: still the build's test index while in the build.
         final String feed = "E2E-PEGA-IDX-WC";
         final String folder = "E2E Feeds/PegaIdxWc";
         final String securityIndex = "e2e-pega-wc-pega-security";
@@ -602,7 +602,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
     @Test
     void aJoinedGroupsNewEventsAreHandedOverToOneFilterAnIndexNeverTwo() {
-        // Seen in an eval (case 61, a feed's source type joining its promoted group: a new version V1.1 of the
+        // What this guards against, a feed's source type joining its promoted group (a new version V1.1 of the
         // group's pipeline): create_indexing_pipeline made its pipeline, then refused the production index's
         // fields; the agent's copy_pipeline of the production indexing pipeline under that name was refused as
         // already in the build. The build's indexing pipeline, no new version of the production one, was promoted
@@ -664,7 +664,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
     @Test
     void aJoinedGroupsBuildTestsInItsOwnTestIndexAndItsTestDocumentsAreNeverPromoted() {
-        // Seen in an eval (case 61, run 2): copy_pipeline of the group's production indexing pipeline gave no test
+        // What this guards against: copy_pipeline of the group's production indexing pipeline gave no test
         // index, so the agent made its own (-TEST, -TEST2) with create_index_doc, pointing the copy at each in turn
         // and back at the production index, and promotion moved them and their verification dashboards to
         // production. The tidy-up passed over the build's test feed as read by the production indexing pipeline:
@@ -731,7 +731,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         assertThat(exists(ownDashboard)).as("its dashboard is tidied up").isFalse();
         assertThat(exists(group.indexDoc())).isTrue();
         assertThat(jsonOf(promoted.get("tidied_up"))).contains(group.feed() + "-MCP-TEST");
-        // The group's production index is never put up for emptying (seen in the same eval: the handover asked the
+        // The group's production index is never put up for emptying (otherwise the handover may ask the
         // user to delete its shards, its V1.0 history with them): its new filter reads only the V1.1 Events.
         final Map<String, Object> handedOver = list(promoted, "processing_filters").stream()
                 .filter(filter -> String.valueOf(filter.get("pipeline")).equals(copied.get("name")))
@@ -742,7 +742,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 .doesNotContain("delete the shards");
         assertThat(jsonOf(promoted.get("user_actions"))).doesNotContain("delete its shards");
         // No action opens the production index (to empty it); the switch-over's steps open the earlier version's
-        // pipeline, for the user to change its selection (decided by the user, 2026-11-25).
+        // pipeline, for the user to change its selection.
         assertThat(list(promoted, "user_actions"))
                 .filteredOn(action -> "open_document".equals(action.get("action")))
                 .allSatisfy(action -> assertThat(String.valueOf(action.get("id"))).startsWith("switch-"));
@@ -914,7 +914,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 destinations, "tidy_up", tidyUp));
         if (review.containsKey("reviewed")) {
             // The same layout shown in this chat just before, nothing it showed changed since: taken as reviewed
-            // (chat 192), the user approving it in the form.
+            // the user approving it in the form.
             dump("promote_build " + build, review);
             assertThat(review).as("promoted: %s", review).containsKey("promoted");
             return;
@@ -1016,8 +1016,8 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
     // A source type group as promoted by [#promotedGroup]: its feed and folder, the raw sample's stream, the group's
     // events pipeline (its UUID and name), its indexing pipeline, index doc and plan, and the indexing template.
-    // A source type group's indexing pipeline is named `<feed> <group> Indexing V1.0` (decided by the user,
-    // 2026-12-05): its next version's name.
+    // A source type group's indexing pipeline is named `<feed> <group> Indexing V1.0`: its next
+    // version's name.
     private String newVersionName(final String pipelineUuid) {
         final String name = pipelineName(pipelineUuid);
         assertThat(name).endsWith(" Indexing V1.0");

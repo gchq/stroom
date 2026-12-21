@@ -26,19 +26,18 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// `activity_timeline` called as real models called it in eval cases 77 and 78 (Haiku and Sonnet, over a client
-/// that doesn't sample), replayed on each case's own data ([AbstractEvalTest#questionData]) and scored as the eval
-/// scores a model's calls ([EvalScore#scoreQuestion]): the case's expected sessions and rows.
+/// `activity_timeline` called as models call it for eval cases 77 and 78 (over a client that doesn't sample), replayed
+/// on each case's own data ([AbstractEvalTest#questionData]) and scored as the eval scores a model's calls
+/// ([EvalScore#scoreQuestion]): the case's expected sessions and rows.
 ///
-/// Case 77's models gave one source over the whole index (endpoint, logons written `CORP\jsmith`, proxy, AI chat
-/// and messages), the event type field named and no roles: with no model to classify the codes the tool asks the
-/// calling model for them (typeRoles). The user is matched exactly by default (no script over every event, and
-/// another domain's account may be someone else's); as the question says some systems log him as `CORP\jsmith`,
-/// the model asks for that form (logonForms [strip_domain], or logonIds with both forms): the logons' locks and
-/// unlocks are read too and, with the codes' roles, the week's focus sessions are the plan's. Case 78's Sonnet
-/// mapped the process to the source column (`proxy`) for a user seen only in web proxy events: still no session
-/// (only a focus starts one), the activity periods by site. Both models first gave dates alone, which are whole
-/// days in the call's zone.
+/// Case 77's calls give one source over the whole index (endpoint, logons written `CORP\jsmith`, proxy, AI chat and
+/// messages), the event type field named and no roles: with no model to classify the codes the tool asks the calling
+/// model for them (typeRoles). The user is matched exactly by default (no script over every event, and another domain's
+/// account may be someone else's); as the question says some systems log him as `CORP\jsmith`, the model asks for that
+/// form (logonForms [strip_domain], or logonIds with both forms): the logons' locks and unlocks are read too and, with
+/// the codes' roles, the week's focus sessions are the plan's. Case 78's calls map the process to the source column
+/// (`proxy`) for a user seen only in web proxy events: still no session (only a focus starts one), the activity periods
+/// by site. Both cases' first calls give dates alone, which are whole days in the call's zone.
 ///
 /// Skipped without an Elasticsearch node unless `STROOM_TEST_ELASTIC_REQUIRED=true`.
 @SuppressWarnings("unchecked")
@@ -54,7 +53,7 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
         final QuestionData data = questionData(evalCase);
         try {
             final List<EvalScore.ToolUse> calls = new ArrayList<>();
-            // Sonnet's first call: dates alone, read as whole days (the end date included).
+            // The first call: dates alone, read as whole days (the end date included).
             final Map<String, Object> first = sonnetsWeekCall();
             first.put("time_from", "2026-11-09");
             first.put("time_to", "2026-11-16");

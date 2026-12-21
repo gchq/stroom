@@ -59,11 +59,11 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A dense vector field of an Elasticsearch index, searched through the REAL tools over `/mcp` on a real Stroom and
-/// Elasticsearch (asked for by the user: a site's hand-edited indexing pipelines write embeddings, which the tools
+/// Elasticsearch (a site's hand-edited indexing pipelines write embeddings, which the tools
 /// don't build, but describe and search). The embedding model is [FakeEmbeddingServer], an OpenAI-compatible
 /// embeddings endpoint giving each text a fixed vector, so the nearest documents are known: a StroomQL condition on
 /// the field reaches Stroom's own kNN search, which finds the documents nearest the text (the field's 2 nearest), in no
-/// order of similarity (seen: index order) and with no score. With a rerank model ([FakeRerankServer], a
+/// order of similarity (e.g. index order) and with no score. With a rerank model ([FakeRerankServer], a
 /// Jina-compatible rerank endpoint) Stroom writes each hit's rerank score, and the tools sort the hits by it.
 ///
 /// The node is [ElasticTestNode]'s (`STROOM_TEST_ELASTIC_URL`): skipped without one unless
@@ -169,7 +169,7 @@ class TestE2eVectorSearch extends AbstractE2eTest {
 
     @Test
     void theHitsOfAFieldWithARerankModelAreByTheirRerankScoreHighestFirst() throws IOException {
-        // The user, 2026-11-27: Stroom writes each hit's rerank score (of its title) to message_score, so the
+        // Stroom writes each hit's rerank score (of its title) to message_score, so the
         // tools sort by it. Index order would give Door forced and Printer jam first.
         reranker = FakeRerankServer.start(title -> switch (title) {
             case "Door opened", "Printer offline" -> 0.9;

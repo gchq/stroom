@@ -25,10 +25,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A logger rare at a stream's start and common further in (seen in external testing of a case management feed,
-/// 2026-12-09): the survey counts it over what it read, but the catalogue's evidence counts it over its own sample,
+/// A logger rare at a stream's start and common further in (as in a case management feed): the survey
+/// counts it over what it read, but the catalogue's evidence counts it over its own sample,
 /// the stream's first `ai.sampling.maxCharsPerStream` characters, where it has a record or two among some 100
-/// loggers, indistinguishable from noise. Since 2026-12-09 (decided by the user) the evidence shows the survey's count
+/// loggers, indistinguishable from noise. The evidence therefore shows the survey's count
 /// beside such a value, far commoner there ([stroom.mcp.impl.tools.SurveyKindCounts]), and reads its shape's survey
 /// examples, so its message is among the examples; a logger past 60 characters signs its records whole.
 @SuppressWarnings("unchecked")
@@ -85,8 +85,8 @@ class TestE2eRareLoggerKinds extends AbstractE2eTest {
 
     @Test
     void aLoggerTheSurveySignsByInAnAggregatedBuildIsGivenAKindFieldsValuesInTheEvidence() {
-        // Seen in external testing (2026-12-09): the feed's appender recorded as its source type field, the kinds of
-        // event told apart within each source type, so the survey keeps no kind field by name.
+        // The feed's appender recorded as its source type field, the kinds of event told apart within each source type,
+        // so the survey keeps no kind field by name.
         final String feed = "E2E-RARE-LOGGERS-AGG";
         final String build = "rare-loggers-agg";
         final String group = "Case platform";

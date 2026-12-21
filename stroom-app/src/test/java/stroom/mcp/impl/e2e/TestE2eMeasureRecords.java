@@ -23,9 +23,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A raw stream's longest record, read through whole from Stroom's store (asked for by the user: a converter whose
-/// buffer was sized from the start of a 159 MB stream lost records of over 105,000 characters further in, and the
-/// agent had no way to find the longest). measure_records gives it, and build_data_splitter sizes the buffer from
+/// A raw stream's longest record, read through whole from Stroom's store (a converter whose buffer is sized from
+/// the start of a 159 MB stream can lose records of over 105,000 characters further in, and the agent otherwise has
+/// no way to find the longest). measure_records gives it, and build_data_splitter sizes the buffer from
 /// it, past the text it profiles. Driving the REAL tools on a real Stroom.
 @SuppressWarnings("unchecked")
 class TestE2eMeasureRecords extends AbstractE2eTest {

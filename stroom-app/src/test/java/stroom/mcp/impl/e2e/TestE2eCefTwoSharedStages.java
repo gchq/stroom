@@ -39,8 +39,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A CEF forwarding template whose chain after the forwarder's own XSLT (the flattener) is two XSLTs the template
-/// sets, through the REAL tools on a real Stroom (seen in external testing, 2026-11-26): the first reads the
-/// flattener's `<records><record><data name=".." value=".."/>` in the Events namespace and writes each CEF line in a
+/// sets, through the REAL tools on a real Stroom: the first reads the flattener's
+/// `<records><record><data name=".." value=".."/>` in the Events namespace and writes each CEF line in a
 /// wrapper element (in the Events namespace too); the second turns those into kafka-records:1 for the Kafka producer.
 /// draft_cef_mapping, given the template, drafts only the flattener and checks its hand-off through both.
 class TestE2eCefTwoSharedStages extends AbstractE2eTest {

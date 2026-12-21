@@ -42,12 +42,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A hand-written translation described in place (decided with the user 2026-11-25): its translation XSLT read into
-/// a mapping and a catalogue of event types without a new version, written without asking where the user may (only
-/// the tools' hidden blocks change: the XSLT's code and the user's own description text are kept), the catalogue in
-/// a source notes doc beside the pipeline, checked against every feed of every pipeline using the XSLT (the count
-/// and an estimate stated first), each event type with its timeline role. Driving the real tools on a real Stroom,
-/// as the agent would.
+/// A hand-written translation described in place: its translation XSLT read into a mapping and a catalogue of event
+/// types without a new version, written without asking where the user may (only the tools' hidden blocks change: the
+/// XSLT's code and the user's own description text are kept), the catalogue in a source notes doc beside the pipeline,
+/// checked against every feed of every pipeline using the XSLT (the count and an estimate stated first), each event
+/// type with its timeline role. Driving the real tools on a real Stroom, as the agent would.
 @SuppressWarnings("unchecked")
 class TestE2eDescribeInPlace extends AbstractE2eTest {
 
@@ -107,7 +106,7 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
         dump("described in place", described);
         assertThat(described).as("described: %s", described).containsEntry("status", "described_in_place")
                 .doesNotContainKey("not_written");
-        // What it covers in the table shown before the short form (decided by the user 2026-12-17).
+        // What it covers in the table shown before the short form.
         assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
                 .startsWith("An existing pipeline already translates this feed. How should this build start?"));
         assertThat(tablesShown()).anySatisfy(table -> assertThat(table).contains(IN_PLACE, "no new version",
@@ -141,7 +140,7 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
 
     @Test
     void anXsltThatCantBeReadBackIsDescribedAsFarAsItCanBeItsCatalogueFromTheSurvey() {
-        // Decided by the user (2026-11-25): its events made in a function (no template per record), so no mapping is
+        // Its events made in a function (no template per record), so no mapping is
         // read back. What can be is described: the catalogue and its timeline roles from the survey, the source
         // notes beside the pipeline and the hidden link to them in the XSLT's description, the user's text kept; no
         // mapping block, and the result says why. Nothing is drafted in place.
@@ -208,7 +207,7 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
 
     @Test
     void anIndexBuiltOnAPipelineDescribedInPlaceIsPromotedAloneThePipelineLeftWhereItIs() {
-        // Decided by the user (2026-11-25): an in-place build may build an index on the described pipeline;
+        // An in-place build may build an index on the described pipeline;
         // promote_build moves only that, the pipeline and its XSLT "described in place, not promoted".
         final HandWritten vpn = vpn("System/Feeds/IdxVpn", "IDXVPN", SAMPLE);
         final String build = "idxvpn-described";
@@ -315,8 +314,8 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
         assertThat(nextTool(status)).isEqualTo("survey_feed");
         final Map<String, Object> surveyed = json("survey_feed", args("feed", "PREDESC", "build", build));
         assertThat(surveyed).containsEntry("read_at", "translation_input");
-        // Surveyed at the translation's input: the plan moves on to the catalogue (seen in eval case 106 on Haiku:
-        // the build's combined survey left out where it read, and the plan asked for the survey again).
+        // Surveyed at the translation's input: the plan moves on to the catalogue (a combined survey
+        // leaving out where it read would have the plan ask for the survey again).
         assertThat(nextTool(json("build_status", args("build", build)))).isEqualTo(CATALOGUE);
         dump("survey at the translation's input", surveyed);
         assertThat(String.valueOf(surveyed.get("kinds"))).contains("action");
@@ -350,7 +349,7 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
         final Map<String, Object> described = json(CATALOGUE, args("build", build));
         client.answeringWith(McpTestClient::agree);
         dump("described in place", described);
-        // Stated in the chat before the forms, the forms short (decided by the user 2026-12-17).
+        // Stated in the chat before the forms, the forms short.
         assertThat(String.join("\n", tablesShown().subList(tablesBefore, tablesShown().size())))
                 .contains("It runs in 2 pipelines", "'SHVPN-A-Events'", "'SHVPN-B-Events'",
                         "whose filters read 2 feeds", "SHVPN-A (Raw Events): 1 stream",
@@ -400,7 +399,7 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
                 .singleElement().satisfies(type -> assertThat(type).containsEntry("timeline_role", "idle"));
         assertThat((List<String>) compact.get("timeline_roles_to_ask")).containsExactly("vpn-session-switch");
         assertThat((List<String>) compact.get("timeline_roles_to_propose")).containsExactly("vpn-session-switch");
-        // The set's table holds no roles (decided by the user 2026-12-08): they are shown before their own form.
+        // The set's table holds no roles: they are shown before their own form.
         final Map<String, Object> shown = json(CATALOGUE, args("build", build, "confirm", true));
         assertThat(String.valueOf(shown.get("table"))).doesNotContain("Proposed timeline role");
 

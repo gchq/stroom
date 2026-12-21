@@ -32,10 +32,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Nested Data indexed into Elasticsearch (decided by the user, 2026-12-02): eval case 134's
-/// StrongAuthenticationMethod, a structured old/new value written as a Data per item (Lane 11), whose names are the
+/// Nested Data indexed into Elasticsearch: eval case 134's
+/// StrongAuthenticationMethod, a structured old/new value written as a Data per item, whose names are the
 /// same in each event, drafted as a field per name, its items pooled; and name/value items whose names vary between
-/// events, drafted as one object Elasticsearch maps dynamically (decided by the user, 2026-12-02, replacing a
+/// events, drafted as one object Elasticsearch maps dynamically (rather than a
 /// flattened field): each name a field of its own as it first arrives, a number typed long, a value a later event
 /// gives a name of another type dropped (listed in that document's `_ignored`) rather than the document refused. The
 /// real tools on a real Stroom and Elasticsearch: drafted, the indexing XSLT generated, the template proposed and

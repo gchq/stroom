@@ -147,7 +147,7 @@ class TestE2eCatalogueLifecycle extends AbstractE2eTest {
                         "Authenticate-Logon");
     }
 
-    // Seen in eval case 70: the next version catalogued before copy_pipeline found no catalogue and started over,
+    // Otherwise the next version catalogued before copy_pipeline finds no catalogue and starts over,
     // the confirmed event types lost. The promoted catalogue beside the feed is carried in either way, once.
     @Test
     void aNextVersionCataloguedBeforeItsPipelineIsCopiedStartsFromThePromotedCatalogue() {
@@ -274,7 +274,7 @@ class TestE2eCatalogueLifecycle extends AbstractE2eTest {
     }
 
     // ### A confirmed event type whose rule no longer writes the vendor's code as Data: still built, and warned of,
-    // naming the event type and the field (seen in eval cases 67 and 70 on Haiku); none while it is kept, and none
+    // naming the event type and the field; none while it is kept, and none
     // for the catch-all.
     @Test
     void aConfirmedEventTypeWhoseRuleLostTheVendorsCodeIsWarnedOf() {

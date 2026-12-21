@@ -29,7 +29,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Text an XSLT writes on purpose, told apart from the input's text copied through by templates that match nothing,
-/// as a real Stroom steps them (asked for by the user: a CSV export was given a blocking verdict, as if its templates
+/// as a real Stroom steps them (otherwise a CSV export is given a blocking verdict, as if its templates
 /// had matched nothing). Driving the REAL tools on a real Stroom.
 class TestE2eTextOutput extends AbstractE2eTest {
 

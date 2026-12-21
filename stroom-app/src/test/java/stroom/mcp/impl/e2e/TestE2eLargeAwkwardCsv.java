@@ -31,13 +31,13 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A large, awkward CSV built and processed end to end, as a real feed was (Netskope, 160 and 211 MB streams,
-/// 2026-11-01): records far longer than Stroom's default read buffer, the longest well past the text a converter
-/// is drafted from; quoted values holding the delimiter; and '-' for none. What each of those broke then, now
+/// A large, awkward CSV built and processed end to end, as a real feed is (e.g. Netskope's, streams of 160 and
+/// 211 MB): records far longer than Stroom's default read buffer, the longest well past the text a converter
+/// is drafted from; quoted values holding the delimiter; and '-' for none. What each of those can break is
 /// checked here: the buffer is sized from the whole stream (no record lost), the quote is in the spec (no value
 /// shifted into the next field), '-' is counted as a placeholder, not a value, the sample streams are processed by
 /// a filter allowing a task each, and processing with the large buffer takes seconds, not minutes (the blank-line
-/// check once scanned the whole buffer for every record). Driving the REAL tools on a real Stroom.
+/// check not scanning the whole buffer for every record). Driving the REAL tools on a real Stroom.
 @SuppressWarnings("unchecked")
 class TestE2eLargeAwkwardCsv extends AbstractE2eTest {
 

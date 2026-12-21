@@ -34,8 +34,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// CEF forwarders of two shapes through the REAL tools on a real Stroom (decided with the user, 2026-11-25). A
-/// forwarding template of two stages: an open flattener slot, then a shared XSLT (its topic set once, in it) turning
+/// CEF forwarders of two shapes through the REAL tools on a real Stroom. A forwarding template of two stages: an
+/// open flattener slot, then a shared XSLT (its topic set once, in it) turning
 /// `<data name="cef" value="CEF:..."/>` pairs into kafka-records:1 for the Kafka producer; and one of one stage, its
 /// open XSLT writing the Kafka records itself. In four parts:
 ///

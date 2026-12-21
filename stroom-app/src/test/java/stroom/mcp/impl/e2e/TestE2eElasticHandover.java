@@ -235,7 +235,7 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         assertThat(refused).as("the refusal names the call that agrees it, with the example the user gave")
                 .contains("propose_index_template pipeline_uuid=" + pipelineUuid, "example_template=");
 
-        // Stepped clean is not indexed: the plan waits for the template (seen in VS Code).
+        // Stepped clean is not indexed: the plan waits for the template.
         final Map<String, Object> status = client.json("build_status", Map.of("build", csv.build()));
         final Map<String, Object> state = states(status);
         assertThat(state).as("template and indexing still to do")
@@ -351,7 +351,7 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         dump("create_processor_filter declined", Map.of("text", approval, "forms", approvalForms));
         client.answeringWith(McpTestClient::agree);
         assertThat(approvalForms).as("approved in a form").contains("Create processor filter and process the sample");
-        // Its details shown first, the form one line (decided by the user 2026-12-17).
+        // Its details shown first, the form one line.
         assertThat(String.join("\n", tablesShown().subList(tablesBefore, tablesShown().size())))
                 .as("its details shown first, once the template is committed")
                 .contains("template is committed")
@@ -429,7 +429,7 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         client.answeringWith(McpTestClient::agree);
         assertThat(handEditForms).as("asked first whether to overwrite the XSLT or decide field by field")
                 .contains("Overwrite the XSLT with the change");
-        // The fields both changed shown first, the form short (decided by the user 2026-12-17).
+        // The fields both changed shown first, the form short.
         assertThat(String.join("\n", tablesShown().subList(handEditTablesBefore, tablesShown().size())))
                 .contains("event.created");
         final String overwritten = readXslt(xsltUuid).getData();

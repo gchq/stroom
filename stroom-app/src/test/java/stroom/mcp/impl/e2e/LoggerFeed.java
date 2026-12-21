@@ -22,11 +22,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// Synthetic records shaped like those seen in external testing (2026-11-26): an aggregated feed of JSON lines, each
-/// record's `event` a JSON string of an application's log record naming its logger (`logger_name`: a security
-/// logger, an alerts logger, Tomcat's and other operational loggers), its appender (`appender_ref`) and its
-/// `message`, and for the security logger's records an `eventType`. Some records' `event` is longer than the
-/// JSONParser's `stringTruncateLength` (10,000 characters by default): a long stack trace in the message.
+/// Synthetic records of an aggregated feed of JSON lines, each record's `event` a JSON string of an application's log
+/// record naming its logger (`logger_name`: a security logger, an alerts logger, Tomcat's and other operational
+/// loggers), its appender (`appender_ref`) and its `message`, and for the security logger's records an `eventType`.
+/// Some records' `event` is longer than the JSONParser's `stringTruncateLength` (10,000 characters by default): a long
+/// stack trace in the message.
 public final class LoggerFeed {
 
     /// The security logger.

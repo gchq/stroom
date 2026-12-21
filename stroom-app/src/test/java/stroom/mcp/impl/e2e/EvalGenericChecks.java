@@ -34,7 +34,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The checks scored on every build case's Events, whatever the case expects ([EvalScore#scoreEvents]), each a
-/// fault seen in testing on 2026-12-01 that no case's own expectations caught. Each finds the events at fault and
+/// fault no case's own expectations catch. Each finds the events at fault and
 /// says a few of them; none fails on events it can't read.
 ///
 /// - [#pathNamedData]: a Data element named by a path or a selector (`EventData/Data/@Name`,
@@ -67,7 +67,7 @@ final class EvalGenericChecks {
     // A path's steps: separated by '/' or '.'; an empty one, of '//', any number of steps.
     private static final Pattern STEP_SEPARATOR = Pattern.compile("[/.]");
     // Markup in a text, raw or escaped: a tag, a processing instruction or a comment. Its attributes are the
-    // markup's, not pairs of the text (seen in cases 133 and 143: an EventData element's xmlns and Name, an HTML
+    // markup's, not pairs of the text (e.g. an EventData element's xmlns and Name, an HTML
     // body's id).
     private static final Pattern MARKUP = Pattern.compile("<!--.*?-->|<[?!/]?[A-Za-z_][\\w:.-]*(?:\\s[^<>]*)?/?>"
                                                           + "|&lt;[?!/]?[A-Za-z_][\\w:.-]*(?:\\s.*?)?/?&gt;",
@@ -84,7 +84,7 @@ final class EvalGenericChecks {
     // The shortest text a body may be.
     private static final int SHORTEST_BODY = 20;
     // The least share of a text's characters (outside its markup, whitespace aside) its pairs cover for the text to
-    // hold pairs by its shape: prose quoting a snippet holds a pair or two among its words (seen in cases 56 and 143:
+    // hold pairs by its shape: prose quoting a snippet holds a pair or two among its words (e.g.
     // a mail body's `"n": 1e3` and `@id='1'`, their '1' some other element's text).
     private static final double PAIRS_SHARE = 0.5;
 
@@ -287,7 +287,7 @@ final class EvalGenericChecks {
 
     // Whether a Name is a key of JSON's concatenated path whose last keys spell the other Name, its first letter made
     // upper case (`eventMailboxOwnerUPN` and `MailboxOwnerUPN`, `sourceIpAddress` and `ipAddress`): a path's keys are
-    // joined in the source's key style, TitleCase and camelCase keys concatenated (decided by the user 2026-12-07). The
+    // joined in the source's key style, TitleCase and camelCase keys concatenated. The
     // other Name starts a new word of the path (after a lower-case letter or a digit), so `AUID` doesn't hold `ID`.
     private static boolean concatenatedPathOf(final String path, final String name) {
         final String whole = path.strip();
@@ -302,7 +302,7 @@ final class EvalGenericChecks {
 
     // Whether a Name is a key of JSON's underscored path whose last keys spell the other Name as it is
     // (`initiatedBy_user_userPrincipalName` and `userPrincipalName`): a key of JSON's Data is named by its path below
-    // the field holding the JSON, its keys joined by underscores (decided by the user 2026-12-06), so the underscores
+    // the field holding the JSON, its keys joined by underscores, so the underscores
     // stand where a path's dots stood.
     private static boolean underscoredPathOf(final String path, final String name) {
         final String plainName = name.strip();

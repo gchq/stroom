@@ -60,7 +60,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// period, one whose index is empty and one whose index name stands for nothing on the cluster, and a Lucene index
 /// with no shards, the "Which data sources?" form and the confirming form offer only the one holding documents.
 ///
-/// Seen in user testing (2026-11-27): the forms offered data sources holding no data at all.
+/// Otherwise the forms would offer data sources holding no data at all.
 ///
 /// Skipped without an Elasticsearch node ([ElasticTestNode]) unless `STROOM_TEST_ELASTIC_REQUIRED=true`.
 class TestAskStroomAiEmptySources extends AbstractAiIntegrationTest {
@@ -156,7 +156,7 @@ class TestAskStroomAiEmptySources extends AbstractAiIntegrationTest {
                 .findFirst().orElseThrow(() -> new AssertionError("No sources form: " + forms.keySet()));
         assertThat(sourcesForm).contains("Supported: the 1 Elastic Index(es) you can use holding documents in the "
                                          + "period.")
-                // The form says nothing of empty indexes (decided by the user 2026-11-28).
+                // The form says nothing of empty indexes.
                 .doesNotContain("Left out", "Empty events", "Missing events", "Lucene events");
         final String confirmForm = forms.keySet().stream().filter(message -> message.contains(CONFIRM_FORM))
                 .findFirst().orElseThrow(() -> new AssertionError("No confirming form: " + forms.keySet()));

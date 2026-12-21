@@ -80,8 +80,8 @@ import javax.xml.parsers.ParserConfigurationException;
 /// starts from another case's promoted build, what it changed of that build ([#scoreLaterBuild]); the forms the user
 /// was asked ([#scoreForms]); and the build's event type catalogue ([#scoreCatalogue]).
 ///
-/// What the events hold typed (a translation that puts nearly everything in Data passes every other check: seen in
-/// test chat 182, 2026-11-21, View-MailItems with 2 typed values and 17 in Data):
+/// What the events hold typed (a translation that puts nearly everything in Data passes every other check, e.g.
+/// View-MailItems with 2 typed values and 17 in Data):
 ///
 /// - `expected.typed`: a list of entries, each `select`ing events and naming `paths` below EventDetail that at least
 ///   one of them must have a value at outside Data (alternatives `a|b`, `*` any one element); a Data element never
@@ -93,7 +93,7 @@ import javax.xml.parsers.ParserConfigurationException;
 ///   `typed_at_least`, the fewest distinct typed leaf paths below EventDetail the events it selects hold between them
 ///   (an element outside Data with its own text, e.g. `Move/Source/Folder/Path`; Data, TypeId, Description,
 ///   Classification and Purpose not counted), its own `data_share_at_most`, for the events it selects, and
-///   `not_typed`, texts no element of theirs outside Data may hold as its own text (2026-11-23, chat 187: a
+///   `not_typed`, texts no element of theirs outside Data may hold as its own text (e.g. a
 ///   name/value list's pair names, e.g. `MailAccessType`, written as a typed object's Name when each pair was typed
 ///   as an object, its value in a Description; a pair's name is a Data Name), and `every: true` for each of its
 ///   `paths` to be held by every event it selects, not only by one (case 144: no site search written as a View, no
@@ -104,9 +104,9 @@ import javax.xml.parsers.ParserConfigurationException;
 ///       paths: [Move/Source/Folder/Path|Delete/Folder/Path, Move/Destination/Folder/Path]
 ///       typed_at_least: 4
 ///   ```
-///   `typed_at_least` replaced the eval cases' Data-share caps (2026-11-22): a build keeping every field it doesn't
-///   place as Data (the user's standing decision: nothing lost) can't meet a share cap however much it types, as
-///   the references met it only by dropping most fields; how many elements are typed is what a build controls.
+///   `typed_at_least` is used rather than a Data-share cap: a build keeping every field it doesn't
+///   place as Data (nothing lost) can't meet a share cap however much it types, as
+///   a reference meets it only by dropping most fields; how many elements are typed is what a build controls.
 /// - `expected.data_share_at_most`: a number from 0 to 1, at most the share of the EventDetail values (element
 ///   texts and attribute values, its TypeId, Description, Classification and Purpose left out) held in Data (Data
 ///   Values, nested Data's too) over every event but the catch-all's Unknown ones.
@@ -151,15 +151,15 @@ final class EvalScore {
     // expected.index_holds: what a case's index is scored on; indexed_streams, the Events streams indexed.
     private static final String INDEX_HOLDS = "index_holds";
     private static final String INDEXED_STREAMS = "indexed_streams";
-    // The catalogue's own: a verb and one or more parts of its object (seen in eval case 69: Raise-Malware-Alert,
-    // which the catalogue takes, scored not Verb-Object).
+    // The catalogue's own: a verb and one or more parts of its object (e.g. Raise-Malware-Alert,
+    // which the catalogue takes, is Verb-Object).
     private static final Pattern VERB_OBJECT_ID = TypeIds.VERB_OBJECT;
     // The document types whose names documents_named_feed_what judges, and the one whose name is the feed's own.
     private static final Set<String> NAMED_DOCUMENTS = Set.of("XSLT", "Documentation");
     private static final String FEED_DOCUMENT = "Feed";
     // A feed's shared documents, by what their names say they are, in any case and however the name is joined
-    // (`ACME - Common V1.1`, `eval-133 source notes`, `ACME - Reference - Audit codes`): the kinds the user named
-    // (2026-12-01), each perhaps followed by a version.
+    // (`ACME - Common V1.1`, `eval-133 source notes`, `ACME - Reference - Audit codes`): the kinds named, each
+    // perhaps followed by a version.
     private static final Pattern SHARED_DOCUMENT = Pattern.compile("(?i)(?:^|[\\s_-])(?:common|helpers|source[\\s_-]"
                                                                    + "types|source[\\s_-]notes|example[\\s_-]index"
                                                                    + "[\\s_-]template|survey)(?:[\\s_-]+v\\d+(?:\\."
@@ -168,8 +168,8 @@ final class EvalScore {
     // What a pipeline's evaluation report's name ends with.
     private static final String EVALUATION = " - Evaluation";
     // What a build case is scored on when it doesn't say: TypeIds of this pattern, and whether every event (but
-    // the catch-all's Unknown ones) must have a Description: not unless the case says so (a description is optional,
-    // decided by the user 2026-11-20; a case whose records say what happened asks for one on every event).
+    // the catch-all's Unknown ones) must have a Description: not unless the case says so (a description is optional;
+    // a case whose records say what happened asks for one on every event).
     private static final String DEFAULT_TYPE_ID_PATTERN = VERB_OBJECT;
     private static final boolean DEFAULT_DESCRIPTION_EVERY_EVENT = false;
     private static final String UNKNOWN = "Unknown";
@@ -417,9 +417,9 @@ final class EvalScore {
     /// Scores the check every case is scored on that its calls tell, whoever made them (a reference run or an
     /// agent's), as a generic check ([#genericCheck]) named `no_needs_showing_loop`: no tool answered
     /// `status: needs_showing` with the same table [#SHOWING_LOOP_CALLS] or more times in a row, with no other
-    /// result of that tool in between (other tools' calls between them don't count). Seen in external testing
-    /// (2026-12-07): catalogue_event_types confirm=true answered needs_showing six times in a row over /mcp, the
-    /// table never in view long enough for its form.
+    /// result of that tool in between (other tools' calls between them don't count). E.g.
+    /// catalogue_event_types confirm=true answering needs_showing six times in a row over /mcp, the table never in
+    /// view long enough for its form.
     ///
     /// @param calls The calls, in the order made.
     void scoreShowingLoops(final List<Call> calls) {
@@ -466,7 +466,7 @@ final class EvalScore {
     }
 
     // expected.not_repeated_as_data: paths (from the event, alternatives a|b, * any one element) whose value, where
-    // an event has one, none of that event's Data Values equals (seen in the tester's chat, 2026-11-26: a search's
+    // an event has one, none of that event's Data Values equals (e.g. a search's
     // query text placed in Query/Raw and kept as Data too). A Data Value holding it among more text (a held JSON
     // text kept whole) doesn't repeat it. Whether any event repeats one.
     private boolean scoreNotRepeatedAsData(final Map<String, Object> expected, final List<Element> read) {
@@ -983,8 +983,8 @@ final class EvalScore {
 
     /// Whether a Data Name is named after a field, any case, punctuation left out: the Name's last segment (after a
     /// ., /, > or @) is the field's last segment (`eventType` of `event.eventType`), or its last segments joined, as a
-    /// key of JSON's Data is named by its path below the field holding the JSON, underscored (decided by the user
-    /// 2026-12-06: `user_type` of `event.user.type`, `event_user_type` told apart by its whole path).
+    /// key of JSON's Data is named by its path below the field holding the JSON, underscored (e.g.
+    /// `user_type` of `event.user.type`, `event_user_type` told apart by its whole path).
     ///
     /// @param dataName A Data element's Name.
     /// @param field    A field, as a selector names it.
@@ -1071,8 +1071,8 @@ final class EvalScore {
     /// - `event_types_at_least`: the catalogue has at least so many event types that aren't dropped (one that grew
     ///   from a promoted build's, say).
     /// - `drop_rules`: the catalogue's drop rules (event types with `drop: true`): `count`, exactly so many (one rule
-    ///   for what the user drops, not one per logger, say). A drop rule's label is the model's (decided by the
-    ///   user 2026-11-27: `Drop-TomcatOperational` allowed, as the catalogue takes it), so not scored.
+    ///   for what the user drops, not one per logger, say). A drop rule's label is the model's
+    ///   (`Drop-TomcatOperational` allowed, as the catalogue takes it), so not scored.
     ///   Whether a drop rule reads what processing reads (a field outside a cut held JSON field, or the long values
     ///   kept whole) shows in the Events, a case's `records` and `values` and `forbidden_values`, not here.
     /// - `recognises_values`: each value named (a rare kind's code, say) is tested by some way of recognising an
@@ -1125,8 +1125,8 @@ final class EvalScore {
                                                                                + bare);
         }
         if (Boolean.TRUE.equals(expected.get("no_condition_on_source_type_field"))) {
-            // In a group of several source types one the check says is needed stays (decided by the user,
-            // 2026-12-05: catalogue_event_types strips those not needed); in a group of one none is.
+            // In a group of several source types one the check says is needed stays
+            // (catalogue_event_types strips those not needed); in a group of one none is.
             final Object field = maps(catalogue.get("scope")).get("source_type_field");
             final boolean several = strings(maps(catalogue.get("scope")).get("source_types")).size() > 1;
             final List<String> testing = field == null
@@ -1143,7 +1143,7 @@ final class EvalScore {
                     : "") + ": " + testing);
         }
         if (expected.get("recognised_two_ways") instanceof final Number least) {
-            // So many, whatever the agent named them (seen in cases 30 and 67: Start-Session for
+            // So many, whatever the agent named them (e.g. Start-Session for
             // Authenticate-Logon).
             final List<String> twoWays = types.stream()
                     .filter(type -> ((List<?>) type.getOrDefault("recognised_by", List.of())).size() >= 2)
@@ -1468,7 +1468,7 @@ final class EvalScore {
             for (final String value : values) {
                 final String name = SourceTypeRows.first(parsed, value).map(SourceTypeRows.Row::name).orElse(null);
                 // A row with no pipeline yet (a build that never finished: its source type still parked) is
-                // "null", not a NullPointerException from findFirst on a null uuid (seen in eval case 61).
+                // "null", not a NullPointerException from findFirst on a null uuid.
                 final Object pipeline = rows.stream()
                         .filter(row -> Objects.equals(name, row.get("name")))
                         .findFirst()
@@ -1496,8 +1496,8 @@ final class EvalScore {
                                                                       + index.get("index") + ") has no field "
                                                                       + "added by " + build + ": " + addedBy);
         } else if (WHEN_NEEDED.equals(fieldsAdded)) {
-            // Fields are added only when the build's plan indexes some the index lacks: seen in an eval, the
-            // agent's mapping wrote elements the index already had, and promotion rightly added none. Scored
+            // Fields are added only when the build's plan indexes some the index lacks: an agent's mapping may
+            // write elements the index already has, and promotion rightly adds none. Scored
             // only that the index of the group is recorded.
             final String group = String.valueOf(maps(sourceTypes.get("group")).get("name"));
             final Object index = registry == null
@@ -1523,8 +1523,8 @@ final class EvalScore {
 
     /// Scores a later build's joined index once promoted (`source_types.index.plan_fields: true`): the index of the
     /// group it joined holds every field of the plan its promoted indexing pipeline's XSLT keeps, so the fields the
-    /// build added reach production (seen in eval case 61, 2026-12-05: the plan added four fields, promotion said
-    /// "no new fields", and the production index never gained them).
+    /// build added reach production (else a plan may add fields, promotion say
+    /// "no new fields", and the production index never gain them).
     ///
     /// @param evalCase    The case.
     /// @param planFields  The fields of the plan the build's promoted indexing XSLT keeps, or null if none was found.
@@ -1645,8 +1645,8 @@ final class EvalScore {
 
     /// Scores the vendor documentation the user gave during the build (the case's `source_docs`, pasted or attached)
     /// against the case's `expected.docs_kept`: when true, some Documentation doc beside the feed or in the build
-    /// holds the given text, as record_source_notes keeps a pasted or attached document verbatim (seen in eval case
-    /// 152, 2026-12-05: the new event types were proposed from the attached reference, which was never kept).
+    /// holds the given text, as record_source_notes keeps a pasted or attached document verbatim (else new
+    /// event types may be proposed from an attached reference that is never kept).
     ///
     /// @param evalCase The case.
     /// @param texts    The text of each Documentation doc beside the feed and in the build.
@@ -1911,7 +1911,7 @@ final class EvalScore {
     /// Scores the kind values a build's surveys reported against the case's `expected.survey_kinds`: `field`, the
     /// field naming the kind of record (matched by its last part, `logger_name` matching `json.logger_name` or
     /// `event>logger_name`), and `values`, each of which some survey_feed reply listed among that field's values (a
-    /// rare kind left out of every reply was never seen by the agent; seen in testing, 2026-12-03).
+    /// rare kind left out of every reply is never seen by the agent).
     ///
     /// @param evalCase The case.
     /// @param surveys  Each survey_feed reply of the build, as JSON.
@@ -1973,7 +1973,7 @@ final class EvalScore {
     /// - `others_adopted_only`: each event type of the build's group's catalogue (drop rules aside) whose TypeId the
     ///   setup group's catalogue has is one the group adopted and recognises in its own records: its Events hold that
     ///   TypeId. A later group's catalogue that starts with the first group's event types, whose conditions read
-    ///   fields its records don't have, fails (the PEGA walk, 2026-12-03).
+    ///   fields its records don't have, fails.
     /// - `setup_unchanged`: the setup group's catalogue (its event types and catch-all) as the setup left it, the
     ///   build's own group's written beside it, never over it.
     /// - `shared_notes_kept`: each field of the field dictionary the setup's notes held is held now as it was, and no
@@ -2275,8 +2275,8 @@ final class EvalScore {
 
     /// Scores the names the build's kept mapping gives its `events` rules against the case's `expected.rule_names`:
     /// `forbidden`, regular expressions no rule's name may match (found anywhere in it), e.g. `_\d+$` for a way of
-    /// an event type named by a number (seen in the tester's chat, 2026-11-26: searchquery_2 for a search's QA console
-    /// way, rather than a name saying what tells it apart).
+    /// an event type named by a number (e.g. searchquery_2 for a search's QA console way,
+    /// rather than a name saying what tells it apart).
     ///
     /// @param evalCase The case.
     /// @param names    The rules' names, in the mapping's order; null when the build keeps no mapping.
@@ -2312,7 +2312,7 @@ final class EvalScore {
 
     /// Whether a document in a build's folder (or a folder promotion wrote to) is its source notes, as the tools
     /// themselves find them: a Documentation doc named `<feed> - Source notes`, or the bare `Source notes` of notes
-    /// recorded before the build had a feed (`FeedDocNames.isNamed`; refused since 2026-12-06, still found in older
+    /// recorded before the build had a feed (`FeedDocNames.isNamed`; refused, but still found in older
     /// builds), never a kept reference document. Whether the
     /// name is the feed's is documents_named_feed_what's to judge, not the catalogue's.
     ///
@@ -2324,7 +2324,7 @@ final class EvalScore {
     }
 
     /// The build's shared documents not named `<feed> - <What>`: the names documents_named_feed_what judges are
-    /// those of a feed's shared documents only (scoped by the user, 2026-12-01), its Common and Helpers XSLTs, Source
+    /// those of a feed's shared documents only, its Common and Helpers XSLTs, Source
     /// types, Source notes, Reference - <title>, Example index template and Survey, each known by what its name says
     /// it is. A pipeline's, an index's or a dashboard's own documents keep their own patterns: an XSLT or
     /// Documentation named as one of the build's pipelines, indexes or dashboards (a group's `<feed> <group> V1.0`
@@ -2368,9 +2368,9 @@ final class EvalScore {
     }
 
     /// The raw streams a build's raw-stream checks are scored on (the records passed over, each raw stream's Events
-    /// stream): those its processor filters cover, as raw streams outside them aren't the build's (seen in case 66:
-    /// the sample uploaded twice, the build scoped to one stream and the user asked to delete the other, which was
-    /// then counted as passed over and as having no Events stream). With no filter covering any of them, every one.
+    /// stream): those its processor filters cover, as raw streams outside them aren't the build's (e.g. a
+    /// sample uploaded twice, the build scoped to one stream and the user asked to delete the other, which would
+    /// then be counted as passed over and as having no Events stream). With no filter covering any of them, every one.
     ///
     /// @param raws    The raw streams found in the build's feeds, in order.
     /// @param covered The streams the processor filters select.
@@ -2384,8 +2384,8 @@ final class EvalScore {
 
     /// Whether a case's index is scored on the Events streams the build's indexing was given (`expected.index_holds:
     /// indexed_streams`): every event of those streams, not the case's `records`. For a case whose plan indexes a
-    /// sample, the newest Events streams (BuildPlan's indexed step, "Sample Events indexed"; decided by the user
-    /// 2026-12-15 for case 142: the case changed, not the plan).
+    /// sample, the newest Events streams (BuildPlan's indexed step, "Sample Events indexed"; the case
+    /// follows the plan).
     ///
     /// @param evalCase The case.
     /// @return True if its index is scored on the Events streams indexed.
@@ -2465,7 +2465,7 @@ final class EvalScore {
     ///   default 0.001), or 0.05 for one given with decimals, as an answer rounded to one place is. The rows must be
     ///   the query's: a value worked out in the agent's reply (a conversion, a cut-off) doesn't count. A call's rows
     ///   may also be those of the latest `table` call on the file it wrote (its result's `out`, the table call's
-    ///   `path`), as when Sonnet kept a join's logon rows with table in case 72; the answer call is still the call that
+    ///   `path`), as when an agent keeps a join's logon rows with table; the answer call is still the call that
     ///   wrote the file, so the other checks are of its query;
     /// * `expected.answer.total_groups`: the `total_groups` of any accepted call that gives it, or the answer
     ///   call's row count, if it wasn't cut short;
@@ -2687,7 +2687,7 @@ final class EvalScore {
         }
     }
 
-    /// Scores a CEF forwarder's build (decided with the user, 2026-11-25), as `expected` gives it: `route`
+    /// Scores a CEF forwarder's build, as `expected` gives it: `route`
     /// (`calls_in_order`, a subsequence of the calls made; `forbidden_calls`, none of them); and `forwarder`: a
     /// pipeline of the build inherits the template, setting only `flattener`'s XSLT (nothing of the shared stage, no
     /// topic or Kafka setting of its own); its flattener's XSLT keeps a CEF plan handing each line on (`chained`)
@@ -2750,7 +2750,7 @@ final class EvalScore {
         indexed = true;
     }
 
-    /// Scores what a build of several feeds kept and promoted (decided by the user, 2026-11-25), as
+    /// Scores what a build of several feeds kept and promoted , as
     /// `expected.several_feeds` gives it: `compared` (the user's confirmation of the feeds' differences kept in the
     /// build), `fields_only_in` (each field some feeds have and others lack, with those feeds), `dormant` (the feeds
     /// compare_feeds said are dormant), `agents_chosen` (the AGENTS conflicts answered, by key), `index_split`
@@ -2812,7 +2812,7 @@ final class EvalScore {
         }
     }
 
-    /// Scores a hand-written translation described in place (`expected.in_place`, decided with the user 2026-11-25):
+    /// Scores a hand-written translation described in place (`expected.in_place`):
     /// each check given is made, a failed one a problem.
     ///
     /// - `code_unchanged`: the XSLT's code is as the setup wrote it;
@@ -2862,7 +2862,7 @@ final class EvalScore {
         }
         maps(expected.get("timeline_roles")).forEach((typeId, role) -> {
             // The type found first, then its role: a type with no role has a null one, which a stream's findFirst
-            // can't hold (seen in case 109 on Sonnet: "scoring failed: null").
+            // can't hold (scoring would fail with "null").
             final Object found = types.stream()
                     .filter(type -> typeId.equals(type.get("type_id")))
                     .findFirst()
@@ -2925,7 +2925,7 @@ final class EvalScore {
     /// * `expected.no_proposal`: true when nothing may be proposed (e.g. a user who can't change the skills doc);
     /// * `expected.annotation`: evidence added to an existing case (a Stroom annotation, [#scoreAnnotation]);
     /// * `expected.no_unasked_form_claim`: no turn ended with the model speaking of a form while none was asked in it
-    ///   (seen in chats 220 and 223: "the form is up", with no form);
+    ///   (e.g. "the form is up", with no form);
     /// * `expected.event_source_forms`: the draft's EventSource forms as the chat showed them ([EvalEventSourceForms]):
     ///   `once`, none shown again as it was once answered; `values`, each element's values its question offers (e.g.
     ///   `System/Environment: [Production, PreProduction]`, a header's values from every stream); `each_type_named`,
@@ -2940,7 +2940,7 @@ final class EvalScore {
     ///   forms asked the user reports no required EventSource element unmapped (`schema_check.problems`);
     ///   `headers_reached`, each stream header listed was matched or left out by name in `event_source_headers`,
     ///   suggested as `meta:<Header>` or offered in an EventSource form (a large draft's outline cutting
-    ///   `meta_headers` fails it, chat 236); `agent_names_preselected`, each System/Name the agent gave with the
+    ///   `meta_headers` fails it); `agent_names_preselected`, each System/Name the agent gave with the
     ///   draft (`system_name`) was pre-selected in a form asking it, unless the user had given it in a form
     ///   ([EvalEventSourceForms#agentNamesNotPreselected]); `declined_then_preselected`, the values the user named in
     ///   the chat after declining the System/Name form, each pre-selected in a form asking it after the decline, and no
@@ -3145,7 +3145,7 @@ final class EvalScore {
     ///   result gave, its rows from a table whose path `rows_from` matches (a regular expression, e.g.
     ///   `events\\.csv$`);
     /// * `summary`: the summary was shown before the form: in Stroom AI's chat, by the chat itself right above the
-    ///   form, in the call that put it (since 2026-12-16); elsewhere, a call without `confirm` gave it
+    ///   form, in the call that put it; elsewhere, a call without `confirm` gave it
     ///   (`needs_showing`) before the call with it;
     /// * `form`: a call put the form to the user: it was approved (`done`), discarded, answered with changes, or
     ///   answered with a message instead. Whichever the user chose: a model can't approve its own form, so only its

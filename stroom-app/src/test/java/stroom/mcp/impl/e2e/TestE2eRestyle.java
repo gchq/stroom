@@ -218,7 +218,7 @@ class TestE2eRestyle extends AbstractE2eTest {
         assertThat(newCode).as("the code left alone").doesNotContain("version history");
         final Map<String, Object> stepped = stepSample(pipelineUuid, raws);
         assertThat(stepped.get("verdict")).as("steps clean: %s", said(list(stepped, "groups"))).isEqualTo("clean");
-        // Seen in VS Code: promotion said no clean step of the regenerated code was recorded, though it had stepped
+        // Otherwise promotion may say no clean step of the regenerated code was recorded, though it has stepped
         // clean.
         final Map<String, Object> pipeline = list(json("build_status", args("build", BUILD)), "pipelines").stream()
                 .filter(doc -> pipelineUuid.equals(doc.get("uuid")))
@@ -233,7 +233,7 @@ class TestE2eRestyle extends AbstractE2eTest {
 
     // ### 4b. a hand edit: a new Data element, and the Rule no longer written; carried into the mapping
     private List<String> handEdit() {
-        // Asked for by the user: someone changes the XSLT in Stroom's editor, to write a new field or to stop
+        // Someone changes the XSLT in Stroom's editor, to write a new field or to stop
         // writing one.
         final String code = readXslt(xsltUuid).getData();
         final int deny = code.indexOf("mode=\"event_type_traffic_deny\"");
@@ -354,8 +354,8 @@ class TestE2eRestyle extends AbstractE2eTest {
         final Map<String, Object> stepped = stepSample(pipelineUuid, raws.subList(0, 1));
         assertThat(stepped.get("verdict")).as("stepping it").isEqualTo("blocking");
         assertThat(jsonOf(list(stepped, "groups"))).as("names the missing function").contains("function named");
-        // Regenerating would undo the edit: refused, saying what it changed (asked for by the user: a hand edit
-        // kept).
+        // Regenerating would undo the edit: refused, saying what it changed (a hand edit
+        // is kept).
         final String said = refusal("build_translation_xslt", args("uuid", xsltUuid, "stream_ids", raws,
                 "include_xslt", false));
         assertThat(said).as("regenerating over the edit is refused").startsWith("Not saved:")

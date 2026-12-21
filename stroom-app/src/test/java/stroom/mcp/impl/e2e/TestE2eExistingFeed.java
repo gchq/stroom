@@ -91,7 +91,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(ids).hasSize(4);
 
         // 1. Two streams, spread over the feed, recorded in the build: the build's sample of 2, named by the call
-        // (no form: in a build the number is the sample's, decided by the user 2026-12-04).
+        // (no form: in a build the number is the sample's).
         final Map<String, Object> first = json("survey_feed", args("feed", SOURCE, "max_streams", 2,
                 "build", BUILD));
         assertThat(formMessages()).noneSatisfy(message -> assertThat(message).contains("only 2 stream(s) a call"));
@@ -182,10 +182,10 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(record).containsPattern("action=passwd_change`: \\d+:\\d+:\\d+");
 
         // 5b. The survey found a kind of event since the catalogue was confirmed (passwd_change): the catalogue is to
-        // do again (decided by the user, 2026-12-01: a build's outputs know their inputs), and confirmed again.
+        // do again (a build's outputs know their inputs), and confirmed again.
         final Map<String, Object> grown = json("build_status", args("build", BUILD));
         assertThat(map(grown, "steps")).containsEntry("catalogue", "to do");
-        // Reopened only for kinds nothing recognises (decided by the user 2026-12-07): passwd_change, no event type's.
+        // Reopened only for kinds nothing recognises: passwd_change, no event type's.
         assertThat(String.valueOf(map(grown, "next").get("why"))).contains("new kind(s) of event that no event type or "
                                                                            + "drop rule recognises", "passwd_change",
                 "confirm=true re-checks it");
@@ -236,12 +236,11 @@ class TestE2eExistingFeed extends AbstractE2eTest {
                 assertThat(meta.getTypeName()).isEqualTo(StreamTypeNames.RAW_EVENTS));
         assertThat(tags(pipelineUuid)).contains("mcp-generated", "mcp-managed");
 
-        // 8. Processed where it is: the Events go to a test feed in the build. Asked for by the user: no feed made
+        // 8. Processed where it is: the Events go to a test feed in the build. No feed is made
         // for raw samples, and nothing uploaded.
         final String samplesFeed = refusal("create_feed", args("build", BUILD, "name", SOURCE + "-SAMPLES"));
         assertThat(samplesFeed).contains("works from the existing feed", "user_samples=", "test_feed=true");
-        // Seen in Ask Stroom AI: an earlier build's test feed held the tools' name for it; the user names it
-        // instead.
+        // Otherwise an earlier build's test feed may hold the tools' name for it; the user names it instead.
         final Map<String, Object> othersTestFeed = createFeed(SOURCE_BUILD, SOURCE + "-MCP-TEST");
         final Map<String, Object> named = json("create_feed", args("build", BUILD, "name", TEST_FEED,
                 "test_feed", true));
@@ -289,7 +288,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(feedProperties(pipelineUuid)).as("the StreamAppender's feed property is taken off").isEmpty();
         final List<String> said = strings(promoted, "promoted");
         assertThat(said).anySatisfy(line -> assertThat(line).contains("writes its Events into its input"));
-        // The tidy-up deletes the test feed, so it isn't said to be left in the workspace (chat 195, 701d68f20a).
+        // The tidy-up deletes the test feed, so it isn't said to be left in the workspace.
         assertThat(said).noneSatisfy(line -> assertThat(line).contains(TEST_FEED, "left"));
         final List<Map<String, Object>> made = list(promoted, "processing_filters");
         assertThat(made).singleElement().satisfies(filter -> {
@@ -297,7 +296,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
             assertThat(filter.get("except_processed_in_build")).as("none of the sample left out").isNull();
         });
 
-        // 10. Tidied up (decided by the user, 2026-11-17: on by default): the review listed it, the test feed's
+        // 10. Tidied up (on by default): the review listed it, the test feed's
         // streams were marked deleted (as Stroom's Data screen does: retention purges them), then the test feed
         // deleted. The promoted pipeline, the source feed's streams and another build's test feed are untouched.
         assertThat(String.valueOf(review.get("layout"))).contains("Tidy-up after promotion", "test feed '"
@@ -433,9 +432,9 @@ class TestE2eExistingFeed extends AbstractE2eTest {
     }
 
     /// A template whose parser can't read an existing feed is refused, as for a new source's sample: the feed's format
-    /// is the one its survey found. Seen in testing: create_pipeline checked a build's own sample streams only, so a
-    /// build on an existing feed, which has none, took the XMLParser template for XML fragments without a word, and no
-    /// rule matched what it read. The user may still insist.
+    /// is the one its survey found. Were create_pipeline to check a build's own sample streams only, a build on an
+    /// existing feed, which has none, would take the XMLParser template for XML fragments without a word, and no rule
+    /// would match what it read. The user may still insist.
     @Test
     void aTemplateThatCannotReadAnExistingFeedIsRefused() {
         final String source = "FRAG-SRC";
@@ -461,7 +460,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
     }
 
     // The draft as the user settles what its notes ask: the system's name and environment, a generator. The pairs'
-    // keys as the text spells them (decision 11, 2026-12-01: By_User, Item_Id).
+    // keys as the text spells them (By_User, Item_Id).
     private static Map<String, Object> settled(final Map<String, Object> draft) {
         final Map<String, Object> mapping = new LinkedHashMap<>(draft);
         final List<Map<String, Object>> common = new ArrayList<>();
@@ -470,8 +469,8 @@ class TestE2eExistingFeed extends AbstractE2eTest {
             switch (String.valueOf(entry.get("path"))) {
                 case "EventSource/System/Name" -> settledEntry.put("value", "AppAudit");
                 case "EventSource/System/Environment" -> settledEntry.put("value", "Test");
-                // A constant only where the draft found no field naming what generated the events (2026-12-02:
-                // a provider's Name is drafted as the Generator).
+                // A constant only where the draft found no field naming what generated the events (a
+                // provider's Name is drafted as the Generator).
                 case "EventSource/Generator" -> {
                     if (!settledEntry.containsKey("field")) {
                         settledEntry.putIfAbsent("value", "app-audit");
@@ -542,10 +541,9 @@ class TestE2eExistingFeed extends AbstractE2eTest {
 
     @Test
     void aSurveyTooLargeForTheClientIsReadFromItsSavedFileAndSteppedFromIt() {
-        // Seen in eval cases 36, 56, 61, 65 and 66 on Haiku: surveys of 52,000 to 109,000 characters, saved by Claude
-        // Code to files of its own. Past 40,000 characters a survey is given in outline: its shapes without their
-        // examples' detail, its locations counted, the whole saved to the workspace, its locations stepped from
-        // there.
+        // Surveys of 52,000 to 109,000 characters are saved by Claude Code to files of its own. Past 40,000 characters
+        // a survey is given in outline: its shapes without their examples' detail, its locations counted, the whole
+        // saved to the workspace, its locations stepped from there.
         createFeed(SOURCE_BUILD, SOURCE);
         final List<String> records = new ArrayList<>();
         for (int i = 0; i < 160; i++) {

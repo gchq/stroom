@@ -43,8 +43,8 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// How many of a source's kinds of event reach the build's catalogue and documentation, measured through the REAL
-/// tools on a real Stroom (decided by the user, 2026-12-04: whether to build per-kind-value survey locations is
-/// settled by measuring before and after the day's survey, reading and catalogue fixes).
+/// tools on a real Stroom (whether to build per-kind-value survey locations is
+/// settled by measuring before and after survey, reading and catalogue fixes).
 ///
 /// Each fixture's streams are stored over the latest 24 hours, surveyed as a period sample (`latest_hours=24`), given
 /// a reference catalogue of one event type per kind (derived from the fixture's reference mapping, one rule per kind,

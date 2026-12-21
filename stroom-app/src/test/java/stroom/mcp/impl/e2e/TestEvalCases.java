@@ -100,7 +100,7 @@ class TestEvalCases {
 
     @Test
     void theCasesStreamsBeforeTodayKeepTheirOrderAndAreCreatedWhenStored() {
-        // The cases with streams before 2026-12-01 have no ReceivedTime: stored as they were, when stored.
+        // Older cases' streams have no ReceivedTime: stored as they were, when stored.
         final List<String> withStreams = EvalCases.IDS.stream()
                 .filter(id -> Integer.parseInt(id.split("_", 2)[0]) < 133)
                 .filter(id -> !EvalCases.streams(EvalCases.load(id)).isEmpty())
@@ -151,8 +151,8 @@ class TestEvalCases {
     @Test
     void noCaseStartingFromAnotherNamesAFeed() {
         // A case starting from another (setup: {from_case: 147}) runs on a feed of its own, which the harness names
-        // (EVAL-148 for the reference, EVAL-148-<stamp> for an agent) and gives the agent. Case 148 named the setup
-        // case's feed, EVAL-147, and an agent looked for it for 25 turns after its build was done.
+        // (EVAL-148 for the reference, EVAL-148-<stamp> for an agent) and gives the agent. A case naming its setup
+        // case's feed (e.g. EVAL-147) sends an agent looking for it long after its build is done.
         final Pattern feedName = Pattern.compile("\\bEVAL-\\d+");
         for (final String id : EvalCases.IDS) {
             final Map<String, Object> evalCase = EvalCases.load(id);
@@ -167,8 +167,8 @@ class TestEvalCases {
 
     @Test
     void noReferenceNamesADataLikeASelector() {
-        // The tools refuse a data_name holding /, @, [, ( or * (decided 2026-12-01); cases 136, 140 and 142 named
-        // the NetScaler's Group(s) so.
+        // The tools refuse a data_name holding /, @, [, ( or *, so no reference may name one so (as the NetScaler's
+        // Group(s) would be).
         for (final String id : EvalCases.IDS) {
             final List<String> named = new ArrayList<>();
             dataNamesWritten(EvalCases.load(id).get("reference"), named);
@@ -179,7 +179,7 @@ class TestEvalCases {
     @Test
     void noCaseSelectsTheEventsItScoresByTheTypeIdsItsReferenceGives() {
         // An agent's TypeIds are its own (Logon-SSLVPN where the reference wrote Authenticate-VpnLogon): a typed or
-        // repeated-values selector by the reference's TypeId selects none of an agent's events (cases 133, 135, 140).
+        // repeated-values selector by the reference's TypeId selects none of an agent's events.
         for (final String id : EvalCases.IDS) {
             final Map<String, Object> evalCase = EvalCases.load(id);
             final Set<String> referenceTypeIds = new LinkedHashSet<>();

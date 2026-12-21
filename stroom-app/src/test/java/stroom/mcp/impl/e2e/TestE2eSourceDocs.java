@@ -208,7 +208,7 @@ class TestE2eSourceDocs extends AbstractE2eTest {
         final String section = String.valueOf(written.getOrDefault("field_mapping", ""));
         assertThat(section).as("the field mapping lists each source field with what the documentation says")
                 .contains("### Source fields", "`0xC000006A`: failed: bad password");
-        // The records stepped are chosen from the build's survey (decided by the user, 2026-12-03), said first.
+        // The records stepped are chosen from the build's survey, said first.
         assertThat(section.lines().findFirst().orElse("")).as("the section says which records were stepped")
                 .startsWith("Stepped records chosen from the build's survey: ");
         assertThat(section).as("the section says which records its counts are of")
@@ -229,7 +229,7 @@ class TestE2eSourceDocs extends AbstractE2eTest {
         // ### 2. a long manual kept in parts, read a passage at a time; a table already in Stroom registered
         final String build = "e2e-srcdocs-large";
         // The build's feed first: its notes and kept documents are named for it (record_source_notes refuses a build
-        // with no feed yet, decided by the user 2026-12-06).
+        // with no feed yet).
         createFeed(build, "E2E-SRCDOCS-LARGE");
         final String text = manual(4000);
         final List<String> parts = new ArrayList<>();

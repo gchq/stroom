@@ -58,9 +58,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// answering it, end to end: survey_feed's "Which field says which source a record came from?" form, through the
 /// real chat service and tools, with only the chat model replaced by a scripted model server ([FakeModelServer]).
 ///
-/// Seen in testing: the user typed a question rather than answering the form. The call, made again, was told the
-/// form was closed or ran out and to call survey_feed again with the same arguments, which came after the user's
-/// message in the model's context, so the form was shown again and the question never answered.
+/// A user may type a question rather than answer the form. Were the call, made again, told the form was closed or
+/// ran out and to call survey_feed again with the same arguments, that would come after the user's message in the
+/// model's context, so the form would be shown again and the question never answered.
 class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
 
     private static final String SOURCE = "Aggregated app";
@@ -164,8 +164,8 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
                         .contains("source_type_field"));
     }
 
-    // The user asks for more to be read before answering the source type field form of a build's sample. Decided by
-    // the user (2026-12-04): that form's values are an indication only, and once the field is confirmed the census
+    // The user asks for more to be read before answering the source type field form of a build's sample. That form's
+    // values are an indication only, and once the field is confirmed the census
     // reads it in every record of the sample, so no wider reading is offered, in the form or to the agent. The agent
     // answers the user in the chat and calls survey_feed again with the field they say there.
     @Test
@@ -187,7 +187,7 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
 
         assertThat(sourceForms).as("the source type field form, shown once").hasSize(1);
         assertThat(sourceForms.getFirst()).doesNotContain("Read from");
-        // What was read is said under the table shown right above the form (decided by the user 2026-12-17).
+        // What was read is said under the table shown right above the form.
         final List<String> tables = asUser(user, () -> aiService.getMessages(chat.getId())).stream()
                 .filter(message -> message.getMessageType() == AiMessageType.SHOWN_TABLE)
                 .map(message -> McpElicitations.readShownTable(message)
@@ -232,7 +232,7 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
         final String amended = JsonUtil.writeValueAsString(Map.of("build", build, "proposals", List.of(Map.of(
                 "op", "change", "type_id", "Authenticate-Logoff", "title", "Session timeout", "description",
                 "A session timed out"))), false);
-        // One call shows the set and asks its form (decided by the user 2026-12-16).
+        // One call shows the set and asks its form.
         model.callTool(CATALOGUE, confirm)
                 .callTool(CATALOGUE, amended)
                 .answer("Changed: the logouts are session timeouts. Confirm the event types in the form.");
@@ -257,9 +257,9 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
                 .doesNotContain("\"status\":\"confirmed\"");
     }
 
-    // Decided by the user 2026-11-20: the user may ask about any item put to them. A question typed instead of
-    // answering the catalogue form is answered in the chat (explain=, which changes nothing), the set is put to them
-    // again, and they accept it in the form; no amendment is recorded, and nothing is accepted from the chat.
+    // The user may ask about any item put to them. A question typed instead of answering the catalogue form is
+    // answered in the chat (explain=, which changes nothing), the set is put to them again, and they accept it in the
+    // form; no amendment is recorded, and nothing is accepted from the chat.
     @Test
     void aQuestionTypedInsteadOfAnsweringTheCatalogueFormIsAnsweredAndTheSetPutAgain() {
         typedInsteadOf = CATALOGUE_FORM;
@@ -270,7 +270,7 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
         final String confirm = JsonUtil.writeValueAsString(Map.of("build", build, "confirm", true), false);
         final String explain = JsonUtil.writeValueAsString(Map.of("build", build, "explain",
                 List.of("Authenticate-Logon")), false);
-        // Shown with its form in one call (decided by the user 2026-12-16), the form put aside by the question,
+        // Shown with its form in one call, the form put aside by the question,
         // explained, then put to the user again; every record catalogued, the catch-all stands with no form.
         model.callTool(CATALOGUE, confirm)
                 .callTool(CATALOGUE, explain)

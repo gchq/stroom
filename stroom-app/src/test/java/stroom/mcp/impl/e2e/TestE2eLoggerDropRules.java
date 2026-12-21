@@ -37,13 +37,13 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Drop rules on an aggregated feed of a logging framework's records, through the REAL tools on a real Stroom (seen
-/// in external testing, 2026-11-26; records shaped like the tester's, [LoggerFeed]): each record's `event` is JSON
-/// text naming its logger and appender, some longer than the JSONParser's `stringTruncateLength`.
+/// Drop rules on an aggregated feed of a logging framework's records, through the REAL tools on a real Stroom
+/// ([LoggerFeed]): each record's `event` is JSON text naming its logger and appender, some longer than the JSONParser's
+/// `stringTruncateLength`.
 ///
 /// - B: a catalogue drop rule (`drop: true`) on `event.appender_ref` is recorded, worth a look, for the cut held
-///   event (its long records; a refusal until 2026-12-03, when the user decided the long values choice decides
-///   them); with `appender_ref` recorded as the source type field it is refused for that; each said plainly.
+///   event (its long records, which the long values choice decides); with `appender_ref` recorded as the source type
+///   field it is refused for that; each said plainly.
 /// - C: after a refused drop rule, the catch-all is put to the user as ever, and declining it tells the agent its
 ///   proposal wasn't recorded and to correct it, rather than sending it back to the same proposal.
 /// - D: a mapping's `drop_when` on `event.logger_name` (negated, and positive) and an events rule with `drop: true`,
@@ -73,9 +73,9 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
     private String catchAllShown;
 
     // B, appender_ref recorded as the build's source type field (the survey offers it), in a group of four source
-    // types: the drop rule's condition on it is recorded, said as worth a look (decided 2026-12-04, lane cat: a
-    // condition on the source type field is allowed in a group of several source types, refused in a group of one);
-    // the held event the string cut leaves unreadable on its long records is no longer a reason to refuse it.
+    // types: the drop rule's condition on it is recorded, said as worth a look (a condition on the source type field is
+    // allowed in a group of several source types, refused in a group of one); the held event the string cut leaves
+    // unreadable on its long records is no reason to refuse it.
     @Test
     void aDropRuleOnTheAppenderRecordedAsTheSourceTypeFieldIsWorthALookInAGroupOfSeveral() {
         final String build = "drop-src-1";
@@ -90,7 +90,7 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
                 "patterns", "exact"));
         json("record_source_types", args("build", build, "feed", feed, "patterns", "exact", "reviewed",
                 shown.get("review_id"), "group", "Platform all"));
-        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        // The census first, then the survey of the group.
         json("survey_feed", args("feed", feed, "build", build));
         json(CATALOGUE, args("build", build, "stream_ids", raw));
         assertThat(proposedText(build, raw, catalogue())).contains("\"recorded\":true");
@@ -105,7 +105,7 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
 
     // B, a feed of one source: the drop rule's condition on the appender inside the held event, recorded but worth
     // a look because the string cut leaves the held event unreadable on its 20 long records (stack traces), saying
-    // so (decided by the user 2026-12-03: no longer a refusal; the long values choice decides those records).
+    // so (no refusal: the long values choice decides those records).
     @Test
     void aDropRuleOnTheAppenderOfAFeedOfOneSourceIsRecordedWorthALookForTheCutHeldEvent() {
         final String build = "drop-one-1";
@@ -123,9 +123,8 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
     }
 
     // C: the event types confirmed and the catch-all next, the drop rule for the rest refused (naming a field the
-    // records don't have: the cut held event is no longer a refusal since 2026-12-03). Put to the user then, the
-    // catch-all's form showed the same records becoming Unknown, and its decline sent the agent back to the same
-    // drop proposal.
+    // records don't have; the cut held event is not a refusal). Put to the user then, the catch-all's form shows the
+    // same records becoming Unknown, and its decline must not send the agent back to the same drop proposal.
     @Test
     void theCatchAllAfterARefusedDropRuleIsShownAndItsDeclineSaysTheProposalWasNotRecorded() {
         final String build = "drop-all-1";
@@ -140,9 +139,8 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
         assertThat(rounds).as("the catch-all not held over the refused proposal")
                 .noneSatisfy(round -> assertThat(round).contains("isn't put to the user yet"));
         // The 20 long records whose held event processing's cut leaves unreadable are uncatalogued too, as
-        // processing writes them to the catch-all (found in review, 2026-11-27: they were left out of the count).
-        // Shown in the catch-all's table, its form bound to it, its details shown first (decided by the user
-        // 2026-12-17).
+        // processing writes them to the catch-all (otherwise they are left out of the count).
+        // Shown in the catch-all's table, its form bound to it, its details shown first.
         assertThat(catchAllShown).contains("**Uncatalogued records**: 60 of the sample's records",
                 "20 of them have held JSON or XML that doesn't parse");
         assertThat(rounds).anySatisfy(round -> assertThat(round).startsWith("FORM: Keep the uncatalogued records"));
@@ -235,7 +233,7 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 
-    // The tester's catalogue: the security logger's logons, logoffs and password changes, and the alerts.
+    // The catalogue: the security logger's logons, logoffs and password changes, and the alerts.
     private static List<Map<String, Object>> catalogue() {
         final List<Map<String, Object>> out = new ArrayList<>();
         out.add(withKeys(eventType("Authenticate-Logon", "Authenticate", "high", when(LOGGER, "equals",
@@ -268,7 +266,7 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
     private String proposedText(final String build, final List<Long> raw, final List<Map<String, Object>> proposals) {
         final Map<String, Object> arguments = args("build", build, "stream_ids", raw, "proposals", proposals);
         final String text = McpTestClient.text(client.call(CATALOGUE, arguments));
-        // The long values' fields shown first (decided by the user 2026-12-17), their short form on the call made
+        // The long values' fields shown first, their short form on the call made
         // again with the same arguments, as an agent following the hint makes it.
         return text.startsWith("{\"status\":\"needs_showing\"")
                 ? McpTestClient.text(client.call(CATALOGUE, arguments))

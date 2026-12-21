@@ -36,7 +36,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The raw streams an eval build is scored on ([AbstractEvalTest#coveredByFilters]), read from the processor filters
-/// in a real Stroom: seen in case 66, the sample uploaded twice, the build's filter on one stream, and the other
+/// in a real Stroom: with the sample uploaded twice and the build's filter on one stream, the other isn't
 /// counted by the scorer as passed over and as having no Events stream.
 class TestE2eEvalBuildRaws extends AbstractEvalTest {
 

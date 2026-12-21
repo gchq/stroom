@@ -76,7 +76,7 @@ import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// offer_downloads end to end in Ask Stroom AI's chat (decided by the user 2026-12-04): a real query's results
+/// offer_downloads end to end in Ask Stroom AI's chat: a real query's results
 /// and a findings document the agent wrote, offered for download, the agent given a marker of the offer to put in
 /// its answer, and each file, and both as a zip, downloaded through the chat's endpoint as the chat's cards do,
 /// with only the chat model replaced by a scripted model server ([FakeModelServer]).

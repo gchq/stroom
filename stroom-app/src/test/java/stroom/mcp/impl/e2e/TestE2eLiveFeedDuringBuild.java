@@ -39,7 +39,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Live-data review (part A, 2026-12-02): an onboarding build on an existing feed while new streams keep arriving on
+/// Live data: an onboarding build on an existing feed while new streams keep arriving on
 /// it, through the REAL tools on a real Stroom.
 @SuppressWarnings("unchecked")
 class TestE2eLiveFeedDuringBuild extends AbstractE2eTest {
@@ -53,8 +53,8 @@ class TestE2eLiveFeedDuringBuild extends AbstractE2eTest {
 
     // The catalogue is checked against the streams the plan's next names (the survey's example streams) and keeps
     // them; a later read-on over new streams of the same kinds leaves the catalogue done, and build_translation_xslt
-    // given no stream_ids checks the save against the catalogue's streams (seen in the review: the newest streams
-    // the survey named, which the catalogue never judged).
+    // given no stream_ids checks the save against the catalogue's streams (not the newest streams the survey
+    // named, which the catalogue never judged).
     @Test
     void aTranslationSavedAfterNewStreamsArriveIsCheckedOnTheRecordsTheCatalogueJudged() {
         createFeed("live-src", FEED);
@@ -94,8 +94,8 @@ class TestE2eLiveFeedDuringBuild extends AbstractE2eTest {
                            + " (neither sample nor stream_ids was given)");
     }
 
-    // A raw stream still being written (Locked) in a survey window is left out, not tried (seen in the review: tried,
-    // failed, kept unreadable and never read once written, Stroom's refusal said as a processing output's); once
+    // A raw stream still being written (Locked) in a survey window is left out, not tried (otherwise it is tried,
+    // fails, is kept unreadable and never read once written, Stroom's refusal said as a processing output's); once
     // written, the window's next call reads it.
     @Test
     void aStreamStillBeingWrittenIsReadOnceWritten() {

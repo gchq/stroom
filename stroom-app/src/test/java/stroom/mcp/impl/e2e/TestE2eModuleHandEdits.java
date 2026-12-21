@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Hand edits to an aggregated feed's shared modules and its groups' XSLTs, through the REAL tools on a real Stroom,
-/// on the synthetic PEGA sample (decided by the user, 2026-11-24):
+/// on the synthetic PEGA sample:
 ///
 /// * the promoted common module's Generator edited by hand in Stroom, then a later build's group that adds a shared
 ///   call to the module: the user is asked before anything is written, keeps the edit, and the module's new version
@@ -91,7 +91,7 @@ class TestE2eModuleHandEdits extends AbstractE2eTest {
         final Map<String, Object> integration = group(build, feed, INTEGRATION, "PegaIntegration", mapping,
                 promoted.stream());
 
-        // The form short, what changed shown first (decided by the user 2026-12-17).
+        // The form short, what changed shown first.
         assertThat(formsSince(formsBefore)).filteredOn(form -> form.message().startsWith("'" + feed + " - Common' "
                                                                                          + MODULE_FORM))
                 .hasSize(1);

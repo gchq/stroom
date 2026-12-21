@@ -43,7 +43,7 @@ import java.util.Set;
 /// dropped, a group left with none dropped too), as Data is what no placement takes. Only the keys a placement has
 /// are kept (the mapping's field, value, any_of, join, xpath and lookup, its conversions and groups). The other rules
 /// recognising the same event type write the same elements (one reference mapping, one event type), so the first
-/// rule's placements are its. An old/new list's property (`change`, 2026-11-23) is one placement for both snapshots:
+/// rule's placements are its. An old/new list's property (`change`) is one placement for both snapshots:
 /// the After entry (or group) is kept, its Before twin left out, as the placement writes both.
 ///
 /// The catch-all rule (`catch_all: true`, or one writing Unknown with `allow_unknown`) is the catalogue's catch-all,

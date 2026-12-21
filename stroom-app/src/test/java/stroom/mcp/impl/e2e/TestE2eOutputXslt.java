@@ -35,10 +35,10 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// An output XSLT (reading Events, writing no `Events` or `Event`) after the translation, through the REAL tools on
-/// a real Stroom. Seen in a reference environment: a flattener writing `<data name= value=/>` pairs in the Events
-/// namespace, for the XSLT after it, was refused by check_xslt, save_xslt and step_pipeline's draft_code, once per
-/// pair: "No element 'data' exists anywhere in the ... event-logging schema". Its pairs are no Events, and nothing
-/// validates them against the Events schema.
+/// a real Stroom. A flattener writing `<data name= value=/>` pairs in the Events namespace, for the XSLT after it,
+/// must not be refused by check_xslt, save_xslt or step_pipeline's draft_code, once per pair ("No element 'data'
+/// exists anywhere in the ... event-logging schema"): its pairs are no Events, and nothing validates them against
+/// the Events schema.
 ///
 /// A CSV translation to event-logging:3, its schema filter, then a flattener writing its pairs in event-logging:3 and
 /// no schema filter after it: check_xslt passes the flattener, save_xslt saves it, and step_pipeline steps a changed

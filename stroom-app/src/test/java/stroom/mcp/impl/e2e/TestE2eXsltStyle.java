@@ -357,8 +357,8 @@ class TestE2eXsltStyle extends AbstractE2eTest {
         traffic.put("keep_unknown", true);
         final Map<String, Object> keep = args("mapping", unknown, "stream_ids", List.of(raw), "build", BUILD,
                 "name", FEED + "-unknown", "schema_version", VERSION);
-        // The detail shown in the chat first, the form kept short (asked for by the user: too much tiny text in a
-        // form).
+        // The detail shown in the chat first, the form kept short (not too much tiny text
+        // in a form).
         final Map<String, Object> shown = json("build_translation_xslt", keep);
         assertThat(shown).as("the user is shown the records first").containsEntry("status", "needs_review");
         assertThat((String) shown.get("show_user")).as("told what the values suggest")
@@ -367,8 +367,8 @@ class TestE2eXsltStyle extends AbstractE2eTest {
         final Map<String, Object> kept = json("build_translation_xslt", with(keep, "reviewed",
                 shown.get("review_id")));
         final List<ElicitFormRequest> asked = client.forms().subList(formsBefore, client.forms().size());
-        // Saying which records in plain words, without the review id (asked for by the user); bound to the records
-        // shown, its details shown first (decided by the user 2026-12-17: one short text, the records in the chat).
+        // Saying which records in plain words, without the review id; bound to the records
+        // shown, its details shown first (one short text, the records in the chat).
         assertThat(asked).as("then a short form").extracting(ElicitFormRequest::message)
                 .anyMatch(message -> message.startsWith("Translate these records as Unknown events")
                                      && !message.contains(String.valueOf(shown.get("review_id"))));

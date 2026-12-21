@@ -55,7 +55,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
         createFeed(build, feed);
         final List<Long> raw = List.of(upload(feed, sample()));
 
-        // ### Not before the survey, which alone finds an aggregated feed's source type field (evals 58 and 59).
+        // ### Not before the survey, which alone finds an aggregated feed's source type field.
         assertThat(refusal(CATALOGUE, args("build", build, "stream_ids", raw)))
                 .contains("Survey first: survey_feed feed=" + feed + " build=" + build + " stream_ids=" + raw);
         surveyed(build, feed, raw);
@@ -85,7 +85,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
                 withKeys(eventType("Authenticate-Logoff", "Authenticate", "high", when("action", "equals", "logout")),
                         "action", "Logoff", "actor", "user"),
                 eventType("Export-Report", "Export", "medium", when("action", "equals", "export")),
-                // What was deleted placed (decided by the user 2026-11-21: a set isn't put to the user while one of
+                // What was deleted placed (a set isn't put to the user while one of
                 // its event types leaves an element the schema requires empty).
                 withKeys(eventType("Delete-Records", "Delete", "low", when("action", "equals", "purge")),
                         "placements", List.of(args("path", "Document/Id", "field", "object")))));
@@ -94,7 +94,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
                 .containsEntry("Export-Report", 8L).containsEntry("Delete-Records", 1L);
         assertThat(list(checkOf(checked), "overlaps")).isEmpty();
         assertThat(map(checkOf(checked), "uncatalogued")).containsEntry("records", 0);
-        // No table for the user in the check's result: confirm=true's carries it (decided by the user 2026-11-23).
+        // No table for the user in the check's result: confirm=true's carries it.
         assertThat(checked).doesNotContainKey("table");
         assertThat(notesDocText(build)).contains("### Authenticate", "| `Authenticate-Logon` Authenticate Logon | "
                                                  + "E2E: Authenticate-Logon | action is login | 8 |");
@@ -126,7 +126,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
 
         // ### The amendment sent as a change; the set confirmed by choosing its acceptance, offered as an answer
         // (a button in Stroom AI's chat), not a box filled with it. No record left uncatalogued, the catch-all
-        // stands with no form (seen in chat 182: a form asking the user to keep 0 records as Unknown).
+        // stands with no form (no form asking the user to keep 0 records as Unknown).
         client.answeringWith(McpTestClient::agree);
         proposed(build, raw, List.of(args("op", "change", "type_id", "Delete-Records", "description",
                 "Audit records deleted", "actor", "user", "affected", "object", "affected_as", "Document")));
@@ -134,10 +134,10 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
         final Map<String, Object> confirmed = confirmedCatalogue(build);
         assertThat(formsSince(beforeLast)).as("the low one's form, and no catch-all form").singleElement()
                 .satisfies(form -> {
-                    // A set of one read as one (seen in chat 222).
+                    // A set of one read as one.
                     assertThat(form.message()).startsWith("Accept the 1 event type,");
-                    // The acceptance chosen to start, another answer showing the box for the user's own
-                    // (2026-12-18).
+                    // The acceptance chosen to start, another answer showing the box for the user's
+                    // own.
                     assertThat(McpTestClient.choices(map(map(form.requestedSchema(), "properties"), "amendments")))
                             .containsExactly("Accept the 1 event type", "Another answer");
                 });
@@ -250,7 +250,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
         final List<Map<String, Object>> shapes = list(uncatalogued, "shapes");
         assertThat(shapes).isNotEmpty().allSatisfy(shape -> assertThat(list(shape, "examples")).isNotEmpty());
         assertThat(shapes.stream().mapToLong(shape -> number(shape.get("records"))).sum()).isEqualTo(17);
-        // Decided by the user (2026-12-15): those the user says to drop go in the catalogue, as drop rules.
+        // Those the user says to drop go in the catalogue, as drop rules.
         assertThat(String.valueOf(checked.get("hint"))).contains("propose event types for those that are events of "
                                                                  + "their own, and a drop: true rule for those the "
                                                                  + "user says to drop");
@@ -298,7 +298,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
 
     // ### The user declines the catch-all: they want something else for the uncatalogued records. The agent is told
     // to ask them in the chat and call again with their answer; a translation is not saved while the catch-all is
-    // unconfirmed (seen in a Haiku run: drafted without build= and saved); their answer, another event for those
+    // unconfirmed (e.g. drafted without build= and saved); their answer, another event for those
     // records, is put to them in the catch-all's form, and the draft writes it.
     @Test
     void aDeclinedCatchAllIsAskedAboutInTheChatAndNoTranslationIsSavedUntilItIsConfirmed() {
@@ -373,7 +373,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
     }
 
     // ### A client that can't show forms confirms nothing: every change in Stroom needs the user's agreement in a
-    // form (FormsRequired, decided 2026-11-18: no id is given to pass back instead, as the model could approve its
+    // form (FormsRequired: no id is given to pass back instead, as the model could approve its
     // own call with it), so its calls are refused and the catalogue stays as it was; a client with forms confirms it.
     @Test
     void aClientWithoutFormsConfirmsNothing() {
@@ -418,7 +418,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
                 .satisfies(type -> assertThat(list(type, "recognised_by")).isEmpty());
     }
 
-    // ### Chat 156: a notes doc named for the build already, then the catalogue: kept in that one doc.
+    // ### A notes doc named for the build already, then the catalogue: kept in that one doc.
     @Test
     void theBuildKeepsOneNotesDocWhateverTheSourceIsCalled() {
         final String build = "e2e-cat-notes";
@@ -432,7 +432,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
         assertThat(String.valueOf(catalogueOf(build).get("summary"))).isEqualTo("A records app's audit log.");
     }
 
-    // ### Chat 163: without a splitter, the build's saved Data Splitter reads the records (its own field names).
+    // ### Without a splitter, the build's saved Data Splitter reads the records (its own field names).
     @Test
     void theBuildsSavedDataSplitterIsUsedWhenNoSplitterIsGiven() {
         final String build = "e2e-cat-saved";
@@ -448,8 +448,8 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
                 .doesNotContain("action");
     }
 
-    // ### Many event types: the high-confidence ones in one form, all the medium ones in another (decided by the user
-    // 2026-11-20: at most three sets, never many forms).
+    // ### Many event types: the high-confidence ones in one form, all the medium ones in another (at most three
+    // sets, never many forms).
     @Test
     void manyEventTypesArePutToTheUserAConfidenceAForm() {
         final String build = "e2e-cat-many";

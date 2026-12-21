@@ -38,9 +38,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// An aggregated feed's source type group whose records are in its streams' later parts, through the REAL tools on a
 /// real Stroom: each stream a part a source type (as a Log Analytics export's blobs arrive, a table a part), the
-/// group's table the last part. Seen in eval cases 134 to 136 (2026-12-01): step_sample stepped each stream's first
-/// 50 records, every one another table's, blocked with "No record of the group's source types was stepped", and the
-/// processor filter was refused; the documentation's counts were of 232 records, 4 of them the group's.
+/// group's table the last part. Otherwise step_sample steps each stream's first 50 records, every one another
+/// table's, blocks with "No record of the group's source types was stepped", and the processor filter is refused;
+/// the documentation's counts are then mostly of other tables' records (e.g. 232 records, 4 of them the group's).
 ///
 /// The group's pipeline steps clean from its own records, those passed over on the way counted, and is documented
 /// from its own records alone.
@@ -94,10 +94,10 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
         assertThat(stepped.get("records_passed_over")).isEqualTo(2 * OTHERS);
         assertThat(stepped.get("records_stepped")).isEqualTo(2 * (OTHERS + OWN));
 
-        // Documented from the records the build's survey chooses (decided by the user, 2026-12-03 and 2026-12-07): its
+        // Documented from the records the build's survey chooses: its
         // scope's examples, up to three a kind, then those streams' first records up to 300, those passed over
         // said. The three operations are one kind to the survey (OperationName isn't named like a kind field, and
-        // no kind field is chosen within source types); its examples (three since 2026-12-15) and the fill step
+        // no kind field is chosen within source types); its examples (three) and the fill step
         // each.
         final Map<String, Object> documented = agreed("write_documentation", args("build", BUILD, "pipeline_uuid",
                 pipeline, "stream_ids", streams, "markdown", "# " + FEED + " Identity\n\n## Purpose and data\n\n"

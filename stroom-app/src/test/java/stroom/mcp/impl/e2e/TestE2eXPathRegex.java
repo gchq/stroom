@@ -25,8 +25,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An extraction's regex checked in the dialect the generated XSLT runs it in (asked for by the user: it was checked
-/// in another dialect, which refused `\p{L}`). A regex the build tool accepts must run in Stroom: `\p{L}+` reads
+/// An extraction's regex checked in the dialect the generated XSLT runs it in (not in another
+/// dialect, which would refuse `\p{L}`). A regex the build tool accepts must run in Stroom: `\p{L}+` reads
 /// accented names from a CSV field, the XSLT generated from it steps clean in a real pipeline and writes them, and a
 /// lookahead, which XPath has not, is refused before anything is saved. Driving the REAL tools on a real Stroom.
 @SuppressWarnings("unchecked")

@@ -120,8 +120,8 @@ class TestAskStroomAiGanttChart extends AbstractAiIntegrationTest {
         assertThat(written.error()).as(written.text()).isFalse();
         final ToolResultRecord chart = result(messages, "gantt_chart");
         assertThat(chart.error()).as(chart.text()).isFalse();
-        // Chat 197: the model is given a marker of the chart, not its block to retype; the block is kept with the
-        // result, for the chat to draw where the model puts the marker.
+        // The model is given a marker of the chart, not its block to retype; the block is kept with the result, for
+        // the chat to draw where the model puts the marker.
         assertThat(chart.charts()).hasSize(1);
         final String id = chart.charts().keySet().iterator().next();
         final String marker = AiChartMarkers.marker(id);
@@ -132,7 +132,7 @@ class TestAskStroomAiGanttChart extends AbstractAiIntegrationTest {
                 .doesNotContain("```", "section ws-01")
                 .endsWith("never a chat chart that approximates it.");
         final String block = chart.charts().get(id);
-        // The title gives the rows' range of time and the zone's offset (decided by the user 2026-11-29).
+        // The title gives the rows' range of time and the zone's offset.
         assertThat(block).contains("title Window focus of alice (2026-11-23 09:00 – 2026-11-23 10:30 (GMT +11:00))",
                 "section ws-01",
                 "Outlook :2026-11-23 09:00:00, 2026-11-23 09:40:00",

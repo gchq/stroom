@@ -371,7 +371,7 @@ class TestE2eDiscovery extends AbstractE2eTest {
         final Map<String, Object> plan = map(client.json("draft_index_mapping", args("backend", "elasticsearch",
                 "index_name", index, "discovery", obj("timestamp_field", "time"))), "plan");
         // The existing feed named to the build first, as agents do: with no feed the build is refused an example
-        // index template (decided by the user 2026-12-06: none kept, or asked for, without the build's feed).
+        // index template (none kept, or asked for, without the build's feed).
         json("start_build", args("build", build, "feeds", List.of(source)));
         final String pipeline = discoveryPipeline(build, index, plan, template, cluster);
         final List<Long> newest = ids.subList(1, 3);
@@ -413,7 +413,7 @@ class TestE2eDiscovery extends AbstractE2eTest {
                         "@timestamp", obj("type", "date")));
         apply((String) agreedTemplate.get("dev_tools"));
 
-        // The existing streams by id. Decided by the user (2026-12-02): a build's feed filter is a window of what
+        // The existing streams by id. A build's feed filter is a window of what
         // the feed holds, ending when it is made, and only promotion makes a filter that goes on; a feed filter for
         // what is sent from now on selects nothing and is refused. So a stream sent later is indexed by a further
         // run of its id, which adds it to the index: the indexing code is as it was.
@@ -580,7 +580,7 @@ class TestE2eDiscovery extends AbstractE2eTest {
     /// an earlier one had an object, which Elasticsearch rejects: reported, while the others are indexed.
     @Test
     void aDiscoveryBuildIsLedFromTheStartAndMadeWithNoTemplate() {
-        // Asked for by the user: discovery named at the start leads the build; with no discovery template in this
+        // Discovery named at the start leads the build; with no discovery template in this
         // Stroom, a pipeline of its own as the last resort, confirmed by the user.
         final String build = "e2e-discovery-own-" + STAMP;
         final String feed = "E2E-OWN-RAW-" + STAMP.toUpperCase();
@@ -636,7 +636,7 @@ class TestE2eDiscovery extends AbstractE2eTest {
 
     @Test
     void moreRejectedDocumentsThanStroomListsAreCountedInFull() {
-        // Asked for by the user: Stroom lists only the first 100 documents a batch rejects. 150 records with a value
+        // Stroom lists only the first 100 documents a batch rejects. 150 records with a value
         // where the first had an object, in one batch (the template's batch size): 100 listed with their records,
         // and the rest counted, so the listed ones aren't taken for all of them.
         final String build = "e2e-discovery-many-" + STAMP;

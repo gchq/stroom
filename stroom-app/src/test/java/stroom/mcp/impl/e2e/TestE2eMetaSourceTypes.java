@@ -128,16 +128,15 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
                 shown.get("review_id"), "rows", shown.get("rows"), "group", "Directory"));
         dump("record_source_types", written);
         assertThat(strings(written, "scope")).containsExactly("AD DS");
-        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        // The census first, then the survey of the group.
         json("survey_feed", args("feed", FEED, "build", build));
 
         cataloguedAsSeeded(build, streams);
-        // The System Name and Environment the user gave, to the draft (asked once there, decided by the user
-        // 2026-12-13).
+        // The System Name and Environment the user gave, to the draft (asked once there).
         final Map<String, Object> draft = agreed("draft_translation_mapping", args("stream_ids", streams,
                 "build", build, "system_name", "Windows", "environment", "Prod"));
         dump("draft_translation_mapping", draft);
-        // The roles header, the source type field, is no header to match (decided by the user 2026-12-15).
+        // The roles header, the source type field, is no header to match.
         assertThat(draft).doesNotContainKey("meta_headers");
         // Drafted from the controllers' parts alone.
         assertThat(map(draft, "scope")).containsEntry("records_read_in_scope", (int) directoryRecords);

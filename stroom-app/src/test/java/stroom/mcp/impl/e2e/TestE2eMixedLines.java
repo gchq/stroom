@@ -32,8 +32,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// A stream whose records come in several formats (syslog with key=value and plain messages, key=value lines,
 /// timestamped text lines whose errors carry Java stack traces, and a stream that starts in a trace), onboarded end
-/// to end without a hand-written XSLT. Seen in testing: such a stream's splitter split it on lines, the agent
-/// hand-wrote the XSLT over many turns, and its documentation had no event type's own fields.
+/// to end without a hand-written XSLT. Otherwise such a stream's splitter splits it on lines, the agent hand-writes
+/// the XSLT over many turns, and its documentation has no event type's own fields.
 @SuppressWarnings("unchecked")
 class TestE2eMixedLines extends AbstractE2eTest {
 
@@ -160,8 +160,8 @@ class TestE2eMixedLines extends AbstractE2eTest {
         aReadTooLargeToGiveWholeIsReadOnAsAnAgentReadsIt(eventsId, times);
     }
 
-    // fetch_events' read past what a client outside Stroom takes whole (seen in eval case 36 on Haiku over Claude
-    // Code: 60,000 to 127,000 characters, saved by the client where the agent couldn't read it): the first records
+    // fetch_events' read past what a client outside Stroom takes whole (e.g. 60,000 to 127,000
+    // characters, which a client such as Claude Code saves where the agent can't read it): the first records
     // whole, the rest by their keys, the whole saved to the workspace, and read on as the result says.
     private void aReadTooLargeToGiveWholeIsReadOnAsAnAgentReadsIt(final long eventsId, final List<String> times) {
         final Map<String, Object> given = client.jsonAsGiven("fetch_events", args("stream_id", eventsId,

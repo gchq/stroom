@@ -44,8 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// StroomQL joins through the REAL validate_stroomql and run_stroomql, over `/mcp`, on two CSV Data Connections
 /// (events, and the HR users they are joined to), as upstream's `TestJoinSearchRunnerIntegration` makes them: a left
 /// join that enriches events and groups the joined rows, and a `where X in (from …)` subquery with no `limit`, which
-/// run_stroomql caps at the top level, not inside the subquery (found reviewing the tools against the joins: the
-/// limit went inside the subquery, and Stroom refused it).
+/// run_stroomql caps at the top level, not inside the subquery (a limit inside the subquery Stroom refuses).
 class TestE2eStroomQlJoins extends AbstractE2eTest {
 
     private static final String EVENTS_CSV = """
@@ -121,7 +120,7 @@ class TestE2eStroomQlJoins extends AbstractE2eTest {
 
     @Test
     void anInvalidQueryIsRefusedWithTheParsersErrorForTheQueryAsWritten() {
-        // Group by after select, as Haiku wrote it in eval case 71: the limit run_stroomql adds before select must
+        // Group by after select, as an agent may write it: the limit run_stroomql adds before select must
         // not be the token the error names, which the agent never wrote.
         final String query = "from \"" + events + "\" select UserId, count() as N group by UserId";
 
@@ -137,7 +136,7 @@ class TestE2eStroomQlJoins extends AbstractE2eTest {
 
     @Test
     void aQueryWithOrderByIsToldStroomQlUsesSortBy() {
-        // Seen with Haiku in eval cases 72 and 73: Stroom's own error names neither order nor sort.
+        // Stroom's own error names neither order nor sort.
         final String query = "from \"" + events + "\" select UserId, Bytes order by Bytes";
 
         assertThat(replyText("run_stroomql", args("query", query)))
@@ -150,7 +149,7 @@ class TestE2eStroomQlJoins extends AbstractE2eTest {
 
     @Test
     void aJoinLineAfterWhereIsToldJoinLinesGoStraightAfterFrom() {
-        // Seen with Sonnet in eval case 71: Stroom's error names only the token it stopped at.
+        // Stroom's error names only the token it stopped at.
         final String query = "from \"" + events + "\" where Bytes > 100 join \"" + hr + "\" as hr on UserId = "
                              + "hr.Username select UserId, hr.Department";
 
@@ -174,7 +173,7 @@ class TestE2eStroomQlJoins extends AbstractE2eTest {
 
     @Test
     void parallelQueriesInTheSameSecondWriteTheirResultsToTheirOwnFiles() throws Exception {
-        // Seen in eval case 72: two parallel run_stroomql calls wrote the same file, so one's results were lost.
+        // Two parallel run_stroomql calls must not write the same file, losing one's results.
         // Three at once, as many heavy calls as a user may have working (AiConfig's maxRunsPerUser).
         final List<String> queries = List.of(
                 "from \"" + hr + "\" where Active = false select Username",

@@ -103,8 +103,7 @@ class TestAskStroomAiAnnotations extends AbstractAiIntegrationTest {
                 "rows", Map.of("path", TABLE, "select", List.of("indicator", "time", "why", "confidence")),
                 "comment", "One staging chain, high confidence."), false);
         final DocRef modelRef = asUser(user, this::fakeModel);
-        // Called once (decided by the user 2026-12-16): the summary shown in the chat and the form asked in the
-        // same call.
+        // Called once: the summary shown in the chat and the form asked in the same call.
         model.callTool("write_file", JsonUtil.writeValueAsString(Map.of("path", TABLE, "content", FINDINGS), false))
                 .callTool("activate_annotations", "{}")
                 .callTool("propose_annotation", proposal)

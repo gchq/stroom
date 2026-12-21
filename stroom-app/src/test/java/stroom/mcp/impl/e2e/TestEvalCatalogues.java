@@ -54,7 +54,7 @@ class TestEvalCatalogues {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestEvalCatalogues.class);
 
     private static final Pattern VERB_OBJECT = Pattern.compile("[A-Z][A-Za-z]*-[A-Z][A-Za-z0-9]*");
-    // TODO phase 1 (lane A): the cases whose reference rules use `not` or the `catch_all` flag, which the mapping
+    // TODO: the cases whose reference rules use `not` or the `catch_all` flag, which the mapping
     //  reads once the event type catalogue's conditions land; then this set goes.
     private static final Set<String> AWAITING_GENERATOR = Set.of("19_jsonl_message_layouts",
             "35_xml_fragments_secretserver_messages", "36_xml_fragments_secretserver_whole_export",
@@ -152,7 +152,7 @@ class TestEvalCatalogues {
         assertThat((List<Map<String, Object>>) type("56_jsonl_azure_audit_aggregated", "Create-InboxRule")
                 .get("placements")).containsExactly(
                 Map.of("path", "Configuration/Type", "value", "Inbox rule"),
-                // One pair of a name/value list read by its name (2026-11-23).
+                // One pair of a name/value list read by its name.
                 Map.of("path", "Configuration/Name", "pair", Map.of("list", "event.Parameters", "name", "Name",
                         "name_key", "Name", "value_key", "Value")),
                 Map.of("path", "User/EmailAddress", "field", "event.MailboxOwnerUPN"));

@@ -114,7 +114,7 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
             // The reduced form's last day of the leaver's.
             assertThat((String) range.get("last")).startsWith("2026-09-1");
         });
-        // The 7, 30 and 90 days of their activity up to their last event (chat 201), not back from today.
+        // The 7, 30 and 90 days of their activity up to their last event, not back from today.
         assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).extracting(window -> window.get("days"))
                 .containsExactly(7, 30, 90);
         assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).allSatisfy(window ->
@@ -131,7 +131,7 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
 
         final List<Map<String, Object>> pairs = (List<Map<String, Object>>) result.get("pairs");
         // The VPN's sessions: its login and logout are an Authenticate Connect and Disconnect, so a remote session's
-        // period by the schema (decided 2026-11-26), never a pair; each seen at both ends.
+        // period by the schema, never a pair; each seen at both ends.
         assertThat(pairs).noneSatisfy(pair -> assertThat(pair).containsEntry("start", "vpn.login"));
         final Map<String, Object> periods = (Map<String, Object>) result.get("periods");
         assertThat(periods).containsEntry("by_kind", Map.of("remote_session", 3)).containsEntry("end_not_seen", 0)

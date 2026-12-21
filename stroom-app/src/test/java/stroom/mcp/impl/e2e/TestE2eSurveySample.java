@@ -24,7 +24,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A build's survey sample (decided by the user, 2026-12-03), through the REAL tools on a real Stroom: the build's
+/// A build's survey sample, through the REAL tools on a real Stroom: the build's
 /// first survey of an existing feed asks which sample to read, reads it, and the catalogue reads the fewest of its
 /// streams holding every kind of event found.
 @SuppressWarnings("unchecked")
@@ -48,7 +48,7 @@ class TestE2eSurveySample extends AbstractE2eTest {
         // The client's user takes the recommended sample: a number of streams spread over the feed's life.
         final Map<String, Object> survey = json("survey_feed", args("feed", FEED, "build", "smp"));
 
-        // The form short, its options' streams and sizes shown first (decided by the user 2026-12-17).
+        // The form short, its options' streams and sizes shown first.
         final List<ElicitFormRequest> asked = formsSince(before);
         assertThat(asked).extracting(ElicitFormRequest::message).anySatisfy(message -> assertThat(message)
                 .contains("Which streams of feed '" + FEED + "' should the build's survey read?"));

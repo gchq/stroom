@@ -235,8 +235,8 @@ final class EvalCases {
                && forwarding(evalCase) == null;
     }
 
-    /// A CEF forwarder case's setup (`setup: {forwarding: ...}`, decided with the user 2026-11-25): an Events feed
-    /// and a forwarding template of two stages whose shared XSLT writes the Kafka records
+    /// A CEF forwarder case's setup (`setup: {forwarding: ...}`): an Events feed and a
+    /// forwarding template of two stages whose shared XSLT writes the Kafka records
     /// ([AbstractEvalTest#setUpForwarding]), for a build that sends the feed's Events as CEF through it.
     ///
     /// @param evalCase The case.
@@ -544,7 +544,7 @@ final class EvalCases {
     /// part's `ReceivedTime` receipt header, the time its generator planned for it, all moved by the same amount so
     /// that the newest stream, of either, falls just before `nowMs` (a second before), so their order and the
     /// spacing between them (which a survey's spread pick depends on) hold. A stream whose first part has no
-    /// `ReceivedTime` (every case's before 2026-12-01) gets null: created when stored, as before.
+    /// `ReceivedTime` (an older case's) gets null: created when stored, as before.
     ///
     /// @param streams The streams in the feed when the build starts.
     /// @param later   The streams that arrive during the build.

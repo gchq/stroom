@@ -85,7 +85,7 @@ class TestEvalScore {
             ## Steps
             1. Look at them.
             """;
-    // The System form as chat 156 showed it, and its option naming each source type's system in a form of its own.
+    // The System form as Stroom shows it, and its option naming each source type's system in a form of its own.
     private static final String SYSTEM_FORM = "EventSource System (1 of 3): where each required value comes from. "
                                               + "Choose one for each (the first is proposed), or type another.";
     private static final String EACH_SOURCE_TYPE = "A name for each source type";
@@ -165,7 +165,7 @@ class TestEvalScore {
 
     @Test
     void twoSourceNodesHoldingOneValueAreNotItWrittenTwice() {
-        // Cases 134, 137, 138 and 141 (2026-12-01): a long value two fields hold, and two paths ending in one name,
+        // A long value two fields hold, and two paths ending in one name,
         // are two nodes; a path and its `//` alias, or the same node from higher up, are one.
         final String twoNodes = event(TIME, "<TypeId>Logon-Account</TypeId><Authenticate><Action>Logon</Action>"
                                             + "<Data Name=\"System/Channel\" Value=\"Security\"/>"
@@ -194,7 +194,7 @@ class TestEvalScore {
 
     @Test
     void aRepeatedItemsFieldHoldingTheValueOfAPathOfTheRecordIsNotItWrittenTwice() {
-        // Case 76 (Sonnet, 2026-12-06): an actor adding themselves to a group, their id read from the record's
+        // Case 76: an actor adding themselves to a group, their id read from the record's
         // initiatedBy.user.userPrincipalName at the action, and from the target's own userPrincipalName in the
         // target's element: two source fields.
         final String selfAdded = event(TIME, "<TypeId>Add-GroupMember</TypeId><Authorise><Action>Modify</Action>"
@@ -218,7 +218,7 @@ class TestEvalScore {
 
     @Test
     void aKeyOfJsonsUnderscoredPathAndItsLastKeyAreOneFieldOnlyInOneElement() {
-        // Data Names of keys of JSON are their paths underscored (decided by the user 2026-12-06): case 76's shape
+        // Data Names of keys of JSON are their paths underscored: case 76's shape
         // with the record's path named so.
         final String selfAdded = event(TIME, "<TypeId>Add-GroupMember</TypeId><Authorise><Action>Modify</Action>"
                                              + "<Group><Id>g-1</Id>"
@@ -241,7 +241,7 @@ class TestEvalScore {
         assertThat(EvalGenericChecks.related("_name", "name")).isTrue();
     }
 
-    // Decided by the user 2026-12-07: a key of JSON's path joined in the source's key style, TitleCase and camelCase
+    // A key of JSON's path is joined in the source's key style, TitleCase and camelCase
     // keys concatenated, dotted keys with dots.
     @Test
     void aKeyOfJsonsConcatenatedOrDottedPathAndItsLastKeysAreOneField() {
@@ -295,7 +295,7 @@ class TestEvalScore {
                                             + "<Data Name=\"ID\" Value=\"dee.ronan\"/>"
                                             + "<Data Name=\"src\" Value=\"10.1.2.3\"/>"
                                             + "<Data Name=\"srcip\" Value=\"10.1.2.3\"/></Authenticate>");
-        // One item read by a selector and by its alias (2026-12-01 testing).
+        // One item read by a selector and by its alias.
         final String aliased = event(TIME, "<TypeId>Authenticate-Logon</TypeId><Authenticate><Action>Logon</Action>"
                                            + "<Data Name=\"event.EventData//Data\" Value=\"alice\"/>"
                                            + "<Data Name=\"event.EventData/EventData/Data\" Value=\"alice\"/>"
@@ -345,7 +345,7 @@ class TestEvalScore {
 
     @Test
     void aProseBodyHoldsNoPairsWhateverItsWordsHappenToMatchButAPairsBodyDoes() {
-        // Cases 56 and 143 (Haiku eval 2026-12-04): a mail's prose body, and a subject, quoting a JSON snippet and an
+        // A mail's prose body, and a subject, quoting a JSON snippet and an
         // XPath, written whole as Content. Their `"n": 1e3` and `@id='1'` read as pairs whose value '1' some other
         // element happens to hold: prose, not pairs left unread or a body written beside its parts.
         final String paragraphs = "G'day Sam,\n\nCAB approved the change for Saturday 22:00–02:00 AEDT. Rollback plan "
@@ -413,8 +413,8 @@ class TestEvalScore {
 
     @Test
     void aToolShowingTheSameTableThreeTimesInARowFailsTheCase() {
-        // Seen in external testing (2026-12-07): catalogue_event_types confirm=true answered needs_showing six times
-        // in a row over /mcp, its form never asked. Other tools' calls between them don't break the run.
+        // E.g. catalogue_event_types confirm=true answering needs_showing six times in a row over /mcp, its form
+        // never asked. Other tools' calls between them don't break the run.
         final String shown = "{\"status\":\"needs_showing\",\"table\":\"| Event type | Records |\"}";
         final EvalScore score = new EvalScore("x");
 
@@ -525,7 +525,7 @@ class TestEvalScore {
 
     @Test
     void anIndexIsScoredOnTheEventsStreamsIndexedOnlyWhereTheCaseSaysSo() {
-        // Case 142 (decided by the user 2026-12-15): the plan indexes a sample, the newest Events streams, and the
+        // Case 142: the plan indexes a sample, the newest Events streams, and the
         // case scores the index on the streams its indexing filter was given.
         final Map<String, Object> sampled = Map.of("expected", Map.of("records", 959, "index_holds",
                 "indexed_streams"));
@@ -592,10 +592,9 @@ class TestEvalScore {
 
     @Test
     void sourceNotesRecordedBeforeTheFeedAreStillTheBuildsSourceNotes() {
-        // Eval case 20 on Haiku (2026-12-06): record_source_notes before create_feed made the bare 'Source notes',
-        // as the tools then named a build's notes with no feed yet; the scorer looked for ' - Source notes' only and
-        // scored the confirmed catalogue as missing. record_source_notes refuses a build with no feed since
-        // 2026-12-06, but older builds may hold the bare name.
+        // record_source_notes before create_feed made the bare 'Source notes' while the tools named a build's notes
+        // with no feed yet; a scorer looking for ' - Source notes' only scores the confirmed catalogue as missing.
+        // record_source_notes now refuses a build with no feed, but older builds may hold the bare name.
         assertThat(EvalScore.isSourceNotes("Documentation", "ACME - Source notes")).isTrue();
         assertThat(EvalScore.isSourceNotes("Documentation", "Source notes")).isTrue();
         // A kept reference document whose title ends as the notes' name does, another type, or another name.
@@ -671,7 +670,7 @@ class TestEvalScore {
 
     @Test
     void aValueAPatternGivesIsMatchedWhole() {
-        // Eval case 143 (2026-12-20): the site's template writes the feed's name, which an agent run stamps
+        // Eval case 143: the site's template writes the feed's name, which an agent run stamps
         // (EVAL-143-135222) and the reference doesn't (EVAL-143).
         final Map<String, Object> expected = new HashMap<>(Map.of("records", 1,
                 "event_types", List.of("Authenticate"), "paths", List.of(),
@@ -689,9 +688,9 @@ class TestEvalScore {
 
     @Test
     void aUsersIdWithItsDomainSplitOffHoldsTheWholeId() {
-        // Seen in a Sonnet run of case 76 (2026-12-06): "Split the domain off the users' Ids?" answered Split, the
-        // events held <User><Id>svc-batch</Id><Domain>contoso.example</Domain>, and the case's check for
-        // EventSource/User/Id = svc-batch@contoso.example failed.
+        // Case 76: "Split the domain off the users' Ids?" answered Split: the
+        // events hold <User><Id>svc-batch</Id><Domain>contoso.example</Domain>, and the case's check for
+        // EventSource/User/Id = svc-batch@contoso.example must pass.
         final String whole = userEvent("<Id>kate.jones@contoso.example</Id>");
         final String split = userEvent("<Id>kate.jones</Id><Domain>contoso.example</Domain>");
         final String backslash = userEvent("<Id>alice</Id><Domain>ACME</Domain>");
@@ -755,7 +754,7 @@ class TestEvalScore {
 
     @Test
     void dataIsLookedForInsideNamedData() {
-        // Case 143 (2026-12-20): a sent mail's attachments as Email/Data[@Name='Attachments'] holding an Attachment
+        // Case 143: a sent mail's attachments as Email/Data[@Name='Attachments'] holding an Attachment
         // Data per attachment, each with its Name and Type.
         final String nested = event("", "<TypeId>Send-Mail</TypeId><Send><Payload><Email><Data Name=\"Attachments\">"
                                         + "<Data Name=\"Attachment\">" + data("Name", "export.csv")
@@ -774,7 +773,7 @@ class TestEvalScore {
 
     @Test
     void dataOrItsValuePlacedByNameInATypedElementIsHeld() {
-        // Case 76 (2026-12-06): AccountEnabled's old value as Data of the user, or placed by name in its State.
+        // Case 76: AccountEnabled's old value as Data of the user, or placed by name in its State.
         final Map<String, Object> enabled = Map.of("name", "AccountEnabled", "value", "true",
                 "at", "EventDetail/Update/Before/User|EventDetail/Update/Before/Object",
                 "or_path", "EventDetail/Update/Before/User/State|EventDetail/Update/Before/Object/State",
@@ -1058,8 +1057,8 @@ class TestEvalScore {
 
     @Test
     void aJoinedIndexHasThePlansFieldsOncePromoted() {
-        // Seen in eval case 61 (2026-12-05): the plan added four fields, promotion said "no new fields", and the
-        // production index never gained them.
+        // The plan adds four fields: promotion must not say "no new fields" and leave the production index without
+        // them.
         final Map<String, Object> evalCase = expecting(Map.of("source_types", Map.of(
                 "index", Map.of("fields_added", "when_needed", "plan_fields", true))));
         final List<String> plan = List.of("StreamId", "EventTime", "FileName");
@@ -1096,8 +1095,8 @@ class TestEvalScore {
 
     @Test
     void aLaterBuildThatNeverFinishedFailsWithAPlainProblem() {
-        // Seen in eval case 61: the build never saved its group, so the joining source type's row was still
-        // parked, with no pipeline, and scoring threw a NullPointerException.
+        // A build that never saved its group leaves the joining source type's row parked, with no pipeline: scoring
+        // must not throw a NullPointerException.
         final EvalScore.Before before = new EvalScore.Before("Web", "p-web", "i-web", Map.of());
         final Map<String, Object> evalCase = expecting(Map.of("source_types", Map.of(
                 "group", Map.of("name", "Web", "values", List.of("/var/log/httpd/access_log",
@@ -1346,8 +1345,7 @@ class TestEvalScore {
                 + "version's filter didn't read the streams already there");
     }
 
-    // Eval case 152 (2026-12-05): the vendor reference the user attached was used for the new event types and never
-    // kept beside the feed.
+    // The vendor reference the user attaches is used for the new event types and must be kept beside the feed.
     @Test
     void theDocumentationTheUserGaveIsKeptWhenADocHoldsItsText() {
         final String given = """
@@ -1421,7 +1419,7 @@ class TestEvalScore {
 
     @Test
     void aTypeIdOfMoreThanTwoPartsIsVerbObjectAsTheCatalogueHasIt() {
-        // Seen in eval case 69 (2026-11-20): Raise-Malware-Alert, which the catalogue takes, scored not Verb-Object.
+        // Raise-Malware-Alert, which the catalogue takes, is Verb-Object.
         final EvalScore score = new EvalScore("c");
         score.scoreEvents(expecting(Map.of("records", 2, "type_ids", Map.of("pattern", "verb_object"))),
                 List.of(typed("Raise-Malware-Alert", ""), typed("Update-User2-Password", "")), List.of(true, true),
@@ -1471,7 +1469,7 @@ class TestEvalScore {
 
     @Test
     void aDescriptionIsOptionalUnlessTheCaseAsksForOne() {
-        // Decided by the user 2026-11-20: an event type need not have a description, so a case scores Descriptions
+        // An event type need not have a description, so a case scores Descriptions
         // only when it says so (one whose records say what happened).
         final String bare = event("", "<TypeId>Authenticate-Logoff</TypeId>"
                                       + "<Authenticate><Action>Logoff</Action></Authenticate>");
@@ -1641,7 +1639,7 @@ class TestEvalScore {
 
     @Test
     void aConditionOnTheSourceTypeFieldFailsOnlyWhereTheCheckDoesNotSayItIsNeeded() {
-        // Decided by the user 2026-12-05: in a group of several source types a condition on the source type field
+        // In a group of several source types a condition on the source type field
         // the event type needs stays; one it doesn't need is stripped by catalogue_event_types, so one left in place
         // that the check doesn't call needed fails.
         final Map<String, Object> notes = catalogue();
@@ -1685,7 +1683,7 @@ class TestEvalScore {
 
     @Test
     void soManyEventTypesRecognisedTwoWaysAreScoredWhateverTheirTypeIds() {
-        // Seen in eval cases 30 and 67 (2026-11-20): the agent's TypeIds are its own (Start-Session for
+        // An agent's TypeIds are its own (Start-Session for
         // Authenticate-Logon), so a case may count the event types recognised two ways instead of naming them.
         final EvalScore one = new EvalScore("c");
         one.scoreCatalogue(expecting(Map.of("catalogue", Map.of("recognised_two_ways", 1))), catalogue(),
@@ -1718,7 +1716,7 @@ class TestEvalScore {
 
     @Test
     void theDropRulesAreCountedAndTheirLabelsAreTheModels() {
-        // Any label the catalogue takes, Verb-Object shaped too (decided by the user 2026-11-27).
+        // Any label the catalogue takes, Verb-Object shaped too.
         final EvalScore one = new EvalScore("c");
         one.scoreCatalogue(expecting(Map.of("catalogue", Map.of("drop_rules", Map.of("count", 1)))), catalogue(),
                 check(List.of()));
@@ -1759,9 +1757,9 @@ class TestEvalScore {
 
     @Test
     void aFormGivenOtherwiseNeedNotBeShown() {
-        // Haiku eval case 153 (2026-12-06): the agent asked for the example index template in its own words and gave
+        // An agent may ask for the example index template in its own words and give
         // it to propose_index_template, which asks its own form only when no example is given; agents are free to
-        // ask in their own words (decided by the user 2026-12-06).
+        // ask in their own words.
         final Map<String, Object> evalCase = expecting(Map.of("forms", Map.of("asked", List.of(Map.of(
                 "message", "example index template", "answer", "I'll paste", "at_most", 2,
                 "or_given", "example_template")))));
@@ -2099,7 +2097,7 @@ class TestEvalScore {
 
     @Test
     void aNameValueListsPairNamesHeldTypedFailNotTyped() {
-        // Chat 187: each {Name, Value} pair of the mail read's OperationProperties typed as an object, its name in
+        // Each {Name, Value} pair of the mail read's OperationProperties typed as an object, its name in
         // Object/Name and its value in Description; a pair's name belongs in a Data Name.
         final String objects = event("", "<TypeId>View-MailItems</TypeId><View><Object><Name>MailAccessType</Name>"
                                          + "<Description>Bind</Description></Object>"
@@ -2178,9 +2176,8 @@ class TestEvalScore {
 
     @Test
     void case56FailsAChat182StyleTranslationAndPassesOneTypedAsItsReferenceIs() {
-        // Test chat 182 (2026-11-21): the Messaging group's events with almost nothing typed, the actor as View/User,
-        // the Operation as Data of Update/After/Object, everything else Data; which case 56 passed before it scored
-        // typed paths.
+        // The Messaging group's events with almost nothing typed, the actor as View/User, the Operation as Data of
+        // Update/After/Object, everything else Data, which case 56 fails as it scores typed paths.
         final Map<String, Object> case56 = (Map<String, Object>) EvalCases.load("56_jsonl_azure_audit_aggregated")
                 .get("expected");
         final Map<String, Object> expected = new HashMap<>();
@@ -2191,7 +2188,7 @@ class TestEvalScore {
         chat182.scoreEvents(expecting(expected), chat182Events(), List.of(true, true, true, true, true, true), null);
 
         assertThat(chat182.stage1()).isFalse();
-        // The share is reported, no longer capped (2026-11-22): how many elements are typed is.
+        // The share is reported, not capped: how many elements are typed is.
         assertThat((Map<String, Object>) chat182.toMap().get("data_share"))
                 .hasEntrySatisfying("share", share -> assertThat((Double) share).isGreaterThan(0.8));
         assertThat((List<Map<String, Object>>) chat182.toMap().get("typed_checks"))
@@ -2216,9 +2213,9 @@ class TestEvalScore {
         assertThat((Map<String, Object>) reference.toMap().get("data_share"))
                 .hasEntrySatisfying("share", share -> assertThat((Double) share).isLessThan(0.4));
 
-        // Haiku eval run 1 (2026-11-22): only what the schema requires placed, every other field kept as Data;
-        // each event type types too few elements, but New-InboxRule, whose one typed path is now enough (lowered to
-        // 1 by the user, 2026-12-18, as Data is an equal answer for the rest).
+        // Only what the schema requires placed, every other field kept as Data: each event type types too few
+        // elements, but New-InboxRule, whose one typed path is enough (its minimum is 1, as Data is an equal answer
+        // for the rest).
         final EvalScore run1 = new EvalScore("56");
         run1.scoreEvents(expecting(expected), run1Events(), List.of(true, true, true, true, true, true), null);
 
@@ -2231,7 +2228,7 @@ class TestEvalScore {
                 .noneMatch(check -> check.contains("New-InboxRule"));
     }
 
-    // Case 56's records translated as Haiku's build in eval run 1 translated them (its rules' typed entries).
+    // Case 56's records translated with only what the schema requires placed (its rules' typed entries).
     @Test
     void aSkillProposalWithItsParametersStepsAndNoProblemsPasses() {
         final Map<String, Object> evalCase = skillCase(Map.of("tools_used", List.of("propose_skill"),
@@ -2389,7 +2386,7 @@ class TestEvalScore {
 
     @Test
     void aChatCaseFailsATurnThatEndsSpeakingOfAFormNoneWasAskedIn() {
-        // Seen in chats 220 and 223: "the form is up", with no form shown.
+        // A turn saying "the form is up", with no form shown.
         final Map<String, Object> evalCase = skillCase(Map.of("no_unasked_form_claim", true));
         final List<AiChatMessage> claimed = List.of(message(1, AiMessageType.USER_MESSAGE, "Confirm them."),
                 message(2, AiMessageType.AI_RESPONSE, "The form is up: accept the event types there."));
@@ -2435,8 +2432,8 @@ class TestEvalScore {
 
     @Test
     void anEnvironmentQuestionMissingAStreamsHeaderValueFails() {
-        // Seen in chat 229: the header read from the drafted stream alone, so the other streams' PreProduction was
-        // never offered. 'Production' is not found inside 'PreProduction'; the System form titles the question with the
+        // A header read from the drafted stream alone leaves the other streams' PreProduction never offered.
+        // 'Production' is not found inside 'PreProduction'; the System form titles the question with the
         // element's last part.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("values",
                 Map.of("System/Environment", List.of("Production", "PreProduction")))));
@@ -2457,7 +2454,7 @@ class TestEvalScore {
 
     @Test
     void anEnvironmentValueShownInTheChatsTableAboveTheFormIsOffered() {
-        // Decided by the user 2026-12-17: an option's label names a header's first value only, every value of it
+        // An option's label names a header's first value only, every value of it
         // shown in the chat right above the form, in the row of the element it fills.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("values",
                 Map.of("System/Environment", List.of("Production", "PreProduction")))));
@@ -2488,7 +2485,7 @@ class TestEvalScore {
 
     @Test
     void anEventSourceFormIsToldByItsTitleWhereItsMessageDoesNotRepeatIt() {
-        // Decided by the user 2026-12-17 (chat 234): the forms' messages no longer start with their titles, and the
+        // The forms' messages don't start with their titles, and the
         // titles carry no "n of m"; a chat's form keeps its title in its schema.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("values",
                 Map.of("System/Environment", List.of("Production")))));
@@ -2511,7 +2508,7 @@ class TestEvalScore {
 
     @Test
     void aSourceTypesNameQuestionOfferingOnlyAnotherValueFails() {
-        // Seen in chat 229: with nothing suggested, a source type's tab offered only another value.
+        // With nothing suggested, a source type's tab offering only another value.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("each_type_named", true)));
         final String message = "EventSource System/Name for each source type (2 of 5): the name of the system "
                                + "written in each source type's events.";
@@ -2551,7 +2548,7 @@ class TestEvalScore {
 
     @Test
     void aDeviceOptionFillingAnElementItsOwnQuestionOffersFromTheSameSourceFails() {
-        // Seen in chat 230: a Device/HostName tab offering header LoggingHostname, and the Device tab offering the
+        // A Device/HostName tab offering header LoggingHostname, and the Device tab offering the
         // agent's "Device/HostName: Header 'LoggingHostname'" again.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("device_distinct", true)));
         final EvalScore twice = scoredForms(evalCase, List.of(esForm("EventSource Device (1 of 1)", esSchema(
@@ -2572,7 +2569,7 @@ class TestEvalScore {
 
     @Test
     void aGeneratorOfferedOrSuggestedAsTheTranslationFails() {
-        // Seen in chat 230: the Generator suggested was the translation itself.
+        // The Generator suggested is the translation itself.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of(
                 "generator_not_translation", true)));
         final EvalTimelineScore.Form generator = esForm("EventSource Generator (1 of 1)", esSchema(question(
@@ -2604,8 +2601,8 @@ class TestEvalScore {
 
     @Test
     void anOptionOfferingJsonOrEachSourceTypesNamesAsOneValueFails() {
-        // Seen in Haiku eval 156 (2026-12-16): the System form's System/Name offered each source type's name as a
-        // JSON object, and the user chose it.
+        // The System form's System/Name offering each source type's name as a JSON object, which the user may
+        // choose.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("no_json_values", true)));
         final String json = "'{\"ExchangeOnline\": \"Exchange Online\", \"MicrosoftTeams\": \"Microsoft Teams\"}' "
                             + "(suggested)";
@@ -2629,8 +2626,8 @@ class TestEvalScore {
 
     @Test
     void eachSourceTypesNameFormNotReachedWhereTheyAreToBeNamedFails() {
-        // Seen in Haiku eval 156 (2026-12-16): the user named each source type's system, chose the JSON offered as one
-        // System/Name, and the form of each source type's name was never shown.
+        // The user names each source type's system and chooses the JSON offered as one System/Name, and the form of
+        // each source type's name is never shown.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of(
                 "each_type_form_reached", true)));
         final Map<String, Object> userNamesEach = skillCase(Map.of("event_source_forms", Map.of(
@@ -2664,9 +2661,9 @@ class TestEvalScore {
 
     @Test
     void aRequiredValueWantedButNeverAskedInAnEventSourceFormFails() {
-        // Seen in Haiku eval 156 (2026-12-16f): the draft wanted suggestions for Device, the agent matched the
-        // Location header to Device/Location/Site, and no form asked Device (in 16d, without that match, the Device
-        // form was shown). The draft's result as the model was given it.
+        // The draft wants suggestions for Device, the agent matches the Location header to Device/Location/Site, and
+        // no form asks Device (without that match, the Device form is shown). The draft's result as the model is
+        // given it.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("wanted_asked", true)));
         final EvalScore.SkillCall wanting = new EvalScore.SkillCall("draft_translation_mapping", Map.of("build",
                 "m365-messaging", "stream_ids", List.of(1, 2, 3)), false, "{\n  \"event_source_proposals_wanted\": "
@@ -2733,8 +2730,8 @@ class TestEvalScore {
 
     @Test
     void aStreamHeaderNeverMatchedSuggestedOrOfferedFails() {
-        // Seen in chat 236 (decided by the user 2026-12-17): the draft's outline cut meta_headers to 3 of 7, so the
-        // agent matched only those and Organisation was never asked.
+        // The draft's outline cutting meta_headers to 3 of 7 would let the agent match only those, and Organisation
+        // would never be asked.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("headers_reached",
                 List.of("Environment", "Organisation", "LoggingHostname", "Location"))));
         final Map<String, Object> matched = new LinkedHashMap<>();
@@ -3059,7 +3056,7 @@ class TestEvalScore {
     @Test
     void case123PassesTheSkillFoundWithAnyArgumentsAndItsStepsRunForTheUser() {
         final Map<String, Object> evalCase = EvalCases.load("123_skill_data_movement");
-        // The calls of the Haiku run of 2026-11-28: find_skills with no arguments, the steps' calls bound to rfox.
+        // A model's recorded calls: find_skills with no arguments, the steps' calls bound to rfox.
         final Map<String, Object> source = Map.of("index", "Web proxy", "user", "UserName", "host", "Host",
                 "object", "Object", "event_type_field", "EventCode", "type_roles", Map.of("web.get", "action",
                         "web.post", "action"));
@@ -3090,7 +3087,7 @@ class TestEvalScore {
     @Test
     void case122PassesTheSkillFoundWithAnyArgumentsAndItsStepsRunForTheUser() {
         final Map<String, Object> evalCase = EvalCases.load("122_skill_site_presence");
-        // The calls of the Haiku run of 2026-11-29: find_skills with its name only, the steps' calls bound to akhan
+        // A model's recorded calls: find_skills with its name only, the steps' calls bound to akhan
         // (the join's result cut to its finding).
         final List<EvalScore.SkillCall> forAkhan = sitePresenceCalls("akhan");
         final List<EvalScore.SkillCall> forAnother = sitePresenceCalls("jsmith");
@@ -3155,8 +3152,8 @@ class TestEvalScore {
 
     @Test
     void anEventTypeBesideThePipelineWithNoTimelineRoleIsAProblemNotAScoringFailure() {
-        // Seen in eval case 109 on Sonnet: the type's role was left unset, and the score failed with "null" (a
-        // stream's findFirst of a null role) instead of naming the role missing.
+        // The type's role left unset: the score names the role missing rather than failing with "null" (a
+        // stream's findFirst of a null role).
         final Map<String, Object> expected = Map.of("timeline_roles", Map.of("vpn-session-switch", "focus"));
         final Map<String, Object> unset = new HashMap<>();
         unset.put("type_id", "vpn-session-switch");
@@ -3170,7 +3167,7 @@ class TestEvalScore {
         assertThat(score.summary()).contains("vpn-session-switch's timeline role is null, expected focus");
     }
 
-    // The site-presence skill's calls for the user, as the Haiku run of 2026-11-29 made them for akhan.
+    // The site-presence skill's calls for the user, as a model made them for akhan.
     private static List<EvalScore.SkillCall> sitePresenceCalls(final String user) {
         final Map<String, Object> source = Map.of("index", "Site access", "user", "UserName", "host", "Host",
                 "object", "Object", "element_field", "Element", "action_field", "Action", "event_type_field",
@@ -3262,7 +3259,7 @@ class TestEvalScore {
                           + "<Id>0b9a8c7d</Id></Group>" + data("Operation", "TeamMemberAdded") + "</Authorise>"));
     }
 
-    // Case 56's records translated as test chat 182 translated them.
+    // Case 56's records translated with almost nothing typed, the actor as View/User and everything else Data.
     private static List<String> chat182Events() {
         return List.of(
                 event("", "<TypeId>View-MailItems</TypeId><View><User><Id>li.wei@contoso.example</Id>"
@@ -3710,7 +3707,7 @@ class TestEvalScore {
 
     @Test
     void anEarlierAcceptedCallThatMatchesIsTheAnswerWhateverCameAfter() {
-        // As case 62 on Haiku: the answer from the second call, then a count of the pairs, which gives no
+        // Case 62 answered from the second call, then a count of the pairs, which gives no
         // total_groups and one row.
         final EvalScore score = new EvalScore("q");
         score.scoreQuestion(question(true), List.of(
@@ -3772,7 +3769,7 @@ class TestEvalScore {
 
     @Test
     void anAnswerWorkedOutInTheReplyAndNotTheQueryFails() {
-        // As case 64 on Haiku: the bytes summed for every user, the MB and the cut-off left to the reply.
+        // Case 64 answered with the bytes summed for every user, the MB and the cut-off left to the reply.
         final Map<String, Object> mb = Map.of("kind", "question", "expected", Map.of("answer", Map.of(
                 "ordered", true, "rows", List.of(List.of("erin", 397.1), List.of("carol", 245.2)))));
         final EvalScore score = new EvalScore("q");
@@ -3797,7 +3794,7 @@ class TestEvalScore {
     @Test
     @SuppressWarnings("unchecked")
     void rowsSplitByAColumnTheQuestionDoesntAskForMatchOnceSummedWhereTheCaseSaysSo() {
-        // As case 63 on Haiku: the uploads counted by day and domain, and by outcome as well.
+        // Case 63 answered with the uploads counted by day and domain, and by outcome as well.
         final List<List<Object>> expected = List.of(List.of("2026-01-02", "box.com", 170, 36451034),
                 List.of("2026-01-03", "box.com", 177, 34937243));
         final List<List<Object>> split = List.of(
@@ -3873,7 +3870,7 @@ class TestEvalScore {
 
     @Test
     void theAnswerRowsMayComeFromATableCallOnTheFileTheQueryWrote() {
-        // As case 72 on Sonnet: a join grouped by user and action, its logon rows then kept with table.
+        // Case 72 answered by a join grouped by user and action, its logon rows then kept with table.
         final List<List<Object>> grouped = List.of(List.of("gina", "Read", "6"), List.of("dave", "Logon", "3"),
                 List.of("frank", "Read", "5"), List.of("gina", "Logon", "1"));
         final List<List<Object>> logons = List.of(List.of("dave", "Logon", "3"), List.of("gina", "Logon", "1"));
@@ -3976,8 +3973,8 @@ class TestEvalScore {
 
     @Test
     void anIndexingXsltSavedWithoutAPlanIsNotATranslationSave() {
-        // Seen in the Haiku run (2026-12-01): the indexing XSLT saved with the plan kept for the session (no
-        // index_plan argument) was taken for a translation save, so the documentation and Events were called stale.
+        // The indexing XSLT saved with the plan kept for the session (no index_plan argument) is not taken for a
+        // translation save, which would call the documentation and Events stale.
         final McpTestClient.Called translation = called("build_translation_xslt", Map.of("build", "b"),
                 Map.of("ok", true, "saved", Map.of("type", "XSLT", "uuid", "translation-xslt")));
         final McpTestClient.Called documented = called("write_documentation", Map.of("build", "b", "pipeline_uuid",
@@ -4210,7 +4207,7 @@ class TestEvalScore {
 
     @Test
     void aPeriodWhoseEndWasntSeenMayEndAtTheWindowsEndAfterTheOneGiven() {
-        // Case 119 on Haiku and Sonnet (2026-11-27): Friday's enter with no leave runs to the end of the window the
+        // Case 119: Friday's enter with no leave runs to the end of the window the
         // model asked for (16 to 22 November), past the case's 21 November.
         final Map<String, Object> open = Map.of("kind", "on_site", "end", "2026-11-21T00:00", "end_seen",
                 "end not seen");
@@ -4445,7 +4442,7 @@ class TestEvalScore {
 
     @Test
     void aRunByCodeIsItsPartsTogetherEachCitingItsOwnEvents() {
-        // One thread the code made one run, the model splitting it into two parts (as Haiku did in case 121).
+        // One thread the code made one run, the model splitting it into two parts.
         final Map<String, Object> evalCase = timelineCase(Map.of(
                 "runs", List.of(Map.of("matches", "rota|certificate", "events", 4)),
                 "runs_total", 1,
@@ -4602,8 +4599,7 @@ class TestEvalScore {
                 .contains("3 event(s) from [Web proxy events, Badge events], expected events from "
                           + "[Web proxy events]");
 
-        // No form: chosen from list_data_sources, which left the empty index out, saying so (case 117 on Haiku and
-        // Sonnet, 2026-11-27).
+        // No form: chosen from list_data_sources, which left the empty index out, saying so (case 117).
         final EvalScore.ToolUse list = new EvalScore.ToolUse("list_data_sources", false, null, """
                 Data sources you can use (3):
                 - Analytics 'Analytics' (uuid Analytics)
@@ -4628,7 +4624,7 @@ class TestEvalScore {
 
     @Test
     void theAllSourcesChoiceOffersEveryElasticIndexOfTheCaseHoldingDocuments() {
-        // Case 117 on Haiku (2026-11-29): the simulated user chose "All supported data sources", which the timeline
+        // Case 117: the simulated user chose "All supported data sources", which the timeline
         // reads with no confirming form, so no form listed the sources offered. Its forms and the timeline's result
         // as recorded (the result cut to its sources).
         final Map<String, Object> evalCase = EvalCases.load("117_timeline_empty_sources_left_out");
@@ -4847,7 +4843,7 @@ class TestEvalScore {
                 .contains("no call gave the summary (in the chat with its form, or needs_showing) before the form")
                 .contains("no call put the form");
 
-        // In Stroom AI's chat (since 2026-12-16): one call without confirm shows the summary right above its form.
+        // In Stroom AI's chat: one call without confirm shows the summary right above its form.
         final EvalScore inChat = new EvalScore("t");
         inChat.scoreSkill(evalCase, run(List.of(find, new EvalScore.SkillCall("propose_annotation", Map.of(
                 "annotation", "2147", "rows", rows), false, "{\"status\":\"done\",\"rows_added\":4}"))));

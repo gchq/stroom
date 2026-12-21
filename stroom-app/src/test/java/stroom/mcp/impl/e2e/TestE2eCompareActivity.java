@@ -115,7 +115,7 @@ class TestE2eCompareActivity extends AbstractE2eTest {
 
     @Test
     void theDefaultSourcesHoldingNoDocumentsInThePeriodAreLeftOutSayingWhy() {
-        // Seen in user testing (2026-11-27): indexes holding no data at all were offered as sources.
+        // Indexes holding no data at all aren't offered as sources.
         final DocRef held = elasticIndex(events(), stream());
         emptyName = ElasticTestNode.createIndexName("compare-activity-empty");
         node.createIndex(emptyName, """
@@ -427,7 +427,7 @@ class TestE2eCompareActivity extends AbstractE2eTest {
 
     @Test
     void aFieldHeldOnlyFromMidPeriodIsNoWeekFindingRisingFromNothing() {
-        // Decided by the user (2026-11-25): no one's events hold a destination before the step (a reprocessed
+        // No one's events hold a destination before the step (a reprocessed
         // range's start, say), the person's activity the same throughout; distinct destinations rising from 0 there
         // is no finding, its weeks scored only over the days it is held, and the note says from when.
         final List<Event> events = new ArrayList<>();

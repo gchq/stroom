@@ -81,7 +81,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
                 "PegaClusterHeartbeat", "PegaIntegration", "PegaSecurityEvent", "PegaALERT");
         assertThat(formMessages()).anySatisfy(message -> assertThat(message).contains("mixes several sources"));
         assertThat(tablesShown()).anySatisfy(table -> assertThat(table).contains("| sourcetype | "));
-        // Covered, nothing asks where the survey doc goes: it stays in the build (decided 2026-11-13).
+        // Covered, nothing asks where the survey doc goes: it stays in the build.
         assertThat(formMessages()).noneMatch(message -> message.contains("survey doc")
                                                   || message.contains("survey's findings"));
 
@@ -92,7 +92,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         assertThat(shown).containsEntry("status", "needs_review").containsEntry("field", "sourcetype");
         // Listed from the census of the whole sample, each profiled before the group is chosen from the first form's
-        // candidate streams, saying what it rests on (decided by the user, 2026-12-04).
+        // candidate streams, saying what it rests on.
         assertThat((String) shown.get("table")).contains("PegaSecurityEvent", "security audit",
                 "stream(s) of the sample", "profiled from");
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
@@ -135,7 +135,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
 
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
         assertThat(map(surveyed, "source_types")).containsEntry("field", "Workload");
-        // The kinds of event are told apart within the source types (decided by the user, 2026-11-18): none chosen
+        // The kinds of event are told apart within the source types: none chosen
         // over the whole feed, classify_kinds chooses them over the build's scope.
         assertThat(map(surveyed, "kind_fields")).containsEntry("fields", List.of())
                 .containsEntry("by", "source_types").containsEntry("within", "Workload");
@@ -173,8 +173,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
         assertThat(map(surveyed, "source_types")).containsEntry("field", "LogFilePath");
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
-        // The patterns were put to the user, with the values each covers: shown first, the form short (decided by
-        // the user 2026-12-17).
+        // The patterns were put to the user, with the values each covers: shown first, the form short.
         assertThat(tablesShown()).anySatisfy(table -> assertThat(table).contains("^/var/log/mail/audit/",
                 "/var/log/mail/audit/mailaudit.log"));
         final int forms = client.forms().size();
@@ -212,7 +211,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         // One group of two source types, its name the suggestion the user kept.
         assertThat(strings(written, "scope")).containsExactlyInAnyOrderElementsOf(scope);
         assertThat(written).containsEntry("group", "PEGA security and alerts");
-        // The census came first; the survey then reads the sample for the group (decided by the user, 2026-12-04).
+        // The census came first; the survey then reads the sample for the group.
         assertThat(ids(json("survey_feed", args("feed", feed, "build", build)), "streams_read"))
                 .containsExactly(first, second);
 
@@ -220,7 +219,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         // and make kinds; the others are counted by source type, and the scope's share of the feed is said.
         final String laterText = slice("pega/pega-1.json", 1500, 1500);
         final long later = upload(feed, laterText);
-        // The build's sample was the feed's streams then (decided by the user, 2026-12-04): the user widens it to
+        // The build's sample was the feed's streams then: the user widens it to
         // every stream, which replaces it, said.
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build, "max_streams",
                 3));
@@ -244,7 +243,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         dump("catalogue_event_types through the scope", listed);
         assertThat(jsonOf(map(listed, "evidence"))).doesNotContain(OUT_OF_SCOPE.toArray(String[]::new))
                 .doesNotContain("Executing query");
-        // The seed's Authenticate types need their user (since 2026-12-03 the seed is recorded type by type).
+        // The seed's Authenticate types need their user (the seed is recorded type by type).
         cataloguedAsSeeded(build, streams, "message.operatorId");
         assertThat(strings(map(catalogueOf(build), "scope"), "source_types"))
                 .containsExactlyInAnyOrderElementsOf(scope);
@@ -261,9 +260,9 @@ class TestE2eSourceTypes extends AbstractE2eTest {
 
     @Test
     void theRegistryGoesBesideTheFeedTheSurveyDocStaysInTheBuildAndALaterBuildSurveysAfresh() {
-        // Decided 2026-11-13: the survey doc always stays in the build at promotion, nobody asked; the registry
-        // always goes beside the feed (seen in review: kept in the build, it left the promoted build open on the
-        // feed for ever, and no later build found it).
+        // The survey doc always stays in the build at promotion, nobody asked; the registry always goes beside the
+        // feed (kept in the build, it would leave the promoted build open on the feed for ever, and no later build
+        // would find it).
         final String feed = "E2E-PEGA-PROMO";
         final String folder = "E2E Feeds/PegaPromo";
         createFeed("pega-promo-src", feed);
@@ -293,7 +292,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         final Map<String, Object> afresh = json("survey_feed", args("feed", feed, "build", build));
         dump("survey_feed afresh", afresh);
         assertThat(afresh).doesNotContainKey("carried_on_from");
-        // The streams the assessment read, read again: by the census first (decided by the user, 2026-12-04).
+        // The streams the assessment read, read again: by the census first.
         assertThat(map(afresh, "census")).containsEntry("complete", true)
                 .containsEntry("read", "2 of the 2 stream(s) of the build's sample read");
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
@@ -305,7 +304,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         // Data the feed receives since: upload_sample takes no feed outside a build, so as Stroom's receiver
         // stores it. The build's own survey doc is carried on from.
         final long later = send(feed, slice("pega/pega-2.json", 1000, 1000));
-        // The build's sample was the feed's streams then (decided by the user, 2026-12-04): widened to every
+        // The build's sample was the feed's streams then: widened to every
         // stream, which replaces it.
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build, "max_streams",
                 3));

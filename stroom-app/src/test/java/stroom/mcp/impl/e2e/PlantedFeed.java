@@ -25,9 +25,9 @@ import java.util.Random;
 import java.util.Set;
 
 /// A mail gateway's key=value log, large enough that the tools read only part of it, with features planted where one
-/// way of sampling or another passes them by. Seen in testing (a Secure Email Gateway, then a web proxy): a quoted
-/// list of 168 recipients overflowed the stack of the splitter's regex, and a byte count the Events held early in their
-/// stream was documented as "not in the sample" once the tools read events spread over the stream rather than its
+/// way of sampling or another passes them by, as in a Secure Email Gateway's or a web proxy's logs: a quoted list of
+/// 168 recipients can overflow the stack of the splitter's regex, and a byte count the Events hold early in their
+/// stream can be documented as "not in the sample" once the tools read events spread over the stream rather than its
 /// head.
 ///
 /// The same text every run (seeded). With [#RECORDS] records and 200 read, events spread over a stream are read 100

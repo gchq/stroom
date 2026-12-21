@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// - a held value that doesn't parse (a bad escape) holds no condition: its records are uncatalogued, counted with
 ///   why, and processing translates them by the catch-all;
 /// - a NUL inside a type-telling value held in a JSON string is compared as processing reads it: `json-to-xml()`
-///   makes it U+FFFD (settled with the core, lane A), so the value is no longer the type's;
+///   makes it U+FFFD, so the value is no longer the type's;
 /// - and the processed Events of each event type are as many as the check counted.
 @SuppressWarnings("unchecked")
 class TestE2eConditionParityProcessed extends AbstractE2eTest {
@@ -83,7 +83,7 @@ class TestE2eConditionParityProcessed extends AbstractE2eTest {
             sample.append(record(n++, ToolJson.dumps(Map.of("kind", "login", "seq", i))));
             sample.append(record(n++, ToolJson.dumps(Map.of("kind", "logout", "seq", i))));
         }
-        // A NUL inside the held kind: json-to-xml() makes it U+FFFD, so it isn't login (settled with lane A).
+        // A NUL inside the held kind: json-to-xml() makes it U+FFFD, so it isn't login.
         for (int i = 0; i < 2; i++) {
             sample.append(record(n++, ToolJson.dumps(Map.of("kind", "log\u0000in", "seq", 10 + i))));
         }
@@ -106,7 +106,7 @@ class TestE2eConditionParityProcessed extends AbstractE2eTest {
         assertThat(unparsed).containsEntry("records", 2);
         assertThat(strings(unparsed, "why")).isNotEmpty().allSatisfy(why -> assertThat(why).contains("event"));
         // The NUL's records uncatalogued; the bad escape's counted as unparsed and, no type recognising them, among
-        // the uncatalogued too (held_values_unparsed, 2026-11-27): both go to the catch-all.
+        // the uncatalogued too (held_values_unparsed): both go to the catch-all.
         final Map<String, Object> uncatalogued = map(checkOf(checked), "uncatalogued");
         assertThat(number(uncatalogued.get("records"))).isEqualTo(4);
         assertThat(number(uncatalogued.get("held_values_unparsed"))).isEqualTo(2);

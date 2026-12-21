@@ -63,11 +63,11 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
-/// The shared foundations of many feeds (decided with the user, 2026-11-25), against a real Stroom: each XSLT of a
-/// pipeline classified by its stage (a pre-processor before the translation is never taken for it, by content or by
-/// stepping), provenance by stream (two feeds, each translated by its own version of a pipeline), and an index fed by
-/// two indexing pipelines whose plans map the user to different fields (check_instructions' facts and the timeline's
-/// field lookup give both, and the index's documentation says its From column varies by pipeline).
+/// The shared foundations of many feeds, against a real Stroom: each XSLT of a pipeline classified by its stage (a
+/// pre-processor before the translation is never taken for it, by content or by stepping), provenance by stream (two
+/// feeds, each translated by its own version of a pipeline), and an index fed by two indexing pipelines whose plans map
+/// the user to different fields (check_instructions' facts and the timeline's field lookup give both, and the index's
+/// documentation says its From column varies by pipeline).
 ///
 /// The database is cleared after each test.
 @SuppressWarnings("unchecked")
@@ -145,7 +145,7 @@ class TestE2eFeedingPipelines extends AbstractE2eTest {
         final Map<String, Object> chosen = json(CATALOGUE, args("build", build));
         client.answeringWith(McpTestClient::agree);
         dump("catalogue_event_types start", chosen);
-        // The pipeline shown first, its form short (decided by the user 2026-12-17).
+        // The pipeline shown first, its form short.
         assertThat(tablesShown().subList(tablesBefore, tablesShown().size())).anySatisfy(table -> assertThat(table)
                 .contains("An existing pipeline already translates what this build is to: 'PREVPN-Events'",
                         "4 event types"));

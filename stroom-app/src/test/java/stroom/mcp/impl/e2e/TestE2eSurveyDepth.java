@@ -28,10 +28,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// survey_feed on a stream bigger than a part's budget, through Stroom (asked for by the user; seen in chat 163: a
-/// 25,000-record stream surveyed to its 10,000th record, its two rarest kinds of event, near its end, never seen nor
-/// classified): outside a build the user is asked whether to read deeper and how far; read to the end, the rare kind
-/// is found and the survey is covered. In a build the stream is read to its sample's depth, unasked.
+/// survey_feed on a stream bigger than a part's budget, through Stroom (otherwise a 25,000-record stream surveyed to
+/// its 10,000th record leaves its two rarest kinds of event, near its end, unseen and unclassified): outside a build
+/// the user is asked whether to read deeper and how far; read to the end, the rare kind is found and the survey is
+/// covered. In a build the stream is read to its sample's depth, unasked.
 @SuppressWarnings("unchecked")
 class TestE2eSurveyDepth extends AbstractE2eTest {
 
@@ -50,7 +50,7 @@ class TestE2eSurveyDepth extends AbstractE2eTest {
         client.answeringWith(McpTestClient::agree);
         dump("survey_feed read to the end", survey);
 
-        // Short, how far each part was read shown first (decided by the user 2026-12-17).
+        // Short, how far each part was read shown first.
         assertThat(client.forms().getLast().message()).startsWith("Survey of feed 'E2E-DEPTH-END': 1 part(s) read "
                                                                  + "only in part (shown above).");
         assertThat(String.valueOf(survey.get("kinds"))).contains("csrf_block");
@@ -59,7 +59,7 @@ class TestE2eSurveyDepth extends AbstractE2eTest {
         assertThat(survey.get("coverage")).isEqualTo("covered: every part read to its end");
     }
 
-    // In a build the depth is its sample's (decided by the user, 2026-12-04): no form to read deeper or stop, and
+    // In a build the depth is its sample's: no form to read deeper or stop, and
     // the stream read to it counts as read.
     @Test
     void inABuildTheStreamIsReadToTheSamplesDepthUnasked() {

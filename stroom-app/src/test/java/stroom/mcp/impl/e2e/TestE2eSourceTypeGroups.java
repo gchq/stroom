@@ -102,7 +102,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED, "reviewed",
                 shown.get("review_id"), "group", "PEGA security"));
         assertThat(scoped).containsEntry("group", "PEGA security");
-        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        // The census first, then the survey of the group.
         json("survey_feed", args("feed", FEED, "build", BUILD));
 
         // The group and its source types are the scope's: none given. The wrapper's entries make the feed's
@@ -247,8 +247,8 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         // Integration records whose host is empty: the common module reads Device from hostname, so it has no
         // value, and stepping blocks. The user's fallback, given in the chat with its source at the next save, is
         // the common module's (a new version of the promoted one, which this group imports), and stepping no longer
-        // blocks (decided by the user 2026-12-12: it was written nowhere, the group's mapping leaving Device to the
-        // module; 2026-12-13: given with its source, nothing kept from stepping). Stored as Stroom's receiver stores
+        // blocks (otherwise it is written nowhere, the group's mapping leaving Device to the module; given with its
+        // source, nothing kept from stepping). Stored as Stroom's receiver stores
         // it: the promoted feed is no longer uploaded to by the tools.
         final long noHost = storeParts(FEED, List.of(Map.entry(Map.of("Feed", FEED), records.get(soapAt)
                 .replaceFirst("\"hostname\": \"[^\"]*\"", "\"hostname\": \"\"") + "\n")));
@@ -279,8 +279,8 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
 
     @Test
     void aGroupNamedPerSourceTypeWritesEachRecordsOwnSystemNameAndALaterGroupItsOwn() {
-        // Seen in chat 182: the user named the system "as per source type"; a map put in the feed's common module
-        // left a later group's records with no System/Name.
+        // The user names the system "as per source type": a map put in the feed's common module would leave a later
+        // group's records with no System/Name.
         createFeed("pega-names-src", NAMES_FEED);
         final String text = lines("pega/pega-1.json", 1500);
         final long stream = upload(NAMES_FEED, text);
@@ -302,11 +302,11 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_BUILD));
 
         // Unnamed: one name for the group, or a name for each source type, each one's then asked in a form of its
-        // own (decided by the user 2026-12-16; no tab of each in the System form). The upload's parts carry no sender
+        // own (no tab of each in the System form). The upload's parts carry no sender
         // headers (Stroom's own UploadedBy is no candidate), so there is no header proposal round; nothing in the data
         // names the system, so the agent is asked once for its suggestions, then the forms are shown on the next
-        // draft; the user declines the System form (Stroom's form won't send System/Name blank, decided by the user
-        // 2026-12-16) and names them in the chat.
+        // draft; the user declines the System form (Stroom's form won't send System/Name blank) and
+        // names them in the chat.
         final Map<String, Object> wanting = json("draft_translation_mapping", args("build", NAMES_BUILD,
                 "stream_ids", List.of(stream), "schema_version", VERSION));
         assertThat(jsonOf(wanting.get("event_source_proposals_wanted"))).contains("System/Name");
@@ -326,7 +326,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         assertThat(jsonOf(unnamed.get("notes"))).contains("The user declined to give System/Name")
                 .doesNotContain("event_source_headers", "Ask the user which; give system_name");
         // The names the user gave in the chat, sent by the agent: not settled by it, but shown in the declined form
-        // once more, pre-selected, and settled by the user's answer (decided by the user 2026-12-20).
+        // once more, pre-selected, and settled by the user's answer.
         final int formsBeforeNamed = client.forms().size();
         final Map<String, Object> named = json("draft_translation_mapping", args("build", NAMES_BUILD,
                 "stream_ids", List.of(stream), "schema_version", VERSION, "system_name",
@@ -524,7 +524,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         return line.contains("\"sourcetype\": \"PegaIntegration\"") && !line.endsWith("Envelope>\"}");
     }
 
-    // The records a group's pipeline generated before 2026-11-15 said it passed over, added up over its lines (one a
+    // The records an older generator's group pipeline said it passed over, added up over its lines (one a
     // document): none now, its XSLT logging nothing of them.
     static long passedOver(final String logged) {
         final Matcher matcher = Pattern.compile(Pattern.quote(XsltGenerator.PASSED_OVER) + "(\\d+)"

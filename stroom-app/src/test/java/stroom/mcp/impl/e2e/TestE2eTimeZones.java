@@ -119,7 +119,7 @@ class TestE2eTimeZones extends AbstractE2eTest {
 
     @Test
     void theDefaultOverMcpIsTheUsersStroomPreference() {
-        // Decided by the user, 2026-11-28 (chat 197: the timeline was in UTC though the preference named a zone).
+        // Otherwise the timeline is in UTC though the preference names a zone.
         final Instant canberraDay = ZonedDateTime.now(CANBERRA).truncatedTo(ChronoUnit.DAYS).toInstant();
         final String index = lucene("E2E time zones preference", List.of(
                 new Event(canberraDay.minus(1, ChronoUnit.HOURS), "yesterday-in-canberra"),

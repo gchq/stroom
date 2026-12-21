@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
 /// * `periods`: periods each a row of `periods.csv`, each row matched once: its `kind` and `key` exactly, its
 ///   `start` and `end` as the start of the row's (`2026-11-16T08:2` matches `2026-11-16T08:23:00Z`), its
 ///   `start_seen` and `end_seen` exactly, except that a period whose end wasn't seen may end at or after its `end`
-///   (it runs to the end of the window the model asked for: both models asked for 16 to 22 November in case 119);
+///   (it runs to the end of the window the model asked for, e.g. 16 to 22 November in case 119);
 ///   only the keys given are compared;
 /// * `periods_by_kind`: how many periods of each kind, exactly, and of no other kind;
 /// * `periods_imply_no_activity`: true when every event that starts or ends a period (`events.csv` role
@@ -322,8 +322,8 @@ final class EvalTimelineScore {
         Unit best = null;
         String bestHow = "";
         String closest = "no row at level " + level;
-        // Several rows together (e.g. a task cut where its themes are, a part a theme: decided by the user
-        // 2026-11-30, the theme hierarchy over a task kept whole): every row at the level made as `how` says that
+        // Several rows together (e.g. a task cut where its themes are, a part a theme,
+        // the theme hierarchy over a task kept whole): every row at the level made as `how` says that
         // holds any of the events.
         final List<String> together = new ArrayList<>();
         if (Boolean.TRUE.equals(theme.get("together"))) {
@@ -579,8 +579,7 @@ final class EvalTimelineScore {
         if (underActivity) {
             final String parent = Objects.requireNonNullElse(found.get("parent"), "");
             // The parent a piece of the activity (`a1`, `a1_2`, split at midnight or by the idle cap) holding the
-            // run's start and end (the invariants audit of 2026-11-30: a parent of its id but another day's piece
-            // passed).
+            // run's start and end (a parent of its id but another day's piece would otherwise pass).
             final Map<String, String> piece = activities.get(parent);
             checks.check("run of " + run.get("matches") + " under an activity", piece != null
                                                                                 && Objects.equals(piece.get("theme"),
@@ -758,7 +757,7 @@ final class EvalTimelineScore {
                 EvalCases.map(field)))));
         // The sources form answered "All supported data sources": the timeline reads every Elastic Index the user
         // can use holding documents in the period, with no confirming form, so each is offered: the case's Elastic
-        // Indexes holding documents, where the form said as many were supported (case 117 on Haiku, 2026-11-29).
+        // Indexes holding documents, where the form said as many were supported.
         final Form all = offered.isEmpty()
                 ? allChosen(asked)
                 : null;
@@ -775,7 +774,7 @@ final class EvalTimelineScore {
         }
         // With no form offering sources (another of the timeline's forms may have been asked, e.g. its consent), the
         // model chose from list_data_sources, which leaves out indexes holding no data: the case's sources it lists
-        // are those offered (seen in case 117 on Haiku and Sonnet, 2026-11-27).
+        // are those offered.
         final String list = offered.isEmpty() && all == null
                 ? run.calls().stream()
                         .filter(call -> LIST_TOOL.equals(call.name()))

@@ -169,9 +169,9 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
 
     @Test
     void withNoRolesGivenTheEventTypesAreClassifiedAndTheFocusSessionsAreThePlans() {
-        // Eval case 77 as a model calls it: no roles, only the fields (Haiku got no focus session at all, its active
-        // time by window title). The event types are classified once by the client's model; a focus is the focus
-        // sessions', never part of an inferred pair.
+        // Eval case 77 as a model calls it: no roles, only the fields (called so, a model may get no focus session at
+        // all, its active time by window title). The event types are classified once by the client's model; a focus is
+        // the focus sessions', never part of an inferred pair.
         final McpTestClient sampling = clients.sampling(admin, true, TestE2eActivityTimeline::codesStandIn);
         final Map<String, Object> source = new LinkedHashMap<>();
         source.put("index", index.getUuid());
@@ -226,8 +226,8 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
     void overAClientThatSamplesTheLooseItemsAreClassifiedByItsModelOutsideTheConversation() {
         final McpTestClient sampling = clients.sampling(admin, true, TestE2eActivityTimeline::standIn);
 
-        // Over MCP no form asks the user first (decided by the user, 2026-11-26: always asked before the model is
-        // called), so the effort says what they agreed to (2026-11-28: without it, Quick, no model calls).
+        // Over MCP no form asks the user first (in a chat it is always asked before the model is
+        // called), so the effort says what they agreed to (without it, Quick, no model calls).
         final Map<String, Object> result = sampling.json("activity_timeline", timeline(Map.of(
                 "characterise", true, "effort", "thorough")));
         dump("activity_timeline, characterised by sampling", result);
@@ -245,7 +245,7 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
                 .extracting(activity -> activity.get("label")).contains("Q3 finance proposal");
         // Each request held the items as data, the instructions saying so, and nothing past the excerpt cap.
         final List<CreateMessageRequest> requests = sampling.samplingRequests();
-        // The items' batches, the names, and the thematic spans' calls (decided 2026-11-26).
+        // The items' batches, the names, and the thematic spans' calls.
         final Map<String, Object> levels = (Map<String, Object>) result.get("levels");
         assertThat(requests).hasSize(((Number) characterisation.get("model_calls")).intValue() + 1
                                      + ((Number) levels.get("model_calls")).intValue());
@@ -257,7 +257,7 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
                 .doesNotContain("can you send last quarter's numbers?");
     }
 
-    /// Chat 200 (2026-11-29): "make that software development" was drawn with gantt_chart over themes.csv,
+    /// Otherwise "make that software development" is drawn with gantt_chart over themes.csv,
     /// losing the timeline chart's levels, week rows, colours and events' links. themes redraws the last run's
     /// chart for them from its saved tables: with the index gone, nothing could be read again, and the client's
     /// model isn't asked.
@@ -447,8 +447,8 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         return text;
     }
 
-    // The levels table holds of its timeline's events and spans tables what it must (the invariants audit of
-    // 2026-11-30): each row within its parent, of its theme, its count of events its events dialog's.
+    // The levels table holds of its timeline's events and spans tables what it must: each row within its parent, of its
+    // theme, its count of events its events dialog's.
     private static void invariantsHold(final McpTestClient reader, final String levels, final boolean whole) {
         assertThat(TimelineInvariants.check(read(reader, levels), read(reader, FOLDER + "events.csv"),
                 read(reader, FOLDER + "spans.csv"), whole)).as(levels).isEmpty();

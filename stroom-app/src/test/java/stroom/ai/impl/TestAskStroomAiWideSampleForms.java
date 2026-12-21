@@ -67,9 +67,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// build_translation_xslt through the real chat service, its forms stopping the run and the user's answers
 /// carrying it on, with only the chat model replaced by a scripted model server ([FakeModelServer]).
 ///
-/// Seen in testing (a synthetic Netskope sample, ~147 fields): the form about the stand-ins, a question for each,
-/// was too large to show, so the call failed before saving; the domain split answered before it was lost, and
-/// asked again on every call after, so the user could never get past it.
+/// With a sample this wide (e.g. a synthetic Netskope sample of ~147 fields), a form about the stand-ins with a
+/// question for each would be too large to show, so the call would fail before saving; the domain split answered
+/// before it would be lost, and asked again on every call after, so the user could never get past it.
 ///
 /// The destination decides which stand-ins are asked (a value that only misfits its field is asked only where the
 /// field's element refuses text, and among numbers one holding a digit is data): the sample's many stand-ins are
@@ -195,8 +195,7 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
                 .get("stream_id")).longValue();
         client.json("build_data_splitter", Map.of("stream_ids", List.of(streamId), "build", buildName,
                 "save_as", CONVERTER));
-        // Surveyed and catalogued first: a translation is saved only into a build whose catalogue is confirmed
-        // (decided by the user, 2026-12-01).
+        // Surveyed and catalogued first: a translation is saved only into a build whose catalogue is confirmed.
         client.json("survey_feed", Map.of("feed", FEED, "build", buildName, "stream_ids", List.of(streamId)));
         client.json(CatalogueSteps.CATALOGUE, Map.of("build", buildName, "stream_ids", List.of(streamId)));
         CatalogueSteps.confirmedCatalogue(client, buildName);
@@ -211,14 +210,14 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
         arguments.put("stream_ids", List.of(streamId));
         arguments.put("splitter", draft.get("splitter"));
         // The feed's Generator, as the user gives it in the chat: the draft has none of its own (no source_name),
-        // and a save refuses a required EventSource value left blank (decided by the user 2026-12-12).
+        // and a save refuses a required EventSource value left blank.
         arguments.put("event_source_choices", Map.of("Generator", "Wide gateway"));
         return arguments;
     }
 
     // The draft finished as an agent finishes it: a device for the source, the gateway's actions as the network
     // permits and denies they are, and every other field the common part doesn't place kept as Data of the action
-    // (seen: the ~147-field mapping).
+    // (as in a ~147-field mapping).
     @SuppressWarnings("unchecked")
     private static Map<String, Object> completed(final Map<String, Object> draft) {
         final Map<String, Object> mapping = new LinkedHashMap<>(draft);
@@ -289,7 +288,7 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
                     final ElicitationRecord form = JsonUtil.readValue(message.getMessage(), ElicitationRecord.class);
                     // Answered once its run waits for the user, as EvalChat.ask does: the form is stored before
                     // the run stops for it, and a form answered in between is cancelled as no longer waited for
-                    // (seen on a loaded machine). Until then it is left for the next look.
+                    // (as on a loaded machine). Until then it is left for the next look.
                     if (form.status() == ElicitationRecord.Status.PENDING && waitingForUser(chat.getId())) {
                         handled.add(message.getId());
                         forms.add(form);
@@ -327,7 +326,7 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
                 .toList();
     }
 
-    // The user's answer to a form: as the user in testing, the domain kept and every stand-in left out; yes to a
+    // The user's answer to a form: the domain kept and every stand-in left out; yes to a
     // confirmation; else the recommended (first) option.
     private static Map<String, String> answersTo(final Map<String, Object> schema) {
         final Map<String, String> answers = new LinkedHashMap<>();

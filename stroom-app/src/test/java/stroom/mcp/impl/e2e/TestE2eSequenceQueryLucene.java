@@ -123,7 +123,7 @@ class TestE2eSequenceQueryLucene extends AbstractE2eTest {
 
     @Test
     void anIsoTimeWithoutMillisecondsIsReadAndTheEndOfTheRangeIsExclusive() {
-        // Seen in eval case 73: timeFrom 2026-01-05T00:00:00Z, written unquoted, failed with "Unexpected token".
+        // timeFrom 2026-01-05T00:00:00Z, written unquoted, must not fail with "Unexpected token".
         final List<Event> events = new ArrayList<>();
         events.add(new Event("10:00:00", "alice", "Logon"));
         events.add(new Event("10:01:00", "alice", "Export"));

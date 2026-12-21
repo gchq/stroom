@@ -69,7 +69,7 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
         // The job-site browsing from 1 July: her own (not the source's) category finding from the window's first
         // week. Her proxy volume isn't asserted to have a change point near 1 July: it steps twice two weeks apart
         // (everyone's pipeline change on 15 June, then her browsing), so its one change point falls on either by
-        // the data's noise, sized about the threshold (seen after 42731549b2 changed the generator's draws).
+        // the data's noise, sized about the threshold.
         assertThat(rows(leaverFindings, "category:" + InsiderDataset.JOB_CATEGORY, false)).filteredOn(row ->
                 "week".equals(row[2])).anySatisfy(row -> assertThat(days(LocalDate.parse(row[4].split(" to ")[0]),
                 LocalDate.of(2026, 7, 1))).isLessThanOrEqualTo(4));

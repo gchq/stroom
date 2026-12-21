@@ -29,8 +29,8 @@ import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Record field names holding white space, built and processed end to end with the REAL tools on a real Stroom
-/// (decided by the user 2026-12-13): every name is read with its white space normalised (trimmed, runs made one
+/// Record field names holding white space, built and processed end to end with the REAL tools on a real Stroom:
+/// every name is read with its white space normalised (trimmed, runs made one
 /// space), so a padded or spaced name finds its event-logging home and its value; two names alike once normalised
 /// are asked of the user, who renames one (both values then in the Events) or stops (nothing drafted).
 @SuppressWarnings("unchecked")

@@ -50,7 +50,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// Makes every one of the AI chat's and MCP endpoint's tools from the REAL modules, in Stroom's injector, as Stroom
 /// makes them the first time a chat or MCP client asks for them. A tool that can't be made (e.g. a circle of
 /// classes Guice can't proxy: "Tried proxying BuildPlan to support a circular dependency, but it is not an
-/// interface", seen once in use) fails here, where unit tests that make the tools on fakes don't notice.
+/// interface") fails here, where unit tests that make the tools on fakes don't notice.
 class TestRealAiToolInjection extends AbstractAiIntegrationTest {
 
     private static final Pattern TOOL_NAME = Pattern.compile("[a-z][a-z0-9_]{1,63}");
@@ -104,7 +104,7 @@ class TestRealAiToolInjection extends AbstractAiIntegrationTest {
         }));
 
         // The build tools can only change what is in the build's folder, and nothing outside it changes until
-        // promote_build, which asks the user itself. (Asked for by the user: the cards came up on every write of an
+        // promote_build, which asks the user itself. (Otherwise the cards come up on every write of an
         // onboarding, as its data is always read first.) Arguments unknown, so each is judged as a call that changes.
         final List<String> asking = tools.stream()
                 .filter(tool -> tool.getClass().getPackageName().equals("stroom.mcp.impl.tools"))

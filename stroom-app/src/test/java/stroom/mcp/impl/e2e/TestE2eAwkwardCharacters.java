@@ -44,9 +44,9 @@ import java.util.function.UnaryOperator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The awkward values of [AwkwardValues] through the main paths as an agent drives them, on a real Stroom (asked for
-/// by the user, 2026-11-18, after chat 181 found check_events and fetch_events reading Stroom's XML 1.1 Events as
-/// XML 1.0: no sample had held an awkward character). Each format a source sends them in (JSON lines, XML 1.1,
+/// The awkward values of [AwkwardValues] through the main paths as an agent drives them, on a real Stroom (no other
+/// sample holds an awkward character, and without one check_events and fetch_events could read Stroom's XML 1.1
+/// Events as XML 1.0 unnoticed). Each format a source sends them in (JSON lines, XML 1.1,
 /// key=value, CSV, bytes that aren't UTF-8) is surveyed, its translation drafted and built, stepped, processed,
 /// checked (check_events passes where Stroom's own output is valid) and fetched (the events file parses and holds the
 /// values as Stroom stored them); the JSON Events are indexed in Lucene and in Elasticsearch, verified and searched;
@@ -58,7 +58,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 ///   (`DS3Reader`), and trims a value's white space (`DS3Parser.normaliseBuffer`);
 /// - its jsonParser cuts a string past its `stringTruncateLength` (10,000 by default), with a Warning (triaged for
 ///   review, with the property to raise);
-/// - its XML writer drops a NUL, and takes one for its switch of escaping (`MyXmlEmitter`, known since chat 177);
+/// - its XML writer drops a NUL, and takes one for its switch of escaping (`MyXmlEmitter`);
 /// - its search results cut a string past `maxStringFieldLength` (1,000) with a Warning.
 ///
 /// The Elasticsearch node is [ElasticTestNode]'s (`STROOM_TEST_ELASTIC_URL`): skipped without one unless
@@ -119,7 +119,7 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         final long raw = upload(feed, jsonLines(values));
         final Map<String, Object> draft = json("draft_translation_mapping", args("stream_ids", List.of(raw)));
         // Since stroom#6036 (in 7.14) Stroom's XML writer removes a NUL and keeps escaping on: the draft asks for
-        // nothing (chats 182 and 183: its old note had the agent add strip_control).
+        // nothing (no strip_control).
         assertThat(String.valueOf(draft.get("notes"))).doesNotContain("NUL", "strip_control");
         // With no transform, the Events are valid, the NUL gone and the rest kept, escaped.
         final Walked walked = translate(build, feed, raw, JSON, mapping(draft, null, null), null, values);
@@ -129,8 +129,8 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
 
     @Test
     void longValuesTheUserChoseToCutStepCleanAreCutAndDocumented() {
-        // Seen in user test chat 182: the user said "Cut them", nothing kept it, and the parser's Warning kept every
-        // step from being clean, so the build couldn't be processed. Recorded with the draft, it is benign.
+        // The user's "Cut them" is recorded with the draft, so the parser's Warning is benign; unrecorded, it keeps
+        // every step from being clean, and the build can't be processed.
         final List<Value> values = List.of(AwkwardValues.named("long"), AwkwardValues.named("xml_special"));
         final String build = "aw-cut";
         final String feed = "AW-CUT";
@@ -163,8 +163,8 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         final String feed = "AW-WHOLE";
         createFeed(build, feed);
         final long raw = upload(feed, jsonLines(values));
-        // The user keeps them whole: no longer the form's first answer for a free-text field nothing reads inside,
-        // cutting recommended there since 2026-12-03.
+        // The user keeps them whole: not the form's first answer for a free-text field nothing reads inside, where
+        // cutting is recommended.
         client.answeringWith(keepingWhole());
         final Map<String, Object> draft = json("draft_translation_mapping", args("stream_ids", List.of(raw),
                 "build", build));
@@ -274,9 +274,9 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
 
     @Test
     void nulSeparatedFieldsAreReadThroughASentinelReaderBeforeTheParser() {
-        // The external bug report (2026-12-02): an ERP feed's records a line each, their fields NUL-separated, the
-        // values holding spaces and any printable ASCII. Stroom's parser took the NULs out and the fields ran
-        // together; the only fix, a FindReplaceFilter before the parser, was one no tool could make.
+        // An ERP feed's records a line each, their fields NUL-separated, the values holding spaces and any printable
+        // ASCII. Stroom's parser takes the NULs out and the fields run together; the only fix is a FindReplaceFilter
+        // before the parser, which the tools must be able to make.
         final String build = "aw-nul-fields";
         final String feed = "AW-NUL-FIELDS";
         createFeed(build, feed);
@@ -325,7 +325,7 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         final String build = "aw-held-1";
         final String group = "Awkward held";
         createFeed("aw-held-src", feed);
-        // The loggers: plain, one holding a form feed (as chat 181's Teams message), one astral; each record's held
+        // The loggers: plain, one holding a form feed (as a Teams message may), one astral; each record's held
         // JSON also holds an awkward value of its own.
         final List<String> loggers = List.of("com.x.Plain", "com.x.Ctl\fFeed", "com.x.Rocket🚀",
                 "com.x.Other");

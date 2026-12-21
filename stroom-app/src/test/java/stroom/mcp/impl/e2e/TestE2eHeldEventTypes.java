@@ -29,13 +29,12 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Event types recognised by a field inside a held value, through the REAL tools on a real Stroom (seen in testing,
-/// 2026-11-18): an aggregated JSON-lines feed whose source type is read inside the JSON string `event`
-/// (`event>logger_name`), and whose records of one source type say what happened inside it too (`component`). The
-/// catalogue's conditions name the held field as a nested object's would be spelt (`event.component`); a condition
-/// on the source type field itself is refused (the group's module already passes other source types over); and the
-/// group's pipeline, processed, translates each record by its event type's rule, as many of each as the check
-/// counted, and passes the other source types over.
+/// Event types recognised by a field inside a held value, through the REAL tools on a real Stroom: an aggregated
+/// JSON-lines feed whose source type is read inside the JSON string `event` (`event>logger_name`), and whose records of
+/// one source type say what happened inside it too (`component`). The catalogue's conditions name the held field as a
+/// nested object's would be spelt (`event.component`); a condition on the source type field itself is refused (the
+/// group's module already passes other source types over); and the group's pipeline, processed, translates each record
+/// by its event type's rule, as many of each as the check counted, and passes the other source types over.
 @SuppressWarnings("unchecked")
 class TestE2eHeldEventTypes extends AbstractE2eTest {
 
@@ -72,7 +71,7 @@ class TestE2eHeldEventTypes extends AbstractE2eTest {
         final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED,
                 "patterns", "exact", "reviewed", shown.get("review_id"), "group", GROUP));
         assertThat(strings(scoped, "scope")).containsExactly(APP);
-        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        // The census first, then the survey of the group.
         json("survey_feed", args("feed", FEED, "build", BUILD));
 
         // ### The evidence: the held field tells the scope's records apart, spelt as a nested object's would be;

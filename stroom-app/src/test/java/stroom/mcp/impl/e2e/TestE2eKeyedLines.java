@@ -28,8 +28,8 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// An auditd log onboarded end to end: its events several lines sharing a `msg=audit(...)` envelope, tied into
-/// records by Stroom's own Data Splitter, each line's fields under its type, each event timed by its envelope. Asked
-/// for by the user; lines of events written interleaved are not put back together (the user's decision).
+/// records by Stroom's own Data Splitter, each line's fields under its type, each event timed by its envelope. Lines
+/// of events written interleaved are not put back together.
 @SuppressWarnings("unchecked")
 class TestE2eKeyedLines extends AbstractE2eTest {
 

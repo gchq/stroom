@@ -48,13 +48,13 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A shared translation (V1.0) selecting two feeds, and a build of its next version for one of them (decided by the
-/// user, 2026-11-25), on a real Stroom through the REAL tools: the promotion moves only the build's feed; its new
-/// filter selects it by reference, made disabled as the old filter already selects it; the next steps give the
-/// switch-over in order, each step linked (remove the feed from the old filter, or from the dictionary it selects
-/// by; let the old filter's tasks finish; enable the new filter), and the other feed stays with V1.0, which no step
-/// retires; the old filter and dictionary are left as they were. `build_status` then reports the feed selected
-/// twice, by none once the old selection is changed, and once each when the new filter is enabled: report only.
+/// A shared translation (V1.0) selecting two feeds, and a build of its next version for one of them, on a real Stroom
+/// through the REAL tools: the promotion moves only the build's feed; its new filter selects it by reference, made
+/// disabled as the old filter already selects it; the next steps give the switch-over in order, each step linked
+/// (remove the feed from the old filter, or from the dictionary it selects by; let the old filter's tasks finish;
+/// enable the new filter), and the other feed stays with V1.0, which no step retires; the old filter and dictionary are
+/// left as they were. `build_status` then reports the feed selected twice, by none once the old selection is changed,
+/// and once each when the new filter is enabled: report only.
 @SuppressWarnings("unchecked")
 class TestE2ePromotionSwitchOver extends AbstractE2eTest {
 
@@ -131,7 +131,7 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
 
     @Test
     void aFeedNoOldFilterSelectsIsReadWholeWhateverTimeTheNewVersionsFilterReadsFrom() {
-        // Seen in eval case 104 on Sonnet: a dormant feed added to the new version beside the live one, the user
+        // What this guards against: a dormant feed added to the new version beside the live one, the user
         // choosing streams from promotion on; the filter-wide bound left the dormant feed's history unread, so the
         // agent made a second version for it alone.
         final Shared shared = shared("DORMVPN");

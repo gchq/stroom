@@ -31,7 +31,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Record field names holding white space along the whole path to an index (decided by the user 2026-12-13), with
+/// Record field names holding white space along the whole path to an index, with
 /// the REAL tools on a real Stroom and Elasticsearch: a CSV sample whose headings are spaced, padded and
 /// double-spaced is uploaded, its Data Splitter built and saved, its translation drafted and saved, and processed
 /// into Events whose Data names hold spaces; an index is planned for those Data under names holding spaces (given
@@ -203,7 +203,7 @@ class TestE2eSpacedFieldNamesIndexedPipeline extends AbstractE2eTest {
                         Map.of("name", " Zone  Name ", "type", "keyword", "source", ZONE_SOURCE))));
         dump("draft_index_mapping " + backend, drafted);
         final Map<String, Object> plan = map(drafted, "plan");
-        // Planned normalised (decided by the user 2026-12-13).
+        // Planned normalised.
         assertThat(list(plan, "fields")).as(backend).anySatisfy(field -> assertThat(field)
                 .containsEntry("name", "Session Id").containsEntry("source", SESSION_SOURCE));
         assertThat(list(plan, "fields")).as(backend).anySatisfy(field -> assertThat(field)

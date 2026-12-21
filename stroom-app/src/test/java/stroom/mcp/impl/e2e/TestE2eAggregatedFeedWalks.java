@@ -80,7 +80,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
 
     // The feed's Generator, as the user gives it in the chat: the draft has none of its own (no source_name), and a
-    // save asks it (decided by the user 2026-12-12; this client shows no form for it).
+    // save asks it (this client shows no form for it).
     private static final Map<String, Object> GENERATOR_CHOSEN = Map.of("Generator", "Microsoft 365 audit");
 
     private static final String STROOM_FLAT = "Stroom flat convention";
@@ -178,14 +178,14 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         createFeed("walk-whole-src", feed);
         final long stream = upload(feed, text);
         json("start_build", args("build", build, "feeds", List.of(feed)));
-        // The user chooses to translate the feed whole, in no group (decided by the user, 2026-12-04): after the
+        // The user chooses to translate the feed whole, in no group: after the
         // census, every record of the sample is surveyed, no source type scope.
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build, "whole_feed",
                 true));
         assertThat(map(surveyed, "source_types")).as("the source type field confirmed: %s",
                 surveyed.get("source_types")).containsEntry("field", "Workload");
-        // A record whose values hold \u2028 (four of them) is one record, as Stroom reads it (seen in chat 176:
-        // split there, every part failed and the survey read nothing).
+        // A record whose values hold \u2028 (four of them) is one record, as Stroom reads it (split
+        // there, every part fails and the survey reads nothing).
         assertThat(text.lines().filter(line -> line.contains("\u2028")).count()).isEqualTo(4);
         assertThat(((Number) surveyed.get("records_read")).intValue()).isEqualTo(RECORDS);
 
@@ -332,7 +332,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
 
     @Test
     void aNominatedSourceTypeTheSurveyHasntMetIsFoundInTheNewestStreamsThatHoldIt() {
-        // Asked for by the user: a source type they named, not in the streams surveyed, had no way to be found.
+        // A source type the user names, not in the streams surveyed, still has a way to be found.
         final String feed = "E2E-WALK-FIND";
         final String build = "walk-find";
         createFeed("walk-find-src", feed);
@@ -473,7 +473,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", first));
         assertThat(map(surveyed, "source_types")).as("the source type field found: %s", surveyed.get("source_types"))
                 .containsEntry("field", family.field());
-        // The source type census first (decided by the user, 2026-12-04): the whole sample's values, no shapes yet.
+        // The source type census first: the whole sample's values, no shapes yet.
         assertThat(map(surveyed, "census")).containsEntry("complete", true);
         assertThat(surveyed).doesNotContainKey("kinds");
         final Map<String, Object> shown = json("record_source_types", args("build", first, "feed", feed));
@@ -484,8 +484,8 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 shown.get("review_id"), "rows", shown.get("rows"), "group", firstName));
         assertThat(strings(written, "scope")).containsExactly(firstType);
         assertThat(written).containsEntry("group", firstName);
-        // Then the survey of the group: each shape says the source types its records are of (seen in chat 177: a
-        // group's translation checked with another source type's value).
+        // Then the survey of the group: each shape says the source types its records are of (so a
+        // group's translation isn't checked with another source type's value).
         final Map<String, Object> groupSurveyed = json("survey_feed", args("feed", feed, "build", first));
         assertThat(list(groupSurveyed, "kinds")).isNotEmpty()
                 .allSatisfy(shape -> assertThat(shape).containsKey("source_types"));
@@ -496,7 +496,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 firstEventSource(family, tag));
         assertThat(formsSince(placedBefore)).anySatisfy(form -> assertThat(form.message())
                 .contains("'" + firstName + "'", PLACEMENT));
-        // Its default name, with V1.0 (decided by the user, 2026-11-17).
+        // Its default name, with V1.0.
         final String firstPipelineName = feed + " " + firstName + " V1.0";
         assertThat(map(firstSaved.group(), "pipeline")).containsEntry("name", firstPipelineName);
         final Map<String, Object> made = agreed("create_pipeline", args("build", first, "group", firstName,
@@ -533,10 +533,9 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 firstPlan.get("time_field")));
         json("save_xslt", args("build", first, "name", index + "-XSLT", "index_plan", firstPlan));
         promote(first, Map.of("Pipeline", folder, "XSLT", folder, "Index", folder, "Documentation", folder));
-        // The group's documents in a folder of its own beside the feed (asked for by the user).
+        // The group's documents in a folder of its own beside the feed.
         assertThat(folderOf(firstPipeline)).startsWith("System/" + folder + "/" + firstName);
-        // The registry beside the feed; the survey doc stays in the build, nobody asked where it goes (decided
-        // 2026-11-13).
+        // The registry beside the feed; the survey doc stays in the build, nobody asked where it goes.
         assertThat(documentsIn("System/" + folder, "Documentation", SourceTypeRegistry.docName(feed))).hasSize(1);
         assertThat(documentsIn("System/" + folder, "Documentation", feed + " - Survey")).isEmpty();
         assertThat(documentsIn("System/MCP Workspace/" + first, "Documentation", feed + " - Survey")).hasSize(1);
@@ -563,8 +562,8 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         assertThat(strings(secondScoped, "scope")).containsExactlyElementsOf(secondTypes);
         json("survey_feed", args("feed", feed, "build", second));
         // The second group's build starts with a catalogue of its own, empty: the first group's event types (whose
-        // conditions read the first group's records) are not its own (seen in the PEGA walk, 2026-12-03). The
-        // feed's notes are carried in, the shared notes and the first group's catalogue as promoted.
+        // conditions read the first group's records) are not its own. The feed's
+        // notes are carried in, the shared notes and the first group's catalogue as promoted.
         final Map<String, Object> secondListed = json("catalogue_event_types", args("build", second, "stream_ids",
                 List.of(stream)));
         assertThat(list(map(secondListed, "catalogue"), "event_types")).isEmpty();
@@ -609,7 +608,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
             }
         }
         // Processing in the build runs the build's pipelines: the first group's production pipeline through a new
-        // version of it (a promoted pipeline is copied only as a new version, decided by the user 2026-11-17), which
+        // version of it (a promoted pipeline is copied only as a new version), which
         // the first group's rows move to.
         final Map<String, Object> firstCopied = agreed("copy_pipeline", args("build", second, "source_uuid",
                 firstPipeline, "new_name", firstPipelineName));
@@ -634,7 +633,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
             final Map<String, Object> stepped = stepSample(pipeline, List.of(laterStream));
             assertThat(stepped).as("stepped clean: %s", stepped).containsEntry("verdict", "clean");
             // The other source types' records are counted apart, by source type, never as records with errors
-            // (seen in chat 177: 304 of 500 "with errors", 238 of them only passed over).
+            // (not, e.g., 304 of 500 "with errors", 238 of them only passed over).
             final List<String> own = pipeline.equals(secondPipeline)
                     ? secondTypes
                     : List.of(firstType);
@@ -676,8 +675,8 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         assertThat(passedOver(map(firstAgain, "source_types"))).isEqualTo(passed.get(firstRunning));
         noKindMissed(firstAgain, List.of(firstType));
 
-        // The index: one of the group's own, wherever its Events go (decided 2026-11-14), named like the first's
-        // with the group in it; the backend and naming inherited.
+        // The index: one of the group's own, wherever its Events go, named like the first's with the
+        // group in it; the backend and naming inherited.
         final Map<String, Object> inherited = json("get_field_conventions", args());
         assertThat(inherited).containsEntry("status", "chosen");
         final String secondIndex = FeedIndexes.groupIndexName(index, List.of(firstName), secondName);
@@ -757,14 +756,14 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         assertThat(scoped).containsEntry("group", firstName).containsKey("joins");
         assertThat(strings(scoped, "scope")).containsExactly(firstType);
         json("survey_feed", args("feed", feed, "build", third));
-        // The group's pipeline copied first, before the group is saved (seen in eval case 61: the agent copied it
+        // The group's pipeline copied first, before the group is saved (as an agent may copy it
         // before build_translation_xslt): a new version, whatever the order, its names the only thing the user is
         // asked; build_translation_xslt then changes the new version's XSLT, asking nothing.
         assertThat(refusal("copy_pipeline", args("build", third, "source_uuid", current, "new_name",
                 feed + " " + firstName, "working_copy", true))).contains("never a working copy",
                 "Nothing was copied");
         final int changeBefore = client.forms().size();
-        // The version where the original has it (' V1.1' to ' V1.2'), as copy_pipeline requires since 9b0721a5a7.
+        // The version where the original has it (' V1.1' to ' V1.2'), as copy_pipeline requires.
         final Map<String, Object> copied = agreed("copy_pipeline", args("build", third, "source_uuid",
                 current, "new_name", feed + " " + firstName + " V1.2"));
         assertThat(copied).doesNotContainKey("working_copy");
@@ -823,7 +822,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
 
     // build_translation_xslt group= from the scope's draft, its rules the agent's (the draft's reading of the input
     // and its common entries kept), with the EventSource values the user gave in the chat (none for a later group of
-    // the feed, which takes the feed's: asked once, decided by the user 2026-12-13).
+    // the feed, which takes the feed's: asked once).
     private Saved group(final String build,
                         final String feed,
                         final String name,
@@ -833,7 +832,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                         final Map<String, Object> eventSource) {
         // eventSource: null for none.
         // The user's choice for values longer than the JSON parser keeps, cut, as the step's review asks: a group's
-        // own records are stepped (2026-12-01), and the Azure group's include a value of 25,486 characters.
+        // own records are stepped, and the Azure group's include a value of 25,486 characters.
         final Map<String, Object> draft = agreed("draft_translation_mapping", args("stream_ids", List.of(stream),
                 "build", build, "long_values", "cut"));
         dump("draft_translation_mapping " + name, draft);

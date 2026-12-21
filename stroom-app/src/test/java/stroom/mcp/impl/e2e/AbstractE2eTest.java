@@ -163,8 +163,8 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// The event-logging namespace.
     static final String EVENT_NS = "event-logging:3";
     /// A single feed's EventSource/Generator as the user gives it in the chat (`event_source_choices`), for a save
-    /// whose draft has none of its own (no `source_name`): the save asks it, and refuses it left blank (decided by
-    /// the user 2026-12-12), as this client leaves a typed row with nothing proposed.
+    /// whose draft has none of its own (no `source_name`): the save asks it, and refuses it left blank, as this
+    /// client leaves a typed row with nothing proposed.
     static final Map<String, Object> CHAT_GENERATOR = Map.of("Generator", "E2E test product");
     /// The CSV case's sample.
     static final String CSV_SAMPLE = """
@@ -287,11 +287,11 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
             }
         }
         Map<String, Object> answer = client.json(tool, arguments);
-        // A table shown first (the wrapper's, decided by the user 2026-12-07; the optional EventSource values',
-        // 2026-12-14; the source type field's, the long values' and the users' Ids carrying a domain, 2026-12-17); its
+        // A table shown first (the wrapper's; the optional EventSource values'; the source type field's, the long
+        // values' and the users' Ids carrying a domain); its
         // form follows on the call after, made with the same arguments as an agent following the hint makes it. One
         // table a call at most, each shown once.
-        // Any tool's short form whose detail is shown first (decided by the user 2026-12-17: every form's detail
+        // Any tool's short form whose detail is shown first (every form's detail
         // shown first, over /mcp too) is followed by the client itself (McpTestClient#call), its table kept as shown.
         for (int shown = 0; shown < 4 && "needs_showing".equals(answer.get("status"))
                             && SHOWS_BEFORE_ITS_FORM.contains(tool); shown++) {
@@ -301,8 +301,8 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         return answer;
     }
 
-    /// The index plan confirmed as an agent following create_index_doc's refusal does (decided by the user,
-    /// 2026-12-05: a new index doc is made from a plan the user confirmed in draft_index_mapping's own form): the
+    /// The index plan confirmed as an agent following create_index_doc's refusal does (a new index
+    /// doc is made from a plan the user confirmed in draft_index_mapping's own form): the
     /// refusal's next call (draft_index_mapping confirm=true) is made and its form agreed, the table shown again
     /// first where it asks.
     ///
@@ -334,8 +334,8 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         final Map<String, Object> result = answered(tool, arguments, call -> json(tool, call));
         final String status = String.valueOf(result.get("status"));
         if (!"needs_showing".equals(status) || !showsOnly(tool, arguments)) {
-            // Any other needs_showing is a table shown before a form that never followed (seen in external testing,
-            // 2026-12-07: catalogue_event_types confirm=true answered needs_showing six times in a row).
+            // Any other needs_showing is a table shown before a form that never followed (e.g.
+            // catalogue_event_types confirm=true answering needs_showing six times in a row).
             assertThat(status).as("%s left waiting: %s", tool, result).doesNotStartWith("needs_");
         }
         if (enablesDisabledFilters()) {
@@ -714,7 +714,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     }
 
     /// The build's survey and catalogue, where its plan has them to do, before a translation is saved into it: a
-    /// translation is saved only into a build whose catalogue is confirmed (decided by the user, 2026-12-01). The
+    /// translation is saved only into a build whose catalogue is confirmed. The
     /// build's own feed is surveyed over its raw sample streams, else as the plan's next call says; then the
     /// catalogue is listed and confirmed with no event types, every record the catch-all's ([#confirmedCatalogue]), so
     /// the test's own mapping contradicts nothing confirmed. Nothing is done where the plan has the
@@ -811,8 +811,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     }
 
     /// What the schema requires of a Process event placed as constants, for the tests whose subject is something
-    /// else (decided by the user 2026-11-21: a set isn't put to the user while an event type leaves an element the
-    /// schema requires empty).
+    /// else (a set isn't put to the user while an event type leaves an element the schema requires empty).
     ///
     /// @param proposal An event type proposed under Process.
     /// @return It with its Action, Type and Command placed.

@@ -23,7 +23,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The environment's common elements written as its pipelines write them (asked for by the user: event pipelines
+/// The environment's common elements written as its pipelines write them (event pipelines
 /// share standard imports that write, e.g., the event's device). Two event pipelines, children of the same template,
 /// call a named template of a shared XSLT inside EventSource; a new build's drafted mapping calls it too, in place of
 /// what the draft mapped there, and the XSLT generated from it steps clean. Driving the REAL tools on a real Stroom.

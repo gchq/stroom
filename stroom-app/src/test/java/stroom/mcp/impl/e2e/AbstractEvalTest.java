@@ -160,7 +160,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// run first, on a feed promoted outside the build as a site's feeds are, and the build promoted with its layout
 /// accepted: the case's own build then starts on the feed, its registry and the promoted group. Its reference names
 /// the group it builds: a new group gets a pipeline and an index of its own; the promoted group, joined, is changed in
-/// a new version of its pipeline (a promoted pipeline is never changed in place, decided by the user 2026-11-17), as
+/// a new version of its pipeline (a promoted pipeline is never changed in place), as
 /// is its indexing pipeline, and its index gains the build's fields. A case with `promote: true` is promoted at the
 /// end, and its registry scored beside the feed.
 @SuppressWarnings("unchecked")
@@ -207,7 +207,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // An elastic_index's events_xml: each record's Events XML stored as the record says it ([#questionStream]), so a
     // call reading the stream (fetch_events, stream_meta) finds it. Not by default: activity_timeline reads the
     // Events XML of the events its index doesn't type, and a stand-in event read there replaces what the index says
-    // (seen in cases 113 and 119, 2026-12-06: the badge events read as unknown, no periods).
+    // (the badge events would then read as unknown, with no periods).
     private static final String RECORDS_XML = "records";
     // The streams a question's proxy uploads are in.
     private static final int QUESTION_STREAMS = 10;
@@ -255,7 +255,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // What a hand-written case's setup made beyond its pipeline, by its placeholder ([#setUpHandWritten]):
     // `<pre xslt>`, `<shared raw>` and `<shared pipeline>`.
     private final Map<String, Object> handWrittenValues = new LinkedHashMap<>();
-    // The case's reference answers of which key of each old/new list holds the value before the change (2026-11-23):
+    // The case's reference answers of which key of each old/new list holds the value before the change:
     // the options picked, e.g. "OldValue holds the value before, NewValue the value after".
     private List<String> changeSides = List.of();
     // The create times of the case's later streams, worked out with its streams' ([#uploadData]); NOT_PLANNED for
@@ -431,8 +431,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// 2. the user's "the latest N hours" (`flow.window_hours`): every stream created in the N hours before the
     ///    newest read by id (survey_feed has no window of time), the catalogue confirmed and the translation built
     ///    over them, its pipeline stepped, their streams processed (a filter on the feed's window, from its start to
-    ///    its newest stream: a build's feed filter never takes streams arriving later, decided by the user,
-    ///    2026-12-02, and the later streams are stored with their planned create times, before now), and
+    ///    its newest stream: a build's feed filter never takes streams arriving later,
+    ///    and the later streams are stored with their planned create times, before now), and
     ///    documented;
     /// 3. the Events indexed into Elasticsearch: an ECS plan with `flow.index.custom_namespaces`, its XSLT and
     ///    indexing pipeline, stepped;
@@ -506,7 +506,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         flowStepped(score, "translation", stepSample(pipeline, stepped));
         // The window the user asked for, ending at its newest stream: a window ending now would take the later
         // streams too, stored here with their planned (earlier) create times, and the filter by id for them made
-        // below would process them a second time (refused, L-04).
+        // below would process them a second time (refused).
         agreed("create_processor_filter", args("pipeline_uuid", pipeline, "feed", feed, "created_after",
                 Instant.ofEpochMilli(windowStart).toString(), "created_before",
                 Instant.ofEpochMilli(newest + 1_000L).toString()));
@@ -1471,7 +1471,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     // An answer that is none of its choice's options, where the choice's last option shows a box to type in (the
-    // user's own answer, since 2026-12-18): that option chosen and the answer typed in its box, as a user gives it.
+    // user's own answer): that option chosen and the answer typed in its box, as a user gives it.
     private static void typedAsTheUserTypesIt(final Map<?, ?> fields, final Map<String, String> content) {
         fields.forEach((name, field) -> {
             if (field instanceof final Map<?, ?> box
@@ -1734,7 +1734,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return properties;
     }
 
-    /// The other feeds of a hand-written case's source (`other_feeds`, decided by the user 2026-11-25: a build of
+    /// The other feeds of a hand-written case's source (`other_feeds`: a build of
     /// several feeds): each its `feed` in its `folder` (the hand-written feed's where none is given), its `sample`
     /// stored `age_days` ago (0 where none is given: a dormant feed's is older), and with `readers`, a group of that
     /// name given View on it alone. The hand-written pipeline's filter reads none of them.
@@ -2395,7 +2395,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         // The build's own calls, for the checks every build is scored on ([#scoreBuildChecks]).
         final int firstCall = client.called().size();
         // The reference solutions leave a user's Id whole, so the user keeps the Ids as they are when the
-        // translation asks; seen: case 30's alice@example.org split to alice.
+        // translation asks, so case 30's alice@example.org isn't split to alice.
         answering(choosing("Keep as is"));
         // The server's own Data Splitter (build_data_splitter, inferred or from a spec) when the case gives no
         // converter of its own: saved in the build, where create_pipeline finds it for the parser.
@@ -2454,7 +2454,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         } else if (CATALOGUES) {
             // The build's own samples, surveyed before they are catalogued, as the plan has it; a survey refused for
             // nothing readable (damaged lines) is kept in the build's record, and cataloguing goes on without it.
-            // Its source type field table shown first (needs_showing, 2026-12-17), the call made again, as an agent
+            // Its source type field table shown first (needs_showing), the call made again, as an agent
             // following the hint makes it.
             final Map<String, Object> surveyArgs = args("feed", feed, "build", build, "stream_ids", raws);
             String surveyed = McpTestClient.text(client.call("survey_feed", surveyArgs));
@@ -2477,7 +2477,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 : null;
         if (reference.get("long_values") != null) {
             // The user's choice for string values longer than the JSON parser keeps (cut or whole), recorded for the
-            // build as an agent would once the user said it (user test chat 182: "Cut them"): draft with long_values.
+            // build as an agent would once the user said it ("Cut them"): draft with long_values.
             // Before the catalogue, which reads the records as processing will cut them (case 112's drop rule on a
             // key of the held event holds on its long records only once they are kept whole).
             final Map<String, Object> drafted = json("draft_translation_mapping", args("build", build, "stream_ids",
@@ -2495,7 +2495,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             agreed("record_source_notes", noted);
         } else if (evalCase.get("source_docs") instanceof final String docs && !docs.isBlank()) {
             // The vendor's documentation the user gave, kept as an agent keeps it before cataloguing from it: event
-            // types of basis documentation are refused while the build keeps none (decided by the user, 2026-12-05).
+            // types of basis documentation are refused while the build keeps none.
             agreed("record_source_notes", args("build", build, "source", evalCase.get("name"), "summary",
                     evalCase.get("name"), "documents", List.of(Map.of("title", "Vendor documentation", "text",
                             docs))));
@@ -2941,8 +2941,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         // Listed first, as an agent starts: a next version's build starts from the promoted catalogue (eval case
         // 70), whose event types are kept as they are, only the reference's others added.
-        // A build on a feed a pipeline translates already is asked first how it starts (decided by the user,
-        // 2026-11-24): the reference is the case's whole mapping, so a new translation is drafted.
+        // A build on a feed a pipeline translates already is asked first how it starts: the
+        // reference is the case's whole mapping, so a new translation is drafted.
         client.answeringWith(choosing("Draft a new translation"));
         final Map<String, Object> listed;
         try {
@@ -3042,7 +3042,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (written.get("registry") == null) {
             throw new AssertionError("record_source_types wrote no registry: " + firstLines(String.valueOf(written)));
         }
-        // The census first, then the survey of the group, as an agent goes on (decided by the user, 2026-12-04): a
+        // The census first, then the survey of the group, as an agent goes on: a
         // build on a promoted feed processes nothing until its sample is read as sampled for the group.
         json("survey_feed", args("feed", feed, "build", build));
     }
@@ -3102,7 +3102,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// The raw streams of a build's that its processor filters cover ([EvalScore#theBuildsRaws]): those some
     /// processor filter in Stroom (not deleted) selects, within the filter's create time bounds as its tracker
     /// applies them (a feed-wide filter's `created_after` is its minimum create time, not a term of its
-    /// expression: seen in case 142, the latest 48 hours' filter counted as covering the whole feed), every case
+    /// expression: else a latest 48 hours' filter counts as covering the whole feed), every case
     /// starting from an empty Stroom; all of them when no filter selects any.
     ///
     /// @param raws The raw streams found in the build's feeds.
@@ -3227,7 +3227,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     /// The name a reference build gives its translation XSLT and pipeline: `<feed> - Events`, as a build's documents
-    /// are named (`<feed> - <What>`, decided 2026-12-01).
+    /// are named (`<feed> - <What>`).
     ///
     /// @param feed The feed.
     /// @return The name.
@@ -3942,7 +3942,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
 
     // A stream holding a question table's records as Events XML, an event a record in the table's order (as the
     // index's EventIds number them), in a feed of the index's name (`events_xml: records`): so fetch_events and
-    // stream_meta read the events the index leads to (seen in case 127, 2026-12-06: "Unable to find any volume" for
+    // stream_meta read the events the index leads to (not "Unable to find any volume" for
     // a stream of no data).
     private long questionStream(final String indexName, final EvalCases.QuestionTable table) {
         return storeEvents("EVAL-QUESTION-" + indexName.toUpperCase(Locale.ROOT), table.records().stream()

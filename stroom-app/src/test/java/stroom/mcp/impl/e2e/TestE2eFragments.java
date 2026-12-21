@@ -35,10 +35,9 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An XML fragments source end to end through the REAL tools on a real Stroom, as seen in a test environment. The
-/// source sends `<Event>` elements, one per line with no root, whose `EventData/Data` holds a message with en dashes
-/// between its parts ("Sep 27 2026 23:48:10 – User: domain.com\Bloggs, Joe – [[AppServer]] Event: [User] Action:
-/// [Login] ...").
+/// An XML fragments source end to end through the REAL tools on a real Stroom. The source sends `<Event>` elements, one
+/// per line with no root, whose `EventData/Data` holds a message with en dashes between its parts ("Sep 27 2026
+/// 23:48:10 – User: domain.com\Bloggs, Joe – [[AppServer]] Event: [User] Action: [Login] ...").
 ///
 /// Covered: 1 (profile_sample names XML fragments and the XMLFragmentParser's wrapper converter), 2 (a child of Event
 /// Data (XML) with its parser replaced: Source stored, feeding the XMLFragmentParser, which has the build's wrapper), 3
@@ -117,8 +116,8 @@ class TestE2eFragments extends AbstractE2eTest {
                 pipelineUuid)).orElseThrow();
         final Map<String, String> types = merged.elements();
         final List<String> chain = merged.chain();
-        // The template stores no Source; the child does, linked to the new parser, as the UI draws it (seen:
-        // Source shown linked to nothing, though the pipeline processed).
+        // The template stores no Source; the child does, linked to the new parser, as the UI draws it (otherwise
+        // Source is shown linked to nothing, though the pipeline processes).
         // (MergedPipeline leaves out the Source element Stroom always adds: the child's own layer is read for it.)
         assertThat(added(pipelineUuid, "elements")).as("Source is stored in the child")
                 .anySatisfy(element -> assertThat(element)

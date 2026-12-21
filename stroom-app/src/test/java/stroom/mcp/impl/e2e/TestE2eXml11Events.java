@@ -27,10 +27,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A source value holding control characters, through Stroom to its Events and back through the tools. Seen in
-/// chat 181: a Teams message held a form feed, which Stroom wrote as `&#xc;` in its XML 1.1 Events stream; its
-/// schema filter passed the stream, but check_events refused it as not well-formed (reading it as XML 1.0), and
-/// fetch_events kept the event as escaped text (`&amp;#xc;`), so no search for `&#xc;` found it.
+/// A source value holding control characters, through Stroom to its Events and back through the tools. For example,
+/// a Teams message holding a form feed, which Stroom writes as `&#xc;` in its XML 1.1 Events stream; its
+/// schema filter passes the stream, but check_events would refuse it as not well-formed (reading it as XML 1.0), and
+/// fetch_events would keep the event as escaped text (`&amp;#xc;`), so no search for `&#xc;` would find it.
 class TestE2eXml11Events extends AbstractE2eTest {
 
     // The message holds a form feed and an ANSI colour code's escape, as JSON writes them.
