@@ -6727,7 +6727,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   measured for a field, a pair and a for_each group's array, says `N of N`), it is applied and still listed (`to_check` says
   "applied: the schema requires its element"). One the vetting keeps that alone fills an element the schema requires
   in only some of its type's records (`fill` short of `N of N`) is taken back out and listed in `to_check` with
-  why ("fills an element the schema requires in only N of M records: ..."). A pair placement is vetted by its own
+  why ("fills an element the schema requires in only N of M records: ..."). Above a set's table the confirmation also lists
+  its event types' Data fields still to account for (neither placed nor kept as Data with why) as **Fields left as
+  Data without a reason**, at most 10 (`CatalogueEventTypesTool.unaccounted`). A pair placement is vetted by its own
   values (the check's `values`, keyed `<list> (<name>)` as `fill` is), not its list's. The section's table has a Now column: Left as Data, Applied: the
   schema requires its element, or Placed by the agent (the type writes its field anywhere). Then raised, never
   blocking: `focused_look` (`by_type`, `open`: the fields the look places still open, those the vetting set aside
@@ -10434,7 +10436,9 @@ hold such markup, e.g. mail bodies' HTML, an XSLT fragment and a CDATA section i
   `/outputs/write_documentation/<build>.json`.
 * **Refuses**: no `build`; empty markdown; a pipeline's markdown (not an evaluation's) with no Conformance or Open
   items heading, at any level (`WriteDocumentationTool.REQUIRED_SECTIONS`: otherwise markdown sent again without
-  them replaces the body held for the description rounds, and what they said is lost); neither `pipeline_uuid` nor `index_uuid` with none or several
+  them replaces the body held for the description rounds, and what they said is lost; but markdown with no heading at
+  all, a placeholder such as 'unused' sent in a description round, is set aside for the markdown held, said in
+  `ignored`); neither `pipeline_uuid` nor `index_uuid` with none or several
   documentations waiting for descriptions (several: each named, label and uuid); an unknown layout; an update
   without `change` ("give change, one line for its version control"); accepting `EventDetail/Unknown` events as a
   benign error (Unknown is agreed per rule in build_translation_xslt); `accept_errors` with `index_uuid`; an

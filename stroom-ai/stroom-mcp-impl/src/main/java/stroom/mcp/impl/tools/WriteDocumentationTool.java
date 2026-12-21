@@ -71,6 +71,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     static final String MARKDOWN_ARG = "markdown";
     /// The sections a pipeline's documentation can't be saved without.
     static final List<String> REQUIRED_SECTIONS = List.of("Conformance", "Open items");
+    /// A result's key for what a call sent that was set aside.
+    static final String IGNORED_KEY = "ignored";
     static final String CHANGE_ARG = "change";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String ACCEPT_ERRORS_ARG = "accept_errors";
@@ -382,6 +384,17 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                                   + "documentation is for, as in the call that asked for the descriptions. Nothing "
                                   + "was written.");
         }
+        // Markdown with no heading at all (a placeholder, 'unused', sent in a description round) while a documentation
+        // waits for descriptions: the markdown held for it is kept, rather than refused for its missing sections.
+        boolean placeholderIgnored = false;
+        if (!markdown.isBlank() && documented != null && noHeadings(markdown)) {
+            final Optional<String> held = pendingDocs.of(context.session(), documented)
+                    .map(PendingDocumentation.Pending::markdown);
+            if (held.isPresent()) {
+                markdown = held.get();
+                placeholderIgnored = true;
+            }
+        }
         if (markdown.isBlank()) {
             // Only descriptions given: the markdown of the call that asked for them (otherwise refused, then sent whole
             // again).
@@ -444,7 +457,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         final Pipeline request = new Pipeline(build, readPipeline(pipelineUuid), body, change, streamIds, accepting,
                 layout, descriptions);
         if (sampling == null) {
-            return documentPipeline(call, context, request);
+            return withPlaceholderSaid(documentPipeline(call, context, request), placeholderIgnored);
         }
         // Asked once for the build where the sample stops short; where no form can be shown, the result asks.
         final DocumentationSampling.Asker asker = sampling.asker(call, context, build);
@@ -456,7 +469,19 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
             sections.askWith(context, null);
         }
         asker.question().ifPresent(question -> result.put(DocumentationSampling.QUESTION_KEY, question));
-        return result;
+        return withPlaceholderSaid(result, placeholderIgnored);
+    }
+
+    // The result, saying the markdown sent was set aside for the one held, where it was.
+    private static Map<String, Object> withPlaceholderSaid(final Map<String, Object> result, final boolean ignored) {
+        if (!ignored) {
+            return result;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(result);
+        out.put(IGNORED_KEY, Map.of(MARKDOWN_ARG, "it had no section heading, so the markdown given before, held "
+                                                  + "while the descriptions are given, was used: in a description "
+                                                  + "round give field_descriptions alone"));
+        return out;
     }
 
     private Map<String, Object> documentPipeline(final ToolCall call,
@@ -1040,6 +1065,12 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                 .build();
     }
 
+
+    /// @param markdown Markdown given.
+    /// @return True if no line of it is a heading.
+    static boolean noHeadings(final String markdown) {
+        return NullSafe.string(markdown).lines().map(String::strip).noneMatch(line -> line.startsWith("#"));
+    }
 
     /// The sections of [#REQUIRED_SECTIONS] a pipeline's documentation has no heading for.
     ///

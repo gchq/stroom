@@ -595,6 +595,47 @@ class TestWriteDocumentationTool {
     }
 
     @Test
+    void aPlaceholderMarkdownInADescriptionRoundIsSetAsideForTheOneHeld() {
+        // Otherwise 'unused', sent as markdown in a round, is refused for its missing sections and the agent sends the
+        // whole markdown again.
+        world.pipeline(BUILD, "Acme", "p");
+        Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("index", Map.of())));
+        final List<String> fields = List.of("EventSource/Generator", "EventDetail/Send/Data[@Name='size']/@Value");
+        Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
+                .thenAnswer(inv -> {
+                    final Descriptions described = inv.getArgument(6);
+                    fields.forEach(field -> described.of(field, "src", List.of("v"), "schema words"));
+                    return "section";
+                });
+        final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"change\": \"Created\", "
+                            + "\"stream_ids\": [5]";
+        assertThat(world.call(tool, context, call + ", \"markdown\": \"## Purpose and data\\n\\nMail.\\n\\n"
+                                             + "## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nCut values.\\n\", "
+                                             + "\"field_descriptions\": {\"EventSource/Generator\": \"The mailer.\"}}"))
+                .containsEntry("status", "needs_descriptions");
+
+        final Map<String, Object> written = world.call(tool, context, call + ", \"markdown\": \"unused\", "
+                                                                      + "\"field_descriptions\": "
+                                                                      + "{\"EventDetail/Send/Data[@Name='size']\": "
+                                                                      + "\"Bytes sent.\"}}");
+
+        assertThat(written).containsKey("uuid").doesNotContainKey("status");
+        assertThat(String.valueOf(written.get(WriteDocumentationTool.IGNORED_KEY))).contains("no section heading");
+        assertThat(world.world.body(String.valueOf(written.get("uuid")))).contains("Mail.", "Cut values.",
+                "Bytes sent.", "The mailer.").doesNotContain("unused");
+    }
+
+    @Test
+    void aPlaceholderMarkdownWithNothingHeldIsStillRefused() {
+        world.pipeline(BUILD, "Acme", "p");
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
+                "markdown", "unused", "stream_ids", List.of(5)));
+
+        assertThat(world.refusal(tool, context, DocumentationWorld.args(args)))
+                .startsWith("The documentation has no Conformance or Open items section");
+    }
+
+    @Test
     void aRoundWithoutThePipelineContinuesTheOneDocumentationWaitingForDescriptions() {
         // A second round giving build and field_descriptions without pipeline_uuid is not refused when only one
         // documentation is waiting for them.
