@@ -41,7 +41,7 @@ import java.util.concurrent.CancellationException;
 ///
 /// The client may ask its user to approve each request, so the wait doesn't count against the call's time limit
 /// ([ToolDeadline#paused]), and is as long as a form's. An answer cut off at its most tokens is asked once more with
-/// twice the room, and is a [SideCallException] if cut off again.
+/// twice the room, and is a [SideCallException] if cut off again; one cut off with no cap of its own is one at once.
 final class McpSampling implements ModelSideCalls {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(McpSampling.class);
@@ -77,7 +77,12 @@ final class McpSampling implements ModelSideCalls {
             throw new SideCallException(via());
         }
         CreateMessageResult result = sampled(question);
-        if (cutOff(result) && question.maxTokens() > 0) {
+        if (cutOff(result) && question.maxTokens() <= 0) {
+            // No cap to raise, so it can't be asked with more room; a cut-off answer would read as a whole one.
+            LOGGER.warn(() -> "Side call to " + via() + " cut off with no cap of its own: its answer is not used");
+            throw new SideCallException("the client's model's answer was cut off");
+        }
+        if (cutOff(result)) {
             // A reasoning model's hidden reasoning counts against the answer's tokens: asked once more with twice
             // the room, rather than the cut-off answer reading as none.
             final Question again = question.withTwiceTheRoom();

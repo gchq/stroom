@@ -884,9 +884,11 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
   read. How it runs is `SkillRunPlan`'s: by **code**, each person's calls made as written (at most 25 people a call);
   by the **model**, each person's calls made by code and then one side call (`SkillJudgement`, `ModelSideCalls`,
   outside the chat; results cut to 12,000 characters each and 60,000 in all) applying the judgement steps to that
-  person's results alone, its answer findings checked against the convention in code, the person and skill set by
-  code (at most 10 people a call; refused where no model can be asked), each judgement audited
-  (`AiAuditLog.modelJudgement`: the skill, the person, the model and the outcome). Each step's call is made as a direct call
+  person's results alone, its answer findings checked against the convention in code (an answer that can't be read
+  as findings asked once more), the person and skill set by code, and a finding citing an event or a timeline that
+  wasn't in what the model was given dropped, the person's summary row saying how many and which (at most 10 people
+  a call; refused where no model can be asked), each judgement audited (`AiAuditLog.modelJudgement`: the skill, the
+  person, the model that answered, named once the call has ended, and the outcome). Each step's call is made as a direct call
   (`SkillStepCalls`): the tool offered to the user and allowed by their policies, the consent rules' verdict,
   `ToolCallGuard` and the audit (`run_skill '<skill>' for <person>, step <n>`); a call that isn't read-only (a
   write, even to the workspace) or that the consent rules would ask about is refused, checked for the first person
@@ -2807,8 +2809,13 @@ of its own: the tool policies decide who may compare a person's activity.
   site's list and corrections overriding a value's. `categories: true` on a source with no category field: the first
   breadth field's values (personal cloud storage, webmail, job search, anonymiser, archive or encryption tool, remote
   access, file sharing, social media, else other) classified by the model in side calls; never by default (`ModelSideCalls`, as `activity_timeline`'s; batches of 100, at most 1,000 values a call, the
-  commonest first; answers checked against the fixed categories; values treated as data), cached in
-  `/outputs/compare/categories.json` and marked inferred. `category_list` (the site's own, `value=category`, from the
+  commonest first; answered as `value, category` pairs under a strict schema, an object of each value's category
+  still read; values matched whatever their case or surrounding spaces; answers checked against the fixed
+  categories; an answer that can't be read asked once more; values treated as data), cached in
+  `/outputs/compare/categories.json` and marked inferred. The notes count a failed side call's values and those the
+  model left out or put in no known category apart from those classified (all asked again next time); a
+  `categories.json` that can't be read is set aside as `categories-unreadable-<time>.json`, never overwritten, and
+  the notes say so. `category_list` (the site's own, `value=category`, from the
   AGENTS doc or a skill) overrides the rest, then `category_corrections` (kept for re-runs). Each value's category
   and where it came from is in `<source>-activity-categories.csv`; each category's events a day is one more feature.
 * **Access graph** (`access_field`, a field of the resources people reach: shares, repositories, sites, record types;

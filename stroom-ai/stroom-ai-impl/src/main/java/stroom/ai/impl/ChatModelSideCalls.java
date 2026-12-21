@@ -85,7 +85,8 @@ import java.util.function.Supplier;
 /// keeping the schema, then plainly, without the schema too; what it refused is left out from then on, for the
 /// node's life (by its model doc). An answer
 /// cut off at its most tokens is asked once more with twice the room, and is a [ModelSideCalls.SideCallException]
-/// if cut off again (a cut-off answer would otherwise read as none).
+/// if cut off again (a cut-off answer would otherwise read as none); one cut off with no cap of its own (the
+/// model's own limit) is one at once.
 ///
 /// A side-call model that is unavailable (not reachable, not loaded, paused, failing, or no answer to its first
 /// call within [#FIRST_ANSWER]) is passed over for [#DOWN_FOR], the calls going to the chat's model meanwhile and
@@ -204,7 +205,9 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                             () -> call(chatId, run, now, effort, question, run.getCancelled()));
                 }
                 try {
-                    final Answer answer = user == null || answersNow(sideDoc)
+                    // The first answer's timer needs no user: with none, the call on its thread is made as it
+                    // would be on this one.
+                    final Answer answer = answersNow(sideDoc)
                             ? asUser(securityContext, user,
                                     () -> call(chatId, run, now, effort, question, run.getCancelled()))
                             : withinFirstAnswer(run.getCancelled(), stop -> asUser(securityContext, user,
@@ -352,7 +355,14 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                                        final ModelSideCalls.Question question,
                                        final BooleanSupplier stop) {
         ChatResponse response = asked(chatId, target, effort, question, stop);
-        if (cutOff(response) && question.maxTokens() > 0) {
+        if (cutOff(response) && question.maxTokens() <= 0) {
+            // No cap to raise, so it can't be asked with more room; a cut-off answer would read as a whole one.
+            addUsage(chatId, response);
+            LOGGER.warn(() -> "Side call to " + target.via() + " cut off with no cap of its own: its answer is not "
+                              + "used");
+            throw new ModelSideCalls.SideCallException("the model's answer was cut off");
+        }
+        if (cutOff(response)) {
             // A reasoning model's hidden reasoning counts against the answer's tokens: asked once more with twice
             // the room, rather than the cut-off answer reading as none.
             addUsage(chatId, response);

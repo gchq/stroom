@@ -143,6 +143,20 @@ class TestChatModelSideCalls {
     }
 
     @Test
+    void anAnswerCutOffWithNoCapIsASideCallExceptionNotTakenAsWhole() {
+        // With no cap there is no more room to ask for, and a cut-off answer would read as a whole one.
+        Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                Mockito.any())).thenReturn(cutOff("{\"a\": [1, "));
+        final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, null, () -> false));
+
+        assertThatThrownBy(() -> calls.ask(new ModelSideCalls.Question("s", "u", 0)))
+                .isInstanceOf(ModelSideCalls.SideCallException.class)
+                .hasMessage("the model's answer was cut off");
+        requests(1);
+        Mockito.verify(runManager).addUsage(7, 100, 6_000, 0);
+    }
+
+    @Test
     void anEmptyOrFailedAnswerIsASideCallExceptionAndAStopEndsTheRun() {
         final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, null, () -> false));
         Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
@@ -434,6 +448,29 @@ class TestChatModelSideCalls {
         Mockito.verify(modelStreamer).callUnseen(Mockito.isNull(), Mockito.same(sideStreaming), Mockito.any(),
                 Mockito.anyInt(), stop.capture());
         assertThat(stop.getValue().getAsBoolean()).isTrue();
+    }
+
+    @Test
+    void aSideCallModelGivingNoFirstAnswerInTimeIsPassedOverWithNoUserToo() {
+        // Waiting on the first answer needs no user: the call is made as it would be on this thread.
+        final ChatModelSideCalls quick = new ChatModelSideCalls(aiService, modelStreamer, () -> runManager,
+                () -> securityContext, () -> aiConfig, () -> modelStore, System::currentTimeMillis,
+                Duration.ofMillis(200));
+        final StreamingChatModel sideStreaming = sideModel();
+        Mockito.when(modelStreamer.callUnseen(Mockito.isNull(), Mockito.same(sideStreaming), Mockito.any(),
+                Mockito.anyInt(), Mockito.any())).thenAnswer(invocation -> {
+                    Thread.sleep(3_000);
+                    return ChatResponse.builder().aiMessage(AiMessage.from("late")).build();
+                });
+        Mockito.when(modelStreamer.callUnseen(Mockito.same(chatModel), Mockito.isNull(), Mockito.any(),
+                Mockito.anyInt(), Mockito.any())).thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("{}"))
+                .build());
+        final ModelSideCalls calls = quick.forRun(7, run());
+
+        assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10)).text()).isEqualTo("{}");
+        assertThat(calls.via()).endsWith("is unavailable: no answer within 0 seconds");
+        Mockito.verify(securityContext, Mockito.never()).asUserResult(Mockito.any(UserIdentity.class),
+                Mockito.<Supplier<Object>>any());
     }
 
     @Test

@@ -114,6 +114,20 @@ class TestMcpSampling {
         Mockito.verify(exchange, Mockito.times(2)).createMessage(Mockito.any());
     }
 
+    @Test
+    void anAnswerCutOffWithNoCapIsASideCallExceptionNotTakenAsWhole() {
+        // With no cap there is no more room to ask for, and a cut-off answer would read as a whole one.
+        final ModelSideCalls sampling = new McpSampling(session(ClientCapabilities.builder().sampling().build()),
+                exchange, Duration.ofSeconds(5));
+        Mockito.when(exchange.createMessage(Mockito.any()))
+                .thenReturn(result("{\"a\": [1, ", CreateMessageResult.StopReason.MAX_TOKENS));
+
+        assertThatThrownBy(() -> sampling.ask(new Question("s", "u", 0)))
+                .isInstanceOf(ModelSideCalls.SideCallException.class)
+                .hasMessage("the client's model's answer was cut off");
+        Mockito.verify(exchange, Mockito.times(1)).createMessage(Mockito.any());
+    }
+
     private static Mono<CreateMessageResult> result(final String text, final CreateMessageResult.StopReason reason) {
         return Mono.just(new CreateMessageResult(Role.ASSISTANT, new TextContent(text), "client-model", reason));
     }
