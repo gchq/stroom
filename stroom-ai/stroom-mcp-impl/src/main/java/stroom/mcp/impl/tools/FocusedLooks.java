@@ -60,14 +60,16 @@ final class FocusedLooks {
     private static final Pattern JSON_OBJECT = Pattern.compile("\\{[\\s\\S]*}");
     private static final Pattern DETAIL_PREFIX = Pattern.compile("^EventDetail/[A-Za-z]+/");
     private static final SideCallCache<Map<String, Object>> ASKED = new SideCallCache<>();
+    // Only the fields placed are asked for: answering every field, most of them "Data", ran a type with many fields
+    // past the answer's tokens.
     private static final String SYSTEM = "You place a log source's fields into the event-logging XML schema. Answer "
-            + "with one JSON object and nothing else: each field, by its name as given, to the path below the action "
-            + "element where it goes (e.g. \"User/Id\", \"Outcome/Success\"), or \"Data\"; where the element takes set "
-            + "values (true or false, a listed value), {\"path\": ..., \"map\": {<the field's value>: <the "
-            + "element's>, ...}} instead. A field under Lists: where its items have fields of their own, {\"each\": "
-            + "<the element written once per item>, \"fields\": {<item key>: <path below that element>, ...}}; "
-            + "where it is a name/value list, {\"pairs\": {<pair name>: <path>, ...}}; keys and pairs left out stay "
-            + "Data.";
+            + "with one JSON object and nothing else, holding only the fields you would place: each key a field's name "
+            + "as given, its value the path below the action element where it goes (e.g. {\"<field>\": \"User/Id\"}); "
+            + "where the element takes set values (true or false, a listed value), {\"path\": ..., \"map\": {<the "
+            + "field's value>: <the element's>, ...}} instead. Leave out every field that stays as Data. A field under "
+            + "Lists: where its items have fields of their own, {\"each\": <the element written once per item>, "
+            + "\"fields\": {<item key>: <path below that element>, ...}}; where it is a name/value list, {\"pairs\": "
+            + "{<pair name>: <path>, ...}}; keys and pairs left out stay Data.";
 
     private FocusedLooks() {
     }

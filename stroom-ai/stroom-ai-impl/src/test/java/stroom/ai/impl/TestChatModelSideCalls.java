@@ -39,6 +39,7 @@ import dev.langchain4j.model.chat.request.ResponseFormatType;
 import dev.langchain4j.model.chat.request.json.JsonRawSchema;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.openai.OpenAiChatRequestParameters;
+import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -94,8 +95,50 @@ class TestChatModelSideCalls {
                 Mockito.eq(7), Mockito.any());
         assertThat(request.getValue().messages()).containsExactly(new SystemMessage("Classify."),
                 new UserMessage("the items"));
-        assertThat(request.getValue().maxOutputTokens()).isEqualTo(500);
+        assertThat(request.getValue().maxOutputTokens()).isEqualTo(ModelSideCalls.LEAST_ANSWER_TOKENS);
         Mockito.verify(runManager).addUsage(7, 120, 30, 0);
+    }
+
+    @Test
+    void everyQuestionLeavesRoomForTheModelsReasoning() {
+        // A reasoning model's hidden reasoning counts against the answer's tokens, so a cap sized for the answer
+        // alone cuts it off.
+        assertThat(new ModelSideCalls.Question("s", "u", 400).maxTokens())
+                .isEqualTo(ModelSideCalls.LEAST_ANSWER_TOKENS);
+        assertThat(new ModelSideCalls.Question("s", "u", 9_000).maxTokens()).isEqualTo(9_000);
+        assertThat(new ModelSideCalls.Question("s", "u", 0).maxTokens()).isZero();
+    }
+
+    @Test
+    void aCutOffAnswerIsAskedOnceMoreWithTwiceTheRoomAndItsTokensCount() {
+        Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                        Mockito.any()))
+                .thenReturn(cutOff("{\"a\": "))
+                .thenReturn(ChatResponse.builder()
+                        .aiMessage(AiMessage.from("{\"a\": 1}"))
+                        .tokenUsage(new TokenUsage(100, 700))
+                        .finishReason(FinishReason.STOP)
+                        .build());
+        final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, null, () -> false));
+
+        final ModelSideCalls.Answer answer = calls.ask(new ModelSideCalls.Question("s", "u", 6_000));
+
+        assertThat(answer.text()).isEqualTo("{\"a\": 1}");
+        assertThat(requests(2)).extracting(ChatRequest::maxOutputTokens).containsExactly(6_000, 12_000);
+        Mockito.verify(runManager).addUsage(7, 100, 6_000, 0);
+        Mockito.verify(runManager).addUsage(7, 100, 700, 0);
+    }
+
+    @Test
+    void anAnswerCutOffTwiceIsASideCallExceptionSayingSo() {
+        Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                Mockito.any())).thenReturn(cutOff("{\"a\": "));
+        final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, null, () -> false));
+
+        assertThatThrownBy(() -> calls.ask(new ModelSideCalls.Question("s", "u", 6_000)))
+                .isInstanceOf(ModelSideCalls.SideCallException.class)
+                .hasMessage("the model's answer was cut off at 12000 tokens");
+        requests(2);
     }
 
     @Test
@@ -253,7 +296,7 @@ class TestChatModelSideCalls {
         final ChatRequest request = requests(1).getFirst();
         assertThat(request.responseFormat().type()).isEqualTo(ResponseFormatType.JSON);
         assertThat(((JsonRawSchema) request.responseFormat().jsonSchema().rootElement()).schema()).isEqualTo(schema);
-        assertThat(request.maxOutputTokens()).isEqualTo(10);
+        assertThat(request.maxOutputTokens()).isEqualTo(ModelSideCalls.LEAST_ANSWER_TOKENS);
     }
 
     @Test
@@ -408,6 +451,14 @@ class TestChatModelSideCalls {
 
     private void sideCallsConfig(final DocRef modelRef, final String reasoningEffort) {
         Mockito.when(aiConfig.getSideCalls()).thenReturn(new AiSideCallsConfig(modelRef, reasoningEffort));
+    }
+
+    private static ChatResponse cutOff(final String text) {
+        return ChatResponse.builder()
+                .aiMessage(AiMessage.from(text))
+                .tokenUsage(new TokenUsage(100, 6_000))
+                .finishReason(FinishReason.LENGTH)
+                .build();
     }
 
     private void answers(final String text) {

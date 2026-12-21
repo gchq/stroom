@@ -18,6 +18,8 @@ package stroom.mcp.impl;
 
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.workspace.ToolDeadline;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
 
 import io.modelcontextprotocol.server.McpAsyncServerExchange;
@@ -38,8 +40,11 @@ import java.util.concurrent.CancellationException;
 /// tool says what it left undone.
 ///
 /// The client may ask its user to approve each request, so the wait doesn't count against the call's time limit
-/// ([ToolDeadline#paused]), and is as long as a form's.
+/// ([ToolDeadline#paused]), and is as long as a form's. An answer cut off at its most tokens is asked once more with
+/// twice the room, and is a [SideCallException] if cut off again.
 final class McpSampling implements ModelSideCalls {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(McpSampling.class);
 
     private final McpSession session;
     private final McpAsyncServerExchange exchange;
@@ -71,6 +76,28 @@ final class McpSampling implements ModelSideCalls {
         if (!session.canSample()) {
             throw new SideCallException(via());
         }
+        CreateMessageResult result = sampled(question);
+        if (cutOff(result) && question.maxTokens() > 0) {
+            // A reasoning model's hidden reasoning counts against the answer's tokens: asked once more with twice
+            // the room, rather than the cut-off answer reading as none.
+            final Question again = question.withTwiceTheRoom();
+            result = sampled(again);
+            if (cutOff(result)) {
+                LOGGER.warn(() -> "Side call to " + via() + " cut off at " + again.maxTokens()
+                                  + " tokens twice: its answer is not used");
+                throw new SideCallException("the client's model's answer was cut off at " + again.maxTokens()
+                                            + " tokens");
+            }
+        }
+        if (result == null || !(result.content() instanceof final TextContent text)
+            || NullSafe.isBlankString(text.text())) {
+            throw new SideCallException("the client's model gave no text");
+        }
+        return new Answer(text.text().strip(), 0, 0);
+    }
+
+    // The client's answer to the question.
+    private CreateMessageResult sampled(final Question question) {
         final CreateMessageRequest request = CreateMessageRequest.builder()
                 .messages(List.of(new SamplingMessage(Role.USER, new TextContent(question.user()))))
                 .systemPrompt(question.system())
@@ -86,10 +113,11 @@ final class McpSampling implements ModelSideCalls {
             throw new SideCallException("the client's model didn't answer: " + NullSafe.nonBlankStringElse(
                     e.getMessage(), e.getClass().getSimpleName()), e);
         }
-        if (result == null || !(result.content() instanceof final TextContent text)
-            || NullSafe.isBlankString(text.text())) {
-            throw new SideCallException("the client's model gave no text");
-        }
-        return new Answer(text.text().strip(), 0, 0);
+        return result;
+    }
+
+    // True if the answer stopped at its most tokens.
+    private static boolean cutOff(final CreateMessageResult result) {
+        return result != null && result.stopReason() == CreateMessageResult.StopReason.MAX_TOKENS;
     }
 }

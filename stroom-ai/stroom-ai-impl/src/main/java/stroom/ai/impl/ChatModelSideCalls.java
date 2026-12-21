@@ -51,6 +51,7 @@ import dev.langchain4j.model.chat.request.json.JsonRawSchema;
 import dev.langchain4j.model.chat.request.json.JsonSchema;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.openai.OpenAiChatRequestParameters;
+import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -78,7 +79,9 @@ import java.util.function.Supplier;
 /// Each call asks for a low reasoning effort where the model doc has a reasoning effort of its own (a model that
 /// doesn't reason may refuse the parameter), else for temperature 0; and for the answer's JSON schema where the
 /// question has one. A model that refuses the request (an invalid request) is asked again plainly, without the
-/// schema or the temperature, and is asked plainly from then on for the node's life (by its model doc).
+/// schema or the temperature, and is asked plainly from then on for the node's life (by its model doc). An answer
+/// cut off at its most tokens is asked once more with twice the room, and is a [ModelSideCalls.SideCallException]
+/// if cut off again (a cut-off answer would otherwise read as none).
 ///
 /// A side-call model that is unavailable (not reachable, not loaded, paused, failing, or no answer to its first
 /// call within [#FIRST_ANSWER]) is passed over for [#DOWN_FOR], the calls going to the chat's model meanwhile and
@@ -332,6 +335,40 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                                        final Target target,
                                        final String effort,
                                        final ModelSideCalls.Question question) {
+        ChatResponse response = asked(chatId, run, target, effort, question);
+        if (cutOff(response) && question.maxTokens() > 0) {
+            // A reasoning model's hidden reasoning counts against the answer's tokens: asked once more with twice
+            // the room, rather than the cut-off answer reading as none.
+            addUsage(chatId, response);
+            final ModelSideCalls.Question again = question.withTwiceTheRoom();
+            LOGGER.debug(() -> "Side call to " + target.via() + " cut off at " + question.maxTokens()
+                               + " tokens, asking again with " + again.maxTokens());
+            response = asked(chatId, run, target, effort, again);
+            if (cutOff(response)) {
+                addUsage(chatId, response);
+                LOGGER.warn(() -> "Side call to " + target.via() + " cut off at " + again.maxTokens()
+                                  + " tokens twice: its answer is not used");
+                throw new ModelSideCalls.SideCallException("the model's answer was cut off at " + again.maxTokens()
+                                                           + " tokens");
+            }
+        }
+        final TokenUsage usage = NullSafe.get(response, ChatResponse::tokenUsage);
+        final long input = NullSafe.getOrElse(usage, TokenUsage::inputTokenCount, 0);
+        final long output = NullSafe.getOrElse(usage, TokenUsage::outputTokenCount, 0);
+        addUsage(chatId, response);
+        final String text = NullSafe.get(response, ChatResponse::aiMessage, AiMessage::text);
+        if (NullSafe.isBlankString(text)) {
+            throw new ModelSideCalls.SideCallException("the model gave an empty answer");
+        }
+        return new ModelSideCalls.Answer(text.strip(), input, output);
+    }
+
+    // The model's response to the question, asked plainly where the model refused it enriched.
+    private ChatResponse asked(final int chatId,
+                               final ToolRunContext run,
+                               final Target target,
+                               final String effort,
+                               final ModelSideCalls.Question question) {
         final OpenAIModelDoc modelDoc = target.modelDoc();
         final String docKey = NullSafe.getOrElse(modelDoc, OpenAIModelDoc::getUuid, NO_DOC);
         final boolean plain = plainOnly.contains(docKey);
@@ -357,18 +394,23 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
             LOGGER.info(() -> "Side calls to " + target.via() + " are asked without a response format or "
                               + "temperature from now on: it refused them (" + ChatCompactor.reason(e) + ")");
         }
+        return response;
+    }
+
+    // The response's tokens counted towards the run, as a summary's are.
+    private void addUsage(final int chatId, final ChatResponse response) {
         final TokenUsage usage = NullSafe.get(response, ChatResponse::tokenUsage);
-        final long input = NullSafe.getOrElse(usage, TokenUsage::inputTokenCount, 0);
-        final long output = NullSafe.getOrElse(usage, TokenUsage::outputTokenCount, 0);
         if (usage != null) {
-            // The tokens count towards the run, as a summary's do.
-            runManagerProvider.get().addUsage(chatId, input, output, 0);
+            runManagerProvider.get().addUsage(chatId,
+                    NullSafe.getOrElse(usage, TokenUsage::inputTokenCount, 0),
+                    NullSafe.getOrElse(usage, TokenUsage::outputTokenCount, 0),
+                    0);
         }
-        final String text = NullSafe.get(response, ChatResponse::aiMessage, AiMessage::text);
-        if (NullSafe.isBlankString(text)) {
-            throw new ModelSideCalls.SideCallException("the model gave an empty answer");
-        }
-        return new ModelSideCalls.Answer(text.strip(), input, output);
+    }
+
+    // True if the answer stopped at its most tokens.
+    private static boolean cutOff(final ChatResponse response) {
+        return NullSafe.get(response, ChatResponse::finishReason) == FinishReason.LENGTH;
     }
 
     // The target's response to the request: its streaming model where it has a doc, else the run's model.

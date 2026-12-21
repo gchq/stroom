@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -113,6 +114,21 @@ class TestFocusedLooks {
     }
 
     @Test
+    void theLookIsAskedOnlyForTheFieldsItWouldPlace() {
+        // Answering every field, most of them "Data", made a type with many fields run past the answer's tokens.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, "{}"));
+
+        FocusedLooks.placements(sideCalls, "build-9", catalogue(type(TYPE_ID, "Authorise")),
+                check(TYPE_ID, "Authorise", DATA));
+
+        assertThat(sideCalls.systems()).singleElement().satisfies(system -> {
+            assertThat(system).contains("only the fields you would place");
+            assertThat(system).contains("Leave out every field that stays as Data");
+            assertThat(system).doesNotContain("or \"Data\"");
+        });
+    }
+
+    @Test
     void aPathIsSaidBelowTheActionElement() {
         assertThat(FocusedLooks.pathOf("EventDetail/Authenticate/Outcome/Success")).isEqualTo("Outcome/Success");
         assertThat(FocusedLooks.pathOf(Map.of("path", " Outcome/Reason "))).isEqualTo("Outcome/Reason");
@@ -155,6 +171,7 @@ class TestFocusedLooks {
 
         private final Map<String, String> answers;
         private final AtomicInteger calls = new AtomicInteger();
+        private final List<String> systems = new CopyOnWriteArrayList<>();
 
         private StubSideCalls(final Map<String, String> answers) {
             this.answers = answers;
@@ -173,6 +190,7 @@ class TestFocusedLooks {
         @Override
         public Answer ask(final Question question) {
             calls.incrementAndGet();
+            systems.add(question.system());
             return answers.entrySet().stream()
                     .filter(entry -> question.system().startsWith(entry.getKey()))
                     .map(entry -> new Answer(entry.getValue(), 0, 0))
@@ -182,6 +200,10 @@ class TestFocusedLooks {
 
         private int calls() {
             return calls.get();
+        }
+
+        private List<String> systems() {
+            return systems;
         }
     }
 }

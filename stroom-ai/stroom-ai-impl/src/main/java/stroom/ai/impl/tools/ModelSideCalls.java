@@ -27,6 +27,10 @@ package stroom.ai.impl.tools;
 /// checks every answer in code.
 public interface ModelSideCalls {
 
+    /// The fewest tokens a side call's answer is given room for. A reasoning model's hidden reasoning counts against
+    /// the answer's tokens, so a cap sized for the answer alone can cut it off, and a cut-off answer reads as none.
+    int LEAST_ANSWER_TOKENS = 6_000;
+
     /// No model to call: [#available()] is false.
     ModelSideCalls NONE = new ModelSideCalls() {
         @Override
@@ -74,6 +78,13 @@ public interface ModelSideCalls {
     ///                  code: a model may ignore it, or be asked without it.
     record Question(String system, String user, int maxTokens, String schema) {
 
+        /// Raises a cap below [#LEAST_ANSWER_TOKENS] to it; 0 (no cap) stays.
+        public Question {
+            maxTokens = maxTokens > 0
+                    ? Math.max(maxTokens, LEAST_ANSWER_TOKENS)
+                    : maxTokens;
+        }
+
         /// A question with no schema for its answer.
         ///
         /// @param system    The instructions.
@@ -81,6 +92,11 @@ public interface ModelSideCalls {
         /// @param maxTokens The most tokens the answer may have.
         public Question(final String system, final String user, final int maxTokens) {
             this(system, user, maxTokens, null);
+        }
+
+        /// @return This question with twice the room for its answer, to ask again one that was cut off.
+        public Question withTwiceTheRoom() {
+            return new Question(system, user, maxTokens * 2, schema);
         }
     }
 

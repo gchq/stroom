@@ -60,7 +60,7 @@ class TestMcpSampling {
         final ArgumentCaptor<CreateMessageRequest> request = ArgumentCaptor.forClass(CreateMessageRequest.class);
         Mockito.verify(exchange).createMessage(request.capture());
         assertThat(request.getValue().systemPrompt()).isEqualTo("Classify.");
-        assertThat(request.getValue().maxTokens()).isEqualTo(300);
+        assertThat(request.getValue().maxTokens()).isEqualTo(ModelSideCalls.LEAST_ANSWER_TOKENS);
         assertThat(((TextContent) request.getValue().messages().getFirst().content()).text()).isEqualTo("the items");
     }
 
@@ -90,6 +90,32 @@ class TestMcpSampling {
         assertThatThrownBy(() -> sampling.ask(new Question("s", "u", 10)))
                 .isInstanceOf(ModelSideCalls.SideCallException.class)
                 .hasMessage("the client's model gave no text");
+    }
+
+    @Test
+    void aCutOffAnswerIsAskedOnceMoreWithTwiceTheRoomThenIsASideCallException() {
+        final ModelSideCalls sampling = new McpSampling(session(ClientCapabilities.builder().sampling().build()),
+                exchange, Duration.ofSeconds(5));
+        Mockito.when(exchange.createMessage(Mockito.any()))
+                .thenReturn(result("{\"a\": ", CreateMessageResult.StopReason.MAX_TOKENS))
+                .thenReturn(result("{\"a\": 1}", CreateMessageResult.StopReason.END_TURN));
+
+        assertThat(sampling.ask(new Question("s", "u", 6_000)).text()).isEqualTo("{\"a\": 1}");
+        final ArgumentCaptor<CreateMessageRequest> request = ArgumentCaptor.forClass(CreateMessageRequest.class);
+        Mockito.verify(exchange, Mockito.times(2)).createMessage(request.capture());
+        assertThat(request.getAllValues()).extracting(CreateMessageRequest::maxTokens).containsExactly(6_000, 12_000);
+
+        Mockito.reset(exchange);
+        Mockito.when(exchange.createMessage(Mockito.any()))
+                .thenReturn(result("{\"a\": ", CreateMessageResult.StopReason.MAX_TOKENS));
+        assertThatThrownBy(() -> sampling.ask(new Question("s", "u", 6_000)))
+                .isInstanceOf(ModelSideCalls.SideCallException.class)
+                .hasMessage("the client's model's answer was cut off at 12000 tokens");
+        Mockito.verify(exchange, Mockito.times(2)).createMessage(Mockito.any());
+    }
+
+    private static Mono<CreateMessageResult> result(final String text, final CreateMessageResult.StopReason reason) {
+        return Mono.just(new CreateMessageResult(Role.ASSISTANT, new TextContent(text), "client-model", reason));
     }
 
     private static McpSession session(final ClientCapabilities capabilities) {
