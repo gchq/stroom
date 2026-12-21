@@ -68,7 +68,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -78,8 +81,9 @@ import java.util.function.Supplier;
 ///
 /// Each call asks for a low reasoning effort where the model doc has a reasoning effort of its own (a model that
 /// doesn't reason may refuse the parameter), else for temperature 0; and for the answer's JSON schema where the
-/// question has one. A model that refuses the request (an invalid request) is asked again plainly, without the
-/// schema or the temperature, and is asked plainly from then on for the node's life (by its model doc). An answer
+/// question has one. A model that refuses the request (an invalid request) is asked again without the temperature,
+/// keeping the schema, then plainly, without the schema too; what it refused is left out from then on, for the
+/// node's life (by its model doc). An answer
 /// cut off at its most tokens is asked once more with twice the room, and is a [ModelSideCalls.SideCallException]
 /// if cut off again (a cut-off answer would otherwise read as none).
 ///
@@ -113,8 +117,10 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
     private final Provider<SecurityContext> securityContextProvider;
     private final Provider<AiConfig> configProvider;
     private final Provider<OpenAIModelStore> modelStoreProvider;
-    // The model docs (by uuid) that refused a structured or temperature request: asked plainly for the node's life.
-    private final Set<String> plainOnly = ConcurrentHashMap.newKeySet();
+    // The model docs (by uuid) that refused a temperature: asked without one for the node's life.
+    private final Set<String> noTemperature = ConcurrentHashMap.newKeySet();
+    // The model docs (by uuid) that refused a schema too: asked plainly for the node's life.
+    private final Set<String> noSchema = ConcurrentHashMap.newKeySet();
     // The side-call model docs (by uuid) found unavailable: until when they are passed over, and why.
     private final Map<String, Down> down = new ConcurrentHashMap<>();
     // The side-call model docs (by uuid) that answered: when they last did.
@@ -194,13 +200,15 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
             public Answer ask(final Question question) {
                 final Target now = target.get();
                 if (sideDoc == null || now.modelDoc() != sideDoc) {
-                    return asUser(securityContext, user, () -> call(chatId, run, now, effort, question));
+                    return asUser(securityContext, user,
+                            () -> call(chatId, run, now, effort, question, run.getCancelled()));
                 }
                 try {
                     final Answer answer = user == null || answersNow(sideDoc)
-                            ? asUser(securityContext, user, () -> call(chatId, run, now, effort, question))
-                            : withinFirstAnswer(() -> asUser(securityContext, user,
-                                    () -> call(chatId, run, now, effort, question)));
+                            ? asUser(securityContext, user,
+                                    () -> call(chatId, run, now, effort, question, run.getCancelled()))
+                            : withinFirstAnswer(run.getCancelled(), stop -> asUser(securityContext, user,
+                                    () -> call(chatId, run, now, effort, question, stop)));
                     answeredAt.put(sideDoc.getUuid(), nowMs.getAsLong());
                     return answer;
                 } catch (final ModelSideCalls.SideCallException e) {
@@ -210,7 +218,8 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                     passOver(sideDoc, e.getMessage());
                     final Target instead = passedOver(chat, sideDoc, e.getMessage());
                     target.set(instead);
-                    return asUser(securityContext, user, () -> call(chatId, run, instead, effort, question));
+                    return asUser(securityContext, user,
+                            () -> call(chatId, run, instead, effort, question, run.getCancelled()));
                 }
             }
         };
@@ -225,12 +234,16 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
     }
 
     // The answer, given up on as unavailable if not had within the first answer's time (e.g. a paused paid
-    // endpoint, which may take minutes to start). The call itself ends with its own timeout or the run's stop.
-    private ModelSideCalls.Answer withinFirstAnswer(final Supplier<ModelSideCalls.Answer> call) {
+    // endpoint, which may take minutes to start). The call given up on is told to stop (its stop is the run's, or
+    // its being given up on), rather than running on to its own timeout with its tokens counted.
+    private ModelSideCalls.Answer withinFirstAnswer(final BooleanSupplier runStop,
+                                                    final Function<BooleanSupplier, ModelSideCalls.Answer> call) {
+        final AtomicBoolean givenUp = new AtomicBoolean();
+        final BooleanSupplier stop = () -> givenUp.get() || runStop.getAsBoolean();
         final CompletableFuture<ModelSideCalls.Answer> future = new CompletableFuture<>();
-        Thread.ofVirtual().name("ai-side-call-first").start(() -> {
+        final Thread thread = Thread.ofVirtual().name("ai-side-call-first").start(() -> {
             try {
-                future.complete(call.get());
+                future.complete(call.apply(stop));
             } catch (final RuntimeException e) {
                 future.completeExceptionally(e);
             }
@@ -238,6 +251,8 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
         try {
             return future.get(firstAnswer.toMillis(), TimeUnit.MILLISECONDS);
         } catch (final java.util.concurrent.TimeoutException e) {
+            givenUp.set(true);
+            thread.interrupt();
             throw new ModelSideCalls.SideCallException("no answer within " + firstAnswer.toSeconds() + " seconds",
                     e);
         } catch (final ExecutionException e) {
@@ -334,8 +349,9 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                                        final ToolRunContext run,
                                        final Target target,
                                        final String effort,
-                                       final ModelSideCalls.Question question) {
-        ChatResponse response = asked(chatId, run, target, effort, question);
+                                       final ModelSideCalls.Question question,
+                                       final BooleanSupplier stop) {
+        ChatResponse response = asked(chatId, target, effort, question, stop);
         if (cutOff(response) && question.maxTokens() > 0) {
             // A reasoning model's hidden reasoning counts against the answer's tokens: asked once more with twice
             // the room, rather than the cut-off answer reading as none.
@@ -343,7 +359,7 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
             final ModelSideCalls.Question again = question.withTwiceTheRoom();
             LOGGER.debug(() -> "Side call to " + target.via() + " cut off at " + question.maxTokens()
                                + " tokens, asking again with " + again.maxTokens());
-            response = asked(chatId, run, target, effort, again);
+            response = asked(chatId, target, effort, again, stop);
             if (cutOff(response)) {
                 addUsage(chatId, response);
                 LOGGER.warn(() -> "Side call to " + target.via() + " cut off at " + again.maxTokens()
@@ -363,38 +379,74 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
         return new ModelSideCalls.Answer(text.strip(), input, output);
     }
 
-    // The model's response to the question, asked plainly where the model refused it enriched.
+    // The model's response to the question. Where the model refuses it (an invalid request), it is asked again
+    // without the temperature, keeping the schema (a model may refuse only the temperature), then plainly, without
+    // the schema too; what it refused is left out of its side calls from then on, for the node's life.
     private ChatResponse asked(final int chatId,
-                               final ToolRunContext run,
                                final Target target,
                                final String effort,
-                               final ModelSideCalls.Question question) {
+                               final ModelSideCalls.Question question,
+                               final BooleanSupplier stop) {
         final OpenAIModelDoc modelDoc = target.modelDoc();
         final String docKey = NullSafe.getOrElse(modelDoc, OpenAIModelDoc::getUuid, NO_DOC);
-        final boolean plain = plainOnly.contains(docKey);
-        ChatResponse response;
+        final boolean temperature = !noTemperature.contains(docKey);
+        final boolean schema = !noSchema.contains(docKey);
+        final ChatRequest first = request(question, modelDoc, effort, temperature, schema);
+        RuntimeException refusal;
         try {
-            response = respond(chatId, run, target, request(question, modelDoc, effort, plain));
+            return respond(chatId, target, first, stop);
         } catch (final TaskTerminatedException e) {
             throw e;
         } catch (final RuntimeException e) {
-            if (plain || !refused(e) || !enriched(question, modelDoc, effort)) {
+            if (!refused(e)) {
                 throw new ModelSideCalls.SideCallException(ChatCompactor.reason(e), e);
             }
-            // The model refused the schema or the temperature: asked plainly, and from now on if that is answered.
-            LOGGER.debug(() -> "Side call refused by " + target.via() + ", asking plainly: " + e.getMessage());
-            try {
-                response = respond(chatId, run, target, request(question, modelDoc, effort, true));
-            } catch (final TaskTerminatedException e2) {
-                throw e2;
-            } catch (final RuntimeException e2) {
-                throw new ModelSideCalls.SideCallException(ChatCompactor.reason(e2), e2);
-            }
-            plainOnly.add(docKey);
-            LOGGER.info(() -> "Side calls to " + target.via() + " are asked without a response format or "
-                              + "temperature from now on: it refused them (" + ChatCompactor.reason(e) + ")");
+            refusal = e;
         }
+        final ChatRequest withoutTemperature = request(question, modelDoc, effort, false, schema);
+        if (!withoutTemperature.parameters().equals(first.parameters())) {
+            try {
+                final ChatResponse response = respond(chatId, target, withoutTemperature, stop);
+                left(noTemperature, docKey, target, "a temperature", refusal);
+                return response;
+            } catch (final TaskTerminatedException e) {
+                throw e;
+            } catch (final RuntimeException e) {
+                if (!refused(e)) {
+                    throw new ModelSideCalls.SideCallException(ChatCompactor.reason(e), e);
+                }
+                refusal = e;
+            }
+        }
+        final ChatRequest plain = request(question, modelDoc, effort, false, false);
+        if (plain.parameters().equals(withoutTemperature.parameters())) {
+            throw new ModelSideCalls.SideCallException(ChatCompactor.reason(refusal), refusal);
+        }
+        final ChatResponse response;
+        try {
+            response = respond(chatId, target, plain, stop);
+        } catch (final TaskTerminatedException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            throw new ModelSideCalls.SideCallException(ChatCompactor.reason(e), e);
+        }
+        if (!withoutTemperature.parameters().equals(first.parameters())) {
+            noTemperature.add(docKey);
+        }
+        left(noSchema, docKey, target, "a response format", refusal);
         return response;
+    }
+
+    // What the model refused, left out of its side calls from now on.
+    private static void left(final Set<String> leftOut,
+                             final String docKey,
+                             final Target target,
+                             final String what,
+                             final RuntimeException refusal) {
+        if (leftOut.add(docKey)) {
+            LOGGER.info(() -> "Side calls to " + target.via() + " are asked without " + what + " from now on: "
+                              + "it refused it (" + ChatCompactor.reason(refusal) + ")");
+        }
     }
 
     // The response's tokens counted towards the run, as a summary's are.
@@ -415,9 +467,9 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
 
     // The target's response to the request: its streaming model where it has a doc, else the run's model.
     private ChatResponse respond(final int chatId,
-                                 final ToolRunContext run,
                                  final Target target,
-                                 final ChatRequest request) {
+                                 final ChatRequest request,
+                                 final BooleanSupplier stop) {
         final OpenAIModelDoc modelDoc = target.modelDoc();
         final StreamingChatModel streamingModel = modelDoc != null
                 ? aiService.getStreamingChatModel(modelDoc)
@@ -425,7 +477,7 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
         final ChatModel chatModel = target.chatModel() != null || streamingModel != null
                 ? target.chatModel()
                 : aiService.getChatModel(modelDoc);
-        return modelStreamer.callUnseen(chatModel, streamingModel, request, chatId, run.getCancelled());
+        return modelStreamer.callUnseen(chatModel, streamingModel, request, chatId, stop);
     }
 
     /// A side call's request: its messages and most tokens; a reasoning effort where the model doc has one of its
@@ -441,6 +493,15 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                                final OpenAIModelDoc modelDoc,
                                final String effort,
                                final boolean plain) {
+        return request(question, modelDoc, effort, !plain, !plain);
+    }
+
+    // The request with or without the temperature (where one would be given) and the schema (where it has one).
+    private static ChatRequest request(final ModelSideCalls.Question question,
+                                       final OpenAIModelDoc modelDoc,
+                                       final String effort,
+                                       final boolean temperature,
+                                       final boolean schema) {
         final OpenAiChatRequestParameters.Builder parameters = OpenAiChatRequestParameters.builder()
                 .maxOutputTokens(question.maxTokens() > 0
                         ? question.maxTokens()
@@ -449,11 +510,11 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
             if (NullSafe.isNonBlankString(effort)) {
                 parameters.reasoningEffort(effort);
             }
-        } else if (!plain) {
+        } else if (temperature) {
             // A reasoning model refuses a temperature, so it is only given where no reasoning effort is set.
             parameters.temperature(0.0);
         }
-        if (!plain && NullSafe.isNonBlankString(question.schema())) {
+        if (schema && NullSafe.isNonBlankString(question.schema())) {
             parameters.responseFormat(ResponseFormat.builder()
                     .type(ResponseFormatType.JSON)
                     .jsonSchema(JsonSchema.builder()
@@ -466,14 +527,6 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                 .messages(new SystemMessage(question.system()), new UserMessage(question.user()))
                 .parameters(parameters.build())
                 .build();
-    }
-
-    // True if the request asks for more than a plain one would: a temperature or a schema.
-    private static boolean enriched(final ModelSideCalls.Question question,
-                                    final OpenAIModelDoc modelDoc,
-                                    final String effort) {
-        return !request(question, modelDoc, effort, false).parameters()
-                .equals(request(question, modelDoc, effort, true).parameters());
     }
 
     // True if the model has a reasoning effort of its own.

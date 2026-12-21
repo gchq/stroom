@@ -570,6 +570,9 @@ public class AiServiceImpl implements AiService {
         }
         // Only ask for the model's reasoning if it is to be kept.
         modelBuilder.returnThinking(modelDoc.isShowReasoning());
+        // A side call's schema is sent strict: some OpenAI-compatible endpoints refuse one that isn't, leaving the
+        // side call without it.
+        modelBuilder.strictJsonSchema(true);
         if (modelDoc.getMaxOutputTokens() > 0) {
             modelBuilder.maxTokens(modelDoc.getMaxOutputTokens());
         }
@@ -600,6 +603,8 @@ public class AiServiceImpl implements AiService {
             modelBuilder.reasoningEffort(modelDoc.getReasoningEffort());
         }
         modelBuilder.returnThinking(modelDoc.isShowReasoning());
+        // A side call's schema is sent strict, as for the non-streaming model.
+        modelBuilder.strictJsonSchema(true);
         // Sent as max_tokens, which OpenAI-compatible servers (llama.cpp, vLLM, Ollama) all accept, rather than
         // max_completion_tokens, which some don't. A side call's own limit, also max_tokens, then replaces it.
         if (modelDoc.getMaxOutputTokens() > 0) {

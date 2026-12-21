@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools;
 
+import java.util.function.Function;
+
 /// A tool's own calls to a model, outside the chat's conversation (side calls): what a tool asks a model for is
 /// never added to the chat, and the chat's model sees only what the tool makes of the answers. In a chat the calls
 /// go to the side-call model where one is set (`stroom.ai.sideCalls`), else the chat's configured model, as step
@@ -63,6 +65,30 @@ public interface ModelSideCalls {
     /// @throws SideCallException            if the model couldn't be asked, or didn't answer.
     /// @throws stroom.task.api.TaskTerminatedException if the run was stopped while the model answered.
     Answer ask(Question question);
+
+    /// Asks the model and reads its answer. An answer that can't be read (prose, or another shape than asked) is asked
+    /// once more, and is a [SideCallException] if it can't be read again, so it is never taken as an empty answer
+    /// (nor kept as one).
+    ///
+    /// @param question The instructions and the data.
+    /// @param reader   Reads the answer's text; null, or an exception, where it can't be read.
+    /// @param <T>      What the answer is read as.
+    /// @return The answer read.
+    /// @throws SideCallException if the model couldn't be asked, or its answer couldn't be read twice.
+    default <T> T askReadable(final Question question, final Function<String, T> reader) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            final String text = ask(question).text();
+            try {
+                final T read = reader.apply(text);
+                if (read != null) {
+                    return read;
+                }
+            } catch (final RuntimeException e) {
+                // Unreadable as the reader takes it: asked once more, as one that read as nothing is.
+            }
+        }
+        throw new SideCallException("the model's answer couldn't be read, twice");
+    }
 
 
     // --------------------------------------------------------------------------------

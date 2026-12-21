@@ -51,6 +51,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -300,10 +301,35 @@ class TestChatModelSideCalls {
     }
 
     @Test
-    void aRefusedStructuredRequestIsAskedPlainlyAndPlainlyFromThenOnForThatModel() {
+    void aRefusedTemperatureIsLeftOutAndTheSchemaKeptFromThenOnForThatModel() {
+        // A model may refuse only the temperature; leaving the schema out with it would leave every side call to
+        // that model unconstrained.
         sideCallsConfig(null, null);
         Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
                         Mockito.any()))
+                .thenThrow(new RuntimeException(new InvalidRequestException("temperature is deprecated")))
+                .thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("first")).build())
+                .thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("second")).build());
+        final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, model("no-temp", null),
+                () -> false));
+
+        assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")).text()).isEqualTo("first");
+        assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")).text()).isEqualTo("second");
+
+        final List<ChatRequest> requests = requests(3);
+        assertThat(requests.get(0).temperature()).isEqualTo(0.0);
+        for (final ChatRequest withoutTemperature : requests.subList(1, 3)) {
+            assertThat(withoutTemperature.temperature()).isNull();
+            assertThat(withoutTemperature.responseFormat()).isNotNull();
+        }
+    }
+
+    @Test
+    void aRefusedSchemaIsAskedPlainlyAndPlainlyFromThenOnForThatModel() {
+        sideCallsConfig(null, null);
+        Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                        Mockito.any()))
+                .thenThrow(new RuntimeException(new InvalidRequestException("response_format is not supported")))
                 .thenThrow(new RuntimeException(new InvalidRequestException("response_format is not supported")))
                 .thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("first")).build())
                 .thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("second")).build());
@@ -313,10 +339,12 @@ class TestChatModelSideCalls {
         assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")).text()).isEqualTo("first");
         assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")).text()).isEqualTo("second");
 
-        final List<ChatRequest> requests = requests(3);
+        final List<ChatRequest> requests = requests(4);
         assertThat(requests.get(0).responseFormat()).isNotNull();
         assertThat(requests.get(0).temperature()).isEqualTo(0.0);
-        for (final ChatRequest plain : requests.subList(1, 3)) {
+        assertThat(requests.get(1).responseFormat()).isNotNull();
+        assertThat(requests.get(1).temperature()).isNull();
+        for (final ChatRequest plain : requests.subList(2, 4)) {
             assertThat(plain.responseFormat()).isNull();
             assertThat(plain.temperature()).isNull();
         }
@@ -327,6 +355,7 @@ class TestChatModelSideCalls {
         sideCallsConfig(null, null);
         Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
                         Mockito.any()))
+                .thenThrow(new InvalidRequestException("context too long"))
                 .thenThrow(new InvalidRequestException("context too long"))
                 .thenThrow(new InvalidRequestException("context too long"))
                 .thenThrow(new IllegalStateException("rate limited"))
@@ -342,8 +371,9 @@ class TestChatModelSideCalls {
                 .hasMessage("rate limited");
         assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")).text()).isEqualTo("ok");
 
-        final List<ChatRequest> requests = requests(4);
-        assertThat(requests.get(3).responseFormat()).isNotNull();
+        final List<ChatRequest> requests = requests(5);
+        assertThat(requests.get(4).responseFormat()).isNotNull();
+        assertThat(requests.get(4).temperature()).isEqualTo(0.0);
     }
 
     @Test
@@ -399,6 +429,11 @@ class TestChatModelSideCalls {
 
         assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10)).text()).isEqualTo("{}");
         assertThat(calls.via()).endsWith("is unavailable: no answer within 0 seconds");
+        // The call given up on is told to stop, rather than running on to its own timeout.
+        final ArgumentCaptor<BooleanSupplier> stop = ArgumentCaptor.forClass(BooleanSupplier.class);
+        Mockito.verify(modelStreamer).callUnseen(Mockito.isNull(), Mockito.same(sideStreaming), Mockito.any(),
+                Mockito.anyInt(), stop.capture());
+        assertThat(stop.getValue().getAsBoolean()).isTrue();
     }
 
     @Test
