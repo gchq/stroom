@@ -46,6 +46,7 @@ import stroom.query.language.functions.ExpressionParser;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ParamFactory;
 import stroom.security.api.SecurityContext;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -67,8 +68,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /// Reads every query, expression, expression tree and time range that is saved by the grammar of StroomQL, as they
 /// are read when they are used, and lists each that doesn't read, with why, and each that reads but may mean
@@ -134,6 +137,24 @@ public class StroomQLChecker {
     /// @return The fixes, made or that would be made, what is still found, sorted by what it is saved in, and
     ///         whether every part could be read, fixed where it needed to be, and saved.
     public Report fix(final boolean save) {
+        return fix(save, docRef -> true, info -> {
+        });
+    }
+
+    /// Works out the fixes of the documents that `docs` accepts, as [#fix(boolean)] does for every document, and
+    /// makes them if asked to. The parts of any other document are read but neither checked nor changed, so are
+    /// neither found nor saved. What is being read is told to `progress`, which may stop the work by throwing
+    /// [TaskTerminatedException].
+    ///
+    /// @param save     Whether to save the fixes, or only to list them.
+    /// @param docs     Which documents to check and fix.
+    /// @param progress Is told what is being read, as each document is reached.
+    /// @return The fixes of those documents, made or that would be made, what is still found in them and in what
+    ///         couldn't be read at all, sorted by what it is saved in, and whether every part of them could be read,
+    ///         fixed where it needed to be, and saved.
+    public Report fix(final boolean save,
+                      final Predicate<DocRef> docs,
+                      final Consumer<String> progress) {
         return securityContext.asProcessingUserResult(() -> {
             final List<Finding> findings = new ArrayList<>();
             final List<Fix> fixes = new ArrayList<>();
@@ -142,7 +163,18 @@ public class StroomQLChecker {
             // together and then it is saved, so that a document that can't be saved is checked as it is.
             final List<SavedQueryContent> partsOfDoc = new ArrayList<>();
             final AtomicBoolean complete = new AtomicBoolean(true);
+            final AtomicInteger partsRead = new AtomicInteger();
             final boolean providersRead = forEachProvider("fix", findings, provider -> provider.rewrite(content -> {
+                partsRead.incrementAndGet();
+                if (!docs.test(content.doc())) {
+                    return content;
+                }
+                if (partsOfDoc.isEmpty() || !partsOfDoc.getFirst().doc().equals(content.doc())) {
+                    progress.accept(LogUtil.message("Reading {} '{}', {} parts read so far",
+                            NullSafe.get(content.doc(), DocRef::getType),
+                            NullSafe.get(content.doc(), DocRef::getName),
+                            partsRead.get()));
+                }
                 if (!partsOfDoc.isEmpty() && !partsOfDoc.getFirst().doc().equals(content.doc())) {
                     partsOfDoc.clear();
                 }
@@ -200,6 +232,8 @@ public class StroomQLChecker {
         for (final SavedQueryContentProvider provider : providers) {
             try {
                 action.accept(provider);
+            } catch (final TaskTerminatedException e) {
+                throw e;
             } catch (final RuntimeException e) {
                 allRead = false;
                 LOGGER.error(() -> LogUtil.message("Unable to {} what {} gives: {}", what,

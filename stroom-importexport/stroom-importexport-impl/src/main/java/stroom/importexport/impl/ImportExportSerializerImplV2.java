@@ -34,6 +34,7 @@ import stroom.importexport.api.ImportExportDocument;
 import stroom.importexport.api.ImportExportDocumentEventLog;
 import stroom.importexport.api.ImportExportSerializer;
 import stroom.importexport.api.ImportExportVersion;
+import stroom.importexport.api.ImportListener;
 import stroom.importexport.api.NonExplorerDocRefProvider;
 import stroom.importexport.shared.ImportSettings;
 import stroom.importexport.shared.ImportSettings.ImportMode;
@@ -53,6 +54,7 @@ import stroom.util.shared.PermissionException;
 import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -199,6 +201,7 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
      * Logs stuff that was imported
      */
     private final ImportExportDocumentEventLog importExportDocumentEventLog;
+    private final Provider<Set<ImportListener>> importListenersProvider;
 
     /**
      * Injected constructor.
@@ -213,7 +216,8 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                                         final ImportExportActionHandlersImpl importExportActionHandlers,
                                         final ProcessorFilterService processorFilterService,
                                         final SecurityContext securityContext,
-                                        final ImportExportDocumentEventLog importExportDocumentEventLog) {
+                                        final ImportExportDocumentEventLog importExportDocumentEventLog,
+                                        final Provider<Set<ImportListener>> importListenersProvider) {
         this.importExportSerializerV1 = importExportSerializerV1;
         this.explorerService = explorerService;
         this.explorerNodeService = explorerNodeService;
@@ -221,6 +225,7 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
         this.processorFilterService = processorFilterService;
         this.securityContext = securityContext;
         this.importExportDocumentEventLog = importExportDocumentEventLog;
+        this.importListenersProvider = importListenersProvider;
     }
 
     /**
@@ -261,7 +266,22 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
             throw new RuntimeException(e);
         }
 
+        if (!ImportMode.CREATE_CONFIRMATION.equals(importSettings.getImportMode())) {
+            tellListeners(docRefs);
+        }
         return docRefs;
+    }
+
+    // Tells each listener what was imported. A listener that fails doesn't fail the import, which is done.
+    private void tellListeners(final Set<DocRef> docRefs) {
+        for (final ImportListener listener : importListenersProvider.get()) {
+            try {
+                listener.imported(docRefs);
+            } catch (final RuntimeException e) {
+                LOGGER.error(() -> LogUtil.message("Error telling {} of an import: {}",
+                        listener.getClass().getSimpleName(), e.getMessage()), e);
+            }
+        }
     }
 
     /**

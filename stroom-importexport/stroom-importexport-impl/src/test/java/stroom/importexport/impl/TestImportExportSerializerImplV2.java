@@ -25,7 +25,9 @@ import stroom.importexport.api.ExportSummary;
 import stroom.importexport.api.ImportExportActionHandler;
 import stroom.importexport.api.ImportExportDocument;
 import stroom.importexport.api.ImportExportDocumentEventLog;
+import stroom.importexport.api.ImportListener;
 import stroom.importexport.api.NonExplorerDocRefProvider;
+import stroom.importexport.shared.ImportSettings;
 import stroom.processor.api.ProcessorFilterService;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.security.api.SecurityContext;
@@ -47,6 +49,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -65,7 +68,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/// Tests the ExportDocument audit events logged by export (gh-6200).
+/// Tests the ExportDocument audit events logged by export (gh-6200), and the listeners told of an import.
 @ExtendWith(MockitoExtension.class)
 class TestImportExportSerializerImplV2 {
 
@@ -114,6 +117,9 @@ class TestImportExportSerializerImplV2 {
 
     // The handlers the serialiser can find
     private final Set<ImportExportActionHandler> handlers = new HashSet<>();
+
+    // The listeners told of imports
+    private final Set<ImportListener> listeners = new HashSet<>();
 
     /// Sets up a folder holding two documents, both viewable, with a handler for each type.
     @BeforeEach
@@ -454,6 +460,46 @@ class TestImportExportSerializerImplV2 {
                 .doesNotContain(Severity.WARNING, Severity.ERROR);
     }
 
+    /// The listeners are told of what an import read, once it has written it.
+    @Test
+    void testListenersToldOfImport() {
+        final Set<DocRef> read = Set.of(DOC_1.getDocRef());
+        when(importExportSerializerV1.read(any(), any(), any())).thenReturn(read);
+        final List<Set<DocRef>> told = new ArrayList<>();
+        listeners.add(told::add);
+
+        createSerializer().read(exportDir, null, ImportSettings.auto());
+
+        assertThat(told).containsExactly(read);
+    }
+
+    /// An import that only lists what it would write tells no listener.
+    @Test
+    void testListenersNotToldOfConfirmation() {
+        when(importExportSerializerV1.read(any(), any(), any())).thenReturn(Set.of(DOC_1.getDocRef()));
+        final List<Set<DocRef>> told = new ArrayList<>();
+        listeners.add(told::add);
+
+        createSerializer().read(exportDir, new ArrayList<>(), ImportSettings.createConfirmation());
+
+        assertThat(told).isEmpty();
+    }
+
+    /// A listener that fails doesn't fail the import, nor stop the others being told.
+    @Test
+    void testFailingListenerDoesNotFailImport() {
+        final Set<DocRef> read = Set.of(DOC_1.getDocRef());
+        when(importExportSerializerV1.read(any(), any(), any())).thenReturn(read);
+        final List<Set<DocRef>> told = new ArrayList<>();
+        listeners.add(docRefs -> {
+            throw new IllegalStateException("Listener broken");
+        });
+        listeners.add(told::add);
+
+        assertThat(createSerializer().read(exportDir, null, ImportSettings.auto())).isEqualTo(read);
+        assertThat(told).containsExactly(read);
+    }
+
     private void givenExportedFilter() {
         final ImportExportActionHandler filterHandler = Mockito.mock(
                 ImportExportActionHandler.class,
@@ -477,7 +523,8 @@ class TestImportExportSerializerImplV2 {
                 new ImportExportActionHandlersImpl(() -> handlers),
                 processorFilterService,
                 securityContext,
-                importExportDocumentEventLog);
+                importExportDocumentEventLog,
+                () -> listeners);
     }
 
     private static List<Message> errorMessages(final ExportSummary summary) {

@@ -17,8 +17,10 @@
 package stroom.query.impl;
 
 import stroom.docstore.api.DocumentStoreBinder;
+import stroom.docstore.api.SavedQueryCheckStore;
 import stroom.docstore.api.UpgradeTasks;
 import stroom.event.logging.api.ObjectInfoProviderBinder;
+import stroom.importexport.api.ImportListener;
 import stroom.lifecycle.api.LifecycleBinder;
 import stroom.query.api.datasource.QueryFieldProvider;
 import stroom.query.check.SavedQueryContentProvider;
@@ -55,6 +57,11 @@ public class QueryModule extends AbstractModule {
         // entity event bus and cluster are started, so that other nodes hear of what is saved, and above that of
         // the scheduled jobs, so that no job runs what is still to be fixed.
         OptionalBinder.newOptionalBinder(binder(), UpgradeTasks.class);
+        // What the Saved Query Problems screen shows, kept where a database keeps it, and checked again for what
+        // is imported.
+        OptionalBinder.newOptionalBinder(binder(), SavedQueryCheckStore.class);
+        GuiceUtil.buildMultiBinder(binder(), ImportListener.class)
+                .addBinding(SavedQueryProblemsImportListener.class);
         LifecycleBinder.create(binder())
                 .bindStartupTaskTo(StroomQLFixStartup.class, StroomQLFixStartup.PRIORITY);
 
@@ -63,6 +70,7 @@ public class QueryModule extends AbstractModule {
                 .bind(QueryCsvResourceImpl.class)
                 .bind(ExpressionResourceImpl.class)
                 .bind(ResultStoreResourceImpl.class)
-                .bind(QuickFilterResourceImpl.class);
+                .bind(QuickFilterResourceImpl.class)
+                .bind(SavedQueryProblemsResourceImpl.class);
     }
 }

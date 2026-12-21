@@ -41,6 +41,7 @@ import stroom.query.language.DataSourceResolver;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.shared.QueryDoc;
 import stroom.security.api.SecurityContext;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestStroomQLChecker {
 
@@ -640,6 +642,64 @@ class TestStroomQLChecker {
         assertThat(checker(Set.of(rewriter -> rewriter.apply(treeOfUnreadableSource)), criteria -> {
             throw new IllegalStateException("Elasticsearch can't be reached");
         }).fix(true).complete()).isFalse();
+    }
+
+    /// Only the documents the filter accepts are checked, fixed and saved; the parts of the others are given back
+    /// as they are and nothing is found in them.
+    @Test
+    void testFixOnlyChosenDocuments() {
+        final DocRef other = new DocRef("Query", "uuid-2", "Other");
+        final SavedQueryContent chosen = SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'day()'", null));
+        final SavedQueryContent notChosen = SavedQueryContent.timeRange(other, null,
+                new TimeRange(null, "'day()'", null));
+        final List<SavedQueryContent> given = new ArrayList<>();
+        final SavedQueryContentProvider provider = rewriter -> {
+            given.add(rewriter.apply(chosen));
+            given.add(rewriter.apply(notChosen));
+        };
+
+        final Report report = checker(Set.of(provider), criteria -> ResultPage.empty())
+                .fix(true, DOC::equals, info -> {
+                });
+
+        assertThat(report.fixes()).extracting(Fix::doc).containsExactly(DOC);
+        assertThat(given.getFirst().timeRange().getFrom()).isEqualTo("day()");
+        assertThat(given.getLast()).isSameAs(notChosen);
+        assertThat(report.complete()).isTrue();
+    }
+
+    /// Progress is told once for each document reached, with how many parts have been read, and not for a
+    /// document that isn't chosen.
+    @Test
+    void testFixTellsProgress() {
+        final DocRef other = new DocRef("Query", "uuid-2", "Other");
+        final DocRef third = new DocRef("Dashboard", "uuid-3", "Third");
+        final SavedQueryContentProvider provider = rewriter -> {
+            rewriter.apply(SavedQueryContent.timeRange(DOC, "first", new TimeRange(null, null, null)));
+            rewriter.apply(SavedQueryContent.timeRange(DOC, "second", new TimeRange(null, null, null)));
+            rewriter.apply(SavedQueryContent.timeRange(other, null, new TimeRange(null, null, null)));
+            rewriter.apply(SavedQueryContent.timeRange(third, null, new TimeRange(null, null, null)));
+        };
+        final List<String> progress = new ArrayList<>();
+
+        checker(Set.of(provider), criteria -> ResultPage.empty())
+                .fix(false, docRef -> !other.equals(docRef), progress::add);
+
+        assertThat(progress).containsExactly(
+                "Reading Query 'My query', 1 parts read so far",
+                "Reading Dashboard 'Third', 4 parts read so far");
+    }
+
+    /// A stop asked for by the progress ends the fix, rather than being listed as a provider that failed.
+    @Test
+    void testFixStopped() {
+        final SavedQueryContentProvider provider = rewriter ->
+                rewriter.apply(SavedQueryContent.timeRange(DOC, null, new TimeRange(null, "'day()'", null)));
+        final StroomQLChecker checker = checker(Set.of(provider), criteria -> ResultPage.empty());
+
+        assertThatThrownBy(() -> checker.fix(true, docRef -> true, info -> {
+            throw new TaskTerminatedException();
+        })).isInstanceOf(TaskTerminatedException.class);
     }
 
     private static ExpressionTerm term(final String field, final Condition condition, final String value) {

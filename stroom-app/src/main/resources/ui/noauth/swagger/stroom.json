@@ -11943,6 +11943,96 @@
         "tags" : [ "S3 Event Resource" ]
       }
     },
+    "/savedQueryProblems/v1" : {
+      "get" : {
+        "operationId" : "getSavedQueryProblems",
+        "responses" : {
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedQueryProblems"
+                }
+              }
+            },
+            "description" : "default response"
+          }
+        },
+        "summary" : "Get what the last check of saved StroomQL found, and what is running",
+        "tags" : [ "Saved Query Problems" ]
+      }
+    },
+    "/savedQueryProblems/v1/fix" : {
+      "post" : {
+        "operationId" : "fixSavedQueryProblems",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "array",
+                "items" : {
+                  "$ref" : "#/components/schemas/DocRef"
+                }
+              }
+            }
+          },
+          "description" : "docRefs",
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedQueryProblems"
+                }
+              }
+            },
+            "description" : "default response"
+          }
+        },
+        "summary" : "Start making the fixes of the given documents",
+        "tags" : [ "Saved Query Problems" ]
+      }
+    },
+    "/savedQueryProblems/v1/fixAll" : {
+      "post" : {
+        "operationId" : "fixAllSavedQueryProblems",
+        "responses" : {
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedQueryProblems"
+                }
+              }
+            },
+            "description" : "default response"
+          }
+        },
+        "summary" : "Start making every fix of saved StroomQL",
+        "tags" : [ "Saved Query Problems" ]
+      }
+    },
+    "/savedQueryProblems/v1/refresh" : {
+      "post" : {
+        "operationId" : "refreshSavedQueryProblems",
+        "responses" : {
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedQueryProblems"
+                }
+              }
+            },
+            "description" : "default response"
+          }
+        },
+        "summary" : "Start a check of everything saved for StroomQL",
+        "tags" : [ "Saved Query Problems" ]
+      }
+    },
     "/scheduledTime/v1" : {
       "post" : {
         "operationId" : "getScheduledTimes",
@@ -29218,6 +29308,62 @@
           },
           "pipeline" : {
             "$ref" : "#/components/schemas/DocRef"
+          }
+        }
+      },
+      "SavedQueryProblem" : {
+        "type" : "object",
+        "properties" : {
+          "docRef" : {
+            "$ref" : "#/components/schemas/DocRef"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "FIX", "ERROR", "WARNING" ]
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "part" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SavedQueryProblems" : {
+        "type" : "object",
+        "properties" : {
+          "checkedBy" : {
+            "type" : "string"
+          },
+          "checkedTimeMs" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "complete" : {
+            "type" : "boolean"
+          },
+          "durationMs" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "problems" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SavedQueryProblem"
+            }
+          },
+          "runningBy" : {
+            "type" : "string"
+          },
+          "runningInfo" : {
+            "type" : "string"
+          },
+          "runningSinceMs" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
