@@ -527,6 +527,14 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             }
             return answered(plan, build, given, accept);
         }
+        if (NullSafe.isNonBlankString(stringArg(call, USER_ANSWER_ARG))) {
+            // Ignored here, it would only make each call differ from the one whose plan was shown, the form never
+            // following.
+            throw new ToolRefusal("Not confirmed: " + USER_ANSWER_ARG + " is only for a reply that said to ask in the "
+                                  + "chat. Here a form asks the user: call " + ToolName.DRAFT_INDEX_MAPPING.id()
+                                  + " index_name=" + indexName + " " + CONFIRM_ARG + "=true without "
+                                  + USER_ANSWER_ARG + " (and don't ask the user yourself).");
+        }
         if (context.userQuestions().canShow()) {
             // Stroom AI's chat: the plan's fields shown whole right above its form, both in this call (an agent given a
             // table to show would otherwise end its turn before its form). The form's details under the plan, one

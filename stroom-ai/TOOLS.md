@@ -11022,6 +11022,8 @@ value over the example's mapping of the name (`FromExample`).
   the call that asked the form, made again with the answer, finds it still in view. Without forms (or where the form
   couldn't be shown: `Consent.takesChatAnswer`) the reply is `status: needs_user`, the agent asks in the chat
   (`Consent.askInChat`) and passes `user_answer`; `true` before it was told to ask is its own wish, not the user's yes.
+  Where a form asks the user, a confirm call giving `user_answer` is refused, saying to call again without it: ignored,
+  it made each call differ from the one whose plan was shown, so the plan was shown again and its form never asked.
   Replaces the agent's own `ask_user` questions about the plan. A discovery plan has nothing to
   confirm (refused). `create_index_doc` waits for it.
 * **The build's latest plan.** A plan drafted or amended (`changes=`) is kept in

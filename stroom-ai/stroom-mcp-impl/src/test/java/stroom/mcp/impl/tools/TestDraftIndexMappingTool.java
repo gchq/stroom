@@ -1119,6 +1119,27 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void aUserAnswerGivenWhereAFormAsksTheUserIsRefusedWithNoFormAsked() {
+        // Ignored, it made each call differ from the one whose plan was shown, so the plan was shown again and again
+        // and its form never asked.
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        final int forms = world.asked.size();
+
+        final ToolResult result = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.mcpCall(ToolName.DRAFT_INDEX_MAPPING.id(), ToolJson.dumps(ordered("backend",
+                        "elasticsearch", "index_name", "firewall-edge-v1", "confirm", true, "user_answer",
+                        "Accept the plan"))), agreeing());
+        assertThat(result.isError()).as(result.text()).isTrue();
+        final String refusal = result.text();
+
+        assertThat(refusal).contains("Not confirmed: user_answer is only for a reply that said to ask in the chat",
+                "call draft_index_mapping index_name=firewall-edge-v1 confirm=true without user_answer");
+        assertThat(world.asked).hasSize(forms);
+        assertThat(world.plans.confirmed(IndexingWorld.BUILD, world.plans.drafted().get("firewall-edge-v1")))
+                .isFalse();
+    }
+
+    @Test
     void aPlanShownAgainForTakingTooLongSaysWhy() {
         // Otherwise the same table shown again and again is taken by the agent for forms not round-tripping in its
         // client. There is no fallback, only the reason said.
