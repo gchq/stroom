@@ -118,7 +118,7 @@ public final class AiSuggestions {
             suggestions.add("Explain what this dictionary is for");
             suggestions.add("What uses this dictionary?");
         } else if (FEED_TYPE.equals(type)) {
-            // Onboarding first: a feed is what the agent's onboarding works from (asked for by the user).
+            // Onboarding first: a feed is what the agent's onboarding works from.
             suggestions.add(ONBOARD_THIS_FEED);
             suggestions.add("What data has this feed received recently?");
             suggestions.add("Are there processing errors for this feed?");
@@ -186,7 +186,7 @@ public final class AiSuggestions {
         final String type = NullSafe.string(docRef.getType());
         final String name = "'" + shorten(NullSafe.nonBlankStringElse(docRef.getName(), docRef.getUuid())) + "'";
         if (FEED_TYPE.equals(type)) {
-            // Onboarding first: a feed is what the agent's onboarding works from (asked for by the user).
+            // Onboarding first: a feed is what the agent's onboarding works from.
             suggestions.add("Onboard " + name + " (translate and index its data)");
             suggestions.add("What data has " + name + " received recently?");
             suggestions.add("Are there processing errors for " + name + "?");

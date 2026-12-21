@@ -63,8 +63,8 @@ class TestMermaidGanttWriter {
 
     @Test
     void aTasksOffsetsAreReadAndWrittenBackTheSame() {
-        // Decided by the user 2026-11-30: a chart across a change of clocks carries each task's offsets, after all
-        // its other comments; one where its start's and end's are the same, a marker's always.
+        // A chart across a change of clocks carries each task's offsets, after all its other comments; one where its
+        // start's and end's are the same, a marker's always.
         final String block = """
                 gantt
                     title Night shift (2026-04-05 00:00 \u2013 2026-04-05 06:00 (GMT +11:00 / +10:00))
@@ -121,8 +121,8 @@ class TestMermaidGanttWriter {
 
     @Test
     void aTasksActionAndWholeNameAreReadAndWrittenBackTheSame() {
-        // Decided by the user 2026-11-29: what was done in a span (the chat's "By action" colours) and its whole
-        // name where the name on its line was cut, after its series and before its about.
+        // What was done in a span (the chat's "By action" colours) and its whole name where the name on its line was
+        // cut, after its series and before its about.
         final String block = """
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -142,8 +142,7 @@ class TestMermaidGanttWriter {
 
     @Test
     void aPeriodsEventsDuringItAreReadAndWrittenBackTheSame() {
-        // Decided by the user 2026-11-29: a period's bar counts the events during it, after its active seconds
-        // (empty where not known).
+        // A period's bar counts the events during it, after its active seconds (empty where not known).
         final String block = """
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss

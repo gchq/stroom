@@ -21,7 +21,7 @@ import java.util.function.Function;
 /// The markers Stroom AI's chat draws a tool's chart at: a tool that draws a chart for the reply (`gantt_chart`,
 /// `activity_timeline`'s ready chart) gives the model a short marker, `[chart:<id>]`, to put in its answer where the
 /// chart is to go, and keeps the chart's Mermaid block with its result (the TOOL_RESULT message's `charts`, by id),
-/// so the model never retypes the block (seen in chat 197: 46,000 characters, most of the time the answer took) and
+/// so the model never retypes the block (tens of thousands of characters, most of the time an answer takes) and
 /// the answer it stores, read again on every later turn, holds only the marker.
 ///
 /// [#expand] puts each marker's block back in an answer's Markdown, as a ```` ```mermaid ```` code block, so it is

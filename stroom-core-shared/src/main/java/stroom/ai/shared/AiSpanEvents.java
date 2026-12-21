@@ -69,7 +69,7 @@ public class AiSpanEvents {
         this(columns, events, total, total, 0, null, null, message);
     }
 
-    /// @param columns  The columns of the table of them (decided by the user 2026-11-30: every column of the events
+    /// @param columns  The columns of the table of them (every column of the events
     ///                 table): the default ones ([AiSpanEventColumn]) first, then the events table's others, each
     ///                 event's values by their ids.
     /// @param events   The page of events, their times shown in the zone.

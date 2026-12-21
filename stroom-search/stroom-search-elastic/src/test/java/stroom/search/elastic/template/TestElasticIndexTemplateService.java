@@ -432,7 +432,7 @@ class TestElasticIndexTemplateService {
 
     @Test
     void testPresence_dataStreamWithDocuments() throws IOException {
-        // Seen in testing: a build's first run went into a data stream of the same name that held documents
+        // Otherwise a build's first run goes into a data stream of the same name that holds documents
         final FakeElastic elastic = new FakeElastic()
                 .ok("/_resolve/index/logs-app", """
                         {"indices": [], "aliases": [],

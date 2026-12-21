@@ -19,7 +19,7 @@ package stroom.ai.shared;
 /// The columns of the table of the events a bar of a chat's chart is made of ([AiSpanEvents]) that it shows by
 /// default, in their default order: each a field of an event as the table shows it, by its id
 /// ([AiSpanEventField#getId()], the constant's name). The table has the events table's other columns too, hidden
-/// until the user shows them (decided by the user 2026-11-30).
+/// until the user shows them.
 public enum AiSpanEventColumn {
 
     /// When it happened, in the zone the table's times are shown in ([AiSpanEvents#getZone()]).

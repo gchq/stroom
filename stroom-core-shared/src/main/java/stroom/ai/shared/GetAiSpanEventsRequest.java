@@ -31,8 +31,8 @@ import java.util.Objects;
 
 /// A request for a page of the events a bar of a chat's chart is made of: the chart's table (its `%% table`) and the
 /// bar's id, its events read from the events table beside it; the zone the chart's times are in (as its title
-/// says it), for the table's times; and the page wanted, sorted by a column and filtered by any (asked for by the
-/// user 2026-11-29: a paged, sortable, filterable grid in place of the first 500 events).
+/// says it), for the table's times; and the page wanted, sorted by a column and filtered by any (a paged, sortable,
+/// filterable grid in place of the first 500 events).
 @JsonInclude(Include.NON_NULL)
 @JsonPropertyOrder(alphabetic = true)
 public class GetAiSpanEventsRequest {

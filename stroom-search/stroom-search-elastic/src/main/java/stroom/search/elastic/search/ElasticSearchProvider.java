@@ -699,8 +699,8 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
     }
 
     // A refusal to read an index's mapping is the cluster's credentials lacking a privilege, not a fault in Stroom:
-    // logged once per cluster and index, as a warning with no stack trace (seen: an ERROR with a stack trace each
-    // time an index's fields were listed).
+    // logged once per cluster and index, as a warning with no stack trace (not an ERROR with a stack trace each
+    // time an index's fields are listed).
     private static void logRefusedMapping(final ElasticIndexDoc elasticIndex) {
         final DocRef cluster = elasticIndex.getClusterRef();
         if (rememberRefusedMapping(cluster, elasticIndex.getIndexName())) {

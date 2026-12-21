@@ -399,7 +399,7 @@ public class ElasticEqlService implements ElasticEql {
             }
         }
         if (polled && NullSafe.isNonBlankString(id) && lacksFields(response)) {
-            // Elasticsearch (seen on 9.5.3) leaves every event's fields out of the answer to a poll the search
+            // Elasticsearch (9.5.3, at least) leaves every event's fields out of the answer to a poll the search
             // completes during, though the stored result has them: read that once.
             LOGGER.debug(() -> LogUtil.message("EQL search {} completed during a poll with no fields on its events, "
                                                + "so its stored result is read", id));

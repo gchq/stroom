@@ -871,7 +871,7 @@ class TestElasticIndexingFilter {
     /// A bulk request rejected with a 403 (e.g. the account lacks `create_index`/`auto_configure` on the target
     /// data stream) aborts the current stream part with a fatal error, and the pipeline goes on to the stream's
     /// next part with the same filter. The filter resets its parsing state at each part, so later parts are still
-    /// indexed (seen: every later part silently dropped, with no request and no error).
+    /// indexed (otherwise every later part is silently dropped, with no request and no error).
     @Test
     void testDocumentsInLaterStreamPartsAreIndexedAfterABulkFailure() throws IOException {
         Mockito.when(elasticClient.bulk(ArgumentMatchers.any(BulkRequest.class)))

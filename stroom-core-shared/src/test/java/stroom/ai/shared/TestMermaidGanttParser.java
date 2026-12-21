@@ -102,7 +102,7 @@ class TestMermaidGanttParser {
 
     @Test
     void aChartNamesTheTableItWasDrawnFromOnceBeforeItsTasks() {
-        // Chat 197 (2026-11-29): so the chat can list a bar's events from the events table beside it.
+        // So the chat can list a bar's events from the events table beside it.
         final MermaidGantt gantt = MermaidGanttParser.parse("gantt\n    dateFormat YYYY-MM-DD\n"
                                                             + "    %% table /outputs/timelines/pat/spans.csv\n"
                                                             + "    t :2026-11-23, 1d\n");
@@ -156,7 +156,7 @@ class TestMermaidGanttParser {
     @Test
     void aBarWhoseEndReadsEarlierOnTheClockIsReadWhereItsOffsetsOrderItAndRefusedWhereNot() {
         // Sydney's clocks went back at 03:00 +11:00 on 2026-04-05: 02:45 +11:00 to 02:30 +10:00 is 45 minutes,
-        // though its end reads earlier on the clock than its start (decided by the user 2026-11-30).
+        // though its end reads earlier on the clock than its start.
         final String bar = "gantt\n    dateFormat YYYY-MM-DD HH:mm:ss\n"
                            + "    t :a1, 2026-04-05 02:45:00, 2026-04-05 02:30:00\n";
         final Task task = MermaidGanttParser.parse(bar + "    %% events Open | Close\n    %% refs 7:1 | 7:2\n"
@@ -318,8 +318,8 @@ class TestMermaidGanttParser {
         assertThat(MermaidGanttParser.isValid("gantt\n" + statement)).isFalse();
     }
 
-    /// A backslash isn't Mermaid's syntax in a gantt chart's text, so a path from the data keeps its own (seen in a
-    /// timeline of file shares and Windows paths, drawn without them).
+    /// A backslash isn't Mermaid's syntax in a gantt chart's text, so a path from the data keeps its own (otherwise a
+    /// timeline of file shares and Windows paths is drawn without them).
     @Test
     void backslashesInTextAreKept() {
         final MermaidGantt gantt = MermaidGanttParser.parse("""
@@ -442,8 +442,8 @@ class TestMermaidGanttParser {
         assertThat(tasks).extracting(Task::parent).containsExactly(null, "a1", "m1", null);
         assertThat(tasks.get(1).startEvent()).isEqualTo("View");
         assertThat(gantt.maxLevel()).isEqualTo(3);
-        // A task of no level in a chart with levels is a detail, of the deepest: never drawn as an activity (chat
-        // 197's answer had a span's line copied without its comments).
+        // A task of no level in a chart with levels is a detail, of the deepest: never drawn as an activity (e.g. a
+        // span's line copied without its comments).
         assertThat(gantt.atLevel(1).getSections().getFirst().tasks()).extracting(Task::name)
                 .containsExactly("Finance proposal");
         assertThat(gantt.atLevel(2).taskCount()).isEqualTo(2);
@@ -502,8 +502,8 @@ class TestMermaidGanttParser {
 
     @Test
     void aTasksSeriesIsReadFromItsSeriesCommentAfterItsLevelAndABlockWithoutOneHasNone() {
-        // Decided by the user 2026-11-29: a theme's pieces, each labelled by its own children, name the theme's
-        // series, which the chat colours them by.
+        // A theme's pieces, each labelled by its own children, name the theme's series, which the chat colours them
+        // by.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -540,8 +540,7 @@ class TestMermaidGanttParser {
 
     @Test
     void aTasksActionAndWholeNameAreReadFromTheirCommentsAndABlockWithoutThemHasNone() {
-        // Decided by the user 2026-11-29: a span's action, which the chat can colour it by, and its whole name where
-        // the name on its line was cut.
+        // A span's action, which the chat can colour it by, and its whole name where the name on its line was cut.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss

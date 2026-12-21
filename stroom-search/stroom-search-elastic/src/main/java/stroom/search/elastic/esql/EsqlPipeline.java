@@ -294,7 +294,7 @@ final class EsqlPipeline {
         }
         final String command = first.text().toUpperCase(Locale.ROOT);
         if ("MV".equals(command) && tokens.size() > 1 && "EXPAND".equalsIgnoreCase(tokens.get(1).text())) {
-            // Seen: an agent writing MV EXPAND, refused as a command MV.
+            // E.g. an agent writing MV EXPAND, otherwise refused as a command MV.
             throw new Refusal(Reason.INVALID, "'" + first.text() + " " + tokens.get(1).text() + "' at "
                                               + position(first) + " is written MV_EXPAND, with an underscore: e.g. "
                                               + "'| MV_EXPAND tags'", List.of("MV EXPAND"));

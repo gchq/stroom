@@ -25,8 +25,8 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.util.Objects;
 
 /// A column of the table of the events a bar of a chat's chart is made of ([AiSpanEvents#getColumns()]): one of
-/// those it shows by default ([AiSpanEventColumn]), or another column of the timeline's events table (decided by
-/// the user 2026-11-30: every column of the events can be shown), by which an event's value is had
+/// those it shows by default ([AiSpanEventColumn]), or another column of the timeline's events table (every column
+/// of the events can be shown), by which an event's value is had
 /// ([AiSpanEvent#get(String)]) and the table sorted and filtered.
 @JsonInclude(Include.NON_NULL)
 @JsonPropertyOrder(alphabetic = true)

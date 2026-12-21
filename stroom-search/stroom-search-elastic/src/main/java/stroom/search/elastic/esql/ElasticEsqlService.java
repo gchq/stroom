@@ -98,8 +98,8 @@ import java.util.stream.Collectors;
 /// circuit breakers and rejections are told apart ([ElasticErrors]), so the caller can say whether to try again
 /// shortly or ask for less.
 ///
-/// A query reads only the fields the Elastic Index document lists, as a Stroom search does (decided by the user
-/// 2026-11-28): `| KEEP <those fields>` follows `FROM` on the query's first line, so a command naming any other
+/// A query reads only the fields the Elastic Index document lists, as a Stroom search does:
+/// `| KEEP <those fields>` follows `FROM` on the query's first line, so a command naming any other
 /// field (e.g. one of a type Stroom doesn't support) is refused by Elasticsearch, as [Reason#UNKNOWN_FIELD] saying
 /// so, and the rows of a query with no `KEEP` of its own have only those fields. The `KEEP` isn't in the query the
 /// result gives ([Result#query()]), which is the query as the caller wrote it, after `FROM`. The document's fields

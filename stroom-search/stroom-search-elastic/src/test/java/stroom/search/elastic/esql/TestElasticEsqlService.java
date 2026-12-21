@@ -162,8 +162,8 @@ class TestElasticEsqlService {
                 | SORT total DESC
                 | LIMIT 1000""");
 
-        // Sent reading only the fields the doc lists (decided by the user 2026-11-28), the KEEP on the first line so
-        // the caller's commands keep their line numbers, and not shown in the result.
+        // Sent reading only the fields the doc lists, the KEEP on the first line so the caller's commands keep their
+        // line numbers, and not shown in the result.
         final JsonNode body = onlyQueryBody();
         assertThat(body.path("query").asString()).isEqualTo("""
                 FROM proxy-logs | KEEP `@timestamp`, `bytes`, `message`, `message.keyword`, `title`, `user`
@@ -471,7 +471,7 @@ class TestElasticEsqlService {
         final Result result = service.query(request("| STATS total = SUM(bytes) BY user"));
 
         assertThat(result.rows()).hasSize(2);
-        // Named in the result (decided by the user 2026-11-28).
+        // Named in the result.
         assertThat(result.missingFields()).containsExactly("title");
         final List<LoggedRequest> sent = ELASTIC.findAll(WireMock.postRequestedFor(
                 WireMock.urlPathEqualTo(QUERY_PATH)));

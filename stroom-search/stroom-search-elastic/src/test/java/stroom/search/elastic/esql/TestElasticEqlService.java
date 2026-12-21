@@ -277,7 +277,7 @@ class TestElasticEqlService {
     @Test
     void aSearchCompletedDuringAPollIsReadAgainWhenItsEventsHaveNoFields() {
         // Elasticsearch 9.5.3 leaves the events' fields out of the answer to a poll the search completes during
-        // (seen: 13 of 38 eql_sequence calls over wide windows had no times, so failed); the stored result has them.
+        // (otherwise eql_sequence calls over wide windows can have no times, so fail); the stored result has them.
         ELASTIC.stubFor(WireMock.post(WireMock.urlPathEqualTo(EQL_PATH))
                 .willReturn(ElasticWireMock.elasticResponse(200, RUNNING)));
         ELASTIC.stubFor(WireMock.get(WireMock.urlPathEqualTo("/_eql/search/search-1"))

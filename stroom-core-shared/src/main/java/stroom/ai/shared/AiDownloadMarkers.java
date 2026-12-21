@@ -22,7 +22,7 @@ import java.util.function.Function;
 /// The markers Stroom AI's chat shows files offered for download at: `offer_downloads` records an offer of files
 /// from the chat's `/outputs/` with its result (the TOOL_RESULT message's `downloads`) and gives the model a short
 /// marker, `[downloads:<id>]`, to put on a line of its own in its answer, where the chat shows a card per file with
-/// a download button (decided by the user 2026-12-04).
+/// a download button.
 ///
 /// [#replace] puts something in place of each marker: the chat's cards, or, where Markdown is copied or a chat's
 /// history downloaded, a plain list of the files' names ([#asList]). Plain Java with no regular expressions, as it

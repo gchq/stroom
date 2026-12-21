@@ -365,8 +365,8 @@ class TestElasticSearchProviderWireMock {
 
     @Test
     void testMappingRefusedForWantOfPrivilegeIsLoggedOnce() {
-        // Seen: an ERROR with a stack trace each time the fields of an index were listed, as the cluster's
-        // credentials lacked the privilege to read its mapping.
+        // Otherwise an ERROR with a stack trace each time the fields of an index are listed, as the cluster's
+        // credentials lack the privilege to read its mapping.
         final String index = "refused-" + System.nanoTime();
         ELASTIC.stubFor(WireMock.get(WireMock.urlPathEqualTo("/" + index + "/_mapping"))
                 .willReturn(ElasticWireMock.elasticResponse(403, """

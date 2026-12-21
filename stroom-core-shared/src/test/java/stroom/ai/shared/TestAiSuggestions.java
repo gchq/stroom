@@ -136,7 +136,7 @@ class TestAiSuggestions {
 
     @Test
     void aChartThatDrawsNothingIsAskedAboutFirst() {
-        // Seen in testing: a selection filter left a chart with nothing to draw, and nothing in the chat suggested
+        // A selection filter can leave a chart with nothing to draw, and nothing in the chat otherwise suggests
         // finding out why.
         final String drawnNothing = DESCRIPTION.replace("\"status\":\"ok\"", "\"status\":\"empty\"");
         final List<AiTabSearch> tables = List.of(table("Pairs", 0L, false), table("Messages", 90L, false));
@@ -189,7 +189,7 @@ class TestAiSuggestions {
 
     @Test
     void documentsAreAskedAboutByWhatTheirTypeOffers() {
-        // Onboarding first for a feed (asked for by the user).
+        // Onboarding first for a feed.
         assertThat(AiSuggestions.forDocument(new DocRef("Feed", "f1", "ACME-EVENTS")))
                 .containsExactly("Onboard 'ACME-EVENTS' (translate and index its data)",
                         "What data has 'ACME-EVENTS' received recently?",
@@ -207,8 +207,8 @@ class TestAiSuggestions {
 
     @Test
     void aChartAttachedFromItsPaneIsAskedAboutAsAChart() {
-        // Seen in testing: a chart attached with its toolbar's Ask Stroom AI was offered "Explain" and "What uses",
-        // then the model's suggestions about the conversation (e.g. to apply changes already offered).
+        // Otherwise a chart attached with its toolbar's Ask Stroom AI is offered "Explain" and "What uses", then
+        // the model's suggestions about the conversation (e.g. to apply changes already offered).
         final DocRef chart = new DocRef("Visualisation", "vis-uuid", "Chat flows");
 
         // What can be done with it first: the agent offers the analyses its kind allows (e.g. clusters).

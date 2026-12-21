@@ -107,8 +107,8 @@ public final class MermaidGantt {
 
     /// @param level A level of detail, from 1.
     /// @return It drawn at that level: the tasks of that level or broader; a section left with none left out. A
-    /// task of no level in a chart with levels is held to be of its deepest (an activity, never a theme: chat 197's
-    /// answer had a span's line copied without its comments, 2026-11-28).
+    /// task of no level in a chart with levels is held to be of its deepest (an activity, never a theme: an answer
+    /// may copy a span's line without its comments).
     public MermaidGantt atLevel(final int level) {
         final int deepest = maxLevel();
         final List<Section> kept = new ArrayList<>();
@@ -570,7 +570,7 @@ public final class MermaidGantt {
         }
 
         /// @return Where its end is drawn on the chart's clock: its start and its [#length] (by UTC across a change
-        /// of clocks, decided by the user 2026-11-30), so a bar is drawn for as long as it lasted; its [#end] where
+        /// of clocks), so a bar is drawn for as long as it lasted; its [#end] where
         /// it carries no offsets.
         public long drawnEnd() {
             return start + length();
