@@ -254,6 +254,12 @@ final class PlacementCheck {
             if (placement.field() != null && recognised.cardinality() > 0) {
                 fill.put(placement.field(), filled(placement.field(), recognised) + " of "
                                             + recognised.cardinality());
+            } else if (placement.pair() != null && recognised.cardinality() > 0) {
+                fill.put(pairFillKey(placement.pair()), pairFilled(placement, recognised) + " of "
+                                                        + recognised.cardinality());
+            } else if (placement.group() && recognised.cardinality() > 0 && groupList(placement) != null) {
+                fill.put(groupList(placement), groupFilled(groupList(placement), recognised) + " of "
+                                               + recognised.cardinality());
             }
         }
         actorProblem(type, recognised).ifPresent(problem -> problems.add(label + ": " + problem));
@@ -1399,6 +1405,62 @@ final class PlacementCheck {
     // --------------------------------------------------------------------------------
     // Typing
 
+
+    // The key a pair's fill is said by: its list and its name, as a pair typed is said.
+    static String pairFillKey(final Map<String, Object> pair) {
+        return pair.get("list") + " (" + pair.get("name") + ")";
+    }
+
+    // A group's array (for_each's), or null for a group over a split field or a zip.
+    private static String groupList(final Placement placement) {
+        final Object array = JsonValues.mapOrEmpty(placement.entry().get(Placement.FOR_EACH)).get("array");
+        return array instanceof final String list && !list.isBlank()
+                ? list
+                : null;
+    }
+
+    // How many of the records hold the placement's pair with a value (a pair named in only some, e.g. an inbox rule's
+    // MoveToFolder, fills its element in only those).
+    private int pairFilled(final Placement placement, final BitSet recognised) {
+        final String list = ToolText.str(placement.pair().get("list"));
+        final String name = ToolText.str(placement.pair().get("name"));
+        final Optional<NameValueList> found = pairList(list, name, placement.pair().get("value_key"));
+        if (found.isEmpty()) {
+            return 0;
+        }
+        int out = 0;
+        for (int n = recognised.nextSetBit(0); n >= 0; n = recognised.nextSetBit(n + 1)) {
+            final BitSet one = new BitSet();
+            one.set(n);
+            final boolean holds = heldBy(list, one).stream()
+                    .flatMap(value -> objects(value).stream())
+                    .anyMatch(item -> {
+                        final String held = NameValueLists.valueOf(item, found.get().nameKey(),
+                                found.get().valueKey());
+                        return name.equals(item.get(found.get().nameKey())) && held != null && !held.isBlank()
+                               && !nil.contains(ToolText.strip(held));
+                    });
+            if (holds) {
+                out++;
+            }
+        }
+        return out;
+    }
+
+    // How many of the records hold the group's array with at least one item.
+    private int groupFilled(final String list, final BitSet recognised) {
+        int out = 0;
+        for (int n = recognised.nextSetBit(0); n >= 0; n = recognised.nextSetBit(n + 1)) {
+            final BitSet one = new BitSet();
+            one.set(n);
+            final boolean holds = heldBy(list, one).stream().anyMatch(value ->
+                    value instanceof final List<?> items && !items.isEmpty() || !objects(value).isEmpty());
+            if (holds) {
+                out++;
+            }
+        }
+        return out;
+    }
 
     private int filled(final String field, final BitSet recognised) {
         final List<List<String>> values = index.values(field);

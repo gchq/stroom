@@ -3671,6 +3671,57 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aPlacementToCheckForARequiredElementThatSomeRecordsLeaveEmptyIsNotApplied() {
+        // Applied, the records without the field fail the schema, and a made-up default is the agent's way out.
+        Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", sample().replace("object=rec-3\n", "\n")), List.of()));
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("required-partial model", question -> {
+            if (question.system().startsWith("You place")) {
+                return TestFocusedLooks.answer("{\"object\": \"Object/Id\"}");
+            }
+            return question.system().startsWith("You vet")
+                    ? "[{\"id\": 1, \"verdict\": \"check\", \"reason\": \"Maybe the object\"}]"
+                    : "{}";
+        });
+        final Map<String, Object> view = type("View-Thing", "View", "high", "login");
+        view.remove("placements");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(view)), withSideCalls(sideCalls));
+
+        assertThat(map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW))).containsEntry("to_check", List.of(
+                "View-Thing: object -> Object/Id (Maybe the object)"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("View-Thing").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Object/Id"));
+    }
+
+    @Test
+    void anUnvettedPlacementForARequiredElementThatSomeRecordsLeaveEmptyStaysNotVetted() {
+        Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", sample().replace("object=rec-3\n", "\n")), List.of()));
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("required-partial-unvetted model", question -> {
+            if (question.system().startsWith("You place")) {
+                return TestFocusedLooks.answer("{\"object\": \"Object/Id\"}");
+            }
+            if (question.system().startsWith("You vet")) {
+                throw new ModelSideCalls.SideCallException("the model is down");
+            }
+            return "{}";
+        });
+        final Map<String, Object> view = type("View-Thing", "View", "high", "login");
+        view.remove("placements");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(view)), withSideCalls(sideCalls));
+
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview).as(String.valueOf(byReview)).doesNotContainKey("to_check")
+                .containsEntry("not_vetted", List.of("View-Thing: object -> Object/Id"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("View-Thing").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Object/Id"));
+    }
+
+    @Test
     void aPlacementAppliedForTheAgentThatItRemovesIsNotAppliedAgain() {
         // An override sticks. The side call's answer is kept by its question, so unless the
         // removal is remembered the next check would apply the same placement again.

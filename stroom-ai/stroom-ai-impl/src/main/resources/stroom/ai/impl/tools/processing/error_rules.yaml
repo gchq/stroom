@@ -74,7 +74,7 @@ rules:
   # element '{Data}'. One of '{Command}' is expected" misread as Data put in the wrong place, costing two rounds of
   # stepping before Command was given a default).
   - {element: '*schema*', severity: [ERROR], message: 'Invalid content was found starting with element .*One of .* is expected', class: blocking,
-     reason: "Output fails schema validation: an element the schema requires here (one of those it names as expected) was left out, so the schema reports the element written after it, which is in its place. In a mapping its entry's input was empty in these records: give the entry a default (or any_of with a field that is filled), rather than moving the element named"}
+     reason: "Output fails schema validation: an element the schema requires here (one of those it names as expected) was left out, so the schema reports the element written after it, which is in its place. In a mapping its entry's input was empty in these records: give the entry any_of with a field these records fill that means the same, or place at the element (or another the schema takes there) a field every record of the event type holds; a default only where it is the records' true value, never a made-up placeholder ('Not specified', 'Unknown'), which writes what the records don't say. Fix the entry rather than moving the element named"}
   - {element: '*schema*', severity: [ERROR], class: blocking, reason: 'Output fails schema validation'}
   # A translation's Events checked by the step tools where no schema filter follows the translation
   # (UnvalidatedOutput): processing writes them as they are, invalid.

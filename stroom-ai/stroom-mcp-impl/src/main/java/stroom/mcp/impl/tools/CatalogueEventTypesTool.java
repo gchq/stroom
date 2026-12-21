@@ -40,6 +40,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueSeed;
 import stroom.ai.impl.tools.catalogue.CatalogueValidation;
 import stroom.ai.impl.tools.catalogue.EventMeaning;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.Placement;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.draft.FieldPlacements;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
@@ -1457,7 +1458,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 final Set<String> ofType = Set.of(one.suggested().typeId());
                 if (refusedWhy != null) {
                     heldBack.add(one.suggested().said() + " (" + refusedWhy + ")");
-                } else if (tryIt.check().unplacedOf(ofType).size() < attempt.check().unplacedOf(ofType).size()) {
+                } else if (tryIt.check().unplacedOf(ofType).size() < attempt.check().unplacedOf(ofType).size()
+                           && alwaysFilled(tryIt.check(), one.suggested().typeId(), one.suggested().placement())) {
                     base.add(one.suggested().change());
                     attempt = tryIt;
                     appliedForAgent.add(one.suggested().said());
@@ -1477,7 +1479,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 final Attempt tryIt = attempt(calling, trial, read, before, Set.copyOf(withheld.keySet()));
                 final Set<String> ofType = Set.of(one.typeId());
                 if (refusedWhy(tryIt, trial.size() - 1, one.change()) == null
-                    && tryIt.check().unplacedOf(ofType).size() < attempt.check().unplacedOf(ofType).size()) {
+                    && tryIt.check().unplacedOf(ofType).size() < attempt.check().unplacedOf(ofType).size()
+                    && alwaysFilled(tryIt.check(), one.typeId(), one.placement())) {
                     base.add(one.change());
                     attempt = tryIt;
                     appliedForAgent.add(one.said());
@@ -1705,6 +1708,45 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // the agent's own proposal: a problem is put down to a proposal by its TypeId, so an agent's add of a type could
     // otherwise be held for what only the suggested change of that type brought (the adds held silently, the catalogue
     // never having them). Empty when no suggested change can be applied.
+    /// Whether a placement writes its element in every record of its event type, as the check measured it: a fixed
+    /// value always does; a field, pair or group by its fill (`N of N`); anything the check doesn't measure (an
+    /// xpath, a lookup) is taken as not. A doubted or unvetted placement filling an element the schema requires is
+    /// applied only then: applied where some records leave it empty, those fail the schema, and a made-up default is
+    /// the agent's way out.
+    ///
+    /// @param check     The check with the placement tried.
+    /// @param typeId    Its event type.
+    /// @param placement The placement.
+    /// @return True if every record of the type fills it.
+    static boolean alwaysFilled(final CatalogueCheckResult check, final String typeId,
+                                final Map<String, Object> placement) {
+        if (placement.get(Placement.VALUE) != null) {
+            return true;
+        }
+        final CatalogueCheckResult.Typing typing = check == null || check.typing() == null
+                ? null
+                : check.typing().get(typeId);
+        if (typing == null) {
+            return false;
+        }
+        final String key;
+        if (placement.get("field") instanceof final String field && !field.isBlank()) {
+            key = field;
+        } else if (placement.get(Placement.PAIR) instanceof final Map<?, ?> pair) {
+            key = pair.get("list") + " (" + pair.get("name") + ")";
+        } else {
+            key = ToolText.str(JsonValues.mapOrEmpty(placement.get(Placement.FOR_EACH)).get("array"));
+        }
+        final String fill = key == null
+                ? null
+                : typing.fill().get(key);
+        if (fill == null) {
+            return false;
+        }
+        final String[] parts = fill.split(" of ");
+        return parts.length == 2 && parts[0].strip().equals(parts[1].strip());
+    }
+
     // Each doubted placement with the vetting's reason, at most MOST_APPLIED_SAID.
     private static List<String> saidWithWhy(final List<SuggestedPlacements.Doubted> doubted) {
         return doubted.stream()

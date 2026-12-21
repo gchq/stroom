@@ -6716,14 +6716,15 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   confirmation's `applied_for_agent` as `<TypeId> <path>`), `applied` and `held_back` (with the problem), `to_check`
   and `not_applied` (with the vetting's reason), and `not_vetted` (the vetting couldn't be had for them, or its
   answer gave them no verdict: held back, to place only if sure, vetted again next check; except one that alone
-  fills an element the schema requires, which is applied and put to the user in `to_check` with the reason "not
+  fills an element the schema requires in every record of its type, which is applied and put to the user in `to_check` with the reason "not
   vetted: the vetting couldn't be had"), one
   `<TypeId>: <field> -> <path>` a line, at most 80 each. The look's
   placements the review didn't reach on its own are vetted first by a side call: one put to the user is not applied
   and is listed above the set's table as **Placements to check** (at most five a set, the rest applied and counted in one line), placed only if
   they keep it; one rejected is not applied, said to the agent as advice. Neither is suggested again in the build
   (the confirmation's `vetted_out`). One to check is first tried on the catalogue: refused by the check, it is held
-  back instead; alone filling an element the schema requires, it is applied and still listed (`to_check` says
+  back instead; alone filling an element the schema requires in every record of its type (the check's `fill`,
+  measured for a field, a pair and a for_each group's array, says `N of N`), it is applied and still listed (`to_check` says
   "applied: the schema requires its element"). The section's table has a Now column: Left as Data, Applied: the
   schema requires its element, or Placed by the agent (the type writes its field anywhere). Then raised, never
   blocking: `focused_look` (`by_type`, `open`: the fields the look places still open, those the vetting set aside

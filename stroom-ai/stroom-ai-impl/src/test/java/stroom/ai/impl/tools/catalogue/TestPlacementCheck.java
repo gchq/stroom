@@ -1019,6 +1019,21 @@ class TestPlacementCheck {
     }
 
     @Test
+    void aPairsAndAGroupsFillAreCountedByTheRecordsHoldingThem() {
+        // Otherwise only a field's fill is known, and a pair placed at an element the schema requires (MoveToFolder,
+        // in only the rules that move mail) is taken as filling it in every record.
+        final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of(
+                Map.of("path", "Configuration/Name", "pair", Map.of("list", "event.Parameters", "name", "Name")),
+                Map.of("path", "Folder/Path", "pair", Map.of("list", "event.Parameters", "name", "MoveToFolder"))));
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(rule), ruleSample(), SCHEMA);
+
+        assertThat(check.typing().get("Create-InboxRule").fill())
+                .containsEntry("event.Parameters (Name)", "4 of 4")
+                .containsEntry("event.Parameters (MoveToFolder)", "2 of 4");
+    }
+
+    @Test
     void aPairIsReadByItsNameWhereTheSampleIsTooSmallToTellTheListByShape() {
         // One inbox rule in the sample: its list read as the pair's name says.
         final EventType rule = type("Update-InboxRule", "Update", "UpdateInboxRules", List.of(Map.of(

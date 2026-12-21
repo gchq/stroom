@@ -301,7 +301,9 @@ class TestErrorTriage {
 
         assertThat(classified.classification()).isEqualTo("blocking");
         assertThat(classified.reason()).startsWith("Output fails schema validation: an element the schema requires")
-                .contains("was left out", "give the entry a default", "rather than moving the element named");
+                .contains("was left out", "any_of with a field these records fill", "never a made-up placeholder",
+                        "rather than moving the element named")
+                .doesNotContain("give the entry a default");
         // Any other schema error as before.
         assertThat(RULES.classify("ERROR", "schemaFilter", false, "cvc-type.3.1.3: The value 'x' is not valid")
                 .reason()).isEqualTo("Output fails schema validation");
