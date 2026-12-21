@@ -2063,6 +2063,22 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void acceptAsIsWithNothingSurveyedYetIsSetAsideAndTheSurveyReads() {
+        // Before, refused as "nothing surveyed yet": a call more to survey what the agent could have been surveying.
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, logins(3), false);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", SurveyFeedTool.ACCEPT));
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [7], \"build\": \"acme-v1\", "
+                                                     + "\"accept_as_is\": \"true\"}", user.context()));
+
+        assertThat(user.shown()).as("no coverage form").isEmpty();
+        assertThat(result).as("%s", result).containsKey(SurveyFeedTool.ACCEPT_SET_ASIDE_KEY)
+                .doesNotContainKey(SurveyDoc.ACCEPTED);
+        assertThat(JsonValues.listOrEmpty(result.get("streams_read"))).hasSize(1);
+    }
+
+    @Test
     void theUsersYesInTheChatIsTakenAsAcceptAsIsTrue() {
         // Told to ask the user in the chat and pass their answer, an agent may pass 'true' for their yes; refused, it
         // would be told to ask them again, for ever.

@@ -5224,7 +5224,9 @@ their answer, and `true` their yes once the agent was told to ask them; otherwis
 asks for it again, for ever), and the state is covered as far as they chose (`accepted`) until reading on finds a
 new kind of event (reading on that finds nothing new leaves the go-ahead standing,
 `coverage` says so; one that finds a new kind drops it and says `go_ahead`); in a build with a sample it stops the
-sample early, which nothing undoes (see "The build's sample"). The gate on create_processor_filter (`BuildPlan.uncovered(build, streamIds)`) lets a filter over
+sample early, which nothing undoes (see "The build's sample"). Given in a build before anything of the survey is
+read (no survey yet, or only the source type census), it is set aside and the survey reads on, the result saying
+so in `accept_as_is_set_aside`: there is nothing yet to go ahead with. The gate on create_processor_filter (`BuildPlan.uncovered(build, streamIds)`) lets a filter over
 stream_ids the survey read whole (or stopped at) go ahead uncovered, and a build on an existing feed with no survey
 record has its `covered` step still to do (so deleting the record doesn't get past the gate). Streams are picked in bisection order (newest, oldest, middle,
 quarters ...) by `FeedSampling.pickSpread`, skipping those already read; with `stream_ids` exactly those streams are

@@ -221,6 +221,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     static final String READ_DEEPER_ARG = "read_deeper";
     static final String KIND_FIELD_ARG = "kind_field";
     static final String ACCEPT_ARG = "accept_as_is";
+    /// The result's key saying accept_as_is was set aside, nothing having been read.
+    static final String ACCEPT_SET_ASIDE_KEY = "accept_as_is_set_aside";
     // The answers to going ahead with the survey as it is, and to streams that can't be read further in a call.
     static final String ACCEPT = "Go ahead with the survey as it is";
     static final String KEEP_SURVEYING = "Keep surveying";
@@ -509,9 +511,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                                            + "coverage only (event types are catalogued by "
                                                            + "catalogue_event_types); a different one starts the "
                                                            + "survey afresh.")
-                        .addStringProperty(ACCEPT_ARG, "Only when the user wants to go ahead with the build's survey "
-                                                       + "as it is, before it is covered: 'true' (they confirm in a "
-                                                       + "form), or, when the client shows no forms, what they said "
+                        .addStringProperty(ACCEPT_ARG, "Only after the user has said they want to stop the build's "
+                                                       + "survey where it is, before it is covered (never to survey "
+                                                       + "on, nor before any of it is read): 'true' (they confirm in "
+                                                       + "a form), or, when the client shows no forms, what they said "
                                                        + "in the chat. Reads nothing: the survey is then covered as "
                                                        + "far as the user chose, and processing can go ahead.")
                         .addProperty(EXAMPLES_ARG, new IntegerSchema(null))
@@ -840,7 +843,18 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     keptKinds, gone, dropped));
         }
         if (request.acceptAsIs() != null) {
-            return acceptAsIs(call, context, request, feed, record, state, fewer);
+            if (build == null || !nothingRead(state)) {
+                return acceptAsIs(call, context, request, feed, record, state, fewer);
+            }
+            // Nothing read yet (none surveyed, or only the source type census): no survey to go ahead with, so the
+            // survey reads on, as the agent meant to (otherwise the user is asked to go ahead with nothing).
+            final Map<String, Object> surveyedNow = new LinkedHashMap<>(survey(call, context,
+                    request.withoutAcceptAsIs(), feed, chosen, fewer, startedMs));
+            surveyedNow.put(ACCEPT_SET_ASIDE_KEY, "accept_as_is was set aside: nothing of the survey had been read "
+                                                  + "yet, so there was nothing to go ahead with. The survey read on "
+                                                  + "instead; pass accept_as_is only once the user says they want "
+                                                  + "to stop it where it is.");
+            return surveyedNow;
         }
         final Set<Long> skip = new TreeSet<>(request.skipStreamIds());
         final Set<String> known = new LinkedHashSet<>(request.knownSignatures());
@@ -3600,6 +3614,13 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
     }
 
+    // Whether nothing of the survey is read: no survey state, or one with no stream read and no kind of event found
+    // (the source type census alone).
+    static boolean nothingRead(final Map<String, Object> state) {
+        return state == null || (JsonValues.listOrEmpty(state.get("streams_read")).isEmpty()
+                                 && JsonValues.mapOrEmpty(state.get("shapes")).isEmpty());
+    }
+
     // The streams the survey state says were read only in part, less those whose parts the user settled (read to
     // their end, or chose to stop), and those too big to read further that they chose to stop at.
     private static List<Long> unsettled(final Map<String, Object> state) {
@@ -5627,6 +5648,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                            Integer latestHours,
                            Integer maxStreamsAsked) {
 
+        // The request with no accept_as_is: the survey reads on.
+        Request withoutAcceptAsIs() {
+            return new Request(feed, streamType, streamIds, maxStreams, skipStreamIds, knownSignatures, maxChars,
+                    maxParts, maxRecords, examples, build, readDeeper, kindField, null, sourceTypeField, aggregated,
+                    wholeFeed, find, maxStreamsGiven, from, to, latestHours, maxStreamsAsked);
+        }
     }
 
     /// How much of each stream is read.

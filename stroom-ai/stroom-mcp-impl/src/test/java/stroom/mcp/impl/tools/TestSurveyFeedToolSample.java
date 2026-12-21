@@ -657,6 +657,28 @@ class TestSurveyFeedToolSample {
         Mockito.verify(streamReader, Mockito.never()).readHead(anyLong(), anyInt(), anyInt());
     }
 
+    // An agent passing accept_as_is before anything of the sample is read (the census reads no records for kinds) is
+    // set aside and the survey reads on: going ahead with a survey of nothing is no choice to put to the user.
+    @Test
+    void acceptAsIsBeforeAnythingIsReadIsSetAsideAndTheSurveyReadsOn() {
+        hourly(3);
+        metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()), false, 1)));
+        json(call(build(", \"aggregated\": true"), BuildToolCalls.user(Map.of("answer", "src")).context()));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", SurveyFeedTool.ACCEPT));
+
+        final Map<String, Object> result = json(call(build(", \"source_type_field\": \"src\", \"whole_feed\": true, "
+                                                           + "\"accept_as_is\": \"true\""), user.context()));
+
+        assertThat(user.shown()).as("no coverage form").isEmpty();
+        assertThat(result).doesNotContainKey(SurveyDoc.ACCEPTED);
+        assertThat((String) result.get(SurveyFeedTool.ACCEPT_SET_ASIDE_KEY)).startsWith("accept_as_is was set aside: "
+                                                                                       + "nothing of the survey had "
+                                                                                       + "been read yet");
+        assertThat(ids(result.get("streams_read"))).containsExactly(1L, 2L, 3L);
+        assertThat(surveyState(result)).doesNotContainKey(SurveyDoc.ACCEPTED);
+    }
+
     // An aggregated feed the user chooses to translate whole is surveyed with no source type scope once the census is
     // done (in the same call), every record of the sample read; values never seen go to the catch-all in processing.
     @Test
