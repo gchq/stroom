@@ -65,7 +65,7 @@ class TestAiGanttHierarchy {
 
     @Test
     void aParentsChildrenAreDrawnInShadesOfItsColourInTurn() {
-        // Chat 197 (2026-11-29): a parent and its child showed no relation.
+        // A parent and its child show their relation.
         assertThat(List.of("a1", "m1", "m2", "s3", "s9")).extracting(id -> AiGanttHierarchy.shadeOf(task(id), GANTT))
                 .containsExactly(0, 1, 2, 1, 0);
         // Taken in turn past the shades there are.

@@ -75,18 +75,18 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/// The events a bar of a chat's chart is made of, in a dialog of their own (asked for by the user 2026-11-29, chat
-/// 197: a bar's count of events in its pinned tooltip opens it): Stroom's own paged grid of them (a page of
+/// The events a bar of a chat's chart is made of, in a dialog of their own (a
+/// bar's count of events in its pinned tooltip opens it): Stroom's own paged grid of them (a page of
 /// [AiSpanEventsGrid#PAGE_SIZE]), each column sorted from its heading's menu and filtered as a dashboard table's
 /// are (the text its values contain, typed below its name once the toolbar's filter button shows the filter row,
 /// and the values ticked in its list of values, Stroom's own [ColumnValuesFilterPresenter]), paged, sorted and
 /// filtered by the server, the pager saying how many there are; their times in the chart's zone. Each cell's value
 /// is copied from the copy icon shown on hover, as in Stroom's other grids
-/// ([stroom.data.client.presenter.CopyTextCell], asked for by the user 2026-12-01). Each event opens in Stroom as
-/// the chart's markers do, the dialog kept open. Its columns are the user's choice of every column the events have
-/// (decided by the user 2026-11-30), from the Columns button beside the filter button
-/// ([AiSpanEventColumnsPresenter]), ordered by dragging their headings as a dashboard table's are (asked for by the
-/// user 2026-12-01), with the widths they gave them, remembered for every chat ([AiSpanEventColumnChoice]).
+/// ([stroom.data.client.presenter.CopyTextCell]). Each event opens in Stroom as
+/// the chart's markers do, the dialog kept open. Its columns are the user's choice of every column the events have,
+/// from the Columns button beside the filter button
+/// ([AiSpanEventColumnsPresenter]), ordered by dragging their headings as a dashboard table's are,
+/// with the widths they gave them, remembered for every chat ([AiSpanEventColumnChoice]).
 public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
     private static final int INITIAL_WIDTH = 1100;
@@ -134,15 +134,14 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         dataGrid.addStyleName("ai-span-events-grid");
         dataGrid.setHeadingListener(headings);
         dataGrid.setAllowHeaderSelection(true);
-        // The columns chosen are ordered by dragging their headings, as a dashboard table's are (asked for by the
-        // user 2026-12-01).
+        // The columns chosen are ordered by dragging their headings, as a dashboard table's are.
         dataGrid.setAllowMove(true);
         drawColumns();
         // The dashboard table's button showing or hiding the row of its columns' text filters, in the toolbar above
-        // the grid (asked for by the user 2026-11-29: shown by default they crowded the headings).
+        // the grid (shown by default they would crowd the headings).
         filterButton.setSvg(SvgImage.FILTER);
         pagerView.addButton(filterButton);
-        // Beside it, the button choosing the columns shown (decided by the user 2026-11-30).
+        // Beside it, the button choosing the columns shown.
         columnsButton.setSvg(SvgImage.TABLE);
         columnsButton.setTitle(AiSpanEventsGrid.CHOOSE_COLUMNS);
         pagerView.addButton(columnsButton);
@@ -203,8 +202,8 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
     /// @param of The bar.
     /// @return The dialog's caption: the bar's events by its name, without the count of events the name ends in,
-    /// e.g. "Events of View mail.pst" for the bar `View mail.pst (11 events)` (asked for by the user 2026-12-01: the
-    /// caption said the count twice, and the pager says it).
+    /// e.g. "Events of View mail.pst" for the bar `View mail.pst (11 events)` (the
+    /// pager says the count, so the caption doesn't say it twice).
     static String caption(final AiGanttInteraction.EventsOf of) {
         return "Events of " + MermaidGantt.withoutCount(of.name());
     }
@@ -305,8 +304,8 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
         }
     }
 
-    // An event opened from the grid, the dialog kept open (decided by the user 2026-11-29: it closed, so each event
-    // meant opening the dialog again from its bar); it is not modal, so the data it opens in can be used beside it.
+    // An event opened from the grid, the dialog kept open (were it closed, each event would mean opening the
+    // dialog again from its bar); it is not modal, so the data it opens in can be used beside it.
     private void onOpen(final String href) {
         onLink.accept(href);
     }
@@ -477,7 +476,7 @@ public class AiSpanEventsPresenter extends MyPresenterWidget<AiSpanEventsView> {
 
         @Override
         public void resizeColumn(final int colIndex, final int size) {
-            // Remembered for every chat, with the columns chosen (decided by the user 2026-11-30).
+            // Remembered for every chat, with the columns chosen.
             final List<String> shown = grid.shownIds();
             if (colIndex >= 0 && colIndex < shown.size()) {
                 grid.resize(shown.get(colIndex), size);

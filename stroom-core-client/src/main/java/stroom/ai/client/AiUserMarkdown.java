@@ -16,9 +16,9 @@
 
 package stroom.ai.client;
 
-/// What the user typed in the chat, as Markdown that shows it as typed: markup outside code (XML they paste, say)
-/// is escaped, so it is shown rather than taken as HTML, which the sanitiser then removed with everything in it (seen:
-/// `<Data Name="mentions"> ... </Data>` sent in a message showed as nothing). Code (fenced or indented blocks, and
+/// What the user typed in the chat, as Markdown that shows it as typed: markup outside code (XML they paste, say) is
+/// escaped, so it is shown rather than taken as HTML, which the sanitiser would then remove with everything in it (e.g.
+/// `<Data Name="mentions"> ... </Data>` sent in a message would show as nothing). Code (fenced or indented blocks, and
 /// backtick spans) and autolinks (`<https://...>`) are left as Markdown reads them.
 final class AiUserMarkdown {
 
@@ -28,8 +28,8 @@ final class AiUserMarkdown {
 
     /// @param typed What the user typed.
     /// @return It as Markdown that shows it as typed: markup escaped ([#escapeHtml]), and each line break kept as
-    /// a break, where Markdown would join the lines of a paragraph into one (seen: `1: keep`, `2: keep as Data` and
-    /// `3: yes` on lines of their own shown as one line).
+    /// a break, where Markdown would join the lines of a paragraph into one (e.g. `1: keep`, `2: keep as Data`
+    /// and `3: yes` on lines of their own would show as one line).
     static String shown(final String typed) {
         return AiElicitationCard.messageMarkdown(escapeHtml(typed));
     }

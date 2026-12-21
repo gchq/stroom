@@ -32,7 +32,7 @@ import com.google.gwt.safehtml.shared.SafeHtmlUtils;
 import java.util.ArrayList;
 import java.util.List;
 
-/// The cards an answer shows files offered for download on (`offer_downloads`, decided by the user 2026-12-04): a
+/// The cards an answer shows files offered for download on (`offer_downloads`): a
 /// card per file with its icon, its name, its rows or sections and its size as it downloads, and a download
 /// button; and with two or more, a Download all button (a zip). A download that is refused (the file has changed
 /// or gone, or the user can no longer use what it came from) says why on the card.

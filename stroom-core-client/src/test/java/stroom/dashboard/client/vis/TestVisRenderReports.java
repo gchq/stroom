@@ -83,7 +83,7 @@ class TestVisRenderReports {
     @Test
     @SuppressWarnings("unchecked")
     void keepsWhatTheUserIsLookingAtCutShort() {
-        // Asked for in testing: the agent couldn't see what the user had zoomed in on or selected.
+        // Without them the agent can't see what the user has zoomed in on or selected.
         final Map<String, Object> report = new HashMap<>();
         report.put("status", "ok");
         report.put("interval", "1 hour");

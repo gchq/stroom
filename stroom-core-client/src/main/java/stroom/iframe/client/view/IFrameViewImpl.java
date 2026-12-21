@@ -115,7 +115,7 @@ public class IFrameViewImpl extends ViewWithUiHandlers<IFrameLoadUiHandlers> imp
 
     /// Pins rendered markdown's section headings (see MarkdownConverter) at the top of the frame as it scrolls,
     /// each below those of the sections it is in, so the headings of every section the view is in show, and any
-    /// of them can be collapsed from there (asked for by the user). The frame's document has no script of its
+    /// of them can be collapsed from there. The frame's document has no script of its
     /// own, so each heading's place is measured from here: again when the frame is resized, its fonts load, or a
     /// section opens (a closed one's headings have no size), at most once a frame, however many sections
     /// open or close at once (e.g. Expand all on a document of hundreds of headings, each measuring them all).
@@ -149,7 +149,7 @@ public class IFrameViewImpl extends ViewWithUiHandlers<IFrameLoadUiHandlers> imp
         // each time it scrolls.
         var extents = [];
         var lowest = null;
-        // The lowest heading pinned has a shadow beneath it, for a sense of depth (asked for by the user).
+        // The lowest heading pinned has a shadow beneath it, for a sense of depth.
         var markLowest = function () {
             var box = scroller();
             var viewTop = box.scrollTop;
@@ -307,8 +307,8 @@ public class IFrameViewImpl extends ViewWithUiHandlers<IFrameLoadUiHandlers> imp
     }-*/;
 
     /// Keeps a rendered markdown page (see MarkdownConverter) in this page's theme, density and font: its `<html>`
-    /// is given this page's classes as it loads, and again each time they change (asked for by the user: a theme
-    /// changed while a document was open left it in the old one). The frame's own classes (e.g. its pinned
+    /// is given this page's classes as it loads, and again each time they change (so a theme
+    /// changed while a document is open doesn't leave it in the old one). The frame's own classes (e.g. its pinned
     /// headings') are kept. Does nothing for a document this page can't see into, or one that isn't rendered
     /// markdown.
     private native void followTheme(Element frameElement) /*-{
@@ -342,7 +342,7 @@ public class IFrameViewImpl extends ViewWithUiHandlers<IFrameLoadUiHandlers> imp
     }-*/;
 
     /// Lets the user change the width of a rendered markdown page (see MarkdownConverter) by dragging its right
-    /// edge, a faint line (asked for by the user); a double-click on it puts back the stylesheet's width. The width
+    /// edge, a faint line; a double-click on it puts back the stylesheet's width. The width
     /// given is kept for each document opened after. The frame's document has no script of its own, so the
     /// dragging is handled from here. Does nothing for a document this page can't see into, or one that isn't
     /// rendered markdown.
@@ -396,7 +396,7 @@ public class IFrameViewImpl extends ViewWithUiHandlers<IFrameLoadUiHandlers> imp
         });
     }-*/;
 
-    /// A rendered markdown table as markdown again (asked for by the user): a header row, the alignment of each
+    /// A rendered markdown table as markdown again: a header row, the alignment of each
     /// column, then its rows; in a cell, code, links, bold and italic as markdown, a pipe escaped and a line break
     /// as `<br>`.
     ///

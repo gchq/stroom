@@ -374,8 +374,8 @@ final class AiToolMessages {
         }
     }
 
-    /// What of a tool result the chat shows the user itself, so the agent needn't retype it (seen: shortened and
-    /// restyled, or never shown, the form after it asking about "the table shown in the chat").
+    /// What of a tool result the chat shows the user itself, so the agent needn't retype it (and shorten and
+    /// restyle it, or never show it, the form after it asking about "the table shown in the chat").
     ///
     /// @param status   The result's status.
     /// @param devTools Its index template under review, as Markdown ([#devToolsMarkdown]), or null.

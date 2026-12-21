@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Map;
 
 /// The user's choice of the columns of the grid of a bar's events ([AiSpanEventsPresenter]), remembered in the
-/// browser's local storage for every chat (decided by the user 2026-11-30): the columns shown, in their order, and
+/// browser's local storage for every chat: the columns shown, in their order, and
 /// the widths they were given. Applied to the columns a timeline has, a saved column it doesn't have is skipped
 /// but kept for others, and a column never seen before is hidden unless it is a default one ([AiSpanEventColumn]).
 /// Local storage may be missing or blocked (e.g. in a private window), or hold what can't be read: then the

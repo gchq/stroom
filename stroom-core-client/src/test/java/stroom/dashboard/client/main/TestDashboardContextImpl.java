@@ -39,8 +39,8 @@ class TestDashboardContextImpl {
 
     @Test
     void aSelectedValueIsPutInAsSelectedWithoutQuotes() {
-        // Seen in testing: clicking a node named "Skyler White" filtered the search by 'Skyler White', quotes
-        // included, which no value holds, so the dashboard showed nothing.
+        // Otherwise clicking a node named "Skyler White" filters the search by 'Skyler White', quotes included,
+        // which no value holds, so the dashboard shows nothing.
         final Map<String, String> selection = Map.of("component.vis-1.selection.node", "Skyler White");
 
         assertThat(DashboardContextImpl.selectionTermValue("${component.vis-1.selection.node}", selection))
@@ -58,8 +58,8 @@ class TestDashboardContextImpl {
 
     // The selection filters Stroom AI builds (written by TestProposeDashboardChangeTool, from what the user asks
     // for), applied to what each chart's click selects, as a dashboard applies them: each case keeps the rows the
-    // user means. Seen in testing: a filter on "the person as sender or as recipient" filtered nothing for a
-    // clicked node, though each side passed its own tests.
+    // user means. A filter on "the person as sender or as recipient" can filter nothing for a clicked node,
+    // though each side passes its own tests.
     @Test
     @SuppressWarnings("unchecked")
     void stroomAisSelectionFiltersKeepTheRowsTheUserMeans() throws IOException {

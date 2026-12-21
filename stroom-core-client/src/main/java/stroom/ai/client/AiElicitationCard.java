@@ -143,7 +143,7 @@ final class AiElicitationCard {
     private static final SafeHtml INPUT = SafeHtmlUtils.fromSafeConstant("input");
     private static final SafeHtml TEXTAREA = SafeHtmlUtils.fromSafeConstant("textarea");
     /// On a box for free text: it starts one line high and grows with each line the user adds, to five, then
-    /// scrolls (asked for by the user).
+    /// scrolls.
     static final String GROWING_CLASS = "ai-textarea-grow";
     private static final SafeHtml SELECT = SafeHtmlUtils.fromSafeConstant("select");
     private static final SafeHtml OPTION = SafeHtmlUtils.fromSafeConstant("option");
@@ -161,9 +161,9 @@ final class AiElicitationCard {
     }
 
     /// Whether a server's form is asked as questions, one at a time, each answered with a suggested answer (a
-    /// button) or in the user's own words: when every field suggests its answers. Seen: classify_kinds' "Accept
-    /// all 3, or type your amendments" shown as a bare text box, with no button to accept and no blank answer
-    /// allowed.
+    /// button) or in the user's own words: when every field suggests its answers. Otherwise, e.g.,
+    /// classify_kinds' "Accept all 3, or type your amendments" is shown as a bare text box, with no button to accept
+    /// and no blank answer allowed.
     ///
     /// @param fields The form's fields.
     /// @return True when there are fields and each suggests answers.
@@ -351,7 +351,7 @@ final class AiElicitationCard {
     /// more, a row of tabs above, one to each question and a last for Review, Back and Next on each page, and the
     /// form's Submit on the Review page, which lists each answer. A single question asking a choice of one has its
     /// options as buttons instead, a click sending the answer, or, for an option that calls for a typed value,
-    /// showing its box to type in with a Send button (decided by the user, 2026-12-15, from chat 222). Stroom AI's
+    /// showing its box to type in with a Send button. Stroom AI's
     /// agent's questions (its ask_user tool) also have a box for the user's own answer, sent with Enter or the Send
     /// button beside it.
     ///
@@ -503,8 +503,7 @@ final class AiElicitationCard {
                     if (index > 0) {
                         appendBackButton(nav);
                     }
-                    // Next on the last question's page too, though it shows the Review page (decided by the user,
-                    // 2026-12-15, from chat 222).
+                    // Next on the last question's page too, though it shows the Review page.
                     appendNextButton(nav);
                 }, Attribute.className(NAV_CLASS));
             }
@@ -533,8 +532,8 @@ final class AiElicitationCard {
     }
 
     /// Adds a form's Submit button, beside the Review page's Back or, for a single question, beside Decline: styled
-    /// as the Next button, with a tick before its text (decided by the user, 2026-12-16: it had the approval
-    /// buttons' style, unlike Back and Next).
+    /// as the Next button, with a tick before its text, rather than in the approval
+    /// buttons' style, unlike Back and Next.
     ///
     /// @param nav        Where the button goes: the Review page's row of Back and Next buttons, or the footer.
     /// @param attributes The button's own attributes: the form it sends and its action.
@@ -549,8 +548,8 @@ final class AiElicitationCard {
     }
 
     /// @param formId The form's id.
-    /// @return The Submit button's own attributes: the form it sends and its action, never disabled (decided by the
-    /// user 2026-12-16: a required box left empty is marked when it is clicked, rather than the button greyed out).
+    /// @return The Submit button's own attributes: the form it sends and its action, never disabled (a
+    /// required box left empty is marked when it is clicked, rather than the button greyed out).
     static List<Attribute> submitAttributes(final String formId) {
         return List.of(new Attribute(ELICITATION_ATTRIBUTE, formId),
                 new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT"),
@@ -558,7 +557,7 @@ final class AiElicitationCard {
     }
 
     /// Adds a form's Decline button (or its Skip these questions): styled as Back and Next, in red, with a cross
-    /// before its text (decided by the user, 2026-12-16).
+    /// before its text.
     ///
     /// @param footer     Where the button goes.
     /// @param label      Its text.
@@ -581,7 +580,7 @@ final class AiElicitationCard {
 
     /// Adds a page's heading: a field's title (its tab's label) as the question, or, when the field has a
     /// description, the title as a heading over the description, which then asks the question. A title that says
-    /// the same as the form's message, already shown, is left out (seen in chat 222: a server's question shown as
+    /// the same as the form's message, already shown, is left out (otherwise a server's question is shown as
     /// its message, then again as its field's title with " *").
     ///
     /// @param page        Where to add it.
@@ -799,8 +798,8 @@ final class AiElicitationCard {
                     new Attribute(REQUIRED_MESSAGE_ATTRIBUTE, messageId));
             appendRequiredMessage(box, messageId);
             if (sendButton) {
-                // On a row of its own as Back and Next are, styled as Next with its right arrow (decided by the
-                // user, 2026-12-16, from chat 230: it sat at the far right).
+                // On a row of its own as Back and Next are, styled as Next with its right arrow, not at the far
+                // right.
                 box.div(nav -> nav.elem(button -> {
                     button.span("Send");
                     appendNavIcon(button, SvgImage.ARROW_RIGHT);
@@ -887,7 +886,7 @@ final class AiElicitationCard {
     /// @param title  The form's own title (Stroom AI's own tools give each form one), or null if it has none.
     /// @param server The server asking.
     /// @return The heading of a waiting form's card: its own title, else that the server needs the user's input
-    /// (decided by the user 2026-12-17, from chat 232: every card read "Stroom AI needs your input", which a form's
+    /// (rather than every card reading "Stroom AI needs your input", which a form's
     /// look says already).
     static String heading(final String title, final String server) {
         return NullSafe.isBlankString(title)

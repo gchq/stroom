@@ -117,8 +117,8 @@ public class AskStroomAiClient {
     }
 
     /// Saves the user's Ask Stroom AI settings. A model that is the default one is saved as no model, so that the
-    /// user follows any later change to the default (asked for by the user: moving the chat dock, or pressing OK in
-    /// the settings dialog, saved the default model of the time as the user's own, so a new default never reached
+    /// user follows any later change to the default (otherwise moving the chat dock, or pressing OK in
+    /// the settings dialog, saves the default model of the time as the user's own, so a new default never reaches
     /// them).
     ///
     /// @param config             The settings, with the model shown to the user (the default one if they follow it).
@@ -245,7 +245,7 @@ public class AskStroomAiClient {
     }
 
     /// Reads the user's settings and the defaults from the server again, so that what an administrator has
-    /// changed since Stroom was loaded is used without reloading it (asked for by the user: so clients get the
+    /// changed since Stroom was loaded is used without reloading it (so clients get the
     /// latest defaults).
     ///
     /// @param then               Run once both are read.

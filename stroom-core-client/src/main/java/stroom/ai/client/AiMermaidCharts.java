@@ -33,7 +33,7 @@ import stroom.svg.shared.SvgImage;
 /// "Colours" drop-down ("By relation", each span as its level-1 theme, "By kind", or "By action" where the block
 /// says what was done in its spans) and a "Show links" toggle
 /// (every child-to-parent connector of the level shown, off at first); one with none has none of them and is drawn
-/// whole, as before (asked for by the user, 2026-11-28, the drop-downs in place of Less and More detail buttons).
+/// whole.
 final class AiMermaidCharts {
 
     /// The class of the element a chart is drawn in.
@@ -244,8 +244,8 @@ final class AiMermaidCharts {
             sb.append(button(MAXIMISE_CLASS, SvgImage.MAXIMISE, "Maximise", "Show the chart in a larger dialog",
                     false));
         }
-        // How to use it, in a tooltip shown by a click (in place of a hint shown inline, asked for by the user,
-        // 2026-11-28), at the row's far right.
+        // How to use it, in a tooltip shown by a click (in place of a hint shown inline), at the row's
+        // far right.
         sb.append("<button type=\"button\" class=\"ai-gantt-button ").append(HELP_CLASS)
                 .append("\" title=\"").append(HELP_LABEL).append("\" aria-label=\"").append(HELP_LABEL)
                 .append("\" aria-expanded=\"false\"><div class=\"svgIcon ").append(SvgImage.HELP_OUTLINE.getClassName())

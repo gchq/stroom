@@ -135,8 +135,8 @@ final class AiFormPager {
     }
 
     /// Whether a form may move on from the page an element is on (Next, or Enter): not while the page's box that
-    /// must hold text is empty, which is then marked red with "Required" under it and focused (decided by the user
-    /// 2026-12-16, in place of a page that let the user past and a Submit greyed out later).
+    /// must hold text is empty, which is then marked red with "Required" under it and focused (in
+    /// place of a page that let the user past and a Submit greyed out later).
     ///
     /// @param within    An element of the page.
     /// @param questions The form's questions.
@@ -159,7 +159,7 @@ final class AiFormPager {
 
     /// Whether a form's answers may be sent (Submit, or Enter in a field): not while a box that must hold text is
     /// empty: the first is marked red with "Required" under it and focused, its page shown and its tab marked for a
-    /// form asked a page to a question (decided by the user 2026-12-16, in place of a Submit greyed out). Nor, for a
+    /// form asked a page to a question (in place of a Submit greyed out). Nor, for a
     /// form asked a page to a question, while a question that must be answered isn't, or a set that needs a value has
     /// none: the Review page, which says so, is shown.
     ///

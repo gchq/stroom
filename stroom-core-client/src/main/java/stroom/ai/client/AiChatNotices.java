@@ -29,7 +29,7 @@ final class AiChatNotices {
     /// @param now Its status now.
     /// @return True if the chat has come to need the user: it wasn't waiting for them before, or it is waiting
     /// with another form. A form that follows one just answered can come between two checks, the chat waiting at
-    /// both (seen: such forms notified no one).
+    /// both (otherwise such forms notify no one).
     static boolean needsYouAgain(final AiChatStatus was, final AiChatStatus now) {
         return now.isNeedsYou()
                && (was == null || !was.isNeedsYou() || was.getFormMessageId() != now.getFormMessageId());

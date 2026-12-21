@@ -35,7 +35,7 @@ class TestAiToolMessages {
 
     @Test
     void anIndexTemplateUnderReviewIsShownAsAJsonBlockWithItsNotes() {
-        // Seen in testing: the form asked the user to confirm an index template the agent never showed them.
+        // Otherwise the form may ask the user to confirm an index template the agent never showed them.
         final String shown = AiToolMessages.devToolsMarkdown("PUT _index_template/acme\n{\"priority\": 500}\n",
                 List.of("user.name: keyword, as the example"), List.of("composes ecs@mappings"));
 
@@ -58,8 +58,8 @@ class TestAiToolMessages {
 
     @Test
     void whatAReviewGivesTheUserIsShownByTheChat() {
-        // Seen in chat 220: record_source_types' table and build_translation_xslt's show_user were left for the agent
-        // to show, it didn't, and their forms spoke of "the table shown in the chat".
+        // record_source_types' table and build_translation_xslt's show_user are shown by the chat, not left for the
+        // agent to show, as their forms speak of "the table shown in the chat".
         assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_REVIEW, null, "| Source type |", null))
                 .isEqualTo("| Source type |");
         assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_REVIEW, null, null, "**Event types you confirmed**"))

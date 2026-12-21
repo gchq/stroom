@@ -68,9 +68,9 @@ public class BasicVisSettingsPresenter extends BasicSettingsTabPresenter<BasicVi
     private List<String> fieldNames;
     // Which load of the Visualisation's controls is the latest (an earlier one answering late is ignored), and
     // whether the controls shown are its. Until they are, the controls shown are another Visualisation's (or none),
-    // with values from before, so writing them would put those back over the settings just read. Seen in testing:
-    // a chart replaced by the AI chat, whose Settings dialog had been opened before, was put back to the old chart's
-    // kind and field order when the dashboard was next written, so it couldn't draw.
+    // with values from before, so writing them would put those back over the settings just read: a chart
+    // replaced by the AI chat, whose Settings dialog was opened before, would be put back to the old chart's kind
+    // and field order when the dashboard is next written, so it couldn't draw.
     private int loadCount;
     private boolean loaded = true;
 

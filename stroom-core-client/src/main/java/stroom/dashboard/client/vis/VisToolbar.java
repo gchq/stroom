@@ -169,7 +169,7 @@ public class VisToolbar extends Composite {
     }
 
     /// Places the toolbar at the top of the pane's content, under its title, and the chart's container below it.
-    /// The pane's layer starts at the top of its whole tab, title bar included (seen in testing: the toolbar sat
+    /// The pane's layer starts at the top of its whole tab, title bar included (else the toolbar sits
     /// behind the title bar), so the title bar's height is measured, as the pane is laid out.
     ///
     /// @param pane           The pane's element, the toolbar's parent.
@@ -213,8 +213,8 @@ public class VisToolbar extends Composite {
 
     /// @param visualisation The Visualisation a pane shows, or null.
     /// @return The chart, as the chat is given it for Ask Stroom AI: its Visualisation, which the chat's agent reads
-    /// (its kind, columns and settings) with the dashboard it is on; or null if the pane shows none. Seen in testing:
-    /// attaching the chart's table's data instead attached the table, not the chart.
+    /// (its kind, columns and settings) with the dashboard it is on; or null if the pane shows none. Attaching
+    /// the chart's table's data instead would attach the table, not the chart.
     public static AskStroomAiContext chartContext(final DocRef visualisation) {
         return visualisation == null
                 ? null

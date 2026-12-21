@@ -136,8 +136,7 @@ class TestAiGanttChart {
 
     @Test
     void labelsDifferingOnlyInTheirCountsOfEventsShareAColour() {
-        // The headless checks of 2026-11-29: "Network invoices.corp.example (2 events)" and "(4 events)" were
-        // coloured as two labels.
+        // Otherwise "Network invoices.corp.example (2 events)" and "(4 events)" are coloured as two labels.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -159,7 +158,7 @@ class TestAiGanttChart {
 
     @Test
     void aThemesPiecesEachWithALabelOfItsOwnShareTheColourOfTheirSeries() {
-        // Decided by the user 2026-11-29: a theme drawn a bar a day, each piece labelled by its own children, is
+        // A theme drawn a bar a day, each piece labelled by its own children, is
         // one series (`%% series`), its pieces one colour and its children theirs; a block without one is coloured
         // by name, as before.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
@@ -226,13 +225,13 @@ class TestAiGanttChart {
                 .contains("aria-label=\"Activity of alice (times in UTC)\"")
                 // Its note below it, apart.
                 .contains(">Activity of alice</text>")
-                // A little further below it (chat 197, 2026-11-29).
+                // A little further below it.
                 .contains("class=\"" + AiGanttChart.TITLE_NOTE_CLASS + "\" x=\"12\" y=\"44\">Times in UTC</text>")
                 .contains(">host-1</text>", ">host-2</text>")
                 .contains("class=\"ai-gantt-bar ai-gantt-c1\"")
                 .contains("class=\"ai-gantt-marker ai-gantt-c2\"")
                 .contains("class=\"ai-gantt-bar ai-gantt-c3 ai-gantt--crit\"")
-                // A bar's tooltip is Stroom's own (AiGanttTooltips), not the SVG's (chat 197).
+                // A bar's tooltip is Stroom's own (AiGanttTooltips), not the SVG's.
                 .doesNotContain("<title>Chrome")
                 .contains(">09:00</text>", ">10:00</text>")
                 .contains(">USB copy</text>")
@@ -252,8 +251,8 @@ class TestAiGanttChart {
 
     @Test
     void aBarWidenedToTheMinimumEndsNoLaterThanItsParent() {
-        // The headless round of 2026-11-30: a 19-second span ending at its task's end was widened to 2px past it
-        // (drawn 650-652, its parent 505-650). It is shifted left to end at its parent's end, still 2px wide.
+        // A 19-second span ending at its task's end is widened to 2px past it (drawn 650-652, its parent 505-650). It
+        // is shifted left to end at its parent's end, still 2px wide.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -284,8 +283,8 @@ class TestAiGanttChart {
 
     @Test
     void anActiveBarStillOpenIsMarkedOpenAndSaysItHasNoEnd() {
-        // A row with no end, drawn by gantt_chart to the data's end and tagged active (decided by the user
-        // 2026-11-27, as the dashboard's chart draws it).
+        // A row with no end, drawn by gantt_chart to the data's end and tagged active, as the
+        // dashboard's chart draws it.
         final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""
                 gantt
                     title Sessions (times in UTC)
@@ -325,7 +324,7 @@ class TestAiGanttChart {
 
     @Test
     void aBarWhoseEndReadsEarlierOnTheClockAcrossAChangeOfClocksIsDrawnForItsRealLength() {
-        // Decided by the user 2026-11-30: 02:45 +11:00 to 02:30 +10:00 as Sydney's clocks go back is 45 minutes, so
+        // 02:45 +11:00 to 02:30 +10:00 as Sydney's clocks go back is 45 minutes, so
         // it is drawn 45 minutes long from its start, as wide as a 45-minute bar of one offset.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
@@ -394,7 +393,7 @@ class TestAiGanttChart {
                 """));
         // In a box the width of the bar, so it never runs past it; never in the pointer's way.
         assertThat(barLabels(svg)).containsExactly("Reviewing finance mail archive");
-        // Centred in its bar (asked for by the user, 2026-11-26).
+        // Centred in its bar.
         assertThat(svg).contains("<text class=\"ai-gantt-bar-label\" x=\"50%\" y=\"12\" text-anchor=\"middle\">"
                                  + "Reviewing finance mail archive</text>");
         // Drawn again at another width (a zoom or a resize), it is cut to the bar's width there.
@@ -466,7 +465,7 @@ class TestAiGanttChart {
                 """));
 
         assertThat(count(svg, "<path class=\"ai-gantt-edge")).isEqualTo(4);
-        // Each of its bar's colour (asked for by the user, 2026-11-26), saying which end it is for its tooltip.
+        // Each of its bar's colour, saying which end it is for its tooltip.
         assertThat(count(svg, "<path class=\"ai-gantt-edge ai-gantt-c1\"")).isEqualTo(2);
         assertThat(count(svg, "<path class=\"ai-gantt-edge ai-gantt-c2\"")).isEqualTo(2);
         assertThat(count(svg, AiGanttChart.EDGE_ATTRIBUTE + "=\"" + AiGanttChart.START + "\"")).isEqualTo(2);
@@ -742,7 +741,7 @@ class TestAiGanttChart {
 
     @Test
     void aTitlesNotesAreDrawnWholeInALineOfTheirOwnBelowIt() {
-        // The headless chart review (2026-11-28): "(incomplet… (times in …)" cut mid-word at the title's end.
+        // Otherwise "(incomplet… (times in …)" is cut mid-word at the title's end.
         assertThat(AiGanttChart.titleParts("P10001 spans by host (incomplete) (times in Australia/Sydney)"))
                 .isEqualTo(new AiGanttChart.TitleParts("P10001 spans by host",
                         "Incomplete \u00b7 Times in Australia/Sydney"));
@@ -782,7 +781,7 @@ class TestAiGanttChart {
 
     @Test
     void aLaneLabelCutShortKeepsItsEndAndItsWholeNameForStroomsTooltip() {
-        // The headless chart review (2026-11-28): three "sites/finance/Finance…" lanes looked the same.
+        // Otherwise three "sites/finance/Finance…" lanes look the same.
         final String first = "sites/finance/Finance team/Q1 reports";
         final String second = "sites/finance/Finance team/Q2 reports";
         assertThat(AiGanttChart.laneLabel(first, 22)).isEqualTo("sites/fina\u2026/Q1 reports").hasSize(22);
@@ -809,7 +808,7 @@ class TestAiGanttChart {
 
     @Test
     void aMarkerAClickPinsHasNoLinkToOpenItsEventButABarsEndStillHas() {
-        // Markers pin like bars (decided by the user, 2026-11-28): the marker's event a link in its pinned tooltip.
+        // Markers pin like bars: the marker's event a link in its pinned tooltip.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -842,7 +841,7 @@ class TestAiGanttChart {
 
     @Test
     void aFirstDayWithoutATickOfItsOwnHasItsDateEndingBeforeTheNextMidnight() {
-        // The headless chart review (2026-11-28): a span from 20:03 had no date until the next midnight's.
+        // Otherwise a span from 20:03 has no date until the next midnight's.
         final String svg = AiGanttChart.svg(MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -862,7 +861,7 @@ class TestAiGanttChart {
 
     @Test
     void aTitlesRangeOfTimeAndZoneIsItsNoteBelowIt() {
-        // Chat 197 (2026-11-29): the range and the zone's offset in place of "times in <zone>".
+        // The range and the zone's offset in place of "times in <zone>".
         assertThat(AiGanttChart.titleParts("qquigley activities (2026-10-23 00:00 \u2013 2026-10-31 00:00 (UTC))"))
                 .isEqualTo(new AiGanttChart.TitleParts("qquigley activities",
                         "2026-10-23 00:00 \u2013 2026-10-31 00:00 (UTC)"));
@@ -877,7 +876,7 @@ class TestAiGanttChart {
 
     @Test
     void lanesOfDaysAreDrawnOnTheTimeOfDayEachBarInItsLanesDay() {
-        // Chat 197's chart, lanes by day (2026-11-28): each day's bars were in its sixth of a week's axis.
+        // A chart of lanes by day: each day's bars on the time of day, not in its sixth of a week's axis.
         final MermaidGantt gantt = c197("c197-pieces.mmd");
 
         final String svg = AiGanttChart.svg(gantt, settings(1, null, false, null, AiGanttChart.BY_RELATION));
@@ -901,7 +900,7 @@ class TestAiGanttChart {
 
     @Test
     void lanesOfWeeksAreDrawnOnTheTimeOfTheWeekEachBarInItsWeeksLane() {
-        // Chat 199 (2026-11-29): 30 days were a lane a day, too many for one chart; past a week the levels chart has
+        // 30 days as a lane a day are too many for one chart; past a week the levels chart has
         // a lane a week, from its Monday.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
@@ -1004,8 +1003,8 @@ class TestAiGanttChart {
     @Test
     void aParentIsAboveItsChildrenAndEachFamilyInRowsOfItsOwn() {
         final Scale scale = new Scale(0, 10 * HOUR, 0, 1000);
-        // Two activities at once, each with a span: today's packing by start put the second activity between the
-        // first and its span (the user, 2026-11-28).
+        // Two activities at once, each with a span: packing by start alone would put the second activity
+        // between the first and its span.
         final Task first = new Task("first", "a1", List.of(), 0, 4 * HOUR).withLevel(1, null);
         final Task second = new Task("second", "a2", List.of(), HOUR, 5 * HOUR).withLevel(1, null);
         final Task firstSpan = new Task("first span", "s1", List.of(), 0, 2 * HOUR).withLevel(3, "a1");
@@ -1046,8 +1045,8 @@ class TestAiGanttChart {
 
     @Test
     void pointingAtATaskChangesOnlyClassesSoEveryElementStaysAsDrawn() {
-        // Each hover drew the whole chart again (chat 197, 2026-11-28): the element pointed at was replaced and its
-        // tooltip anchored to one no longer shown.
+        // Drawing the whole chart again on each hover would replace the element pointed at and leave its tooltip
+        // anchored to one no longer shown.
         final MermaidGantt gantt = c197("c197-pieces.mmd");
 
         final String plain = AiGanttChart.svg(gantt, settings(3, null, false, null, AiGanttChart.BY_RELATION));
@@ -1095,8 +1094,8 @@ class TestAiGanttChart {
 
     @Test
     void aSpansLineCopiedWithoutItsLevelIsNeverAnActivity() {
-        // Chat 197's answer ended with a span's line copied again without its comments: it was drawn as a level-1
-        // activity, "Focus-Window · build-agent-07 - Terminal" in the activities' legend.
+        // An answer may end with a span's line copied again without its comments, not to be drawn as a level-1
+        // activity, such as "Focus-Window · build-agent-07 - Terminal" in the activities' legend.
         final MermaidGantt gantt = c197("c197-block.mmd");
 
         final String svg = AiGanttChart.svg(gantt, settings(1, null, false, null, AiGanttChart.BY_RELATION));
@@ -1136,7 +1135,7 @@ class TestAiGanttChart {
         final MermaidGantt flat = MermaidGanttParser.parse("gantt\n    t :2026-11-23, 1d\n");
         assertThat(AiGanttChart.seriesClass(flat.getSections().getFirst().tasks().getFirst(), flat,
                 AiGanttChart.BY_KIND)).isEqualTo("ai-gantt-c1");
-        // Decided by the user 2026-11-29: themes, tasks, activities (and events, the markers), from the broadest.
+        // Themes, tasks, activities (and events, the markers), from the broadest.
         assertThat(AiGanttChart.levelName(1, 3)).isEqualTo("Themes");
         assertThat(AiGanttChart.levelName(2, 3)).isEqualTo("Tasks");
         assertThat(AiGanttChart.levelName(3, 3)).isEqualTo("Activities");
@@ -1145,7 +1144,7 @@ class TestAiGanttChart {
 
     @Test
     void byActionEachSpanIsColouredByWhatWasDoneIgnoringCaseTheCommonestFirst() {
-        // Decided by the user 2026-11-29: a third scheme, by the events' action, at every level.
+        // A third scheme, by the events' action, at every level.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss

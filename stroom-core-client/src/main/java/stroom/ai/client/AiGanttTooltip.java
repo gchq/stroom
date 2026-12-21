@@ -101,7 +101,7 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
         pinnedPresenter.getView().setHTML(html);
         ShowPopupEvent.builder(pinnedPresenter)
                 .popupType(PopupType.POPUP)
-                // Clear of the task clicked, as a hover tooltip is (asked for by the user 2026-11-29: beside it, it hid
+                // Clear of the task clicked, as a hover tooltip is (beside it, it would hide
                 // the task and those near it).
                 .popupPosition(position(anchor))
                 .addAutoHidePartner(chart)
@@ -213,7 +213,7 @@ public class AiGanttTooltip implements AiGanttInteraction.Tooltip {
     }
 
     // Whether an element has a class, read from its class attribute: hasClassName reads className, an
-    // SVGAnimatedString on an SVG element, and throws there (the headless checks of 2026-11-29: no hover tooltip and
+    // SVGAnimatedString on an SVG element, and throws there (so no hover tooltip and
     // no copy from a click on the copy icon). A whole class, not a part of one ("ai-gantt" isn't "ai-gantt-task").
     static boolean hasClass(final Element element, final String className) {
         return (" " + element.getAttribute("class") + " ").contains(" " + className + " ");

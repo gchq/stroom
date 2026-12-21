@@ -1129,8 +1129,8 @@ public class AskStroomAiPresenter
     }
 
     /// Opens a link from a chart (its tooltips, or a bar's events dialog): an event opens in a dialog over the
-    /// chat, so a pinned tooltip or the events dialog stays as it was (decided by the user 2026-11-29: with the
-    /// chat docked as a tab, opening the event's tab hid the chat and closed its tooltip); anything else as
+    /// chat, so a pinned tooltip or the events dialog stays as it was (with the
+    /// chat docked as a tab, opening the event's tab would hide the chat and close its tooltip); anything else as
     /// [#onLinkClick] opens it.
     private void onChartLinkClick(final String href) {
         final ChatLinks.StreamTarget stream = ChatLinks.openStreamTarget(href);
@@ -2409,11 +2409,10 @@ public class AskStroomAiPresenter
         // boxes for text only (e.g. an approval's details) stays one page, as does a single question.
         final boolean paged = AiFormPages.asPages(fields) || (questions && AiFormPages.questions(fields).size() > 1);
         final boolean onePage = !paged && AiFormPages.questions(fields).size() == 1;
-        // A single question asking a choice of one: its options are buttons sending the answer, with no Submit
-        // (decided by the user, 2026-12-15, from chat 222).
+        // A single question asking a choice of one: its options are buttons sending the answer, with no Submit.
         final boolean optionButtons = onePage && AiFormPages.asOptionButtons(AiFormPages.questions(fields));
         final String formId = String.valueOf(msg.getId());
-        // Never greyed out: a required box left empty is marked when it is clicked (decided by the user 2026-12-16).
+        // Never greyed out: a required box left empty is marked when it is clicked.
         final Consumer<HtmlBuilder> submitButton = nav -> AiElicitationCard.appendSubmitButton(nav,
                 AiElicitationCard.submitAttributes(formId));
         // A short name a Stroom AI tool gives its form, e.g. "Promote the build": the card's heading, over its message.
@@ -2563,7 +2562,7 @@ public class AskStroomAiPresenter
             AiFormPager.ownAnswer(within, own);
         }
         final List<AiFormPages.Question> questions = formQuestions(within);
-        // Not past a page whose required box is empty: it is marked instead (decided by the user 2026-12-16).
+        // Not past a page whose required box is empty: it is marked instead.
         if (AiFormPager.canMoveOn(within, questions)) {
             AiFormPager.next(within, questions);
         }
@@ -2721,7 +2720,7 @@ public class AskStroomAiPresenter
     // Shows the steps a tool result offers the user, or holds them while the agent is still working (see
     // heldUserActions). A card already shown is updated in place.
     // What a tool result gave for the user to see as it is (classify_kinds' proposals, or what a review shows: see
-    // AiToolMessages.shown), shown by the chat itself after the call, not retyped by the agent (seen: shortened and
+    // AiToolMessages.shown), shown by the chat itself after the call, not retyped by the agent (and shortened and
     // restyled, or never shown).
     private void appendShownTable(final Element markdownContainer, final AiChatMessage msg, final long nowMs) {
         final String table = AiToolMessages.shownTable(msg.getMessage());
@@ -2770,8 +2769,8 @@ public class AskStroomAiPresenter
         scrollToBottom();
     }
 
-    // The held steps, a step offered again later in the turn shown once, where it was last offered (seen: a
-    // document written three times, and three cards each offering to open it). A card is left out only when every
+    // The held steps, a step offered again later in the turn shown once, where it was last offered (not, e.g.,
+    // three cards each offering to open a document written three times). A card is left out only when every
     // step on it is offered again later.
     private static List<AiChatMessage> withoutRepeats(final List<AiChatMessage> held) {
         final Set<String> later = new HashSet<>();
@@ -2864,7 +2863,7 @@ public class AskStroomAiPresenter
         final String action = NullSafe.string(AiToolMessages.getString(json, "action"));
         final String status = NullSafe.string(AiToolMessages.getString(json, "status"));
         card.div(row -> {
-            // The document it acts on a link that opens it (asked for by the user).
+            // The document it acts on a link that opens it.
             row.div(text -> text.append(markdownConverter.convertUntrustedMarkdownToHtml(UserActionsUi.labelMarkdown(
                             AiToolMessages.getString(json, "label"), docRef(AiToolMessages.getString(json, "doc"))))),
                     Attribute.className("ai-user-action-label"));
@@ -5562,7 +5561,7 @@ public class AskStroomAiPresenter
             hb.div(header -> {
                 header.span(label -> label.append(language), Attribute.className("ai-code-language"));
                 header.div(actions -> {
-                    // Long lines wrapped, or scrolled as written (asked for by the user: a record of a log line can
+                    // Long lines wrapped, or scrolled as written (a record of a log line can
                     // be wider than the chat).
                     actions.elem(button -> setCopyButtonContent(button, SvgImage.TEXT_WRAP, wrapped
                                     ? "Unwrap"
@@ -5921,7 +5920,7 @@ public class AskStroomAiPresenter
 
     // An answer with each chart marker in it as the chart a tool result kept for it (gantt_chart's, as a Mermaid
     // block, drawn as one the model wrote would be, and copied whole), or a short note where no result shown keeps
-    // it: the model never retypes a chart (seen in chat 197: 46,000 characters).
+    // it: the model never retypes a chart (a chart's block can run to tens of thousands of characters).
     private String withCharts(final String answer) {
         final String charted = AiChartMarkers.hasMarker(answer)
                 ? AiChartMarkers.expand(answer, this::chartOf)
@@ -6999,8 +6998,8 @@ public class AskStroomAiPresenter
                 new Attribute(TIME_ATTRIBUTE, String.valueOf(timeMs)));
     }
 
-    // Brings each message's relative time ("just now", "5 minutes ago") up to date. Seen in testing: they were
-    // worked out once, as each message was drawn, so "just now" stayed while the chat was open.
+    // Brings each message's relative time ("just now", "5 minutes ago") up to date. Worked out only once,
+    // as each message is drawn, "just now" would stay while the chat is open.
     private void refreshTimestamps() {
         final NodeList<Element> stamps = allMatches(getView().getMarkdownContainer().getElement(),
                 "." + TIMESTAMP_CLASS + "[" + TIME_ATTRIBUTE + "]");

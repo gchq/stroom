@@ -99,7 +99,7 @@ final class AiFormPages {
     /// @param questions A form's questions.
     /// @return True if the form is a single question asking a choice of one shown as boxes to click (not a long
     /// list, a choice of several, nor a tick box): its options are then buttons, a click sending the answer, and the
-    /// form has no Submit (decided by the user, 2026-12-15, from chat 222).
+    /// form has no Submit.
     static boolean asOptionButtons(final List<Question> questions) {
         if (questions.size() != 1) {
             return false;
@@ -283,7 +283,7 @@ final class AiFormPages {
     /// @param answers  What each field holds, by name.
     /// @return The name of the question's box to type in that must hold text but is empty: a required text field,
     /// or its box to type in where the chosen option needs text there (e.g. "Another value", or a fallback the
-    /// server says is needed); null if none (decided by the user 2026-12-16: the box is marked, not the button
+    /// server says is needed); null if none (the box is marked, not the button
     /// greyed out).
     static String emptyRequiredBox(final Question question, final Map<String, List<String>> answers) {
         final AiElicitationForm.Field field = question.field();

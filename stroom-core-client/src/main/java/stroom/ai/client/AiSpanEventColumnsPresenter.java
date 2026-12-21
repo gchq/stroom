@@ -33,10 +33,10 @@ import com.gwtplatform.mvp.client.View;
 import java.util.List;
 import java.util.function.BiConsumer;
 
-/// The Columns popup of the grid of a bar's events (decided by the user 2026-11-30), below its toolbar's Columns
+/// The Columns popup of the grid of a bar's events, below its toolbar's Columns
 /// button: every column the events have, a tick to show or hide each, and "Reset to default" back to the six
 /// default columns in their order and widths. Those shown are ordered by dragging their headings in the grid, as a
-/// dashboard table's are (asked for by the user 2026-12-01, in place of up and down here). Its changes are the
+/// dashboard table's are (in place of up and down here). Its changes are the
 /// grid's ([AiSpanEventsGrid#show], [AiSpanEventsGrid#reset]), remembered for every chat, the grid drawn again
 /// after each.
 public class AiSpanEventColumnsPresenter extends MyPresenterWidget<AiSpanEventColumnsView> {

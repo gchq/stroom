@@ -60,7 +60,7 @@ class TestDashboardDescriptions {
 
     @Test
     void changesElsewhereDontStopAnAppliedChangeBeingUndone() {
-        // Seen in testing: a change couldn't be undone, or applied, once anything on the dashboard had changed.
+        // Otherwise a change can't be undone, or applied, once anything on the dashboard has changed.
         final String tableChanged = DASHBOARD.replace("- UserId: ${UserId}", "- UserId: ${UserId}\n- Host: ${Host}");
         final String otherAdded = DASHBOARD + "\n## Text 'Preview' (id text-1)\n";
 

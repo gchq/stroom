@@ -158,8 +158,8 @@ class TestAiMermaidCharts {
 
     @Test
     void aChartLeftWithoutItsActivitiesNamesItsSecondLevelTasks() {
-        // The user's chat 202 (2026-11-30): too many bars, its activities left out, its tasks kept; named by place,
-        // its second level read "Activities".
+        // Too many bars, its activities left out, its tasks kept; named by place, its second level would read
+        // "Activities".
         final String text = """
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -304,7 +304,7 @@ class TestAiMermaidCharts {
 
     @Test
     void aChartPutBackAtItsMarkerIsDrawnAsABlockTheModelWroteIs() {
-        // Chat 197: the model is given a marker of gantt_chart's block, not the block; the chat puts the block the
+        // The model is given a marker of gantt_chart's block, not the block; the chat puts the block the
         // result kept back at the marker, as a Mermaid code block, before the converter renders the answer.
         // GANTT_BLOCK's text.
         final String chart = """

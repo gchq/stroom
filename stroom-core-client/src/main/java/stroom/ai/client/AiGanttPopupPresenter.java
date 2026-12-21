@@ -111,7 +111,7 @@ public class AiGanttPopupPresenter extends MyPresenterWidget<AiGanttPopupView> {
     }
 
     // An event opened from the chart (a bar's end, or a link in a pinned tooltip), the dialog kept open and the task
-    // kept pinned with its tooltip (decided by the user 2026-11-29: closing the dialog closed the pinned tooltip
+    // kept pinned with its tooltip (rather than closing the dialog and the pinned tooltip
     // with it); it is not modal, so the data it opens in can be used beside it.
     private void onOpen(final String href) {
         onLink.accept(href);

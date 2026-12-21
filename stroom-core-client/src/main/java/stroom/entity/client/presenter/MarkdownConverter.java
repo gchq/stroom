@@ -153,7 +153,7 @@ public class MarkdownConverter {
             // markdown's.
             nativeCopyHints(container);
             nativeKeepCellWordsWhole(container);
-            // An answer's headings below the chat's own (asked for by the user: an answer's "##" as h2 looked too
+            // An answer's headings below the chat's own (an answer's "##" as h2 looks too
             // large in the chat).
             nativeDemoteHeadings(container, UNTRUSTED_TOP_HEADING);
             nativeSections(container);
@@ -218,10 +218,10 @@ public class MarkdownConverter {
     }-*/;
 
     /// Keeps each run of text without a space in a table cell on one line, when it holds a character a browser may
-    /// break a line after (a hyphen, a slash, ...), e.g. `2026-10-25` or `2026-10-25T22:44:58.000+11:00` (asked for
-    /// by the user); a date and the time after it (`2026-10-25 22:44:58`) are kept together too, as one value. A
-    /// cell still wraps at its other spaces. CSS can't stop a break after a hyphen alone, so each such run is put in
-    /// a span that doesn't wrap. Its text is as it was, so what is copied is too.
+    /// break a line after (a hyphen, a slash, ...), e.g. `2026-10-25` or `2026-10-25T22:44:58.000+11:00`; a date and
+    /// the time after it (`2026-10-25 22:44:58`) are kept together too, as one value. A cell still wraps at its other
+    /// spaces. CSS can't stop a break after a hyphen alone, so each such run is put in a span that doesn't wrap. Its
+    /// text is as it was, so what is copied is too.
     ///
     /// @param container The element holding the converted html.
     private native void nativeKeepCellWordsWhole(final Element container) /*-{
@@ -263,8 +263,8 @@ public class MarkdownConverter {
         });
     }-*/;
 
-    /// Marks each code span (code not in a block) as copied by a click, with a hint saying so (asked for by the
-    /// user: a TypeId such as `Secret-Checkin` to copy). The click is handled where the html is shown: the chat,
+    /// Marks each code span (code not in a block) as copied by a click, with a hint saying so (e.g. a TypeId
+    /// such as `Secret-Checkin` to copy). The click is handled where the html is shown: the chat,
     /// or, for a frame, [stroom.iframe.client.view.IFrameViewImpl].
     ///
     /// @param container The element holding the converted html.
@@ -278,7 +278,7 @@ public class MarkdownConverter {
         });
     }-*/;
 
-    /// Puts a copy button at the top right of each code block and table (asked for by the user), each in a
+    /// Puts a copy button at the top right of each code block and table, each in a
     /// wrapper the button sits in. A table is copied as markdown, a code block as its text.
     ///
     /// @param container The element holding the converted html.
@@ -344,7 +344,7 @@ public class MarkdownConverter {
 
     /// Makes each heading collapsible, expanded to start with: the heading, and what follows it up to the next
     /// heading of its level or above, as a `<details open>` whose `<summary>` is the heading, nested as the
-    /// headings are (asked for by the user). Native, so it opens and closes without script, in a sandboxed frame
+    /// headings are. Native, so it opens and closes without script, in a sandboxed frame
     /// too. Only headings at the top level are sectioned, not those in a list or a quote.
     ///
     /// @param container The element holding the converted html.

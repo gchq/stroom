@@ -51,7 +51,7 @@ class TestAiElicitationCard {
 
     @Test
     void aWaitingFormsCardIsHeadedByItsOwnTitleElseByWhoNeedsTheUsersInput() {
-        // Chat 232: every card read "Stroom AI needs your input"; Stroom AI's own forms name themselves.
+        // Otherwise every card reads "Stroom AI needs your input"; Stroom AI's own forms name themselves.
         assertThat(AiElicitationCard.heading("Promote the build", "Stroom AI")).isEqualTo("Promote the build");
         assertThat(AiElicitationCard.heading(" Index template ", "Stroom AI")).isEqualTo("Index template");
         // Another server's form has no title of its own.
@@ -149,7 +149,7 @@ class TestAiElicitationCard {
 
     @Test
     void aFormWhoseEveryFieldSuggestsItsAnswersIsAskedAsQuestions() {
-        // Seen: classify_kinds' accept-or-amend question shown as a bare text box, with no button to accept.
+        // Otherwise classify_kinds' accept-or-amend question is shown as a bare text box, with no button to accept.
         final AiElicitationForm.Field suggested = AiElicitationForm.Field.text("answer", "Accept all 3, or type your "
                                                                                          + "amendments", null, true);
         final AiElicitationForm.Field plain = AiElicitationForm.Field.text("text", "Notes", null, false);
@@ -175,7 +175,7 @@ class TestAiElicitationCard {
 
     @Test
     void aBoxForFreeTextGrowsWithItsLinesAndAFormattedOneStaysOneLine() {
-        // Asked for by the user: a free-text answer may run to several lines (Shift+Enter), starting one line high.
+        // A free-text answer may run to several lines (Shift+Enter), starting one line high.
         final HtmlBuilder fields = new HtmlBuilder();
         AiElicitationCard.appendFields(fields, List.of(
                 AiElicitationForm.Field.text("text", "Corrections, if any", null, false),
@@ -193,7 +193,7 @@ class TestAiElicitationCard {
 
     @Test
     void eachTextBoxShowsTheServersPlaceholderElseItsOwn() {
-        // Decided by the user 2026-12-18: a placeholder on every text box, an example then what it is for.
+        // A placeholder on every text box, an example then what it is for.
         final HtmlBuilder fields = new HtmlBuilder();
         AiElicitationCard.appendFields(fields, List.of(
                 AiElicitationForm.Field.text("text", "Corrections", null, false)
@@ -244,7 +244,7 @@ class TestAiElicitationCard {
     void backAndNextCarryArrows() {
         final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
 
-        // Decided by the user (2026-12-15, chat 222): a left arrow before Back's text, a right arrow at Next's end.
+        // A left arrow before Back's text, a right arrow at Next's end.
         assertThat(html).contains("<button class=\"allow-focus ai-form-nav-button ai-form-nav-button--back\" "
                                   + "data-question-back=\"true\"><span class=\"svg-image svg-image__arrow-left "
                                   + "ai-form-nav-icon\" aria-hidden=\"true\"><svg")
@@ -264,7 +264,7 @@ class TestAiElicitationCard {
                 new Attribute("disabled", "disabled")));
         final String html = nav.toSafeHtml().asString();
 
-        // Decided by the user (2026-12-16): styled as Back and Next, not as the approval buttons, with a tick at
+        // Styled as Back and Next, not as the approval buttons, with a tick at
         // its left.
         assertThat(html).startsWith("<button class=\"allow-focus ai-form-nav-button ai-form-nav-button--next "
                                     + AiElicitationCard.SUBMIT_CLASS + "\" data-elicitation=\"7\" "
@@ -281,7 +281,7 @@ class TestAiElicitationCard {
                 List.of(new Attribute("data-elicitation", "7")));
         final String html = footer.toSafeHtml().asString();
 
-        // Decided by the user (2026-12-16): Decline (and Skip these questions) styled as Back and Next, with a
+        // Decline (and Skip these questions) styled as Back and Next, with a
         // cross at its left.
         assertThat(html).startsWith("<button class=\"allow-focus ai-form-nav-button ai-form-nav-button--decline\" "
                                     + "data-elicitation=\"7\"><span class=\"svg-image svg-image__cancel "
@@ -294,7 +294,7 @@ class TestAiElicitationCard {
     void theLastQuestionsPageSaysNextToo() {
         final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
 
-        // Seen in chat 222: the last page's button said Review; it still shows the Review page, whose tab keeps
+        // The last page's button says Next, not Review; it still shows the Review page, whose tab keeps
         // its name.
         assertThat(html).doesNotContain("<span>Review</span>")
                 .doesNotContain(">Review</button>")
@@ -338,7 +338,7 @@ class TestAiElicitationCard {
 
     @Test
     void aBoxThatMayBeRequiredCarriesItsHiddenRequiredMessage() {
-        // Decided by the user 2026-12-16: a required box left empty turns red with "Required" under it, described by
+        // A required box left empty turns red with "Required" under it, described by
         // it (aria-describedby), the message hidden until then.
         final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
         final String id = AiFormPages.requiredMessageId("7", "a1_typed");
@@ -361,7 +361,7 @@ class TestAiElicitationCard {
 
     @Test
     void submitIsNeverGreyedOut() {
-        // Decided by the user 2026-12-16: Submit stays clickable, the empty required box marked when clicked.
+        // Submit stays clickable, the empty required box marked when clicked.
         final HtmlBuilder nav = new HtmlBuilder();
         AiElicitationCard.appendSubmitButton(nav, AiElicitationCard.submitAttributes("7"));
 
@@ -395,8 +395,8 @@ class TestAiElicitationCard {
 
     @Test
     void aSingleChoiceOfOneIsButtonsWithNoRadioNorSubmit() {
-        // Seen in chat 222: the server's "Does the field 'event' only wrap the source's own fields?" (one required
-        // choice of two) showed radio buttons, Submit and Decline; decided by the user (2026-12-15): two buttons.
+        // The server's "Does the field 'event' only wrap the source's own fields?" (one required choice of two)
+        // is two buttons, not radio buttons, Submit and Decline.
         final AiElicitationForm.Field wraps = TestAiFormPages.choice("choice",
                 "Does the field 'event' only wrap the source's own fields?", true, null,
                 AiElicitationForm.choice("Yes, it only wraps them", null, null, null, null),
@@ -449,7 +449,7 @@ class TestAiElicitationCard {
                           + AiElicitationCard.TYPED_SEND_ATTRIBUTE + "=\"true\"><span>Send</span><span "
                           + "class=\"svg-image svg-image__arrow-right ai-form-nav-icon\" aria-hidden=\"true\"><svg")
                 .contains("</svg> \n</span></button></div></div>")
-                // Decided by the user (2026-12-16, chat 230): on a row of its own as Back and Next are, styled as Next,
+                // On a row of its own as Back and Next are, styled as Next,
                 // not at the far right; no Next of its own, so the presenter takes it as a Send.
                 .doesNotContain("ai-form-typed-actions", "ai-question-send", AiElicitationCard.NEXT_ATTRIBUTE);
 
@@ -545,7 +545,7 @@ class TestAiElicitationCard {
 
     @Test
     void aHeadingThatRepeatsTheMessageIsLeftOut() {
-        // Seen in chat 222: the server's question as its message, then again as its field's title with " *".
+        // Not the server's question as its message, then again as its field's title with " *".
         final String question = "Some times have no time zone or offset. Which zone does the source write them in?";
         final AiElicitationForm.Field zone = TestAiFormPages.choice("choice", question, true, null,
                 AiElicitationForm.choice("UTC", null, null, null, null),

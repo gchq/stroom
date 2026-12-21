@@ -145,7 +145,7 @@ public class MarkdownPreviewPresenter extends MyPresenterWidget<MarkdownPreviewV
 
     /**
      * Keeps the preview in step with the editor's cursor, including after the preview is re-rendered: at the place
-     * the cursor's line is shown, scrolled to smoothly as the cursor moves (asked for by the user). Scrolling the
+     * the cursor's line is shown, scrolled to smoothly as the cursor moves. Scrolling the
      * editor alone leaves the preview where it is.
      *
      * @param editorElement  The editor's element.
@@ -157,7 +157,7 @@ public class MarkdownPreviewPresenter extends MyPresenterWidget<MarkdownPreviewV
         // The lines of the editor's headings, as found by headingLines, until its text changes; null till found.
         var headingCache = null;
         // A click of any button but the left (e.g. to open a menu) moves the cursor too: the preview stays put for
-        // that (asked for by the user).
+        // that.
         var ignoreCursorUntilMs = 0;
         var frameDocument = function () {
             var frame = previewElement.tagName === 'IFRAME'

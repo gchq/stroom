@@ -68,8 +68,8 @@ class TestGwtSafeSources {
     private static final Pattern RECORD = Pattern.compile(
             "\\brecord\\s+(\\w+)\\s*(?:<[^>]*>)?\\s*\\(([^)]*)\\)[^{]*\\{");
     // GWT 2.13 leaves the body of a record's implicit canonical constructor null where the record declares
-    // another constructor: `new` of it fails in ControlFlowAnalyzer (JConstructor.isEmpty: "body is null"), as
-    // AiGanttChart.Settings did (c37785fda6). A record declaring its canonical constructor (compact, as
+    // another constructor: `new` of it fails in ControlFlowAnalyzer (JConstructor.isEmpty: "body is null"), as it
+    // would for a record like AiGanttChart.Settings. A record declaring its canonical constructor (compact, as
     // MermaidGantt.Task does, or in full) compiles with others beside it.
     private static final String RECORD_CONSTRUCTORS = "GWT's compiler fails on a record with another constructor "
                                                       + "but no canonical one of its own (\"body is null\"): "

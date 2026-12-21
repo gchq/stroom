@@ -92,8 +92,8 @@ final class UserActionsUi {
     }
 
     /// An action's label as Markdown, the document it acts on (named in it in quotes, as the server writes it:
-    /// `Enable processor filter 58 on pipeline 'Twitter-Events-V1.1'`) a link that opens it (asked for by the
-    /// user), the rest as plain text.
+    /// `Enable processor filter 58 on pipeline 'Twitter-Events-V1.1'`) a link that opens it, the rest as
+    /// plain text.
     ///
     /// @param label The action's label.
     /// @param doc   The document it acts on, or null.
@@ -240,8 +240,8 @@ final class UserActionsUi {
     }
 
     /// The steps a processor filter's button says to do first that aren't done yet, which it asks the user about
-    /// before it does anything (decided by the user; seen in testing: filters enabled before the index they write to
-    /// was dropped, the card's "Do first" passed over). A step that is another button of the card is left
+    /// before it does anything (otherwise filters can be enabled before the index they write to
+    /// is dropped, the card's "Do first" passed over). A step that is another button of the card is left
     /// out once that button has been used; a condition in words is always given, as Stroom can't tell whether it
     /// holds.
     ///

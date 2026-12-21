@@ -49,7 +49,7 @@ import java.util.function.Consumer;
 /// The browser's side of zooming the chat's charts ([AiMermaidCharts], [AiGanttChart]): a drag across a chart's plot or
 /// axis zooms it to the span dragged (a band shown while dragging, the times at its edges; Escape cancels), a click on
 /// a lane's label (or Enter on it) shows only that lane, its rows spread over the chart's height and the lane named in
-/// its notes (a click on it again shows every lane), as a zoom of its lanes (asked for by the user 2026-11-29); a
+/// its notes (a click on it again shows every lane), as a zoom of its lanes; a
 /// double-click on the plot or its "Reset zoom" button shows the whole period and every lane again, and its "Maximise"
 /// button is passed on to be shown in a dialog. Pointing at the plot (not at a bar) shows the time under the pointer by
 /// a faint guide line; its "?" button shows how to use it, in the same tooltip (a click again, Escape or a press
@@ -71,8 +71,8 @@ import java.util.function.Consumer;
 /// drop-down in another colour scheme.
 ///
 /// Pointing, pinning, picking out and showing the links never draw a chart again: they change the classes of the
-/// SVG drawn (asked for by the user, 2026-11-28: each hover drew the chart again, so the element pointed at was
-/// replaced, its tooltip anchored to an element no longer shown, and the links only showed on a click), so the
+/// SVG drawn (drawing the chart again on each hover would replace the element pointed at, leave its tooltip
+/// anchored to an element no longer shown, and show the links only on a click), so the
 /// element pointed at stays and its tooltip with it. A chart is drawn again only when zoomed, at another level or
 /// colour scheme, or at another width.
 ///
@@ -417,8 +417,8 @@ final class AiGanttInteraction {
         }
     }
 
-    // A click on a chart's empty area (no bar, marker or legend item) lets its pinned task go, closing its tooltip
-    // (asked for by the user 2026-11-29). True if it did.
+    // A click on a chart's empty area (no bar, marker or legend item) lets its pinned task go, closing its tooltip.
+    // True if it did.
     private boolean closePinned(final Element target) {
         final Element chart = findChart(findSvg(target));
         final boolean onSeries = ElementUtil.findParent(target, element ->
@@ -607,7 +607,7 @@ final class AiGanttInteraction {
                 schemeOf(chart)), tooltip.offsets());
         // Closed by a press outside it and the chart: the task let go too. Its count of events lists them (as each
         // child's in its Contains does, the dialog named by that child), the tooltip closed and the task let go
-        // first, so it isn't left open behind the dialog (asked for by the user 2026-11-29, in the chat and the
+        // first, so it isn't left open behind the dialog (in the chat and the
         // maximised chart alike); its other links open as the chat opens links.
         final String table = gantt.getTable();
         tooltip.showPinned(html, taskElement, chart, href -> {

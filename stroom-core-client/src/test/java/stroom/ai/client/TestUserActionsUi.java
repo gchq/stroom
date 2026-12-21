@@ -38,7 +38,7 @@ class TestUserActionsUi {
 
     @Test
     void anActionsLabelLinksTheDocumentItActsOn() {
-        // Asked for by the user: the pipeline in "Enable processor filter 58 on pipeline 'Twitter-Events-V1.1'"
+        // The pipeline in "Enable processor filter 58 on pipeline 'Twitter-Events-V1.1'"
         // opens from the button's card.
         final DocRef pipeline = new DocRef("Pipeline", "a123a852-baaf-4ead-866f-96f756da1dea", "Twitter-Events-V1.1");
         assertThat(UserActionsUi.labelMarkdown("Enable processor filter 58 on pipeline 'Twitter-Events-V1.1'",
@@ -55,7 +55,7 @@ class TestUserActionsUi {
 
     @Test
     void aProcessorFiltersButtonAsksFirstWhileItsStepsToDoFirstAreNotDone() {
-        // Seen in testing: filters enabled before the index they write to was dropped, the card's "Do first" passed
+        // Otherwise filters may be enabled before the index they write to is dropped, the card's "Do first" passed
         // over.
         final String request = "Elasticsearch request, for the cluster admin to copy";
         final String otherButton = "Enable processor filter 167 on pipeline 'Azure-Audit-V1.0-EVENTS Messaging V1.0'";

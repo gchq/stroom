@@ -27,7 +27,7 @@ class TestAiChatNotices {
 
     @Test
     void aChatWaitingWithAnotherFormNeedsYouAgain() {
-        // Seen: a form following one just answered, between two checks, the chat waiting at both, notified no one.
+        // A form following one just answered, between two checks, the chat waiting at both, still notifies.
         assertThat(AiChatNotices.needsYouAgain(status(AiChatRunStatus.WAITING_FOR_USER, false, 10),
                 status(AiChatRunStatus.WAITING_FOR_USER, false, 12))).isTrue();
         // Still waiting with the same form: told once.

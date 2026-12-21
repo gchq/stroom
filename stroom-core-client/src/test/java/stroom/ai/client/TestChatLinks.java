@@ -30,7 +30,7 @@ class TestChatLinks {
 
     @Test
     void aBarsEventsLinkReadsBackAndNoOtherDoes() {
-        // Chat 197 (2026-11-29): a bar's count of events lists them.
+        // A bar's count of events lists them.
         final String link = ChatLinks.spanEventsLink("a1_2", 11);
         assertThat(link).isEqualTo("?action=span-events&id=a1_2&count=11");
         assertThat(ChatLinks.spanEventsTarget(link)).isEqualTo(new ChatLinks.SpanEventsTarget("a1_2", 11));

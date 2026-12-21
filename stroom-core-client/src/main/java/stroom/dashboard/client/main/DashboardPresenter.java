@@ -1605,7 +1605,7 @@ public class DashboardPresenter
             query.onChange();
         }
         // A table added has no rows until its query runs again, which a search started before it gives none of.
-        // Seen in testing: a table added for a chart stayed empty, and the chart with it, until the query was run.
+        // Otherwise a table added for a chart stays empty, and the chart with it, until the query is run.
         if (added.values().stream().anyMatch(table -> table instanceof TablePresenter)) {
             rerunQuery(component);
         }

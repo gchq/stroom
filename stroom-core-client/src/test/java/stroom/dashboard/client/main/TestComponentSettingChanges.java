@@ -111,8 +111,8 @@ class TestComponentSettingChanges {
 
     @Test
     void aConvertedChartsFiltersFollowItWhereverTheyAre() {
-        // Seen in testing: a line chart converted to a bar chart left its filter on x, which a bar chart doesn't
-        // select, so it stopped filtering.
+        // Otherwise a line chart converted to a bar chart leaves its filter on x, which a bar chart doesn't select,
+        // so it stops filtering.
         final ComponentSelectionHandler onX = handler("f1", "From", "${component.vis-1.selection.x}");
         final ComponentSelectionHandler otherChart = handler("f2", "To", "${component.vis-2.selection.x}");
         final Map<String, String> renamed = Map.of("x", "category");

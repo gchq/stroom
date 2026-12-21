@@ -625,8 +625,8 @@ public class VisPresenter
                 updateTimer = new Timer() {
                     @Override
                     public void run() {
-                        // Seen in testing: a chart replaced by the AI chat kept its old look until its query was
-                        // run again, as its new Visualisation's settings arrived with the same data.
+                        // Otherwise a chart replaced by the AI chat keeps its old look until its query is run
+                        // again, as its new Visualisation's settings arrive with the same data.
                         if (lastData != currentData || lastSettings != currentSettings) {
                             update();
                         }

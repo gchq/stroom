@@ -24,8 +24,8 @@ import java.util.List;
 
 /// An answer's Markdown as the chat's "Copy as Markdown" copies it: each chart with levels of detail written at the
 /// level it is drawn at (its "Detail" drop-down's choice: Themes, Tasks or Activities), its bars of that level
-/// and their comments as a Mermaid gantt block ([MermaidGantt#atLevel], [MermaidGanttWriter]), not the whole block
-/// (decided by the user, 2026-11-28); a chart never changed from its first level is copied at that level. Zoom is
+/// and their comments as a Mermaid gantt block ([MermaidGantt#atLevel], [MermaidGanttWriter]), not the whole block;
+/// a chart never changed from its first level is copied at that level. Zoom is
 /// not applied, and every other block, and chart with no levels, is copied as it is. The chat's download keeps the
 /// whole block: it is the record.
 final class AiChartCopies {

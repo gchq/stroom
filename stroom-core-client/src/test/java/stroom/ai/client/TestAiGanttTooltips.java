@@ -81,7 +81,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aMarkerAClickPinsSaysNothingOfOpeningAndItsPinnedTooltipLinksItsEvent() {
-        // Markers pin like bars (decided by the user, 2026-11-28): in a chart with levels a click on a marker with an
+        // Markers pin like bars: in a chart with levels a click on a marker with an
         // id pins it, its pinned tooltip linking its event, rather than opening it.
         final MermaidGantt levels = MermaidGanttParser.parse("""
                 gantt
@@ -114,7 +114,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aPinnedTooltipsTitleAndCopyAreTheWholeNameAndAHoversTheNameAsShown() {
-        // Decided by the user 2026-11-29: a bar's name cut on the server is carried whole (`%% name`).
+        // A bar's name cut on the server is carried whole (`%% name`).
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -177,8 +177,8 @@ class TestAiGanttTooltips {
         assertThat(AiGanttTooltips.eventLinks(tasks.get(2))).containsExactly(
                 new AiGanttTooltips.EventLink("Event", "Copy-File", "?action=open-stream&id=11&recordNo=4"));
         assertThat(AiGanttTooltips.eventLinks(tasks.get(4))).isEmpty();
-        // An event the chart has a label of is named by it (the headless checks of 2026-11-29: a pinned marker's
-        // link read "record.view").
+        // An event the chart has a label of is named by it (not, e.g., "record.view" as a pinned
+        // marker's link).
         final MermaidGantt labelled = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -220,7 +220,7 @@ class TestAiGanttTooltips {
                 .containsExactly("one.example", "two.example", "three.example", "and 4 more");
         assertThat(AiGanttTooltips.contained(task("a1"), GANTT, false)).extracting(AiGanttTooltips::text)
                 .containsExactly("Searching (12 events)");
-        // Never why it was named so (the block's about text; dropped by the user 2026-11-30), hovered or pinned.
+        // Never why it was named so (the block's about text), hovered or pinned.
         assertThat(AiGanttTooltips.lines(task("a1"), GANTT)).extracting(Line::label).doesNotContain("About");
         assertThat(AiGanttTooltips.task(task("a1"), GANTT, "ai-gantt-c1").asString()).doesNotContain("month-end");
         assertThat(AiGanttTooltips.pinned(task("m1"), GANTT, "ai-gantt-c1").asString())
@@ -229,7 +229,7 @@ class TestAiGanttTooltips {
 
     @Test
     void fromAndToAreInFullEachWithItsOwnOffsetInTheChartsZone() {
-        // Asked for by the user 2026-11-30: To dropped to the clock on the same day, and neither said its zone.
+        // To is not dropped to the clock on the same day, and each says its zone.
         final long before = MermaidGantt.wallClock(2026, 4, 5, 1, 30, 0, 0);
         final long after = MermaidGantt.wallClock(2026, 4, 5, 3, 30, 0, 0);
         // The user's zone (Sydney): daylight saving ends at 03:00 on 5 April 2026, +11:00 before, +10:00 after.
@@ -267,7 +267,7 @@ class TestAiGanttTooltips {
                 .isEqualTo("Sun 05 Apr 2026 03:30:00 GMT+10:00");
         assertThat(AiGanttTooltips.zoned(after, "Mars/Olympus", sydney))
                 .isEqualTo("Sun 05 Apr 2026 03:30:00 Mars/Olympus");
-        // No zone said: UTC, as its table of events takes it (decided by the user 2026-11-30).
+        // No zone said: UTC, as its table of events takes it.
         assertThat(AiGanttTooltips.zoned(after, null, sydney)).isEqualTo("Sun 05 Apr 2026 03:30:00 UTC");
 
         // In a chart's tooltip, From and To alike, a marker's At and a bar's end's too.
@@ -298,7 +298,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aPinnedTooltipsTimesEachHaveAButtonCopyingThemInUtcInStroomsOwnFormat() {
-        // Asked for by the user 2026-11-30: to paste into a dashboard's expression filter.
+        // To paste into a dashboard's expression filter.
         final AiGanttTooltips.Offsets sydney = new AiGanttTooltips.Offsets() {
             @Override
             public String ofZone(final String zoneId, final long wallClock) {
@@ -366,7 +366,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aPinnedTooltipsCopyButtonsAreEachInALineThatShowsThemOnlyWhilePointedAtOrFocused() {
-        // Asked for by the user 2026-11-30: each button shows only while the pointer is over its line (the name, or
+        // Each button shows only while the pointer is over its line (the name, or
         // that time's row) or the focus is in it (ask-stroom-ai.css), so each line holding one is marked.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
@@ -389,7 +389,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aChartsOwnOffsetsGiveEachTimeItsOffsetAndItsUtcCopyWhateverTheViewersZone() {
-        // Decided by the user 2026-11-30: the block carries each task's offsets across a change of clocks, so a
+        // The block carries each task's offsets across a change of clocks, so a
         // time in the repeated hour (02:00 to 03:00 on 2026-04-05 in Sydney) has its own, whoever views it.
         final AiGanttTooltips.Offsets london = new AiGanttTooltips.Offsets() {
             @Override
@@ -452,7 +452,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aBarWhoseEndReadsEarlierOnTheClockGivesEachTimeItsOwnOffsetAndItsRealDuration() {
-        // Decided by the user 2026-11-30: 02:45 +11:00 to 02:30 +10:00 as Sydney's clocks go back is 45 minutes.
+        // 02:45 +11:00 to 02:30 +10:00 as Sydney's clocks go back is 45 minutes.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -474,7 +474,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aChartNamingNoZoneIsUtcInItsTooltipsWithItsTimesCopied() {
-        // Decided by the user 2026-11-30, as the events table takes it.
+        // As the events table takes it.
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -501,8 +501,8 @@ class TestAiGanttTooltips {
                 new Line("Starts at", "Open-File \u00b7 Q3 report.docx"),
                 new Line("Ends at", "Close-File \u00b7 Q3 report.docx - Word"),
                 new Line(AiGanttTooltips.MADE_OF, "2 events"));
-        // With nothing more known: when and how long only (chat 197, 2026-11-29: From and To on rows of their own),
-        // both in full (the user, 2026-11-30); no zone where the chart says none.
+        // With nothing more known: when and how long only (From and To on rows of their own),
+        // both in full; no zone where the chart says none.
         assertThat(AiGanttTooltips.lines(task("s7"), GANTT)).containsExactly(
                 new Line("From", "Mon 23 Nov 2026 23:00:00 UTC"),
                 new Line("To", "Tue 24 Nov 2026 01:30:00 UTC"),
@@ -546,7 +546,7 @@ class TestAiGanttTooltips {
 
         final String html = AiGanttTooltips.task(task, gantt, "ai-gantt-c3").asString();
 
-        // A hover one: see-through, the pointer passing through it (chat 197, 2026-11-29).
+        // A hover one: see-through, the pointer passing through it.
         assertThat(html).startsWith("<div class=\"infoTable " + AiGanttTooltips.TOOLTIP_CLASS + " "
                                     + AiGanttTooltips.HOVER_CLASS + "\">")
                 .contains("<rect class=\"ai-gantt-c3\"", "<b>R&amp;D review</b>",
@@ -563,7 +563,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aSpanWithChildrenSaysItsStretchAndItsActiveTimeAndHowItWasMadeInPlainWords() {
-        // Chat 197 (2026-11-28): "Lasted 7 h 9 min" read as time spent, and "About: code: sharing pull request".
+        // Not "Lasted 7 h 9 min", read as time spent, nor "About: code: sharing pull request".
         final MermaidGantt gantt = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -591,7 +591,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aPinnedTooltipSaysEachLinkedEventOnceAsItsLinkAndAPlainLineWhereThereIsNone() {
-        // Chat 197 (2026-11-29): "Start at" and "Start event" said the same thing.
+        // Not both "Start at" and "Start event", which say the same thing.
         final List<Task> tasks = WITH_REFS.getSections().getFirst().tasks();
 
         final List<Line> pinned = AiGanttTooltips.lines(tasks.get(0), WITH_REFS, true);
@@ -608,7 +608,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aPinnedBarsCountOfEventsIsALinkToATableOfThemWhereTheChartNamesItsTable() {
-        // Chat 197 (2026-11-29): "Events 11" became "11 events", opening the bar's events.
+        // "11 events", not "Events 11", opening the bar's events.
         final MermaidGantt withTable = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -637,7 +637,7 @@ class TestAiGanttTooltips {
 
     @Test
     void containsSaysAChildsCountOnceWhereItsNameEndsInIt() {
-        // Seen 2026-12-01: a bar's name ends in its count, as a chart draws it, and Contains added it again.
+        // A bar's name ends in its count, as a chart draws it, which Contains must not add again.
         final MermaidGantt counted = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -661,7 +661,7 @@ class TestAiGanttTooltips {
 
     @Test
     void containsListsEachChildOnALineWithItsCountOfEventsALinkToThemOnceItIsPinned() {
-        // Asked for by the user 2026-11-30: in place of the children's names on one line.
+        // In place of the children's names on one line.
         final MermaidGantt withTable = MermaidGanttParser.parse("""
                 gantt
                     dateFormat YYYY-MM-DD HH:mm:ss
@@ -734,7 +734,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aPeriodsTooltipCountsTheEventsDuringItAndLinksToThem() {
-        // Decided by the user 2026-11-29: a period (a VPN connect to its disconnect) is made of its start and end
+        // A period (a VPN connect to its disconnect) is made of its start and end
         // events, linked as any bar's are, then a row of the events during it, as a link to the table of them all
         // (it said "Made of: 2 events" while the table listed 193).
         final MermaidGantt withTable = MermaidGanttParser.parse("""
@@ -784,7 +784,7 @@ class TestAiGanttTooltips {
 
     @Test
     void aHoverTooltipGoesAboveOrBelowTheRowPointedAtWhereThereIsMoreRoomHeldInsideTheChart() {
-        // Chat 197 (2026-11-29): the tooltip hid the bars around the one pointed at.
+        // The tooltip doesn't hide the bars around the one pointed at.
         final AiGanttTooltips.Box chart = new AiGanttTooltips.Box(100, 700, 50, 950);
 
         // Near the top: below it, clear of it by the gap.
@@ -807,8 +807,8 @@ class TestAiGanttTooltips {
 
     @Test
     void aClickPinnedTooltipIsClearOfTheBarOrMarkerClickedNearEachEdge() {
-        // Asked for by the user 2026-11-29: a pinned tooltip, beside what was clicked, hid it and those near it; and
-        // a tooltip sat 1 to 2 pixels against a marker's diamond. A pinned tooltip is placed as a hover one is.
+        // A pinned tooltip beside what was clicked would hide it and those near it, and a tooltip would sit 1 to 2
+        // pixels against a marker's diamond. A pinned tooltip is placed as a hover one is.
         final AiGanttTooltips.Box chart = new AiGanttTooltips.Box(100, 700, 50, 950);
         final double gap = AiGanttTooltips.MARKER_GAP;
         assertThat(gap).isGreaterThan(AiGanttTooltips.BAR_GAP);

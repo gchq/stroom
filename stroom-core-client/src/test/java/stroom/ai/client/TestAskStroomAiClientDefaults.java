@@ -36,8 +36,8 @@ import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Ask Stroom AI's default settings reaching users (asked for by the user: a model set as the default didn't reach
-/// another user in a test environment). Each test replays, through [AskStroomAiClient], the calls the UI makes:
+/// Ask Stroom AI's default settings reaching users (a model set as the default must reach
+/// every user who follows the default). Each test replays, through [AskStroomAiClient], the calls the UI makes:
 /// moving the chat dock reads the user's settings and saves them back with the new dock (as
 /// `AskStroomAiPresenter.saveDockBehaviourToPrefs` does), and pressing OK in the settings dialog saves the settings
 /// it showed. Two clients stand for two users' browsers, sharing one server that holds the defaults.

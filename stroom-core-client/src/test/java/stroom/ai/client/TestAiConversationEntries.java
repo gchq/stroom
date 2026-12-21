@@ -31,8 +31,8 @@ class TestAiConversationEntries {
 
     @Test
     void whatTheModelWritesToTheUserWhileWorkingIsNotFoldedAway() {
-        // Seen in testing: the text above was written alongside tool calls, put in a Working… group and hidden
-        // when the group closed, as the turn's answer didn't repeat it. It is shown in the conversation once the
+        // The text above is written alongside tool calls and put in a Working… group, which would hide it when the
+        // group closes, though the turn's answer doesn't repeat it. It is shown in the conversation once the
         // Working line has moved on from it, and when there is no Working line, i.e. the run has ended.
         assertThat(AiConversationEntries.isLeftToWorkingLine(AiMessageType.INTERIM_RESPONSE, DISCREPANCY,
                 "Running build_status")).isFalse();

@@ -257,7 +257,7 @@ class TestAiGanttZoom {
                 .orElseThrow().x();
         assertThat(overnight.stream().filter(label -> label.row() == 2).toList().get(1).x()).isEqualTo(midnight);
         // A midnight just after the first tick: the first tick's date ends before the midnight's, so it isn't
-        // written over, yet the first day still has its date (the headless chart review, 2026-11-28).
+        // written over, yet the first day still has its date.
         final List<AiGanttChart.AxisLabel> late = AiGanttChart.axisLabels(new Scale(NINE + 14 * HOUR + 30 * MINUTE,
                 NINE + 19 * HOUR, 162, 700), false);
         assertThat(texts(late, 2)).containsExactly("Mon 23 Nov 2026", "Tue 24 Nov 2026");
@@ -284,7 +284,7 @@ class TestAiGanttZoom {
 
     @Test
     void aDraggedBandsTimesAreWrittenOutsideItInThePlotElseInsideNeverOverTheLaneLabels() {
-        // The headless chart review (2026-11-28): the left time ran over the first lane's label.
+        // The left time must not run over the first lane's label.
         assertThat(AiGanttZoom.extent(170, 60, true, 162, 700)).isEqualTo(new AiGanttZoom.Extent(173, false));
         assertThat(AiGanttZoom.extent(400, 60, true, 162, 700)).isEqualTo(new AiGanttZoom.Extent(397, true));
         assertThat(AiGanttZoom.extent(225, 60, true, 162, 700)).isEqualTo(new AiGanttZoom.Extent(222, true));
@@ -296,7 +296,7 @@ class TestAiGanttZoom {
 
     @Test
     void theAxisShowsTimesWithinADayAndTheDateAtEachMidnightItCrossesNever24() {
-        // Chat 197 (2026-11-29): adaptive to the span shown, zoomed or not.
+        // Adaptive to the span shown, zoomed or not.
         // Within a day: times only on the ticks (the date once, below).
         final List<AiGanttChart.AxisLabel> day = AiGanttChart.axisLabels(new Scale(NINE, NINE + 8 * HOUR, 162,
                 700), false);
@@ -339,7 +339,7 @@ class TestAiGanttZoom {
 
     @Test
     void dayLanesHaveTheTimeOfDayFromMidnightToMidnightAndNoDates() {
-        // Chat 197 (2026-11-29): the day's end read 24:00, an impossible time.
+        // The day's end never reads 24:00, an impossible time.
         final List<AiGanttChart.AxisLabel> labels = AiGanttChart.axisLabels(new Scale(0, DAY, 162, 700), true);
 
         assertThat(texts(labels, 1)).containsExactly("00:00", "06:00", "12:00", "18:00", "00:00");

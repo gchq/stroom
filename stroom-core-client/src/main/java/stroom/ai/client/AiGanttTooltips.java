@@ -59,14 +59,14 @@ final class AiGanttTooltips {
     /// The label of the line of how many events a task is made of.
     static final String MADE_OF = "Made of";
     /// The label of the line of how many events fell during a period (a state from its start event to its end),
-    /// in place of [#MADE_OF] (decided by the user 2026-11-29: a period is made of its start and end, linked as any
+    /// in place of [#MADE_OF] (a period is made of its start and end, linked as any
     /// bar's are, and its table lists every event in its time).
     static final String DURING = "Events";
     /// The class of the button copying a pinned tooltip's name.
     static final String COPY_CLASS = "ai-gantt-tooltip-copy";
     /// The class of a pinned tooltip's line holding a copy button (its name, or a time's value): the button shows
-    /// only while the pointer is over the line (a time's whole row) or the focus is in it (asked for by the user
-    /// 2026-11-30, as Stroom's tables show their copy icons and the chat its messages' buttons).
+    /// only while the pointer is over the line (a time's whole row) or the focus is in it (as
+    /// Stroom's tables show their copy icons and the chat its messages' buttons).
     static final String COPYABLE_CLASS = "ai-gantt-tooltip-copyable";
     // The class of a tooltip's name.
     private static final String NAME_CLASS = "ai-gantt-tooltip-name";
@@ -93,7 +93,7 @@ final class AiGanttTooltips {
     /// The class of the tooltip's content.
     static final String TOOLTIP_CLASS = "ai-gantt-tooltip";
 
-    // A tooltip's times in full, From and To alike, then each its zone (asked for by the user 2026-11-30).
+    // A tooltip's times in full, From and To alike, then each its zone.
     private static final String TIME_FORMAT = "%a %d %b %Y %H:%M:%S";
     private static final String UTC = "UTC";
     private static final String GMT = "GMT";
@@ -143,7 +143,7 @@ final class AiGanttTooltips {
     /// @param gantt  The whole chart it is in (every level).
     /// @param colour The class of its colour.
     /// @return Its tooltip as it stays open while it is pinned: its name with a button copying it, its lines (but
-    /// those of the events linked below, said once: chat 197, 2026-11-29), then the events it starts and ends at (a
+    /// those of the events linked below, said once), then the events it starts and ends at (a
     /// marker's own) as links opening them ([#eventLinks]) and its count of events as a link to a table of them
     /// ([#eventsLink]), reached by Tab.
     static SafeHtml pinned(final Task task, final MermaidGantt gantt, final String colour) {
@@ -192,7 +192,7 @@ final class AiGanttTooltips {
 
     /// @param task A task pinned.
     /// @return Its pinned tooltip's title, which its copy button copies: its whole name where the block carries one
-    /// (`%% name`, where the name on its bar was cut; decided by the user 2026-11-29), else its name as shown. A
+    /// (`%% name`, where the name on its bar was cut), else its name as shown. A
     /// hover tooltip keeps the name as shown.
     static String pinnedTitle(final Task task) {
         return task.wholeName();
@@ -349,7 +349,7 @@ final class AiGanttTooltips {
                                        + "to pick its bars out."));
             lines.add(new Line("Events", "Click a bar's end, or a marker, to open its event, where it has one."));
         }
-        // Decided by the user 2026-11-29: the timeline moved by its own length, by asking.
+        // The timeline moved by its own length, by asking.
         lines.add(new Line("Period", "Ask in the chat for the next or previous period to see as long a time after "
                                      + "or before this one."));
         return lines;
@@ -401,9 +401,8 @@ final class AiGanttTooltips {
     /// @param offsets The browser's knowledge of zones, for each time's offset ([#zoned]).
     /// @return Its tooltip's lines below its name, at most [#MAX_LINES]: when it was from and to (a marker's
     /// time), each in full with its zone, how long (with how much was active, where known), its events, and how
-    /// many events it is made of. Not the block's `%% about` text, why it was named so (dropped by the user
-    /// 2026-11-30); what it contains is a list
-    /// of its own ([#contained]).
+    /// many events it is made of. Not the block's `%% about` text, why it was named so; what it contains is a list of
+    /// its own ([#contained]).
     static List<Line> lines(final Task task,
                             final MermaidGantt gantt,
                             final boolean pinned,
@@ -482,8 +481,8 @@ final class AiGanttTooltips {
     /// @param task        A bar.
     /// @param hasChildren True if it holds finer spans.
     /// @return How long it lasted: from its start to its end, and, for one holding finer spans whose active time is
-    /// known, how much of that was active, e.g. "7 h 9 min (active 42 min)" (asked for by the user, 2026-11-28: an
-    /// activity's first-to-last read as time spent); "no end, still open: at least ..." for one still open.
+    /// known, how much of that was active, e.g. "7 h 9 min (active 42 min)" (an
+    /// activity's first-to-last alone reads as time spent); "no end, still open: at least ..." for one still open.
     static String lasted(final Task task, final boolean hasChildren) {
         // By UTC across a change of clocks, where its offsets say (Task.length).
         final String length = AiGanttChart.duration(task.length());
@@ -502,7 +501,7 @@ final class AiGanttTooltips {
     /// @param gantt  The whole chart it is in (every level).
     /// @param pinned True for its pinned tooltip, where each child's count of events is a link listing them
     ///               ([#eventsLink]).
-    /// @return What its tooltip's "Contains" lists, one child a line (asked for by the user 2026-11-30, in place of
+    /// @return What its tooltip's "Contains" lists, one child a line (in place of
     /// their names on one line): the first [#MAX_CHILDREN_NAMED] children, each with its count of events, then how
     /// many more there are; empty for a task with no children.
     static List<Contained> contained(final Task task, final MermaidGantt gantt, final boolean pinned) {
@@ -514,8 +513,8 @@ final class AiGanttTooltips {
             final EventLink link = pinned
                     ? eventsLink(child, gantt)
                     : null;
-            // The name without the count it ends in, as a chart draws it, where the count follows it (seen
-            // 2026-12-01: said twice).
+            // The name without the count it ends in, as a chart draws it, where the count follows it (else
+            // said twice).
             contained.add(new Contained(count < 0
                     ? child.name()
                     : MermaidGantt.withoutCount(child.name()), count < 0
@@ -565,13 +564,13 @@ final class AiGanttTooltips {
     /// @param offsets   The browser's knowledge of zones.
     /// @param own       The time's own offset as the chart carries it (its task's `%% offset`, e.g. `+11:00`), or
     ///                  null where it carries none.
-    /// @return The time in full with its own offset, e.g. "Mon 12 Nov 2026 14:03:22 GMT+11:00" (asked for by the
-    /// user 2026-11-30, From and To alike, so a change of clocks between them shows two offsets): the one the chart
-    /// carries for it, whatever the viewer's zone (decided by the user 2026-11-30); else of the chart's zone where it
+    /// @return The time in full with its own offset, e.g. "Mon 12 Nov 2026 14:03:22 GMT+11:00" (From and
+    /// To alike, so a change of clocks between them shows two offsets): the one the chart
+    /// carries for it, whatever the viewer's zone; else of the chart's zone where it
     /// names one offset (or UTC, said "UTC"); across a change of clocks in an older chart, the user's own zone's
     /// offset then where it is one of the chart's (as the chart was most likely drawn in it, as its table of events
     /// takes it), else the chart's offsets as they are; an older chart's zone id's offset then, else the id; UTC
-    /// where the chart names no zone (as its table of events takes it, decided by the user 2026-11-30).
+    /// where the chart names no zone (as its table of events takes it).
     static String zoned(final long wallClock, final String chartZone, final Offsets offsets, final String own) {
         final String time = AiGanttChart.format(wallClock, TIME_FORMAT);
         final String zone = zoneText(chartZone);
@@ -606,8 +605,8 @@ final class AiGanttTooltips {
     /// @param offsets   The browser's knowledge of zones.
     /// @param own       The time's own offset as the chart carries it, or null where it carries none.
     /// @return The time in UTC in Stroom's own date-time format (as `DateUtil.createNormalDateTimeString` gives it,
-    /// e.g. `2026-11-12T03:03:22.000Z`), for pasting into a dashboard's expression (asked for by the user
-    /// 2026-11-30), by the offset [#zoned(long, String, Offsets, String)] says (UTC's where the chart names no
+    /// e.g. `2026-11-12T03:03:22.000Z`), for pasting into a dashboard's expression,
+    /// by the offset [#zoned(long, String, Offsets, String)] says (UTC's where the chart names no
     /// zone); null where that doesn't say one.
     static String utcCopy(final long wallClock, final String chartZone, final Offsets offsets, final String own) {
         final String zone = zoneText(chartZone);
@@ -681,9 +680,9 @@ final class AiGanttTooltips {
         return sb.toString();
     }
 
-    /// Where a tooltip of a bar or a marker goes, hovered or pinned by a click (asked for by the user 2026-11-29: it
-    /// hid the bars around the one pointed at, and a pinned one hid the one clicked): never over the row of what is
-    /// pointed at, but above or below it, clear of it by a gap (a marker's, or a bar's end's, wider: the tooltip
+    /// Where a tooltip of a bar or a marker goes, hovered or pinned by a click (so it doesn't hide the bars around
+    /// the one pointed at, nor a pinned one the one clicked): never over the row of what is pointed at, but above
+    /// or below it, clear of it by a gap (a marker's, or a bar's end's, wider: the tooltip
     /// sat against a marker's diamond), on the side with more of the chart (and the window) free, its left at what
     /// is pointed at held inside them.
     ///
@@ -748,7 +747,7 @@ final class AiGanttTooltips {
     // The tooltip: a swatch (where there is a colour) and the name in bold, then the lines as a table, labels
     // muted, values wrapped; then the hint, and the links to the events, where there are any. One with links can
     // take the focus (to Tab to them), and has a button copying its name. A hover one is see-through, the pointer
-    // passing through it to the bars behind (chat 197, 2026-11-29).
+    // passing through it to the bars behind.
     private static SafeHtml html(final String name,
                                  final String colour,
                                  final List<Line> lines,
@@ -785,7 +784,7 @@ final class AiGanttTooltips {
                 title.bold(name);
                 if (linked) {
                     // Its whole name copied (to paste into a question): Stroom's copy icon, a button for the keyboard,
-                    // just after its last word (asked for by the user 2026-11-30).
+                    // just after its last word.
                     title.appendTrustedString(copyButton(name, COPY_LABEL));
                 }
             }, Attribute.className(linked

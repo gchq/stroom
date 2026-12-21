@@ -34,14 +34,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// What the grid of a bar's events ([AiSpanEventsPresenter]) shows and asks for (asked for by the user 2026-11-29:
-/// a paged, sortable, filterable grid, as a dashboard table): a column a column of the events ([AiSpanEventField]),
+/// What the grid of a bar's events ([AiSpanEventsPresenter]) shows and asks for (a
+/// paged, sortable, filterable grid, as a dashboard table): a column a column of the events ([AiSpanEventField]),
 /// each as a dashboard table's column (Stroom's own [Column], its sort, its text filter and its ticked values), one
 /// sorted at a time, the row of their text filters hidden until the filter button shows it; the request of a page
 /// of them, the note of why there are none or why their times are in UTC, and each event's link. Every column of
-/// the events can be shown (decided by the user 2026-11-30), the user choosing which with the Columns button, the
+/// the events can be shown, the user choosing which with the Columns button, the
 /// six default ones ([AiSpanEventColumn]) until they do, and their order by dragging their headings as a dashboard
-/// table's are (asked for by the user 2026-12-01, in place of the popup's up and down); their choice, order and the
+/// table's are (in place of the popup's up and down); their choice, order and the
 /// widths they give columns are remembered for every chat ([AiSpanEventColumnChoice]). A column hidden has its
 /// filters and sort cleared, so none applies unseen. Plain Java, so it can be tested; the browser's side is the
 /// presenter's.
@@ -179,7 +179,7 @@ final class AiSpanEventsGrid {
     }
 
     /// @return Every column the events have, for the Columns popup, in the table's order (the six default ones
-    /// first) whichever are shown, so a tick doesn't move a column in the list (asked for by the user 2026-12-01: the
+    /// first) whichever are shown, so a tick doesn't move a column in the list (the
     /// grid's order is the headings' dragged); each saying whether it is shown and may be hidden (not the last shown).
     List<ColumnOption> options() {
         final List<ColumnOption> options = new ArrayList<>();
@@ -410,7 +410,7 @@ final class AiSpanEventsGrid {
 
     /// @param events A page of a bar's events.
     /// @return Why the times are in UTC where they aren't the chart's; or why there are none; else empty, the
-    /// pager saying how many there are (asked for by the user 2026-12-01: the note's count said it again).
+    /// pager saying how many there are (the note doesn't say it again).
     static String note(final AiSpanEvents events) {
         if (events.getTotal() == 0) {
             return events.getMessage() == null

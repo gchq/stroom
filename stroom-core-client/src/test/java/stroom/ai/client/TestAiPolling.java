@@ -31,8 +31,8 @@ class TestAiPolling {
 
     @Test
     void aRunWaitingWithNothingShownIsPolledUntilWhatItAsksArrives() {
-        // Seen: the poll saw the run waiting before the form it asked had reached the chat, and the form was
-        // never shown.
+        // The poll may see the run waiting before the form it asked has reached the chat; the form is still
+        // shown.
         assertThat(AiPolling.canStopForUser(true, false, NOW, 0, NOW)).isFalse();
         assertThat(AiPolling.canStopForUser(true, false, NOW - 1_000, 0, NOW)).isFalse();
     }

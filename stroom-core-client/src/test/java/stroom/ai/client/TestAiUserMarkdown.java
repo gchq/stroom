@@ -24,7 +24,7 @@ class TestAiUserMarkdown {
 
     @Test
     void xmlTypedInAMessageIsShownNotTakenAsHtml() {
-        // Seen: <Data Name="mentions"> ... </Data> sent in a message showed as nothing, the sanitiser removing it.
+        // Otherwise <Data Name="mentions"> ... </Data> sent in a message shows as nothing, the sanitiser removing it.
         assertThat(AiUserMarkdown.escapeHtml("can't we have <Data Name=\"mentions\"><Data Name=\"m\" Value=\"a\"/>"
                                              + "</Data> & more?"))
                 .isEqualTo("can't we have &lt;Data Name=\"mentions\">&lt;Data Name=\"m\" Value=\"a\"/>&lt;/Data> "
@@ -33,7 +33,7 @@ class TestAiUserMarkdown {
 
     @Test
     void eachLineTypedIsShownOnItsOwnLine() {
-        // Seen in chat 211: "1: keep", "2: keep as Data" and "3: yes", typed on lines of their own, shown as one.
+        // "1: keep", "2: keep as Data" and "3: yes", typed on lines of their own, are not shown as one.
         assertThat(AiUserMarkdown.shown("1: keep\n2: keep as Data\n3: yes"))
                 .isEqualTo("1: keep  \n2: keep as Data  \n3: yes");
     }

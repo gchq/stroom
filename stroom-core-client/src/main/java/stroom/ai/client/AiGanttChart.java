@@ -51,7 +51,7 @@ import java.util.Set;
 /// View, Execute; ignoring case, the commonest actions of the whole chart coloured, the rest grey as "Other
 /// actions"). The order of the colours is of the whole chart,
 /// every level, so a series keeps its colour; the legend lists only the series of the tasks the span and level drawn
-/// show (decided by the user, 2026-11-28).
+/// show.
 ///
 /// Lanes: tasks are packed into as few rows as don't overlap, a parent always above its children and each family
 /// (a task and the tasks under it in its lane) in rows of its own, side by side with other families where they
@@ -200,8 +200,8 @@ final class AiGanttChart {
     static final String BY_RELATION = "relation";
     /// The colour scheme colouring a chart with levels by each task's kind.
     static final String BY_KIND = "kind";
-    /// The colour scheme colouring a chart with levels by what was done in each task (`%% action`; decided by the
-    /// user 2026-11-29): a marker's event's action, a span's events' commonest, the same word as its label shows.
+    /// The colour scheme colouring a chart with levels by what was done in each task (`%% action`): a marker's
+    /// event's action, a span's events' commonest, the same word as its label shows.
     static final String BY_ACTION = "action";
     /// What the legend calls the actions past the coloured ones, and the tasks of none, by action.
     static final String OTHER_ACTIONS = "Other actions";
@@ -231,7 +231,7 @@ final class AiGanttChart {
     private static final int LANE_LABEL_CHARS = 22;
     private static final int PLOT_LEFT = PADDING + LANE_LABEL_WIDTH;
     private static final int PLOT_RIGHT_MARGIN = PADDING + 8;
-    // Rows and bars tall enough for bar titles at the lane labels' size, 12px (asked for by the user 2026-11-29).
+    // Rows and bars tall enough for bar titles at the lane labels' size, 12px.
     private static final int ROW_HEIGHT = 22;
     private static final int BAR_HEIGHT = 16;
     // The tallest a bar of a lane shown alone, its rows spread over the chart's height, is drawn.
@@ -305,7 +305,7 @@ final class AiGanttChart {
     /// @param level  A level of detail.
     /// @param levels The chart's deepest level.
     /// @return What the detail drop-down calls it: "Themes" for the broadest, "Activities" for the deepest,
-    /// "Tasks" for the second of three or more, else "Level n" (decided by the user 2026-11-29: the tiers are
+    /// "Tasks" for the second of three or more, else "Level n" (the tiers are
     /// themes, tasks, activities and events, the events the markers and a bar's list of events).
     static String levelName(final int level, final int levels) {
         return levelName(level, levels, null);
@@ -316,7 +316,7 @@ final class AiGanttChart {
     /// @param gantt  The chart, its levels named by the tier their bars' kinds are of where it says (see
     ///               [#tierOf(String)]), or null to name them by their place alone.
     /// @return The level's name in the detail drop-down: by its bars' tier, so a chart left without its
-    /// activities (too many bars) names its second level Tasks, not Activities (the user's chat 202, 2026-11-30),
+    /// activities (too many bars) names its second level Tasks, not Activities,
     /// and a second level of runs alone is Tasks too; else by its place ([#levelName(int, int)]'s rule). By place
     /// for every level where naming by tier would give two levels one name.
     static String levelName(final int level, final int levels, final MermaidGantt gantt) {
@@ -513,7 +513,7 @@ final class AiGanttChart {
             lanesHeight += naturalHeight(rows);
         }
         // A lane shown alone (its label clicked): its rows spread over the height every lane takes, its bars
-        // taller (asked for by the user 2026-11-29); every lane where it isn't drawn at this level.
+        // taller; every lane where it isn't drawn at this level.
         final int alone = laneIndex(sections, settings.lane());
         final int barHeight = alone < 0
                 ? BAR_HEIGHT
@@ -700,7 +700,7 @@ final class AiGanttChart {
     /// @param gantt The whole chart it is in, every level.
     /// @return True if a click on it pins it, with its hierarchy and its tooltip (listing its events as links): a
     /// task with an id in a chart with levels, a bar or a marker alike (a marker's own event a link in its tooltip,
-    /// asked for by the user, 2026-11-28, rather than opened by the click).
+    /// rather than opened by the click).
     static boolean pins(final Task task, final MermaidGantt gantt) {
         return pins(task, gantt.maxLevel() > 0);
     }
@@ -1648,8 +1648,7 @@ final class AiGanttChart {
                                    final String series,
                                    final String highlight,
                                    final String eventLink) {
-        // Of its bar's colour, ringed by the page's background so it shows on the bar (asked for by the user,
-        // 2026-11-26).
+        // Of its bar's colour, ringed by the page's background so it shows on the bar.
         sb.append("<path class=\"ai-gantt-edge ").append(series).append(dimmed(series, highlight)).append("\" ")
                 .append(SERIES_ATTRIBUTE).append("=\"").append(series).append("\" ").append(EDGE_ATTRIBUTE)
                 .append("=\"").append(edge).append('"').append(eventLink).append(" d=\"")
@@ -1918,7 +1917,7 @@ final class AiGanttChart {
     }
 
     /// @param note A bracketed note's text.
-    /// @return True if it is the range of time a chart is of and its zone, as the tools write it (2026-11-29), e.g.
+    /// @return True if it is the range of time a chart is of and its zone, as the tools write it, e.g.
     /// `2026-10-23 00:00 – 2026-10-31 00:00 (UTC)` or `... (GMT +10:00 / +11:00)`.
     static boolean isRangeNote(final String note) {
         return note != null && note.matches(RANGE_NOTE);
@@ -1979,8 +1978,7 @@ final class AiGanttChart {
 
     // A bar's right: its end, at least MIN_BAR_WIDTH past its start; one widened past its parent's end (parentTo,
     // Long.MAX_VALUE for none) is shifted left to end there, no further than its own end, so it stays within its
-    // parent at the same width (the headless round of 2026-11-30: a 19-second span ending at its task's end stuck
-    // out 2px past it).
+    // parent at the same width (otherwise a 19-second span ending at its task's end sticks out 2px past it).
     private static double right(final Piece piece, final Scale scale, final long parentTo) {
         if (piece.task().isMarker()) {
             return scale.position(piece.from()) + MARKER_RADIUS;

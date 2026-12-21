@@ -106,7 +106,7 @@ class TestAiFormPages {
 
     @Test
     void aSingleChoiceOfOneIsAskedWithButtons() {
-        // Decided by the user (2026-12-15, chat 222): a single question's choice of one is buttons, sent on a click.
+        // A single question's choice of one is buttons, sent on a click.
         assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(ENVIRONMENT)))).isTrue();
         assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(NAME, NAME_TYPED)))).isTrue();
         // The agent's question with suggested answers too.
@@ -289,7 +289,7 @@ class TestAiFormPages {
 
     @Test
     void aChoiceOfWhatTheTypedValueIsForIsAskedOnItsChoicesPageAndShownInReview() {
-        // Device's question (decided by the user 2026-12-14): one "Another value", which shows the typed box and a
+        // Device's question: one "Another value", which shows the typed box and a
         // choice of which of Device's values it is.
         final Field device = choice("a1", "Device", true, "suggestion",
                 AiElicitationForm.choice("suggestion", "Device/Name: 'Shop cloud' (suggested)", null, "suggested",
@@ -334,7 +334,7 @@ class TestAiFormPages {
 
     @Test
     void theFirstEmptyRequiredBoxIsFoundAQuestionAtATime() {
-        // Decided by the user 2026-12-16: Submit, Next and Send stay clickable; a required box left empty is found
+        // Submit, Next and Send stay clickable; a required box left empty is found
         // and marked, its page shown, rather than the button greyed out.
         final Field note = Field.text("n1", "Note", null, false);
         final Field optionalNote = new Field("n2", "Comment", null, "string", null, false, false, List.of(),

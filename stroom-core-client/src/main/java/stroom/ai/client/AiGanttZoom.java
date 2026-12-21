@@ -257,8 +257,8 @@ final class AiGanttZoom {
     // --------------------------------------------------------------------------------
 
 
-    /// What a chart is zoomed to: a span of its time, and a lane shown alone (its label clicked, asked for by the
-    /// user 2026-11-29, as a zoom of the lanes); its "Reset zoom" button is shown while either is, and resets both.
+    /// What a chart is zoomed to: a span of its time, and a lane shown alone (its label clicked, as a zoom of the
+    /// lanes); its "Reset zoom" button is shown while either is, and resets both.
     ///
     /// A class, not a record: GWT's compiler fails on this record's implicit accessors ("body is null").
     static final class Zoom {

@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A chart drilled down into one lane (asked for by the user 2026-11-29): a click on a lane's label shows only that
+/// A chart drilled down into one lane: a click on a lane's label shows only that
 /// lane, its bars filling the chart's height and the lane named in the notes line, as a zoom the "Reset zoom"
 /// button resets with the time's.
 class TestAiGanttLaneDrill {

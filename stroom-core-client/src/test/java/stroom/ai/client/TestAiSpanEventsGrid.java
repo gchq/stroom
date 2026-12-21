@@ -135,7 +135,7 @@ class TestAiSpanEventsGrid {
 
     @Test
     void theNoteSaysOnlyWhyTimesAreInUtcOrWhyThereAreNoneThePagerCountingThem() {
-        // Asked for by the user 2026-12-01: the note's count said again what the pager says.
+        // The note's count doesn't say again what the pager says.
         assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(LINKED), 1_204, null))).isEmpty();
         assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(LINKED), 1, null))).isEmpty();
         assertThat(AiSpanEventsGrid.note(new AiSpanEvents(List.of(), List.of(LINKED), 1_204, 12, 0, "UTC",
@@ -151,7 +151,7 @@ class TestAiSpanEventsGrid {
 
     @Test
     void theCaptionNamesTheBarWithoutItsCounts() {
-        // Asked for by the user 2026-12-01: the bar's name ends in its count, and the caption said it again.
+        // The bar's name ends in its count, which the caption doesn't say again.
         assertThat(AiSpanEventsPresenter.caption(new AiGanttInteraction.EventsOf("/t.csv", "s1",
                 "Edit finance spreadsheets (5 events)", 5, null))).isEqualTo("Events of Edit finance spreadsheets");
         assertThat(AiSpanEventsPresenter.caption(new AiGanttInteraction.EventsOf("/t.csv", "s1",
@@ -173,7 +173,7 @@ class TestAiSpanEventsGrid {
 
     @Test
     void aPagesColumnsBecomeTheGridsTheDefaultSixShownTheOthersHidden() {
-        // Decided by the user 2026-11-30: every column of the events can be shown, the six by default.
+        // Every column of the events can be shown, the six by default.
         final AiSpanEventsGrid grid = grid();
         grid.zone("GMT +11:00");
 
@@ -227,7 +227,7 @@ class TestAiSpanEventsGrid {
 
     @Test
     void aColumnTickedOrUntickedKeepsItsPlaceInThePopupsList() {
-        // Asked for by the user 2026-12-01: ticking a column moved it up among those shown.
+        // Ticking a column doesn't move it up among those shown.
         final AiSpanEventsGrid grid = grid();
         grid.setAvailable(FIELDS);
         final List<String> before = grid.options().stream().map(AiSpanEventsGrid.ColumnOption::id).toList();
@@ -245,7 +245,7 @@ class TestAiSpanEventsGrid {
 
     @Test
     void aHeadingDraggedMovesItsColumnWhereItIsDroppedAsADashboardTablesDoes() {
-        // Asked for by the user 2026-12-01, in place of the Columns popup's up and down. The drop is told as
+        // In place of the Columns popup's up and down. The drop is told as
         // MyDataGrid#moveColumn tells it: the index of the column it goes before, counted before the move.
         final AiSpanEventsGrid grid = grid();
         grid.setAvailable(FIELDS);
@@ -268,14 +268,14 @@ class TestAiSpanEventsGrid {
         assertThat(grid.move(-1, 0)).isFalse();
         assertThat(grid.move(0, -1)).isFalse();
         assertThat(grid.shownIds()).containsExactly("OBJECT", "TYPE", "TIME", "HOST", "ACCOUNT", "EVENT");
-        // The popup keeps the table's order: the grid's order is the headings' (asked for by the user 2026-12-01).
+        // The popup keeps the table's order: the grid's order is the headings'.
         assertThat(grid.options()).extracting(AiSpanEventsGrid.ColumnOption::id)
                 .startsWith("TIME", "EVENT", "TYPE", "HOST", "ACCOUNT", "OBJECT", "source");
     }
 
     @Test
     void aColumnHiddenHasItsFiltersAndSortClearedTheOthersKept() {
-        // Chosen 2026-11-30: cleared, so no filter applies unseen.
+        // Cleared, so no filter applies unseen.
         final AiSpanEventsGrid grid = grid();
         grid.setAvailable(FIELDS);
         grid.filter(AiSpanEventColumn.HOST.getId(), new ColumnFilter("ws", true));
@@ -358,7 +358,6 @@ class TestAiSpanEventsGrid {
 
     @Test
     void aClickOnTheChartsEmptyAreaClosesThePinnedTooltip() {
-        // Chat 197 (2026-11-29).
         assertThat(AiGanttInteraction.closesPinned(false, false, true)).isTrue();
         assertThat(AiGanttInteraction.closesPinned(true, false, true)).isFalse();
         assertThat(AiGanttInteraction.closesPinned(false, true, true)).isFalse();
