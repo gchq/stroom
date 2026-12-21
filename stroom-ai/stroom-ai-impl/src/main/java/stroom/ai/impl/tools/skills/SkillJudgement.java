@@ -23,8 +23,14 @@ import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// A model run's judgement for one person: once the person's calls are made by code, the model is asked, in a side call
 /// outside the chat ([ModelSideCalls]), to apply the skill's judgement steps to that person's results alone, and
@@ -60,6 +66,10 @@ final class SkillJudgement {
 
     /// The JSON schema of the answer [#SYSTEM] asks for.
     static final String SCHEMA = SideCallAnswers.rowsSchema(FINDINGS);
+    // The most evidence not given that the result names.
+    private static final int NOT_GIVEN_SAID = 5;
+    // A run of digits, as a line's numbers are read.
+    private static final Pattern DIGITS = Pattern.compile("\\d+");
 
     private SkillJudgement() {
         // Static only.
@@ -115,17 +125,16 @@ final class SkillJudgement {
         return new ModelSideCalls.Question(SYSTEM, sb.toString(), MAX_ANSWER_TOKENS, SCHEMA);
     }
 
+    /// Reads the model's answer as its findings, each by key, as given.
+    ///
     /// @param answer The model's answer.
-    /// @param person The person.
-    /// @param skill  The skill's name.
-    /// @return Their findings, in the convention's column order.
-    /// @throws Findings.NotKept        if they don't keep to the convention.
+    /// @return Its findings, each by key.
     /// @throws IllegalArgumentException if the answer isn't findings that can be read.
-    static List<List<String>> findings(final String answer, final String person, final String skill) {
+    static List<Map<String, Object>> read(final String answer) {
         final String text = SideCallAnswers.json(answer);
         final int start = text.indexOf('{');
         final int end = text.lastIndexOf('}');
-        if (start < 0 || end < start) {
+        if (start < 0 || end <= start) {
             throw new IllegalArgumentException("the model's answer wasn't JSON");
         }
         final Object findings;
@@ -137,13 +146,30 @@ final class SkillJudgement {
         if (!(findings instanceof final List<?> list)) {
             throw new IllegalArgumentException("the model's answer had no findings list");
         }
-        final List<List<String>> rows = new ArrayList<>();
+        final List<Map<String, Object>> read = new ArrayList<>();
         for (final Object item : list) {
             // A compact array, as asked, or an object, as a model may still answer.
             final Map<String, Object> finding = SideCallAnswers.keyed(item, ANSWER_KEYS);
             if (finding == null) {
                 throw new IllegalArgumentException("a finding in the model's answer wasn't an array or an object");
             }
+            read.add(finding);
+        }
+        return read;
+    }
+
+    /// @param read   The model's findings, each by key ([#read(String)]).
+    /// @param person The person.
+    /// @param skill  The skill's name.
+    /// @param given  What the model was given.
+    /// @return Their findings, in the convention's column order.
+    /// @throws Findings.NotKept if they don't keep to the convention.
+    static Judged findings(final List<Map<String, Object>> read,
+                           final String person,
+                           final String skill,
+                           final String given) {
+        final List<List<String>> rows = new ArrayList<>();
+        for (final Map<String, Object> finding : read) {
             final List<String> row = new ArrayList<>();
             for (final String column : Findings.COLUMNS) {
                 if ("person".equals(column)) {
@@ -160,7 +186,29 @@ final class SkillJudgement {
             rows.add(row);
         }
         Findings.check(Findings.COLUMNS, rows);
-        return rows;
+        // A finding citing an event or a timeline the model wasn't given rests on evidence it can't have seen (made
+        // up, or misread), so it is dropped, and the result says so.
+        final int evidence = Findings.COLUMNS.indexOf(Findings.EVIDENCE);
+        final Given seen = new Given(given);
+        final List<List<String>> kept = new ArrayList<>();
+        final Set<String> notGiven = new LinkedHashSet<>();
+        int dropped = 0;
+        for (final List<String> row : rows) {
+            final List<String> unseen = seen.notGiven(row.get(evidence));
+            if (unseen.isEmpty()) {
+                kept.add(row);
+            } else {
+                dropped++;
+                notGiven.addAll(unseen);
+            }
+        }
+        return new Judged(kept, dropped == 0
+                ? Optional.empty()
+                : Optional.of(dropped + " of the model's finding(s) dropped: they cite events or timelines it "
+                              + "wasn't given (" + String.join(", ", notGiven.stream().limit(NOT_GIVEN_SAID)
+                        .toList()) + (notGiven.size() > NOT_GIVEN_SAID
+                        ? ", ..."
+                        : "") + ")"));
     }
 
 
@@ -173,5 +221,70 @@ final class SkillJudgement {
     /// @param text  Its text.
     record Result(String label, String text) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A person's findings from the model, kept.
+    ///
+    /// @param rows Their findings, in the convention's column order.
+    /// @param note What the result should say of those dropped, if any were.
+    record Judged(List<List<String>> rows, Optional<String> note) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // What the model was given, as its evidence is checked against: an event is given where the text holds it as
+    // StreamId:EventId, or a line holds both its numbers (a table's StreamId and EventId columns, or prose); a
+    // timeline where the text names its folder.
+    private static final class Given {
+
+        private final String text;
+        private final List<Set<String>> lineNumbers = new ArrayList<>();
+
+        private Given(final String text) {
+            this.text = NullSafe.string(text);
+            for (final String line : this.text.split("\n")) {
+                final Set<String> numbers = new HashSet<>();
+                final Matcher matcher = DIGITS.matcher(line);
+                while (matcher.find()) {
+                    numbers.add(matcher.group());
+                }
+                lineNumbers.add(numbers);
+            }
+        }
+
+        // The evidence in the cell the model wasn't given, as cited.
+        private List<String> notGiven(final String cell) {
+            final List<String> unseen = new ArrayList<>();
+            for (final String event : Findings.events(cell)) {
+                if (!event(event)) {
+                    unseen.add(event);
+                }
+            }
+            for (final String folder : Findings.timelines(cell)) {
+                final String bare = folder.substring(0, folder.length() - 1);
+                if (bare.isEmpty() || !text.contains(bare)) {
+                    unseen.add(Findings.TIMELINE + bare);
+                }
+            }
+            return unseen;
+        }
+
+        private boolean event(final String event) {
+            if (Pattern.compile("(?<!\\d)" + Pattern.quote(event) + "(?!\\d)").matcher(text).find()) {
+                return true;
+            }
+            final int colon = event.indexOf(':');
+            final String streamId = event.substring(0, colon);
+            final String eventId = event.substring(colon + 1);
+            return lineNumbers.stream().anyMatch(numbers -> numbers.contains(streamId)
+                                                            && numbers.contains(eventId));
+        }
     }
 }

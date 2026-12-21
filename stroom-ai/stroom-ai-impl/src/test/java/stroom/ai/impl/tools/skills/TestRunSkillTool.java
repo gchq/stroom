@@ -85,7 +85,7 @@ class TestRunSkillTool {
                     onCount.accept(person);
                     return ToolResult.text("Logons for " + person + ": " + (person.equals("P1")
                             ? "40 at night (StreamId 1, EventIds 2 and 3)"
-                            : "5 by day"));
+                            : "5 by day (StreamId 5, EventId 6)"));
                 })
                 .tool("write_findings", true, (call, context) -> {
                     // As table out writes it: P1 has a finding, the others none.
@@ -238,7 +238,76 @@ class TestRunSkillTool {
         Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC),
                 Mockito.eq(ToolName.RUN_SKILL.id()),
                 Mockito.eq("Transfer review"), Mockito.eq("P2"), Mockito.eq("a test model"),
-                Mockito.eq("the model's findings weren't kept: the model's answer wasn't JSON"), Mockito.eq(false));
+                Mockito.eq("the model gave no judgement: the model's answer couldn't be read, twice"),
+                Mockito.eq(false));
+    }
+
+    @Test
+    void theAuditNamesTheModelThatAnsweredNotTheOneFirstMeant() {
+        // The side-call model may prove unavailable during the call, which then goes to the chat's model.
+        final AtomicBoolean switched = new AtomicBoolean();
+        final ModelSideCalls model = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return switched.get()
+                        ? "the chat's model, as the side-call model is unavailable"
+                        : "the side-call model";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                switched.set(true);
+                return new Answer(question.user().contains("Person: P1")
+                        ? "{\"findings\": [[\"unusual_transfer\", \"\", \"\", \"\", \"1:2\", \"at night\", \"low\"]]}"
+                        : "{\"findings\": []}", 0, 0);
+            }
+        };
+
+        run(mcp(model), arguments("Transfer review", List.of("P1")));
+
+        Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC),
+                Mockito.eq(ToolName.RUN_SKILL.id()), Mockito.eq("Transfer review"), Mockito.eq("P1"),
+                Mockito.eq("the chat's model, as the side-call model is unavailable"), Mockito.eq("1 finding(s)"),
+                Mockito.eq(true));
+    }
+
+    @Test
+    void anUnreadableJudgementIsAskedAgain() {
+        final List<String> answers = new ArrayList<>(List.of("Here are my thoughts on P1.",
+                "{\"findings\": [[\"unusual_transfer\", \"\", \"\", \"\", \"1:2\", \"at night\", \"low\"]]}"));
+        final ModelSideCalls model = sideCalls(question -> answers.removeFirst());
+
+        final String result = run(mcp(model), arguments("Transfer review", List.of("P1")));
+
+        assertThat(answers).isEmpty();
+        assertThat(result).contains("1 finding(s)");
+        assertThat(world.files.get(runDir() + "/skill-findings.csv")).contains("unusual_transfer,P1,");
+    }
+
+    @Test
+    void aModelsFindingCitingEventsItWasntGivenIsDroppedSayingSo() {
+        final ModelSideCalls model = sideCalls(question -> question.user().contains("Person: P1")
+                ? "{\"findings\": [[\"unusual_transfer\", \"\", \"\", \"\", \"1:2\", \"at night\", \"low\"], "
+                  + "[\"invented\", \"\", \"\", \"\", \"8:88\", \"not in the results\", \"high\"]]}"
+                : "{\"findings\": []}");
+
+        run(mcp(model), arguments("Transfer review", List.of("P1")));
+
+        assertThat(world.files.get(runDir() + "/skill-findings.csv")).contains("unusual_transfer,P1,")
+                .doesNotContain("invented");
+        assertThat(world.files.get(runDir() + "/summary.csv")).contains("1 of the model's finding(s) dropped: they "
+                                                                        + "cite events or timelines it wasn't given "
+                                                                        + "(8:88)");
+        Mockito.verify(world.auditLog).modelJudgement(Mockito.any(), Mockito.eq(DOC),
+                Mockito.eq(ToolName.RUN_SKILL.id()), Mockito.eq("Transfer review"), Mockito.eq("P1"),
+                Mockito.eq("a test model"), Mockito.eq("1 finding(s); 1 of the model's finding(s) dropped: they cite "
+                                                       + "events or timelines it wasn't given (8:88)"),
+                Mockito.eq(true));
     }
 
     @Test
@@ -252,7 +321,7 @@ class TestRunSkillTool {
 
         assertThat(world.files.get(runDir() + "/summary.csv"))
                 .contains("P1,failed,0,,\"the model's findings weren't kept: Not written: a skill-findings.csv")
-                .contains("P2,failed,0,,the model's findings weren't kept: the model's answer wasn't JSON");
+                .contains("P2,failed,0,,\"the model gave no judgement: the model's answer couldn't be read, twice\"");
     }
 
     @Test

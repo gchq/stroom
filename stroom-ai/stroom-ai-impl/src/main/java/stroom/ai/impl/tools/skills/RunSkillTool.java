@@ -404,6 +404,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
             return new PersonRun("failed", "its " + Findings.FILE_NAME + ": " + firstLine(e.getMessage()),
                     List.of(), null);
         }
+        String judgedNote = null;
         if (plan.way() == Way.MODEL) {
             checkStop(context);
             for (final WorkspacePath path : written) {
@@ -414,20 +415,26 @@ public class RunSkillTool extends AbstractBuiltInTool {
                     SkillParameters.substitute(NullSafe.string(plan.skill().sections().get(SkillDoc.STEPS)),
                             values),
                     SkillParameters.substitute(plan.skill().output(), values), results);
-            // Each judgement audited, as the person's results go to the model outside the chat's conversation.
-            final String via = context.sideCalls().via();
+            // Each judgement audited, as the person's results go to the model outside the chat's conversation. The
+            // model is named once the call has ended: a side-call model found unavailable during it is passed over
+            // for the chat's.
             try {
-                final ModelSideCalls.Answer answer = context.sideCalls().ask(question);
-                final List<List<String>> judged = SkillJudgement.findings(answer.text(), person, skillName);
-                findings.addAll(judged);
+                // An answer that can't be read as findings is asked again once.
+                final List<Map<String, Object>> read = context.sideCalls().askReadable(question,
+                        SkillJudgement::read);
+                final SkillJudgement.Judged judged = SkillJudgement.findings(read, person, skillName,
+                        question.user());
+                findings.addAll(judged.rows());
+                judgedNote = judged.note().orElse(null);
                 auditLogProvider.get().modelJudgement(context.session(), skillDoc, ToolName.RUN_SKILL.id(), skillName,
-                        person, via,
-                        judged.size() + " finding(s)", true);
+                        person, context.sideCalls().via(),
+                        judged.rows().size() + " finding(s)" + judged.note().map(note -> "; " + note).orElse(""),
+                        true);
             } catch (final ModelSideCalls.SideCallException e) {
-                return judgementFailed(context, skillDoc, skillName, person, via,
-                        "the model couldn't be asked: " + firstLine(e.getMessage()));
-            } catch (final Findings.NotKept | IllegalArgumentException e) {
-                return judgementFailed(context, skillDoc, skillName, person, via,
+                return judgementFailed(context, skillDoc, skillName, person, context.sideCalls().via(),
+                        "the model gave no judgement: " + firstLine(e.getMessage()));
+            } catch (final Findings.NotKept e) {
+                return judgementFailed(context, skillDoc, skillName, person, context.sideCalls().via(),
                         "the model's findings weren't kept: " + firstLine(e.getMessage()));
             }
         }
@@ -437,7 +444,10 @@ public class RunSkillTool extends AbstractBuiltInTool {
                 findings);
         return new PersonRun("ran", plan.calls().size() + " call(s)" + (plan.way() == Way.MODEL
                 ? " and the model's judgement"
-                : "") + capped.note().map(note -> "; " + note).orElse(""), capped.rows(), null, capped.marked());
+                : "") + (judgedNote == null
+                ? ""
+                : "; " + judgedNote) + capped.note().map(note -> "; " + note).orElse(""), capped.rows(), null,
+                capped.marked());
     }
 
     // A person's model judgement that failed: audited, and their run failed saying why.
