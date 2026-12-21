@@ -1442,6 +1442,27 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (withSuggested.isPresent()) {
                 attempt = withSuggested.get();
             }
+            // One applied that alone fills an element the schema requires, but not in every record of its type, is
+            // taken back out and put to the user: the records without it fail the schema.
+            for (final SuggestedPlacements.Suggested one : suggested) {
+                if (!appliedForAgent.contains(one.said())
+                    || alwaysFilled(attempt.check(), one.typeId(), one.placement())) {
+                    continue;
+                }
+                final List<Map<?, ?>> without = new ArrayList<>(proposals);
+                suggested.stream()
+                        .filter(other -> other != one && appliedForAgent.contains(other.said()))
+                        .forEach(other -> without.add(other.change()));
+                final Attempt tryWithout = attempt(calling, without, read, before, Set.copyOf(withheld.keySet()));
+                final Set<String> ofType = Set.of(one.typeId());
+                if (tryWithout.brought().isEmpty()
+                    && tryWithout.check().unplacedOf(ofType).size() > attempt.check().unplacedOf(ofType).size()) {
+                    toCheck.add(new SuggestedPlacements.Doubted(one,
+                            partlyFilledWhy(attempt.check(), one.typeId(), one.placement()), false));
+                    appliedForAgent.remove(one.said());
+                    attempt = tryWithout;
+                }
+            }
             // Each placement to check tried on the catalogue as it now stands: one the check refuses is held back,
             // never put to the user; one that alone fills an element the schema requires is applied (left as Data,
             // every event of its type would be invalid) and still put to the user.
@@ -1723,28 +1744,50 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (placement.get(Placement.VALUE) != null) {
             return true;
         }
-        final CatalogueCheckResult.Typing typing = check == null || check.typing() == null
-                ? null
-                : check.typing().get(typeId);
-        if (typing == null) {
-            return false;
-        }
-        final String key;
-        if (placement.get("field") instanceof final String field && !field.isBlank()) {
-            key = field;
-        } else if (placement.get(Placement.PAIR) instanceof final Map<?, ?> pair) {
-            key = pair.get("list") + " (" + pair.get("name") + ")";
-        } else {
-            key = ToolText.str(JsonValues.mapOrEmpty(placement.get(Placement.FOR_EACH)).get("array"));
-        }
-        final String fill = key == null
-                ? null
-                : typing.fill().get(key);
+        final String fill = fillOf(check, typeId, placement);
         if (fill == null) {
             return false;
         }
         final String[] parts = fill.split(" of ");
         return parts.length == 2 && parts[0].strip().equals(parts[1].strip());
+    }
+
+    /// Why a placement the vetting passed is put to the user instead of applied: it alone fills an element the schema
+    /// requires, in only some of its type's records.
+    ///
+    /// @param check     The check with the placement applied.
+    /// @param typeId    Its event type.
+    /// @param placement The placement.
+    /// @return E.g. `fills an element the schema requires in only 52 of 74 records: the rest would fail the schema`.
+    static String partlyFilledWhy(final CatalogueCheckResult check, final String typeId,
+                                  final Map<String, Object> placement) {
+        final String fill = fillOf(check, typeId, placement);
+        return "fills an element the schema requires in only " + (fill == null
+                ? "some"
+                : fill) + " records: the rest would fail the schema, so place another field every record holds "
+               + "there, or this one only if the user keeps it";
+    }
+
+    // A placement's fill in its event type's records ("N of M"), or null where the check doesn't measure it.
+    private static String fillOf(final CatalogueCheckResult check, final String typeId,
+                                 final Map<String, Object> placement) {
+        final CatalogueCheckResult.Typing typing = check == null || check.typing() == null
+                ? null
+                : check.typing().get(typeId);
+        if (typing == null) {
+            return null;
+        }
+        final String key;
+        if (placement.get("field") instanceof final String field && !field.isBlank()) {
+            key = field;
+        } else if (placement.get(Placement.PAIR) instanceof final Map<?, ?> pair) {
+            key = CatalogueCheckResult.Typing.pairKey(pair.get("list"), pair.get("name"));
+        } else {
+            key = ToolText.str(JsonValues.mapOrEmpty(placement.get(Placement.FOR_EACH)).get("array"));
+        }
+        return key == null
+                ? null
+                : typing.fill().get(key);
     }
 
     // Each doubted placement with the vetting's reason, at most MOST_APPLIED_SAID.

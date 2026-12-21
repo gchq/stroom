@@ -247,6 +247,22 @@ class TestSuggestedPlacements {
     }
 
     @Test
+    void aPairIsVettedByItsOwnValuesNotItsLists() {
+        // Shown the list's line, the vetting judges the pairs' names (or a value running a pair's name and value
+        // together, 'NameFW to personal') and doubts a rule's name placed at its Name.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, answer("{\"Settings\": {\"pairs\": {\"Reason\": \"Outcome/Description\"}}}")));
+
+        SuggestedPlacements.vetted(sideCalls, "build-pair-values", catalogue(), check(LISTED,
+                Map.of(CatalogueCheckResult.Typing.pairKey("Settings", "Reason"), List.of("Locked out", "Expired")),
+                LISTS), SCHEMA);
+
+        assertThat(sideCalls.questions(VET)).singleElement().asString()
+                .contains("field Settings[Reason] -> Outcome/Description; values: 'Locked out', 'Expired'")
+                .doesNotContain("Settings[Reason] -> Outcome/Description; values: a name/value list");
+    }
+
+    @Test
     void aGroupOverAnElementTheTypeWritesIsNotSuggested() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
                 LOOK, answer("{\"Groups\": {\"each\": \"Group\", \"fields\": {\"Name\": \"Name\", \"Id\": \"Id\"}}}")));

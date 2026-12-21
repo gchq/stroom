@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.Placement;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -188,7 +189,7 @@ final class PlacementVetting {
                 if (one.placement().get("map") != null) {
                     out.append(" by the map ").append(JsonUtil.writeValueAsString(one.placement().get("map"), false));
                 }
-                final List<String> values = values(check, typeId, SuggestedPlacements.fieldOf(one.placement()));
+                final List<String> values = valuesOf(check, typeId, one.placement());
                 if (!values.isEmpty()) {
                     out.append("; values: ").append(String.join(", ", values));
                 }
@@ -197,6 +198,20 @@ final class PlacementVetting {
             out.append('\n');
         });
         return out.toString().stripTrailing();
+    }
+
+    // A pair's own values (its list's run each pair's name and value together), else its field's or list's.
+    private static List<String> valuesOf(final CatalogueCheckResult check,
+                                         final String typeId,
+                                         final Map<String, Object> placement) {
+        if (placement.get(Placement.PAIR) instanceof final Map<?, ?> pair) {
+            final List<String> own = values(check, typeId,
+                    CatalogueCheckResult.Typing.pairKey(pair.get("list"), pair.get("name")));
+            if (!own.isEmpty()) {
+                return own;
+            }
+        }
+        return values(check, typeId, SuggestedPlacements.fieldOf(placement));
     }
 
     private static List<String> values(final CatalogueCheckResult check, final String typeId, final String field) {

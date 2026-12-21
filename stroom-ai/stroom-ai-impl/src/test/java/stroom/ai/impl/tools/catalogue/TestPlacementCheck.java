@@ -1034,6 +1034,23 @@ class TestPlacementCheck {
     }
 
     @Test
+    void aNameValueListsPairsValuesAreKeptByPairForTheVetting() {
+        // Otherwise the vetting of a pair placement is shown only the list's values, each pair's name and value run
+        // together, and doubts a rule's name placed at its Name.
+        final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of());
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(rule), ruleSample(), SCHEMA);
+
+        assertThat(check.typing().get("Create-InboxRule").values())
+                .containsKey("event.Parameters (Name)")
+                .containsKey("event.Parameters (MoveToFolder)");
+        assertThat(check.typing().get("Create-InboxRule").values().get("event.Parameters (Name)"))
+                .containsExactly("Rule 0", "Rule 1", "Rule 2", "Rule 3");
+        assertThat(check.typing().get("Create-InboxRule").values().get("event.Parameters (MoveToFolder)"))
+                .containsExactly("Folder 0", "Folder 2");
+    }
+
+    @Test
     void aPairIsReadByItsNameWhereTheSampleIsTooSmallToTellTheListByShape() {
         // One inbox rule in the sample: its list read as the pair's name says.
         final EventType rule = type("Update-InboxRule", "Update", "UpdateInboxRules", List.of(Map.of(

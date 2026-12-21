@@ -824,6 +824,16 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         /// The most distinct values a field's are kept by; one more says it holds more.
         public static final int MOST_VALUES = 12;
 
+        /// The key a name/value list's pair is said by, in [#fill()] and [#values()]: its list and its name, as a
+        /// pair typed is said.
+        ///
+        /// @param list The list, e.g. `event.Parameters`.
+        /// @param name The pair's name, e.g. `MoveToFolder`.
+        /// @return E.g. `event.Parameters (MoveToFolder)`.
+        public static String pairKey(final Object list, final Object name) {
+            return list + " (" + name + ")";
+        }
+
         /// Copies the fill rates and values, in order.
         public Typing {
             fill = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(fill, Map.of())));

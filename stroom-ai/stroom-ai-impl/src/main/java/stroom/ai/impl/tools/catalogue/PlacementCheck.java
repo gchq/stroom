@@ -1408,7 +1408,7 @@ final class PlacementCheck {
 
     // The key a pair's fill is said by: its list and its name, as a pair typed is said.
     static String pairFillKey(final Map<String, Object> pair) {
-        return pair.get("list") + " (" + pair.get("name") + ")";
+        return Typing.pairKey(pair.get("list"), pair.get("name"));
     }
 
     // A group's array (for_each's), or null for a group over a split field or a zip.
@@ -1554,7 +1554,35 @@ final class PlacementCheck {
                         objectLinesByDetail.computeIfAbsent(detail, this::objectLines));
         final Set<String> valued = new LinkedHashSet<>(data);
         typed.stream().filter(names::contains).forEach(valued::add);
-        return new Typing(typedCount, data.size(), fill, kept, account, fieldValues(valued, recognised));
+        final Map<String, List<String>> values = fieldValues(valued, recognised);
+        values.putAll(pairValues(valued, recognised));
+        return new Typing(typedCount, data.size(), fill, kept, account, values);
+    }
+
+    // Each name/value list's pairs' distinct values in the records, keyed as a pair's fill is (`<list> (<name>)`):
+    // what a pair placed writes, for the vetting to judge it by (the list's own values run each pair's name and value
+    // together, e.g. 'NameFW to personal').
+    private Map<String, List<String>> pairValues(final Set<String> fields, final BitSet recognised) {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        for (final String list : fields) {
+            final Optional<NameValueList> told = nameValueList(list);
+            if (told.isEmpty()) {
+                continue;
+            }
+            final Map<String, Set<String>> byName = new LinkedHashMap<>();
+            heldBy(list, recognised).stream()
+                    .flatMap(value -> objects(value).stream())
+                    .forEach(item -> {
+                        final String held = NameValueLists.valueOf(item, told.get().nameKey(), told.get().valueKey());
+                        if (item.get(told.get().nameKey()) instanceof final String name && held != null
+                            && !held.isBlank() && !nil.contains(ToolText.strip(held))) {
+                            byName.computeIfAbsent(name, key -> new LinkedHashSet<>()).add(held);
+                        }
+                    });
+            byName.forEach((name, held) -> out.put(Typing.pairKey(list, name),
+                    List.copyOf(held).subList(0, Math.min(held.size(), Typing.MOST_VALUES + 1))));
+        }
+        return out;
     }
 
     // Each field's distinct values in the records, at most Typing.MOST_VALUES and one more where it holds more.

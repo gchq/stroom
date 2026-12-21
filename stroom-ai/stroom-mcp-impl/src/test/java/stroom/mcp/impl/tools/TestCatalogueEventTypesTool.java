@@ -3696,6 +3696,55 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aKeptPlacementThatAloneFillsARequiredElementInOnlySomeRecordsIsPutToTheUserNotApplied() {
+        // Applied, the records without it fail the schema (an inbox rule's MoveToFolder, held only by rules that move
+        // mail, placed as Create's object).
+        Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", sample().replace("object=rec-3\n", "\n")), List.of()));
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("required-partial-kept model", question -> {
+            if (question.system().startsWith("You place")) {
+                return TestFocusedLooks.answer("{\"object\": \"Object/Id\"}");
+            }
+            return question.system().startsWith("You vet")
+                    ? "[{\"id\": 1, \"verdict\": \"keep\", \"reason\": \"The object\"}]"
+                    : "{}";
+        });
+        final Map<String, Object> view = type("View-Thing", "View", "high", "login");
+        view.remove("placements");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(view)), withSideCalls(sideCalls));
+
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview).as(String.valueOf(byReview)).doesNotContainKey("applied");
+        assertThat(JsonValues.strings(byReview.get("to_check"))).singleElement().asString()
+                .startsWith("View-Thing: object -> Object/Id (fills an element the schema requires in only ")
+                .contains(" records: the rest would fail the schema");
+        assertThat(SourceNotes.catalogue(notes()).eventType("View-Thing").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Object/Id"));
+    }
+
+    @Test
+    void aKeptPlacementThatEveryRecordFillsIsStillApplied() {
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("required-whole-kept model", question -> {
+            if (question.system().startsWith("You place")) {
+                return TestFocusedLooks.answer("{\"object\": \"Object/Id\"}");
+            }
+            return question.system().startsWith("You vet")
+                    ? "[{\"id\": 1, \"verdict\": \"keep\", \"reason\": \"The object\"}]"
+                    : "{}";
+        });
+        final Map<String, Object> view = type("View-Thing", "View", "high", "login");
+        view.remove("placements");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(view)), withSideCalls(sideCalls));
+
+        assertThat(map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW))).containsEntry("applied", List.of(
+                "View-Thing: object -> Object/Id"));
+    }
+
+    @Test
     void anUnvettedPlacementForARequiredElementThatSomeRecordsLeaveEmptyStaysNotVetted() {
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", sample().replace("object=rec-3\n", "\n")), List.of()));
