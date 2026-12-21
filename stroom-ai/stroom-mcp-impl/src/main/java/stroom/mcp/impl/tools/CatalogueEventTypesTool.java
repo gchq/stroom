@@ -179,6 +179,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String REVIEW = "placement_review";
     /// The result's key for what the side calls (focused look, review, vetting) couldn't give in the call.
     static final String SIDE_CALLS_UNANSWERED = "side_calls_unanswered";
+    // Why a placement put to the user to check wasn't vetted.
+    private static final String NOT_VETTED_WHY = "not vetted: the vetting couldn't be had";
     // The most of the placements applied for the agent said in one result.
     private static final int MOST_APPLIED_SAID = 80;
     static final String CATCH_ALL_ARG = "catch_all";
@@ -1464,6 +1466,25 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     tried.add(new SuggestedPlacements.Doubted(one.suggested(), one.why(), true));
                 } else {
                     tried.add(one);
+                }
+            }
+            // Likewise each not vetted: one that alone fills an element the schema requires is applied and put to
+            // the user to check (held back, every event of its type would be invalid until the agent placed it); the
+            // rest stay held back.
+            for (final SuggestedPlacements.Suggested one : List.copyOf(notVetted)) {
+                final List<Map<?, ?>> trial = new ArrayList<>(base);
+                trial.add(one.change());
+                final Attempt tryIt = attempt(calling, trial, read, before, Set.copyOf(withheld.keySet()));
+                final Set<String> ofType = Set.of(one.typeId());
+                if (refusedWhy(tryIt, trial.size() - 1, one.change()) == null
+                    && tryIt.check().unplacedOf(ofType).size() < attempt.check().unplacedOf(ofType).size()) {
+                    base.add(one.change());
+                    attempt = tryIt;
+                    appliedForAgent.add(one.said());
+                    keyBySaid.put(one.said(), one.key());
+                    originBySaid.put(one.said(), one.origin());
+                    tried.add(new SuggestedPlacements.Doubted(one, NOT_VETTED_WHY, true));
+                    notVetted.remove(one);
                 }
             }
             toCheck.clear();

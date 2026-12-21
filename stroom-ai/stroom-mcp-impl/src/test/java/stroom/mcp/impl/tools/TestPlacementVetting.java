@@ -100,7 +100,7 @@ class TestPlacementVetting {
 
         assertThat(PlacementVetting.vetted(sideCalls, "build-down", null, null, PROPOSED, run)).isEmpty();
         assertThat(run.said()).containsExactly("The vetting couldn't be had for 3 placement(s) (the model is down): "
-                                               + "held back, not applied.");
+                                               + TestSuggestedPlacements.HELD_BACK);
     }
 
     @Test

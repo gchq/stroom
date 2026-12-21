@@ -39,6 +39,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestSuggestedPlacements {
 
+    // What the vetting says becomes of a placement given no verdict.
+    static final String HELD_BACK = "held back, not applied, except one that alone fills an element the schema "
+                                    + "requires (applied, and put to the user to check).";
     private static final String LOOK = "You place";
     private static final String REVIEW = "You review";
     private static final String MAP = "You map";
@@ -123,7 +126,7 @@ class TestSuggestedPlacements {
         assertThat(vetted.rejected()).isEmpty();
         assertThat(run.said()).containsExactly("The vetting's answer gave no verdict on 1 placement(s) (left out, an "
                                                + "id not asked about, or a verdict other than keep, check or reject): "
-                                               + "held back, not applied.");
+                                               + HELD_BACK);
     }
 
     @Test
@@ -142,7 +145,7 @@ class TestSuggestedPlacements {
                 .containsExactly(TYPE_ID + ": FailureReason -> Outcome/Description");
         assertThat(sideCalls.calls(VET)).as("asked once more").isEqualTo(2);
         assertThat(run.said()).containsExactly("The vetting couldn't be had for 1 placement(s) (the model's answer "
-                                               + "couldn't be read, twice): held back, not applied.");
+                                               + "couldn't be read, twice): " + HELD_BACK);
         assertThat(SuggestedPlacements.of(sideCalls, "build-vet-3", catalogue(), check(), SCHEMA)).isEmpty();
     }
 

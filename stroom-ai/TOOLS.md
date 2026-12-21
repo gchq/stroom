@@ -6713,7 +6713,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `[{path, remove: true}]`, or kept_as_data with why; one applied is never applied again in the build, kept in the
   confirmation's `applied_for_agent` as `<TypeId> <path>`), `applied` and `held_back` (with the problem), `to_check`
   and `not_applied` (with the vetting's reason), and `not_vetted` (the vetting couldn't be had for them, or its
-  answer gave them no verdict: held back, to place only if sure, vetted again next check), one
+  answer gave them no verdict: held back, to place only if sure, vetted again next check; except one that alone
+  fills an element the schema requires, which is applied and put to the user in `to_check` with the reason "not
+  vetted: the vetting couldn't be had"), one
   `<TypeId>: <field> -> <path>` a line, at most 80 each. The look's
   placements the review didn't reach on its own are vetted first by a side call: one put to the user is not applied
   and is listed above the set's table as **Placements to check** (at most five a set, the rest applied and counted in one line), placed only if

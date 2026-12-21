@@ -60,6 +60,9 @@ final class PlacementVetting {
                                  + "\"check\", \"reject\"]}, \"reason\": {\"type\": \"string\"}}, \"required\": "
                                  + "[\"id\", \"verdict\", \"reason\"], \"additionalProperties\": false}}}, "
                                  + "\"required\": [\"verdicts\"], \"additionalProperties\": false}";
+    // What becomes of a placement given no verdict.
+    private static final String HELD_BACK = "held back, not applied, except one that alone fills an element the "
+                                            + "schema requires (applied, and put to the user to check).";
     // The most placements one side call is asked about; more are asked in parallel calls.
     private static final int MOST_A_CALL = 25;
     private static final int MOST_ANSWER_TOKENS = 3_000;
@@ -141,11 +144,11 @@ final class PlacementVetting {
         }
         if (failed > 0) {
             run.note("The vetting couldn't be had for " + failed + " placement(s) (" + String.join("; ",
-                    why.stream().distinct().toList()) + "): held back, not applied.");
+                    why.stream().distinct().toList()) + "): " + HELD_BACK);
         }
         if (unanswered > 0) {
             run.note("The vetting's answer gave no verdict on " + unanswered + " placement(s) (left out, an id not "
-                     + "asked about, or a verdict other than keep, check or reject): held back, not applied.");
+                     + "asked about, or a verdict other than keep, check or reject): " + HELD_BACK);
         }
         return out;
     }

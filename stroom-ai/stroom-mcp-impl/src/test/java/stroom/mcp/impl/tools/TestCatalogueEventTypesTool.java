@@ -3881,12 +3881,42 @@ class TestCatalogueEventTypesTool {
         assertThat(String.valueOf(byReview.get("vetted"))).contains("not_vetted: the vetting couldn't be had");
         assertThat(checked.get(CatalogueEventTypesTool.SIDE_CALLS_UNANSWERED)).asInstanceOf(
                 InstanceOfAssertFactories.LIST).contains("The vetting couldn't be had for 1 placement(s) (the model "
-                                                          + "is down): held back, not applied.");
+                                                          + "is down): " + TestSuggestedPlacements.HELD_BACK);
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements()).noneSatisfy(
                 placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
         // Not set aside: the next check vets it again.
         assertThat(JsonValues.strings(map(notes().get(RecordSourceNotesTool.CONFIRMING))
                 .get(CatalogueEventTypesTool.VETTED_OUT))).isEmpty();
+    }
+
+    @Test
+    void aPlacementWhoseVettingCouldntBeHadThatAloneFillsARequiredElementIsAppliedAndPutToTheUser() {
+        // Held back, every event of the type would be invalid until the agent placed it itself.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("required-unvetted model", question -> {
+            if (question.system().startsWith("You place")) {
+                return TestFocusedLooks.answer("{\"object\": \"Object/Id\"}");
+            }
+            if (question.system().startsWith("You vet")) {
+                throw new ModelSideCalls.SideCallException("the model is down");
+            }
+            return "{}";
+        });
+        final Map<String, Object> view = type("View-Thing", "View", "high", "login");
+        view.remove("placements");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(view)), withSideCalls(sideCalls));
+
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview).as(String.valueOf(byReview)).doesNotContainKey("not_vetted")
+                .containsEntry("to_check", List.of("View-Thing: object -> Object/Id (not vetted: the vetting "
+                                                   + "couldn't be had), applied: the schema requires its element"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("View-Thing").placements())
+                .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Object/Id"));
+        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
+                List.of(SourceNotes.catalogue(notes()).eventType("View-Thing"))))
+                .contains("| View-Thing: object -> Object/Id | Applied: the schema requires its element | not "
+                          + "vetted: the vetting couldn't be had |");
     }
 
     @Test
