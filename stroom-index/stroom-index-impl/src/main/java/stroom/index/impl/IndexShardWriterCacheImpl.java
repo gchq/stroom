@@ -663,12 +663,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
         return new Record("the undoing of the open", () -> resetOrRelease(indexShardId, null, leased));
     }
 
-    // Says whether a failed open found the shard itself unusable, so that it is marked CORRUPT once a second
-    // open finds it so too: a shard Lucene found corrupt, or a new shard, i.e. one with no documents, that is
-    // broken, which is marked rather than deleted so that it counts towards the most shards the partition may
-    // have (D6). One that failed to open for a reason that is not its own, e.g. a volume that can't be written
-    // to or the database, is only set back to closed, to be tried again, so that a fault every new shard would
-    // meet does not make a new shard for every try. One deleted meanwhile is left as it is.
     // Makes the writer. A shard with no documents whose volume can't be read or written, e.g. as it is not
     // mounted, has nothing to keep, so it leaves at fault and its volume is avoided by the next shard made,
     // rather than fail every document of its partition until an operator marks the volume inactive. A shard
@@ -695,6 +689,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
         }
     }
 
+    // Says whether a failed open found the shard itself unusable, so that it is marked CORRUPT once a second
+    // open finds it so too: a shard Lucene found corrupt, or a new shard, i.e. one with no documents, that is
+    // broken, which is marked rather than deleted so that it counts towards the most shards the partition may
+    // have (D6). One that failed to open for a reason that is not its own, e.g. the database, or a volume that
+    // can't be read or written, is only set back to closed, to be tried again; an empty one whose volume failed
+    // leaves at fault, which still counts it towards the cap, so that a fault every new shard would meet does
+    // not make a new shard for every try. One deleted meanwhile is left as it is.
     private static boolean isUnusable(final Throwable failure, final boolean empty) {
         return failure instanceof ShardCorruptException
                || (empty

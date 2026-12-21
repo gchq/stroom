@@ -382,7 +382,9 @@ public class ActiveShards {
                && !isHoldOverSinceChoice(clock.getAsLong())
                && !makingLock.isLocked()
                && seen.chosen().isEmpty()
-               && seen.counted() >= shardsPerPartition * CAP_MULTIPLE;
+               && seen.counted() >= shardsPerPartition * CAP_MULTIPLE
+               // Last, so that a choice made since it was read is seen.
+               && seen == choice;
     }
 
     // Whether a shard kept out of the chosen shards after leaving at fault has been out for LEFT_AT_FAULT_HOLD
