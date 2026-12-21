@@ -66,6 +66,9 @@ import java.util.stream.Collectors;
 /// already promoted is changed through a working copy that promote_build writes back.
 class WriteDocumentationTool extends AbstractBuiltInTool {
 
+    // An Open items section's only line saying there are none: "None.", "None recorded.", "- None yet" and the like.
+    private static final Pattern NONE_ONLY = Pattern.compile("(?i)^(?:[-*]\\s+)?_?none(?:\\s+\\w+)?\\.?_?$");
+
     static final String BUILD_ARG = "build";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String MARKDOWN_ARG = "markdown";
@@ -1110,6 +1113,15 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                 }
             }
         }
+        // A section saying only that there are none (e.g. "None recorded.") has the line in place of that.
+        final List<String> body = lines.subList(section + 1, end).stream().filter(one -> !one.isBlank()).toList();
+        if (body.size() == 1 && NONE_ONLY.matcher(body.getFirst().strip()).matches()) {
+            lines.subList(section + 1, end).clear();
+        }
+        final int sectionLevel = level;
+        end = section + 1 + (int) lines.subList(section + 1, lines.size()).stream()
+                .takeWhile(one -> !isHeadingAtOrAbove(one, sectionLevel))
+                .count();
         int last = end;
         while (last > section + 1 && lines.get(last - 1).isBlank()) {
             last--;
@@ -1121,6 +1133,12 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         lines.subList(last, end).clear();
         lines.addAll(last, added);
         return String.join("\n", lines) + "\n";
+    }
+
+    // Whether a line is a heading at the level given or above it.
+    private static boolean isHeadingAtOrAbove(final String line, final int level) {
+        final String stripped = line.strip();
+        return stripped.startsWith("#") && stripped.length() - stripped.replaceFirst("^#+", "").length() <= level;
     }
 
     /// @param markdown Markdown given.

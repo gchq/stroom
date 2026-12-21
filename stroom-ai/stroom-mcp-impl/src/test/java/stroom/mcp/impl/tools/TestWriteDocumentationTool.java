@@ -440,7 +440,7 @@ class TestWriteDocumentationTool {
                 "The tool writes it in Open items");
         // Written by the tool in Open items, as the last of its items (the agent, asked to, dropped it when it rewrote
         // the markdown in one call).
-        assertThat(text).contains("## Open items\n\nNone.\n\n- String values longer than the JSON parser keeps "
+        assertThat(text).contains("## Open items\n\n- String values longer than the JSON parser keeps "
                                   + "(body) are cut at 10,000 characters, by the user's choice (recorded "
                                   + "2026-11-22).\n\n## Purpose and data");
 
@@ -456,11 +456,27 @@ class TestWriteDocumentationTool {
     }
 
     @Test
+    void aLineAddedToOpenItemsThatSaidThereWereNoneReplacesThatSaying() {
+        final String markdown = "## Conformance\n\nClean.\n\n## Open items\n\nNone recorded.\n\n"
+                                + "## Version control\n\nx\n";
+
+        final String added = WriteDocumentationTool.withOpenItem(markdown, "Long values are cut.");
+
+        assertThat(added).isEqualTo("## Conformance\n\nClean.\n\n## Open items\n\n- Long values are cut.\n\n"
+                                    + "## Version control\n\nx\n");
+        assertThat(WriteDocumentationTool.withOpenItem("## Open items\n\n- None.\n", "A line."))
+                .isEqualTo("## Open items\n\n- A line.\n");
+        assertThat(WriteDocumentationTool.withOpenItem("## Open items\n\nNone of the fields is cut.\n", "A line."))
+                .contains("None of the fields is cut.")
+                .contains("- A line.");
+    }
+
+    @Test
     void aLineIsAddedToOpenItemsOnceAtTheEndOfItsSection() {
         assertThat(WriteDocumentationTool.withOpenItem("## Open items\n\n- A.\n\n### Detail\n\nd\n\n## Errors\n\ne\n",
                 "B.")).isEqualTo("## Open items\n\n- A.\n\n### Detail\n\nd\n\n- B.\n\n## Errors\n\ne\n");
         assertThat(WriteDocumentationTool.withOpenItem("## Purpose\n\np\n\n## Open items\n\nNone.\n", "B."))
-                .isEqualTo("## Purpose\n\np\n\n## Open items\n\nNone.\n\n- B.\n");
+                .isEqualTo("## Purpose\n\np\n\n## Open items\n\n- B.\n");
         assertThat(WriteDocumentationTool.withOpenItem("## Open items\n\n- B.\n", "B.")).isEqualTo(
                 "## Open items\n\n- B.\n");
         assertThat(WriteDocumentationTool.withOpenItem("## Purpose\n\np\n", "B.")).isEqualTo(
