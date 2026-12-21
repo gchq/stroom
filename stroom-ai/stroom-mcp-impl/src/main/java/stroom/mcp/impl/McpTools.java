@@ -25,6 +25,7 @@ import stroom.ai.impl.downloads.AiDownloads;
 import stroom.ai.impl.downloads.DownloadFile;
 import stroom.ai.impl.downloads.DownloadOffer;
 import stroom.ai.impl.tools.BuiltInTools;
+import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.StroomTool;
@@ -98,6 +99,9 @@ class McpTools {
     private final Provider<UriFactory> uriFactoryProvider;
     private final ToolCallGuard guard;
     private final PreferredTimeZones preferredTimeZones;
+
+    // A test's model for side calls, where the client doesn't offer MCP sampling; null outside tests.
+    private volatile ModelSideCalls samplingStandIn;
 
     @Inject
     McpTools(final Provider<BuiltInTools> builtInToolsProvider,
@@ -297,6 +301,14 @@ class McpTools {
                 : query;
     }
 
+    /// For tests only: the side calls of a client that doesn't offer MCP sampling answered by this model, as a client
+    /// that samples would answer them (an evaluation's agent client, say, that can't). Never set outside tests.
+    ///
+    /// @param standIn The model, or null for none.
+    void standInForSampling(final ModelSideCalls standIn) {
+        this.samplingStandIn = standIn;
+    }
+
     private ToolCallContext context(final McpSession session,
                                     final McpAsyncServerExchange exchange,
                                     final CallToolRequest request,
@@ -311,7 +323,8 @@ class McpTools {
                 .progress(progress(session, exchange, request.progressToken()))
                 .limits(SessionLimits.lookedUp(chatWorkspace::limits))
                 .links(StroomLinks.absolute(uriFactoryProvider.get().uiUri("").toString()))
-                .sideCalls(new McpSampling(session, exchange, forms.formTimeout()))
+                .sideCalls(McpSampling.withStandIn(new McpSampling(session, exchange, forms.formTimeout()),
+                        samplingStandIn))
                 // The session's user's, read as them (the call is served as them on this thread).
                 .preferredTimeZone(preferredTimeZones.forCurrentUser())
                 .build();

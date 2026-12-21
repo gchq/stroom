@@ -59,6 +59,18 @@ final class McpSampling implements ModelSideCalls {
         this.timeout = Objects.requireNonNull(timeout, "timeout");
     }
 
+    /// The side calls of a call: the client's model by sampling, or, where the client doesn't offer it, a test's
+    /// stand-in for a client that does.
+    ///
+    /// @param sampling The client's, by sampling.
+    /// @param standIn  A test's model, or null (always, outside tests: Stroom has no model of its own on `/mcp`).
+    /// @return The side calls to give the call.
+    static ModelSideCalls withStandIn(final McpSampling sampling, final ModelSideCalls standIn) {
+        return standIn != null && !sampling.available()
+                ? standIn
+                : sampling;
+    }
+
     @Override
     public boolean available() {
         return session.canSample();

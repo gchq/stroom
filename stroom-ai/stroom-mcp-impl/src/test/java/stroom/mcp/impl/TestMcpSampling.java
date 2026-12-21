@@ -77,6 +77,19 @@ class TestMcpSampling {
     }
 
     @Test
+    void aTestsStandInAnswersOnlyForAClientThatDoesntSample() {
+        final ModelSideCalls standIn = Mockito.mock(ModelSideCalls.class);
+        final McpSampling unsampled = new McpSampling(session(ClientCapabilities.builder().elicitation().build()),
+                exchange, Duration.ofSeconds(5));
+        final McpSampling sampled = new McpSampling(session(ClientCapabilities.builder().sampling().build()),
+                exchange, Duration.ofSeconds(5));
+
+        assertThat(McpSampling.withStandIn(unsampled, standIn)).isSameAs(standIn);
+        assertThat(McpSampling.withStandIn(sampled, standIn)).isSameAs(sampled);
+        assertThat(McpSampling.withStandIn(unsampled, null)).isSameAs(unsampled);
+    }
+
+    @Test
     void aClientErrorOrNoTextIsASideCallException() {
         final ModelSideCalls sampling = new McpSampling(session(ClientCapabilities.builder().sampling().build()),
                 exchange, Duration.ofSeconds(5));
