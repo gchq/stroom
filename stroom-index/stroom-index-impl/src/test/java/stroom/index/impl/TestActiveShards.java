@@ -507,6 +507,26 @@ class TestActiveShards {
     }
 
     @Test
+    void testAtTheCapWithNoShardLeft_documentFailsWithoutWaiting() {
+        // Every new shard's volume fails as it opens, so each leaves, until no more may be made.
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenThrow(new ShardVolumeFailedException(
+                "volume failed", new UncheckedIOException(new IOException("Volume path not found"))));
+        // Long enough that a document that waits it out fails the test.
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 100, indexShardKey, Duration.ofSeconds(30), Duration.ofSeconds(60),
+                ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(CompletableFuture.runAsync(() -> assertThatThrownBy(() ->
+                            activeShards.addDocument(new IndexDocument()))
+                            .isInstanceOf(IndexException.class)
+                            .hasMessageContaining("the most allowed", "volume failed")))
+                    .succeedsWithin(Duration.ofSeconds(10));
+        }
+        assertThat(countShards()).isEqualTo(2);
+    }
+
+    @Test
     void testRepeatedCorruption_heldToTheCapADay() {
         // Each new shard is found corrupt as it opens, which marks it so.
         Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
@@ -520,11 +540,11 @@ class TestActiveShards {
         assertThat(countShards()).isEqualTo(2);
         // Listed by the health check, naming the CORRUPT shards to delete once the cause is fixed, once the
         // shards are next chosen from the database.
-        assertThat(activeShards.describeLimitReached()).hasValueSatisfying(reason -> assertThat(reason)
+        assertThat(activeShards.describeLimitReached()).hasValueSatisfying(limit -> assertThat(limit.reason())
                 .contains("the most allowed"));
         clockOffsetMs.addAndGet(ActiveShards.DEFAULT_SHARD_LIST_REFRESH.toMillis());
         assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument())).isInstanceOf(IndexException.class);
-        assertThat(activeShards.describeLimitReached()).hasValueSatisfying(reason -> assertThat(reason)
+        assertThat(activeShards.describeLimitReached()).hasValueSatisfying(limit -> assertThat(limit.reason())
                 .contains("the most allowed", "its tasks fail", "CORRUPT shards", "[1, 2]"));
         clockOffsetMs.addAndGet(-ActiveShards.DEFAULT_SHARD_LIST_REFRESH.toMillis());
 
@@ -730,7 +750,7 @@ class TestActiveShards {
         assertThat(countShards()).isEqualTo(4);
         // Listed by the health check, as its tasks fail until an operator changes the index.
         assertThat(activeShards.describeLimitReached())
-                .hasValueSatisfying(reason -> assertThat(reason).contains("field type clashes"));
+                .hasValueSatisfying(limit -> assertThat(limit.reason()).contains("field type clashes"));
     }
 
     @Test
@@ -804,6 +824,28 @@ class TestActiveShards {
         Mockito.verify(dao, atMost(1)).findShardsToChoose(any(), any(), any());
         Mockito.verify(creator, never()).createIndexShard(any(), any(), any(), any());
         Mockito.verify(anotherIndexShardWriter, times(30)).addDocument(any());
+    }
+
+    @Test
+    void testPermitWaitOfZero_documentWaitsWithoutLimit() {
+        createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
+        final AtomicInteger calls = new AtomicInteger();
+        // Busy waiting for a permit for well past twice the busy wait, then free.
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (calls.incrementAndGet() <= 12) {
+                throw new ShardBusyException("waiting for a commit permit", true);
+            }
+            return anotherIndexShardWriter;
+        });
+        // A flushTimeout of zero means no limit, as it does for the writer's own waits.
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 100, indexShardKey, Duration.ofMillis(300), Duration.ZERO,
+                ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(countShards()).isOne();
     }
 
     @Test
@@ -990,6 +1032,48 @@ class TestActiveShards {
         clockOffsetMs.addAndGet(ActiveShards.DEFAULT_SHARD_LIST_REFRESH.toMillis());
 
         assertThat(activeShards.describeLimitReached()).isEmpty();
+    }
+
+    @Test
+    void testHealthOfAPartitionWithNoLimitReached_readsNoDatabase() {
+        final MockIndexShardDao dao = Mockito.spy(new MockIndexShardDao());
+        createShard(dao, VolumeType.LOCAL, nodeInfo.getThisNodeName(), 0);
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, dao,
+                new MockIndexShardCreator(() -> tempDir, dao), 1, 100, indexShardKey, Duration.ofMillis(300),
+                Duration.ofMillis(600), ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        activeShards.addDocument(new IndexDocument());
+        Mockito.clearInvocations(dao);
+        // Due to be chosen again, which the health check leaves to the next document.
+        clockOffsetMs.addAndGet(ActiveShards.DEFAULT_SHARD_LIST_REFRESH.toMillis());
+
+        assertThat(activeShards.describeLimitReached()).isEmpty();
+
+        Mockito.verify(dao, never()).findShardsToChoose(any(), any(), any());
+    }
+
+    @Test
+    void testAtTheCapWithSomeUsableShards_goesOnWithFewerAndTasksDontFail() {
+        final MockIndexShardDao dao = Mockito.spy(new MockIndexShardDao());
+        final MockIndexShardCreator creator = new MockIndexShardCreator(() -> tempDir, dao);
+        final long good = createShard(dao, VolumeType.LOCAL, nodeInfo.getThisNodeName(), 0);
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, dao, creator, 2, 100,
+                indexShardKey, Duration.ofMillis(300), Duration.ofMillis(600),
+                ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (invocation.<Long>getArgument(0) == good) {
+                return anotherIndexShardWriter;
+            }
+            throw new ShardBrokenException("unreadable index");
+        });
+        for (int i = 0; i < 10; i++) {
+            activeShards.addDocument(new IndexDocument());
+        }
+
+        assertThat(activeShards.describeLimitReached()).hasValueSatisfying(limit -> {
+            assertThat(limit.reason()).contains("it goes on with fewer");
+            assertThat(limit.tasksFail()).isFalse();
+        });
     }
 
     @Test

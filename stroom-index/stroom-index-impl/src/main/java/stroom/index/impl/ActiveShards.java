@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -90,6 +91,9 @@ public class ActiveShards {
 
     // How long to wait between tries while every shard is busy.
     private static final Duration BUSY_RETRY_INTERVAL = Duration.ofMillis(100);
+    // How long a shard that left at fault, e.g. as its volume failed as it opened, is kept out of the chosen
+    // shards, so that it isn't chosen again from its row, which may still say it is fine, at each choice.
+    static final Duration LEFT_AT_FAULT_HOLD = Duration.ofMinutes(1);
     // How long a thread with no shard left to write to waits for the one making a shard before it goes on.
     private static final Duration MAKING_LOCK_WAIT = Duration.ofMillis(100);
 
@@ -115,6 +119,8 @@ public class ActiveShards {
     // Guarded by this object. Shards made for a field type clash whose document is not yet in them, kept out
     // of the chosen set so that no document of the old type can fix their field types first.
     private final Set<Long> heldBack = new HashSet<>();
+    // When each shard that lately left at fault left, so that it is kept out of the chosen shards for a while.
+    private final Map<Long, Long> leftAtFaultMs = new ConcurrentHashMap<>();
     // When a choice was last tried, whether or not its query worked.
     private volatile long choiceTriedMs;
     // A chosen shard has left, so the shards are chosen again soon.
@@ -180,7 +186,8 @@ public class ActiveShards {
     /// @param indexShardKey         The index and partition.
     /// @param busyShardWait         Half how long a document waits for busy shards before it fails.
     /// @param permitWait            How long a document waits for busy shards while one of them waits for a
-    ///                              permit, `flushTimeout`, if longer than twice `busyShardWait`.
+    ///                              permit, `flushTimeout`, if longer than twice `busyShardWait`. Zero or
+    ///                              negative means without limit.
     /// @param shardListRefresh      How often the shards to write to are chosen again.
     /// @param clock                 The time now, in epoch milliseconds.
     /// @throws RuntimeException If the partition's shards can't be found, e.g. as the database is down.
@@ -325,17 +332,21 @@ public class ActiveShards {
     }
 
     // While no shard took the document and none could be made, tries again every 100ms, for twice the busy
-    // wait in all, or for flushTimeout while a busy shard waits for a permit. Past that the document fails as
-    // a node error, so that its task is run again later.
+    // wait in all, or for flushTimeout while a busy shard waits for a permit, without limit if that is zero or
+    // negative. Past that the document fails as a node error, so that its task is run again later. It fails at
+    // once if waiting can't help: no shard is left to write to, none is busy, and the partition is at its cap
+    // by a choice made since the last shard left.
     private void waitOrFail(final long startMs, final Tries tries) {
+        final boolean unlimited = tries.anyAwaitingPermit && (permitWait.isZero() || permitWait.isNegative());
         final long waitMs = tries.anyAwaitingPermit
                 ? Math.max(permitWait.toMillis(), busyShardWait.toMillis() * 2)
                 : busyShardWait.toMillis() * 2;
-        if (clock.getAsLong() - startMs >= waitMs) {
+        final long waitedMs = clock.getAsLong() - startMs;
+        if (isHopeless(tries) || (!unlimited && waitedMs >= waitMs)) {
             final String refusal = topUpRefusal;
             throw new IndexException(LogUtil.message("Unable to add a document to any shard of {} within {}. {}{}{}{}",
                     indexShardKey,
-                    Duration.ofMillis(waitMs),
+                    Duration.ofMillis(Math.min(waitedMs, waitMs)),
                     NullSafe.getOrElse(tries.lastBusy, busy -> "Last busy: " + busy.getMessage() + ". ", ""),
                     topUpFailedNumber == choice.number() && refusal != null
                             ? refusal + " "
@@ -352,6 +363,17 @@ public class ActiveShards {
             Thread.currentThread().interrupt();
             throw new TaskTerminatedException();
         }
+    }
+
+    // Nothing could take the document however long it waited: no shard is chosen, none is busy or being made,
+    // and the partition is at its cap by a choice that no shard has left since.
+    private boolean isHopeless(final Tries tries) {
+        final Choice seen = choice;
+        return !tries.anyBusy
+               && !choiceWanted
+               && !makingLock.isLocked()
+               && seen.chosen().isEmpty()
+               && seen.counted() >= shardsPerPartition * CAP_MULTIPLE;
     }
 
     // A field type clash with a shard made for this document, e.g. as other documents of the old type have
@@ -545,7 +567,9 @@ public class ActiveShards {
     // Takes a shard out of the chosen set at once, puts the next usable shard in its place, and chooses again
     // soon, from the facts. Until then the count for the cap leaves out a shard that no longer counts, e.g. as
     // it is full or deleted, so that its replacement can be made at once, and the volume of a shard at fault,
-    // e.g. corrupt, is avoided by the next shard made, as the database may not yet say it is corrupt.
+    // e.g. corrupt, is avoided by the next shard made, as the database may not yet say it is corrupt. A shard
+    // at fault is also kept out of the chosen shards for LEFT_AT_FAULT_HOLD, as its row may still say it is
+    // fine, e.g. one whose volume failed as it opened.
     private synchronized void leave(final IndexShard indexShard,
                                     final RuntimeException failure,
                                     final boolean stillCounted,
@@ -555,6 +579,10 @@ public class ActiveShards {
         recordFailure(indexShard, failure);
         choiceWanted = true;
         final long id = indexShard.getId();
+        final long nowMs = clock.getAsLong();
+        if (atFault) {
+            leftAtFaultMs.put(id, nowMs);
+        }
         if (!containsId(choice.candidates(), id) && !choice.isChosen(id)) {
             return;
         }
@@ -565,7 +593,8 @@ public class ActiveShards {
         for (final IndexShard candidate : candidates) {
             if (chosen.size() < shardsPerPartition
                 && !containsId(chosen, candidate.getId())
-                && !heldBack.contains(candidate.getId())) {
+                && !heldBack.contains(candidate.getId())
+                && !hasLatelyLeftAtFault(candidate.getId(), nowMs)) {
                 chosen.add(candidate);
             }
         }
@@ -573,7 +602,7 @@ public class ActiveShards {
         final Integer volumeId = NullSafe.get(indexShard.getVolume(), IndexVolume::getId);
         if (atFault && volumeId != null) {
             corruptVolumeIds.add(volumeId);
-            faultVolumesMs.put(volumeId, clock.getAsLong());
+            faultVolumesMs.put(volumeId, nowMs);
         }
         // A shard the choice didn't count, e.g. on a volume already suspect, is not taken off the count.
         choice = choice.next(candidates, chosen, stillCounted || choice.uncountedIds().contains(id)
@@ -847,9 +876,12 @@ public class ActiveShards {
                 .thenComparingLong(indexShard -> IndexShardUtil.isOnSharedVolume(indexShard)
                         ? shuffleKey(thisNodeName, indexShard.getId())
                         : documentCounts.get(indexShard.getId())));
-        // A shard held back for a clash whose document is not yet in it is left for that document to take in.
+        // A shard held back for a clash whose document is not yet in it is left for that document to take in,
+        // and one that lately left at fault is tried again only once it has been out for a while.
+        leftAtFaultMs.values().removeIf(leftMs -> nowMs - leftMs >= LEFT_AT_FAULT_HOLD.toMillis());
         final List<IndexShard> chosen = usable.stream()
                 .filter(indexShard -> !heldBack.contains(indexShard.getId()))
+                .filter(indexShard -> !hasLatelyLeftAtFault(indexShard.getId(), nowMs))
                 .limit(shardsPerPartition)
                 .toList();
         final long number = previous == null
@@ -860,6 +892,11 @@ public class ActiveShards {
         LOGGER.debug(() -> LogUtil.message("Chose shards {} of {}, from {} usable, with {} counted",
                 idsOf(chosen), indexShardKey, usable.size(), made.counted()));
         return made;
+    }
+
+    private boolean hasLatelyLeftAtFault(final long id, final long nowMs) {
+        final Long leftMs = leftAtFaultMs.get(id);
+        return leftMs != null && nowMs - leftMs < LEFT_AT_FAULT_HOLD.toMillis();
     }
 
     // Whether a shard can take documents: of the current Lucene version, on a volume in use with room, not
@@ -948,36 +985,48 @@ public class ActiveShards {
         return maxDocsPerShard;
     }
 
-    /// Says why the partition can't have a shard made that it needs, so its tasks fail and are tried again,
-    /// for the health check: it is at its cap with too few usable shards, or a document of a static index was
-    /// lately past the allowance for field type clashes. Names the partition's CORRUPT shards, which an
-    /// operator deletes once the cause is fixed.
+    /// Says why the partition can't have a shard made that it needs, for the health check: it is at its cap with
+    /// too few usable shards, or a document of a static index was lately past the allowance for field type
+    /// clashes. Names the partition's CORRUPT shards, which an operator deletes once the cause is fixed. Reads
+    /// the database only for a partition whose last choice reached a limit, so that the check stays cheap
+    /// however many partitions are cached.
     ///
-    /// @return Why, or empty if a shard can be made.
-    Optional<String> describeLimitReached() {
+    /// @return Why, and whether its tasks fail, or empty if a shard can be made.
+    Optional<LimitReached> describeLimitReached() {
+        final Long clashMs = clashAllowanceReachedMs;
+        final boolean clashed = clashMs != null && clock.getAsLong() - clashMs < LIMIT_WARNING_INTERVAL.toMillis();
+        if (!clashed && !isAtCapWithTooFew(choice)) {
+            return Optional.empty();
+        }
         // Chosen again if due, as a partition that has stopped getting documents would otherwise keep the
         // facts of its last document, e.g. after an operator deletes its shards.
         final Choice seen = getChoice();
         final List<String> reasons = new ArrayList<>();
-        if (seen.chosen().size() < shardsPerPartition && seen.counted() >= shardsPerPartition * CAP_MULTIPLE) {
+        final boolean atCap = isAtCapWithTooFew(seen);
+        if (atCap) {
             reasons.add(LogUtil.message("has {} usable shards of the {} it writes to at once, and {} shards, the "
                                         + "most allowed, so {}", seen.chosen().size(), shardsPerPartition,
                     seen.counted(), seen.chosen().isEmpty()
                             ? "its tasks fail"
                             : "it goes on with fewer"));
         }
-        final Long clashMs = clashAllowanceReachedMs;
-        if (clashMs != null && clock.getAsLong() - clashMs < LIMIT_WARNING_INTERVAL.toMillis()) {
-            reasons.add(LogUtil.message("has had more field type clashes than its {} shards allow",
+        if (clashed) {
+            reasons.add(LogUtil.message("has had more field type clashes than its {} shards allow, so the tasks "
+                                        + "of documents of a new type fail",
                     shardsPerPartition * CLASH_ALLOWANCE_MULTIPLE));
         }
         if (reasons.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(String.join(" and ", reasons)
-                           + (seen.corruptShardIds().isEmpty()
+        return Optional.of(new LimitReached(String.join(" and ", reasons)
+                                            + (seen.corruptShardIds().isEmpty()
                 ? ""
-                : ". Its CORRUPT shards, to delete once the cause is fixed: " + seen.corruptShardIds()));
+                : ". Its CORRUPT shards, to delete once the cause is fixed: " + seen.corruptShardIds()),
+                clashed || (atCap && seen.chosen().isEmpty())));
+    }
+
+    private boolean isAtCapWithTooFew(final Choice seen) {
+        return seen.chosen().size() < shardsPerPartition && seen.counted() >= shardsPerPartition * CAP_MULTIPLE;
     }
 
     /// @return The ids of the shards chosen to write to, in the order they were ranked.
@@ -1087,5 +1136,17 @@ public class ActiveShards {
             return new Choice(number + 1, List.copyOf(candidates), List.copyOf(chosen), counted,
                     Set.copyOf(corruptVolumeIds), corruptShardIds, loadedIds, uncountedIds);
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Why a partition can't have a shard made that it needs.
+    ///
+    /// @param reason    Why, naming its CORRUPT shards.
+    /// @param tasksFail True if its tasks fail until the cause is fixed, false if it goes on with fewer shards.
+    record LimitReached(String reason, boolean tasksFail) {
+
     }
 }

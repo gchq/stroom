@@ -68,4 +68,18 @@ class TestFileCalls {
 
         assertThat(fileCalls.getOldest()).isNull();
     }
+
+    @Test
+    void testUntracked_recordsNothingAndKeepsNoState() {
+        final InFlight call = FileCalls.UNTRACKED.begin(true);
+
+        assertThat(call.call()).isNull();
+        assertThat(FileCalls.UNTRACKED.getOldest()).isNull();
+        call.close();
+        // Shared, so nothing given to it sticks.
+        FileCalls.UNTRACKED.setVolumeId(1);
+        FileCalls.UNTRACKED.setLeaseHeld(() -> false);
+        assertThat(FileCalls.UNTRACKED.getVolumeId()).isNull();
+        assertThat(FileCalls.UNTRACKED.getLeaseHeld().getAsBoolean()).isTrue();
+    }
 }

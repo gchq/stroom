@@ -337,15 +337,20 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         final LuceneIndexDoc index1 = indexStore.readDocument(indexRef1);
         final IndexShardKey indexShardKey1 = IndexShardKey.createKey(index1);
 
-        // Found as the shard opens, as making a shard touches no file, and the document fails.
+        // Found as each shard opens, as making a shard touches no file. An empty shard whose volume fails leaves,
+        // so another is made, up to the cap, and then the document fails, without waiting as nothing could
+        // take it.
         for (int i = 0; i < 3; i++) {
+            final long startNanos = System.nanoTime();
             assertThatThrownBy(() -> indexer.addDocument(indexShardKey1, document))
                     .isInstanceOf(RuntimeException.class)
                     .hasMessageContaining("Volume path not found");
+            assertThat(Duration.ofNanos(System.nanoTime() - startNanos)).isLessThan(Duration.ofSeconds(10));
         }
-        // The shard made is kept, for when the volume is back, so no more are made for the documents that fail.
+        // The shards made are kept, for when the volume is back, and no more than the cap, twice
+        // shardsPerPartition, are made for the documents that fail.
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size())
-                .isEqualTo(index1.getShardsPerPartition());
+                .isEqualTo(index1.getShardsPerPartition() * 2);
     }
 
     @Test

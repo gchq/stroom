@@ -492,6 +492,32 @@ class TestShardSlot {
     }
 
     @Test
+    void testOffer_flushJoinedItThenItWasDroppedAwaitingItsPermit_flushRunsInItsPlace() {
+        openSlot();
+        final Fault flush = lucene.shard(SHARD_ID).get(Op.FLUSH);
+        flush.hang();
+        slot.requestFlush();
+        flush.awaitInFlight(1);
+        // The flush under way keeps the permit it has, and the offer behind it finds none free.
+        operations.commitPermits = takenPermits(1);
+        final CompletableFuture<Boolean> offer = slot.offerClose(slot.getLastUsedMs());
+        final CompletableFuture<Boolean> flushed = slot.requestFlush();
+        assertThat(flushed).isSameAs(offer);
+
+        flush.release();
+        // The offer still applies, so it starts, and waits for its permit.
+        waitFor(() -> slot.getRunning() == Operation.CLOSE && slot.getPermitWaitSinceMs() != null);
+        // A use drops it, and the flush that joined it runs in its place.
+        slot.use(Function.identity());
+        operations.commitPermits.release();
+
+        assertThat(flushed).succeedsWithin(WAIT).isEqualTo(true);
+        assertThat(flush.getCalls()).isEqualTo(2);
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+        waitFor(() -> operations.commitPermits.getFree() == 1);
+    }
+
+    @Test
     void testOffer_closesAnIdleWriter() throws Exception {
         openSlot();
 

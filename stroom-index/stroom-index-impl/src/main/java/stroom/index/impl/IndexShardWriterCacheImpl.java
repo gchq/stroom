@@ -51,6 +51,7 @@ import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -113,6 +114,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
     static final int COMMIT_PERMITS_PER_VOLUME = 8;
     // How often the warnings that the most writers are open are given.
     private static final Duration CEILING_WARNING_INTERVAL = Duration.ofMinutes(10);
+    // How long a writer opened for a document that has yet to retry its add, every 100ms, is closed only if no
+    // other writer can be, so that the open isn't wasted.
+    private static final Duration NEW_WRITER_GRACE = Duration.ofSeconds(1);
     // Set while a slot's operation runs on the thread that asked for it, as no thread could be started.
     private static final ThreadLocal<Boolean> RUNNING_REFUSED_WORK = ThreadLocal.withInitial(() -> false);
 
@@ -607,7 +611,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
                                                  + " to OPENING as it is not closed");
                 }
 
-                writer = createWriter(indexShard, luceneIndexDoc, fileCalls, leased);
+                writer = createWriterOrFailVolume(indexShard, luceneIndexDoc, fileCalls, leased, empty);
 
                 // Each opening has an id of its own, recorded on the shard and on every row of the tasks that
                 // write to it, so that it can be told whether the documents they gave it were committed.
@@ -633,7 +637,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
                     // process could not open it again. Nothing has been added to it.
                     closeQuietly(writer);
                 }
-                if (!(e instanceof ShardBusyException)) {
+                if (e instanceof ShardBusyException
+                    || e instanceof ShardOfAnotherNodeException
+                    || e instanceof ShardDeletedException) {
+                    // Nothing is wrong: the shard is waited for, or leaves, e.g. as another node won the race
+                    // for its lease.
+                    LOGGER.debug(() -> "Unable to open index shard " + indexShardId + ": " + e.getMessage(), e);
+                } else {
                     LOGGER.error(() -> "Error opening index shard " + indexShardId, e);
                 }
                 if (!changed) {
@@ -659,9 +669,35 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
     // have (D6). One that failed to open for a reason that is not its own, e.g. a volume that can't be written
     // to or the database, is only set back to closed, to be tried again, so that a fault every new shard would
     // meet does not make a new shard for every try. One deleted meanwhile is left as it is.
+    // Makes the writer. A shard with no documents whose volume can't be read or written, e.g. as it is not
+    // mounted, has nothing to keep, so it leaves at fault and its volume is avoided by the next shard made,
+    // rather than fail every document of its partition until an operator marks the volume inactive. A shard
+    // with documents is kept, as they are only reached through it, and its failure stays one of this node.
+    private IndexShardWriter createWriterOrFailVolume(final IndexShard indexShard,
+                                                      final LuceneIndexDoc luceneIndexDoc,
+                                                      final FileCalls fileCalls,
+                                                      final boolean leased,
+                                                      final boolean empty) {
+        try {
+            return createWriter(indexShard, luceneIndexDoc, fileCalls, leased);
+        } catch (final UncheckedIOException | IndexException e) {
+            // Only a plain IndexException, e.g. the shard's directory couldn't be made: its subclasses say
+            // something more particular, e.g. that the shard is busy or broken.
+            if (empty && (e instanceof UncheckedIOException || e.getClass() == IndexException.class)) {
+                throw new ShardVolumeFailedException("Unable to open index shard " + indexShard.getId()
+                                                     + ", which has no documents, as its volume failed: "
+                                                     + e.getMessage(), e);
+            }
+            throw e;
+        }
+    }
+
     private static boolean isUnusable(final Throwable failure, final boolean empty) {
         return failure instanceof ShardCorruptException
-               || (empty && failure instanceof ShardBrokenException && !(failure instanceof ShardDeletedException));
+               || (empty
+                   && failure instanceof ShardBrokenException
+                   && !(failure instanceof ShardDeletedException)
+                   && !(failure instanceof ShardVolumeFailedException));
     }
 
     // The record that marks a shard found unusable at open as corrupt, giving up the lease this process holds
@@ -1148,8 +1184,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
                                 && !slot.isHung(nowNanos, ActiveShards.DEFAULT_BUSY_SHARD_WAIT, syncLimit)
                                 && !isOnSuspectVolume(slot, suspectVolumeIds)
                                 && hasFreeCommitPermit(slot))
-                .map(slot -> new LastUse(slot, slot.getLastUsedMs()))
-                .sorted(Comparator.comparingLong(LastUse::lastUsedMs))
+                .map(slot -> new LastUse(slot, slot.getLastUsedMs(), slot.isNewlyOpened(NEW_WRITER_GRACE)))
+                // A writer just opened for a document that has yet to retry its add looks least used, as it
+                // has not been written to, so it goes last.
+                .sorted(Comparator.comparing(LastUse::newlyOpened).thenComparingLong(LastUse::lastUsedMs))
                 .toList();
         for (final LastUse lastUse : leastUsedFirst) {
             if (needed <= 0) {
@@ -1420,7 +1458,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
             // Sorted on a copy of when each was last used, as uses change it meanwhile, and a sort whose
             // order changes under it may fail.
             final List<LastUse> leastUsedFirst = open.stream()
-                    .map(slot -> new LastUse(slot, slot.getLastUsedMs()))
+                    .map(slot -> new LastUse(slot, slot.getLastUsedMs(), slot.isNewlyOpened(NEW_WRITER_GRACE)))
                     .sorted(Comparator.comparingLong(LastUse::lastUsedMs))
                     .toList();
             for (final LastUse lastUse : leastUsedFirst) {
@@ -1432,7 +1470,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
                     // The rest were used later still.
                     break;
                 }
-                if (!slot.isInUse() && !isClosing(slot) && offered.add(slot)) {
+                // A writer opened again for a document still to retry its add looks idle since its last
+                // opening, but is about to be used.
+                if (!lastUse.newlyOpened() && !slot.isInUse() && !isClosing(slot) && offered.add(slot)) {
                     // Dropped if used meanwhile, to be closed by a later sweep if still over the limit.
                     slot.offerClose(lastUse.lastUsedMs());
                     closed++;
@@ -1763,8 +1803,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, ShardSl
     // --------------------------------------------------------------------------------
 
 
-    // A slot, with when it was last used as it was when the sweep looked.
-    private record LastUse(ShardSlot slot, long lastUsedMs) {
+    // A slot, with when it was last used, and whether it was newly opened and not yet written to, as they were
+    // when the sweep looked.
+    private record LastUse(ShardSlot slot, long lastUsedMs, boolean newlyOpened) {
 
     }
 

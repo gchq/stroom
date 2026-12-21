@@ -754,7 +754,10 @@ class TestIndexShardWriterCacheImpl {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new UncheckedIOException(new IOException("disk failing")));
 
-        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(UncheckedIOException.class);
+        // An empty shard, so it leaves at fault, keeping its volume's failure as the cause.
+        assertThatThrownBy(() -> open(writerCache, SHARD))
+                .isInstanceOf(ShardVolumeFailedException.class)
+                .hasCauseInstanceOf(UncheckedIOException.class);
 
         // E.g. a failing disk, which would otherwise mark every shard on it as corrupt.
         Mockito.verify(indexShardDao, Mockito.never()).markCorrupt(anyLong(), any(), any());
@@ -878,7 +881,7 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
-    void testOpenNewShard_failsForAFaultOfThisNode_keptToTryAgain() {
+    void testOpenNewShard_volumeFails_leavesAtFaultAndKept() {
         Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)
                 .copy()
                 .status(IndexShardStatus.NEW)
@@ -886,10 +889,44 @@ class TestIndexShardWriterCacheImpl {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new IndexException("Unable to create directories for new index"));
 
-        assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessageContaining("Unable to create directories");
+        // A broken shard, so it leaves at fault and its volume is avoided, rather than fail every document of
+        // its partition as a fault of this node.
+        assertThatThrownBy(() -> open(writerCache, SHARD))
+                .isInstanceOf(ShardVolumeFailedException.class)
+                .hasMessageContaining("Unable to create directories");
 
         // Deleted, it would have another made for every try while the volume can't be written to.
         Mockito.verify(indexShardDao, Mockito.never()).logicalDelete(anyLong(), any());
+        Mockito.verify(indexShardDao).reset(SHARD);
+    }
+
+    @Test
+    void testOpenNewShard_volumeNotFound_leavesAtFaultAndIsNeverMarkedCorrupt() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
+                .thenThrow(new UncheckedIOException(new IOException("Volume path not found: volume")));
+        Mockito.when(indexShardDao.markCorrupt(anyLong(), any(), any())).thenReturn(true);
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardVolumeFailedException.class);
+        clockMs.addAndGet(ShardSlot.LAST_OPEN_KEPT.toMillis());
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardVolumeFailedException.class);
+
+        // The shard may be fine once its volume is back.
+        Mockito.verify(indexShardDao, Mockito.never()).markCorrupt(anyLong(), any(), any());
+    }
+
+    @Test
+    void testOpenShardWithDocuments_volumeFails_failsAsAFaultOfThisNode() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)
+                .copy()
+                .documentCount(10)
+                .build()));
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
+                .thenThrow(new UncheckedIOException(new IOException("Input/output error")));
+
+        // Kept, as its documents are only reached through it.
+        assertThatThrownBy(() -> open(writerCache, SHARD))
+                .isInstanceOf(UncheckedIOException.class)
+                .isNotInstanceOf(ShardBrokenException.class);
         Mockito.verify(indexShardDao).reset(SHARD);
     }
 
@@ -2282,6 +2319,37 @@ class TestIndexShardWriterCacheImpl {
                 assertThat(writerCache.getSlot(shards.get(i).getId()).getState()).isEqualTo(State.OPEN);
             }
             assertThat(writerPermits.getFree()).isZero();
+        }
+
+        @Test
+        void testCeilingClose_passesOverAWriterJustOpenedForADocumentStillToBeAdded() {
+            // Big enough that the limiter's offers don't close writers, so only the ceiling does.
+            faultConfig.set(config(null, null, null, null, null, 50));
+            final IndexShardWriterCacheImpl writerCache = nodeA.writerCache();
+            writerCache.sweep();
+            final Permits writerPermits = writerCache.getWriterPermits();
+            for (int i = 0; i < writerPermits.getCapacity() - 2; i++) {
+                assertThat(writerPermits.acquireOrWait(() -> {
+                })).isTrue();
+            }
+            final IndexShard reopened = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            final IndexShard written = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            final IndexShard waiting = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            // Written, then closed, so its slot keeps when it was last written.
+            assertThat(ShardNodes.add(nodeA, reopened)).isEqualTo(AddOutcome.ADDED);
+            assertThat(writerCache.getSlot(reopened.getId()).requestClose()).succeedsWithin(Duration.ofSeconds(10));
+            ThreadUtil.sleep(2);
+            assertThat(ShardNodes.add(nodeA, written)).isEqualTo(AddOutcome.ADDED);
+            // Opened again for a document that has yet to retry its add.
+            assertThat(nodeA.writerCache().addDocument(reopened.getId(), ShardNodes.document(), IndexRunTracker.NONE)
+                    .outcome()).isEqualTo(AddOutcome.BUSY);
+            waitFor(() -> writerCache.getSlot(reopened.getId()).getState() == State.OPEN);
+
+            assertThat(ShardNodes.add(nodeA, waiting)).isEqualTo(AddOutcome.ADDED);
+
+            // The writer written least lately is the one just opened, which has not had its document yet.
+            shardNodes.awaitStatus(written.getId(), IndexShardStatus.CLOSED);
+            assertThat(writerCache.getSlot(reopened.getId()).getState()).isEqualTo(State.OPEN);
         }
 
         @Test

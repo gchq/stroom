@@ -88,7 +88,7 @@ class IndexShardSearcher {
                 }
 
                 // A closed shard has no slot to see a call that hangs.
-                directory = UninterruptibleFSDirectory.open(dir, LuceneLockFactory.get(), new FileCalls());
+                directory = UninterruptibleFSDirectory.open(dir, LuceneLockFactory.get(), FileCalls.UNTRACKED);
 //                indexReader = DirectoryReader.open(directory);
                 searcherManager = new SearcherManager(directory, new SearcherFactory());
 

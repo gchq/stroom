@@ -747,6 +747,23 @@ final class ShardSlot {
         }
     }
 
+    /// Says whether the writer opened within the given time and has not been written to since, e.g. as the
+    /// document it was opened for retries its add only every 100ms, so that it is not closed to make way for
+    /// another open before it is used.
+    ///
+    /// @param within How lately it opened.
+    /// @return True if it is OPEN, opened within that time, and has not been written to since.
+    boolean isNewlyOpened(final Duration within) {
+        lock.lock();
+        try {
+            return state == State.OPEN
+                   && lastUsedMs < lastOpenEndMs
+                   && clock.getAsLong() - lastOpenEndMs < within.toMillis();
+        } finally {
+            unlock();
+        }
+    }
+
     /// @return When the writer was last flushed or opened, in epoch milliseconds.
     long getLastFlushedMs() {
         lock.lock();
@@ -883,8 +900,6 @@ final class ShardSlot {
         return running == Operation.CLOSE && awaitingPermit && runningClose != null && runningClose.isOffer();
     }
 
-    // Called holding the lock. The work queued for the permit gives it back when it is given one. A flush asked
-    // for while the offer waited runs in its place.
     // Called holding the lock, with an offered close running that hasn't begun its work. A flush asked for while
     // the offer waited runs in its place.
     private void dropOffer(final String reason) {
@@ -924,7 +939,7 @@ final class ShardSlot {
         if (close.rollback() && !runningClose.rollback()) {
             launchClose(runningClose.isOffer() || !close.isOffer()
                     ? close
-                    : runningClose.withRollback(), closeResult);
+                    : runningClose.withRollback(), closeResult, false);
         } else if ((runningClose.isOffer() && !close.isOffer())
                    || (close.isUnconditional() && !runningClose.isUnconditional())) {
             runningClose = runningClose.rollback()
@@ -944,7 +959,7 @@ final class ShardSlot {
         awaitingPermit = false;
         flushResult = null;
         waiting = null;
-        launchClose(close, result);
+        launchClose(close, result, false);
         result.whenComplete((closed, e) -> flushCallers.complete(Boolean.TRUE.equals(closed)));
         return result;
     }
@@ -1291,16 +1306,19 @@ final class ShardSlot {
             }
             return result;
         }
-        launchClose(close, result);
+        launchClose(close, result, flushJoined);
         return result;
     }
 
     // Called holding the lock, with the slot OPEN. A close that commits waits for its volume's commit permit.
-    private void launchClose(final Close close, final CompletableFuture<Boolean> result) {
+    // flushJoined: a flush shares the close's result, and runs in its place if the close is dropped.
+    private void launchClose(final Close close,
+                             final CompletableFuture<Boolean> result,
+                             final boolean flushJoined) {
         setRunning(Operation.CLOSE);
         runningClose = close;
         closeResult = result;
-        closeFlushJoined = false;
+        closeFlushJoined = flushJoined;
         final Permits permits = close.rollback()
                 ? null
                 : operations.getCommitPermits(volumeId);

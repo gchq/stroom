@@ -209,14 +209,20 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                && shardLeaseTakeoverGrace.toMillis() >= 0;
     }
 
-    /// How long a flush of an index shard writer may run before the 'Index Writer Cache Sweep' job warns of it.
+    /// How long a sync of an index shard's files may be in flight before its work counts as hung, which the
+    /// 'Index Writer Cache Sweep' job warns of, makes the shard's volume suspect, so new shards avoid it, and
+    /// lets another shard take the place of the busy one. Also how long a flush is waited for, and how long a
+    /// document waits for a shard that waits for a writer or commit permit.
     ///
-    /// @return The flush timeout. Zero or negative means never warn.
+    /// @return The flush timeout. Zero or negative means no limit.
     @NotNull
     @JsonProperty
-    @JsonPropertyDescription("How long a flush of an index shard writer may run before the 'Index Writer Cache " +
-            "Sweep' job logs a warning naming the shard. The flush keeps running, and later flushes of that " +
-            "shard wait until it finishes. A value of '0', 'PT0' or less means never warn.")
+    @JsonPropertyDescription("How long a sync of an index shard's files, e.g. by a flush, may be in flight " +
+            "before its work counts as hung. The 'Index Writer Cache Sweep' job then logs a warning naming the " +
+            "shard, its volume counts as suspect, so new shards avoid it, and another shard may take its place " +
+            "for new documents. The sync keeps running, and later flushes of that shard wait until it finishes. " +
+            "It is also how long a flush is waited for, and how long a document waits for a shard that waits for " +
+            "a writer or commit permit. A value of '0', 'PT0' or less means no limit.")
     public StroomDuration getFlushTimeout() {
         return flushTimeout;
     }

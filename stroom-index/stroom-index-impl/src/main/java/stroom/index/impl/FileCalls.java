@@ -28,19 +28,36 @@ import java.util.function.BooleanSupplier;
 /// it reads through the same directory.
 public final class FileCalls {
 
+    /// Records no calls, for files nothing watches for hung calls, e.g. a closed shard's that a search reads,
+    /// so that each read costs nothing more. Its lease is always held.
+    public static final FileCalls UNTRACKED = new FileCalls(false);
+
     private final Set<InFlight> inFlight = ConcurrentHashMap.newKeySet();
+    private final boolean tracked;
+    private final InFlight untrackedCall = new InFlight(this, null);
     // The volume of the shard whose files these are, once known, so that a hung call names its volume (D7).
     private volatile Integer volumeId;
     // Says whether the lease on the shard is still held, for a shard on a shared volume, so that no file of it
     // is changed once it has gone, from the start of the writer's open (D8).
     private volatile BooleanSupplier leaseHeld = () -> true;
 
+    /// Makes an empty record of the calls to a shard's files.
+    public FileCalls() {
+        this(true);
+    }
+
+    private FileCalls(final boolean tracked) {
+        this.tracked = tracked;
+    }
+
     /// Says which volume the shard's files are on, before the first call to them, so that a call that hangs
     /// makes its volume suspect. A shard never moves, so it is the same every time.
     ///
     /// @param volumeId The volume, or null if not known.
     public void setVolumeId(final Integer volumeId) {
-        this.volumeId = volumeId;
+        if (tracked) {
+            this.volumeId = volumeId;
+        }
     }
 
     /// @return The volume of the shard's files, or null if not yet known.
@@ -53,7 +70,10 @@ public final class FileCalls {
     ///
     /// @param leaseHeld Says whether the lease is still held.
     public void setLeaseHeld(final BooleanSupplier leaseHeld) {
-        this.leaseHeld = Objects.requireNonNull(leaseHeld);
+        Objects.requireNonNull(leaseHeld);
+        if (tracked) {
+            this.leaseHeld = leaseHeld;
+        }
     }
 
     /// @return Says whether the lease on the shard is still held. Always true for a shard with no lease.
@@ -64,8 +84,11 @@ public final class FileCalls {
     /// Records that a call to the shard's files is starting. Close what is returned once the call returns.
     ///
     /// @param sync True for a sync, false for a read, a write or any other call.
-    /// @return The call in flight, to close once it returns.
+    /// @return The call in flight, to close once it returns. One with no call if calls are [#UNTRACKED].
     public InFlight begin(final boolean sync) {
+        if (!tracked) {
+            return untrackedCall;
+        }
         final InFlight call = new InFlight(this, new FileCall(sync, System.nanoTime()));
         inFlight.add(call);
         return call;
@@ -95,7 +118,7 @@ public final class FileCalls {
             this.call = call;
         }
 
-        /// @return The call.
+        /// @return The call, or null if calls are [#UNTRACKED].
         public FileCall call() {
             return call;
         }
@@ -103,7 +126,9 @@ public final class FileCalls {
         /// Records that the call has returned.
         @Override
         public void close() {
-            fileCalls.inFlight.remove(this);
+            if (call != null) {
+                fileCalls.inFlight.remove(this);
+            }
         }
     }
 }

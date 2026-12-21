@@ -69,7 +69,8 @@ class TestActiveShardsCacheImpl {
     @Test
     void testHealth_listsThePartitionsThatCantHaveShardsMade() {
         final ActiveShards limited = Mockito.mock(ActiveShards.class);
-        Mockito.when(limited.describeLimitReached()).thenReturn(Optional.of("has 4 shards, the most allowed"));
+        Mockito.when(limited.describeLimitReached())
+                .thenReturn(Optional.of(new ActiveShards.LimitReached("has 4 shards, the most allowed", true)));
         final ActiveShards fine = Mockito.mock(ActiveShards.class);
         Mockito.when(fine.describeLimitReached()).thenReturn(Optional.empty());
         final IndexShardKey limitedKey = new IndexShardKey("limited", AllPartition.INSTANCE);
@@ -84,6 +85,22 @@ class TestActiveShardsCacheImpl {
         assertThat(health.getMessage()).contains("1 index partition(s)");
         assertThat(health.getDetails().get("partitions"))
                 .isEqualTo(Map.of(limitedKey.toString(), "has 4 shards, the most allowed"));
+    }
+
+    @Test
+    void testHealth_partitionGoingOnWithFewerShards_listedButHealthy() {
+        final ActiveShards fewer = Mockito.mock(ActiveShards.class);
+        Mockito.when(fewer.describeLimitReached())
+                .thenReturn(Optional.of(new ActiveShards.LimitReached(
+                        "has 1 usable shards of the 2, so it goes on with fewer", false)));
+        final IndexShardKey fewerKey = new IndexShardKey("fewer", AllPartition.INSTANCE);
+
+        final HealthCheck.Result health = createCache(Map.of(fewerKey, fewer)).getHealth();
+
+        assertThat(health.isHealthy()).isTrue();
+        assertThat(health.getMessage()).contains("1 index partition(s) go on with fewer shards");
+        assertThat(health.getDetails().get("partitions"))
+                .isEqualTo(Map.of(fewerKey.toString(), "has 1 usable shards of the 2, so it goes on with fewer"));
     }
 
     @Test
