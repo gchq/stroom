@@ -2485,7 +2485,8 @@ unnamed, as the timeline's do.
 * Roles once per event type (`TypeRoleLookup`): the call's or skill's `type_roles` / Event chains; the catalogue of the
   stream's translation (`StreamProvenance.timelineRoles`, every source type group's in its notes); AGENTS `## Event types`; the type's own (the schema table,
   else codes classified once); codes the model classified come back as `event_types_lines_to_offer` for
-  propose_instructions; `roles_from` per source.
+  propose_instructions; `roles_from` per source. Codes the model's answer left out, codes past the 100 asked, and new
+  codes a failed call left with no role (their events actions named by their code) are said in `event_code_notes`.
 * Events XML: for type only for events nothing settles (no element value, no settled code), capped at
   `timelineMaxXmlEvents`; for content only when characterising, for typed events with no object, title or text,
   capped at `characteriseMaxItems`; `events_xml.paths_read` names each path and index to add to the index plan.

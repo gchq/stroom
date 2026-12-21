@@ -35,6 +35,8 @@ import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Timeline;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Kind;
 import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
+import stroom.ai.impl.workspace.ToolDeadline;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +53,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -375,7 +378,8 @@ class TestActivityCharacterisation {
 
         final Characterised result = characterise(settings, named);
 
-        assertThat(ActivityCharacterisation.NAMING).contains("[\"<name>\", \"<reason>\", \"<action>\"]");
+        assertThat(ActivityCharacterisation.NAMING)
+                .contains("[\"<activity id>\", \"<name>\", \"<reason>\", \"<action>\"]");
         assertThat(asked).singleElement().asString().contains("\"actions\":{\"View\":12,\"Update\":3}");
         assertThat(counted).anySatisfy(ids -> assertThat(ids).isNotEmpty().allSatisfy(id -> assertThat(byId)
                 .containsKey(id)));
@@ -639,8 +643,89 @@ class TestActivityCharacterisation {
         final ModelSideCalls.Question naming = asked.stream()
                 .filter(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
                 .findFirst().orElseThrow();
-        assertThat(naming.system()).contains("[\"<name>\", \"<reason>\", \"<action>\"]");
-        assertThat(naming.schema()).isNotBlank();
+        assertThat(naming.system()).contains("[\"<activity id>\", \"<name>\", \"<reason>\", \"<action>\"]");
+        StrictSchemaCheck.assertStrict(batch.schema());
+        StrictSchemaCheck.assertStrict(naming.schema());
+    }
+
+    @Test
+    void namesGivenAsRowsAsTheirStrictSchemaAsksAreRead() {
+        final ModelSideCalls named = model(question -> question.system().equals(ActivityCharacterisation.NAMING)
+                ? "{\"names\": [[\"a1\", \"Q3 finance proposal\", \"the proposal document\", \"\"], "
+                  + "[\"a2\", \"Personal travel\", \"flights\", \"\"]]}"
+                : answers(question));
+
+        final Characterised result = characterise(settings(50, 500, List.of()), named);
+
+        assertThat(activity(result, "a1")).extracting(Activity::label, Activity::reason)
+                .containsExactly("Q3 finance proposal", "the proposal document");
+    }
+
+    @Test
+    void itemsTheAnswersKeepLeavingOutAreUnclearSaidAndAskedAgainNotCached() {
+        final Characterised first = characterise(settings(50, 500, List.of()), model(question -> {
+            if (question.system().equals(ActivityCharacterisation.NAMING)) {
+                return answers(question);
+            }
+            // Every item answered but the prompt.
+            final List<List<String>> rows = new ArrayList<>();
+            for (final Map<String, Object> item : sentItems(question)) {
+                if (!"prompt".equals(item.get("item"))) {
+                    rows.add(List.of(String.valueOf(item.get("item")), "a1", "high", "named the proposal"));
+                }
+            }
+            return JsonUtil.writeValueAsString(Map.of("answers", rows), false);
+        }));
+
+        assertThat(first.items().get("prompt")).extracting(Placement::activity, Placement::reason)
+                .containsExactly(ActivityCharacterisation.UNCLEAR, "the model's answer left it out");
+        assertThat(first.notes()).contains("1 item(s) the model's answers kept leaving out are unclear, and are "
+                                           + "asked again on the next run.");
+        asked.clear();
+
+        final Characterised second = characterise(new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC, List.of(),
+                first.cache(), null), model(this::answers));
+
+        assertThat(asked).filteredOn(question -> question.system().equals(ActivityCharacterisation.SYSTEM))
+                .singleElement().satisfies(question -> assertThat(sentItems(question))
+                        .extracting(item -> item.get("item")).containsExactly("prompt"));
+        assertThat(second.items().get("prompt").activity()).isEqualTo("a1");
+    }
+
+    @Test
+    void aNamingAnswerNamingOnlySomeIsUsedSaidAndAskedAgainNotCached() {
+        final ModelSideCalls partly = model(question -> question.system().equals(ActivityCharacterisation.NAMING)
+                ? "{\"a1\": [\"Prepare the Q3 finance proposal\", \"the proposal document\", \"\"]}"
+                : answers(question));
+
+        final Characterised first = characterise(settings(50, 500, List.of()), partly);
+
+        assertThat(activity(first, "a1").label()).isEqualTo("Prepare the Q3 finance proposal");
+        assertThat(first.notes()).contains("The model named 1 of 2 activities and themes; the rest keep the names "
+                                           + "made from their evidence, and are asked again on the next run.");
+        asked.clear();
+
+        final Characterised second = characterise(new Settings(500, 50, 1_000, false, 1, ZoneOffset.UTC,
+                List.of(), first.cache(), null), model(this::answers));
+
+        assertThat(asked).extracting(ModelSideCalls.Question::system)
+                .containsExactly(ActivityCharacterisation.NAMING);
+        assertThat(second.activities()).extracting(Activity::label).contains("Personal travel");
+    }
+
+    @Test
+    void aStopBetweenBatchesEndsTheRunBeforeTheNextBatchIsAsked() {
+        final AtomicBoolean stop = new AtomicBoolean();
+        final ModelSideCalls stopping = model(question -> {
+            stop.set(true);
+            return answers(question);
+        });
+        final Settings oneAtATime = new Settings(500, 2, 1_000, false, 1, ZoneOffset.UTC, List.of(), Map.of(),
+                null);
+
+        assertThatThrownBy(() -> ToolDeadline.stoppable(stop::get, () -> characterise(oneAtATime, stopping)))
+                .isInstanceOf(TaskTerminatedException.class);
+        assertThat(asked).hasSize(1);
     }
 
     @Test

@@ -392,7 +392,7 @@ class TestThematicSpans {
         web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
         web("09:06", "09:10", "https://homes.example.net/", Map.of());
         final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
-        final ModelSideCalls model = model(question -> "[]");
+        final ModelSideCalls model = model(TestThematicSpans::everyQuestionAnswered);
         build(model, cache);
         assertThat(asked).singleElement().satisfies(question -> assertThat(question.user()).contains("\"c1\"",
                 "\"r1\"", "\"r2\""));
@@ -409,6 +409,56 @@ class TestThematicSpans {
     }
 
     @Test
+    void anAnswerThatCantBeReadIsAskedAgainOnceThenSaidAndNeverCached() {
+        for (int i = 0; i < 3; i++) {
+            message("10:0" + i, "budget", "Q3 budget for " + WORDS.get(i));
+        }
+        web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
+        web("09:06", "09:10", "https://homes.example.net/", Map.of());
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+
+        final Levels unread = build(model(question -> "Sorry, I can't group these."), cache);
+
+        assertThat(asked).hasSize(2);
+        assertThat(unread.note()).isEqualTo("Some tasks are code's alone: the model's answer couldn't be read, "
+                                            + "twice.");
+        assertThat(unread.left()).isEqualTo(2);
+        // Kept as no answer, a re-run would never ask again.
+        assertThat(cache).isEmpty();
+        asked.clear();
+
+        final Levels answered = build(model(TestThematicSpans::everyQuestionAnswered), cache);
+
+        assertThat(asked).hasSize(1);
+        assertThat(answered.left()).isZero();
+        assertThat(answered.note()).isNull();
+    }
+
+    @Test
+    void questionsTheAnswerLeavesOutAreLeftToCodeSaidAndAskedAgainNotCached() {
+        for (int i = 0; i < 3; i++) {
+            message("10:0" + i, "budget", "Q3 budget for " + WORDS.get(i));
+        }
+        web("09:00", "09:05", "https://realestate.example.com.au/", Map.of());
+        web("09:06", "09:10", "https://homes.example.net/", Map.of());
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+
+        final Levels levels = build(model(question -> "{\"answers\": [[\"c1\", \"separate\", \"\", "
+                                                      + "\"high\", \"\", [], []]]}"), cache);
+
+        assertThat(levels.left()).isEqualTo(1);
+        assertThat(levels.note()).isEqualTo("1 question(s) the model's answer left out are code's alone, and are "
+                                            + "asked again on the next run.");
+        assertThat(cache).hasSize(1);
+        asked.clear();
+
+        build(model(TestThematicSpans::everyQuestionAnswered), cache);
+
+        assertThat(asked).singleElement().satisfies(question -> assertThat(question.user()).contains("\"r1\"")
+                .doesNotContain("\"c1\""));
+    }
+
+    @Test
     void onlyTheQuestionsAllowedAreAskedTheRestLeftToCode() {
         for (int i = 0; i < 3; i++) {
             message("10:0" + i, "budget", "Q3 budget for " + WORDS.get(i));
@@ -420,14 +470,14 @@ class TestThematicSpans {
                 ToolProgress.NONE);
         assertThat(plan.pending()).hasSize(2);
 
-        final Levels none = ThematicSpans.finish(plan, Set.of(), model(question -> "[]"), cache, 4,
-                ToolProgress.NONE);
+        final Levels none = ThematicSpans.finish(plan, Set.of(), model(TestThematicSpans::everyQuestionAnswered),
+                cache, 4, ToolProgress.NONE);
         assertThat(asked).isEmpty();
         assertThat(none.calls()).isZero();
         assertThat(none.left()).isEqualTo(2);
 
         final Levels one = ThematicSpans.finish(plan, Set.of(plan.pending().getFirst().key()),
-                model(question -> "[]"), cache, 4, ToolProgress.NONE);
+                model(TestThematicSpans::everyQuestionAnswered), cache, 4, ToolProgress.NONE);
         assertThat(one.calls()).isEqualTo(1);
         assertThat(one.asked()).isEqualTo(1);
         assertThat(one.left()).isEqualTo(1);
@@ -573,6 +623,18 @@ class TestThematicSpans {
         final int number = spans.size() + 1;
         spans.add(new Span(number, Kind.KEY, at("14:00"), at("14:30"), label, "ws-02", "ws-02", "Proxy", eventIds,
                 "by: key", "", false, Map.of("Logon", 1, "View", 1), "Logon ×1, View ×1", null, "Logon", "View"));
+    }
+
+    // Every question answered: each chain as separate, each run with no description (failing its checks).
+    private static String everyQuestionAnswered(final ModelSideCalls.Question question) {
+        final List<?> given = JsonUtil.readValue(question.user().substring(question.user().indexOf('[')),
+                List.class);
+        final List<List<Object>> answers = new ArrayList<>();
+        for (final Object one : given) {
+            answers.add(List.of(String.valueOf(((Map<?, ?>) one).get("id")), "separate", "", "high", "", List.of(),
+                    List.of()));
+        }
+        return JsonUtil.writeValueAsString(Map.of("answers", answers), false);
     }
 
     // Each run described by its id, as the parallel test's model answers.

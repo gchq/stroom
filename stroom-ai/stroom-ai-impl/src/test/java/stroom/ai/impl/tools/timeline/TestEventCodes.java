@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.timeline;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.timeline.EventCodes.CodeRole;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
+import stroom.task.api.TaskTerminatedException;
 
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// An index's own event codes classified once by the model, its answer checked in code.
 class TestEventCodes {
@@ -44,7 +46,7 @@ class TestEventCodes {
         counts.put("1102", 1);
         counts.put("9999", 1);
 
-        final Map<String, CodeRole> roles = EventCodes.ask(model, "Windows", counts, List.of()).orElseThrow();
+        final Map<String, CodeRole> roles = EventCodes.ask(model, "Windows", counts, List.of()).roles();
 
         assertThat(roles).containsEntry("4624", new CodeRole("active", "4624", false))
                 .containsEntry("4634", new CodeRole("idle", "4634", false))
@@ -82,16 +84,98 @@ class TestEventCodes {
         counts.put("20", 3);
         counts.put("21", 2);
 
-        final Map<String, CodeRole> roles = EventCodes.ask(model, "Windows", counts, List.of("Site")).orElseThrow();
+        final Map<String, CodeRole> roles = EventCodes.ask(model, "Windows", counts, List.of("Site")).roles();
 
         assertThat(roles).containsEntry("4624", new CodeRole("active", "4624", false))
                 .containsEntry("1102", new CodeRole("action", "audit log cleared", false))
                 .containsEntry("20", new CodeRole("period_start", "remote_session", false))
                 .containsEntry("21", new CodeRole("period_end", "call", false, "Site"));
-        assertThat(EventCodes.INSTRUCTIONS).contains("[\"<role>\", \"<kind>\"]");
+        assertThat(EventCodes.INSTRUCTIONS).contains("[\"<code>\", \"<role>\", \"<kind>\"]");
         // An action's kind is asked as a verb phrase, so code-classified events read as actions too.
         assertThat(EventCodes.INSTRUCTIONS).contains("an action its kind as a verb phrase of two or three words");
-        assertThat(questions.getFirst().schema()).isNotBlank();
+        StrictSchemaCheck.assertStrict(questions.getFirst().schema());
+    }
+
+    @Test
+    void anAnswerOfRowsAsItsStrictSchemaAsksIsRead() {
+        final ModelSideCalls model = stub("""
+                {"codes": [["4624", "active", ""], ["1102", "action", "audit log cleared"],
+                ["20", "period_start", "Remote Session"]]}""", new ArrayList<>());
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("4624", 10);
+        counts.put("1102", 1);
+        counts.put("20", 3);
+
+        final EventCodes.Answered answered = EventCodes.ask(model, "Windows", counts, List.of());
+
+        assertThat(answered.roles()).containsEntry("4624", new CodeRole("active", "4624", false))
+                .containsEntry("1102", new CodeRole("action", "audit log cleared", false))
+                .containsEntry("20", new CodeRole("period_start", "remote_session", false));
+        assertThat(answered.leftOut()).isEmpty();
+        assertThat(answered.failed()).isNull();
+    }
+
+    @Test
+    void aStopWhileTheModelAnswersEndsTheRunAndIsNeverTakenForAnUnreadableAnswer() {
+        final ModelSideCalls stopped = throwing(new TaskTerminatedException());
+
+        assertThatThrownBy(() -> EventCodes.ask(stopped, "Windows", Map.of("1", 1), List.of()))
+                .isInstanceOf(TaskTerminatedException.class);
+    }
+
+    @Test
+    void aCallThatFailsSaysWhyAndAnUnreadableAnswerIsAskedAgainOnce() {
+        final ModelSideCalls failing = throwing(new ModelSideCalls.SideCallException("the model timed out"));
+
+        final EventCodes.Answered failed = EventCodes.ask(failing, "Windows", Map.of("4800", 1), List.of());
+
+        assertThat(failed.roles()).isEmpty();
+        assertThat(failed.failed()).isEqualTo("the model timed out");
+        // Its refusal says the call failed, not that an answer couldn't be read.
+        assertThat(EventCodes.unclassified("Windows", "event.code", Map.of("4800", 1), failing, failed.failed()))
+                .contains("couldn't be classified (the model timed out)").doesNotContain("couldn't be read");
+
+        final List<String> asked = new ArrayList<>();
+        final EventCodes.Answered unread = EventCodes.ask(stub("no idea", asked), "Windows", Map.of("4800", 1),
+                List.of());
+        assertThat(asked).hasSize(2);
+        assertThat(unread.failed()).isEqualTo("the model's answer couldn't be read, twice");
+    }
+
+    @Test
+    void codesTheAnswerLeavesOutOrPastTheMostAskedAreCountedAndSaid() {
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        for (int i = 0; i < EventCodes.MAX_CODES + 2; i++) {
+            counts.put("c" + i, 1_000 - i);
+        }
+        final ModelSideCalls model = stub("{\"codes\": [[\"c0\", \"active\", \"\"]]}", new ArrayList<>());
+
+        final EventCodes.Answered answered = EventCodes.ask(model, "Badges", counts, List.of());
+
+        // Every code asked has a role, those left out actions of their own name, as before; but they are counted.
+        assertThat(answered.roles()).hasSize(EventCodes.MAX_CODES)
+                .containsEntry("c0", new CodeRole("active", "c0", false))
+                .containsEntry("c1", new CodeRole("action", "c1", false));
+        assertThat(answered.leftOut()).hasSize(EventCodes.MAX_CODES - 1).startsWith("c1", "c2");
+        assertThat(answered.notAsked()).isEqualTo(2);
+        assertThat(EventCodes.notes("Badges", answered, counts.size())).containsExactly(
+                "Source 'Badges': the model's answer left out 99 of its event codes (c1, c2, c3, c4, c5 and 94 "
+                + "more), so their events are actions named by their code.",
+                "Source 'Badges': only the commonest " + EventCodes.MAX_CODES + " of its 102 new event codes were "
+                + "asked of the model; the other 2 have no role, so their events are actions named by their code "
+                + "(give their roles in the source's type_roles).");
+    }
+
+    @Test
+    void aFailedCallWithCodesKeptFromBeforeIsSaid() {
+        final EventCodes.Answered failed = EventCodes.ask(throwing(new ModelSideCalls.SideCallException(
+                "the model timed out")), "Badges", Map.of("new.code", 3), List.of());
+
+        assertThat(EventCodes.notes("Badges", failed, 1)).containsExactly(
+                "Source 'Badges': 1 new event code(s) couldn't be classified (the model timed out), so their "
+                + "events are actions named by their code; its other codes keep their roles.");
+        assertThat(EventCodes.notes("Badges", EventCodes.ask(stub("{\"codes\": [[\"new.code\", \"idle\", "
+                + "\"\"]]}", new ArrayList<>()), "Badges", Map.of("new.code", 3), List.of()), 1)).isEmpty();
     }
 
     @Test
@@ -104,7 +188,7 @@ class TestEventCodes {
         counts.put("21", 2);
         counts.put("22", 1);
 
-        final Map<String, CodeRole> roles = EventCodes.ask(model, "VPN", counts, List.of()).orElseThrow();
+        final Map<String, CodeRole> roles = EventCodes.ask(model, "VPN", counts, List.of()).roles();
 
         assertThat(roles).containsEntry("20", new CodeRole("period_start", "remote_session", false))
                 .containsEntry("21", new CodeRole("period_end", "call", false))
@@ -130,7 +214,7 @@ class TestEventCodes {
         counts.put("vpn.up", 1);
 
         final Map<String, CodeRole> roles = EventCodes.ask(model, "Site access", counts, List.of("A", "B", "C", "D",
-                "Site", "Zone")).orElseThrow();
+                "Site", "Zone")).roles();
 
         assertThat(roles.get("badge.enter")).isEqualTo(new CodeRole("period_start", "on_site", false, "Site, Zone"));
         assertThat(roles.get("badge.enter").text()).isEqualTo("period_start on_site by Site, Zone");
@@ -144,9 +228,9 @@ class TestEventCodes {
 
     @Test
     void anAnswerThatCantBeReadOrNoModelGivesNothing() {
-        assertThat(EventCodes.ask(stub("no idea", new ArrayList<>()), "Windows", Map.of("1", 1), List.of()))
-                .isEmpty();
-        assertThat(EventCodes.ask(ModelSideCalls.NONE, "Windows", Map.of("1", 1), List.of())).isEmpty();
+        assertThat(EventCodes.ask(stub("no idea", new ArrayList<>()), "Windows", Map.of("1", 1), List.of())
+                .roles()).isEmpty();
+        assertThat(EventCodes.ask(ModelSideCalls.NONE, "Windows", Map.of("1", 1), List.of()).roles()).isEmpty();
     }
 
     @Test
@@ -157,7 +241,8 @@ class TestEventCodes {
         counts.put("clipboard", 127);
         counts.put("unlock", 11);
 
-        final String text = EventCodes.unclassified("User activity", "EventType", counts, ModelSideCalls.NONE);
+        final String text = EventCodes.unclassified("User activity", "EventType", counts, ModelSideCalls.NONE,
+                null);
 
         assertThat(text).startsWith("Source 'User activity': its events have no Events XML or element field to go "
                                     + "by, and their codes (EventType) couldn't be classified (no model: this "
@@ -171,14 +256,17 @@ class TestEventCodes {
                 .endsWith("offer them as an AGENTS doc's '## Event types' lines (- <code>: <role>) where the index is, "
                           + "with propose_instructions.");
         // A model that answered, but not readably.
-        assertThat(EventCodes.unclassified("Windows", "event.code", Map.of("4800", 1), stub("?", new ArrayList<>())))
-                .contains("(the model's answer couldn't be read)");
+        assertThat(EventCodes.unclassified("Windows", "event.code", Map.of("4800", 1), stub("?", new ArrayList<>()),
+                "the model's answer couldn't be read, twice")).contains("(the model's answer couldn't be read, twice)");
+        // A model that answered, its classification not confirmed in the form.
+        assertThat(EventCodes.unclassified("Windows", "event.code", Map.of("4800", 1), stub("?", new ArrayList<>()),
+                null)).contains("(the model's classification wasn't confirmed)");
         // At most the commonest codes asked of a model, the rest counted.
         final Map<String, Integer> many = new LinkedHashMap<>();
         for (int i = 0; i < EventCodes.MAX_CODES + 2; i++) {
             many.put("c" + i, 1_000 - i);
         }
-        assertThat(EventCodes.unclassified("Windows", "event.code", many, ModelSideCalls.NONE))
+        assertThat(EventCodes.unclassified("Windows", "event.code", many, ModelSideCalls.NONE, null))
                 .contains("c99 901").doesNotContain("c100 ").contains(" and 2 more. ");
     }
 
@@ -192,6 +280,25 @@ class TestEventCodes {
         assertThat(EventCodes.role("ignore")).isNull();
         assertThat(EventCodes.lines(Map.of("1102", new CodeRole("action", "log cleared", false)), 5))
                 .containsExactly("1102: action (log cleared)");
+    }
+
+    private static ModelSideCalls throwing(final RuntimeException thrown) {
+        return new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a stub";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                throw thrown;
+            }
+        };
     }
 
     private static ModelSideCalls stub(final String answer, final List<String> asked) {

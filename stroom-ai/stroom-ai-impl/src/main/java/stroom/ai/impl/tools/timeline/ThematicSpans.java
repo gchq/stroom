@@ -29,6 +29,8 @@ import stroom.ai.impl.tools.timeline.TimelineSpans.Span;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
 
 import java.nio.charset.StandardCharsets;
@@ -74,6 +76,8 @@ import java.util.regex.Pattern;
 ///   from the same budget, then asked in parallel ([#finish]). Everything it answers is checked in code: only what
 ///   it was given, never times, always its evidence ([#check]); a failed check leaves code's result.
 final class ThematicSpans {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ThematicSpans.class);
 
     /// The broadest level: the themes (and the periods' bands).
     static final int THEMES = 1;
@@ -282,17 +286,20 @@ final class ThematicSpans {
         }
         final Called called = call(batches, sideCalls, Math.clamp(workers, 1, Math.max(1, batches.size())),
                 progress);
-        // Kept by each question's content, in the batches' order whatever order the workers ended in.
+        // Kept by each question's content, in the batches' order whatever order the workers ended in. A question
+        // the answer left out isn't kept, so it is asked again on the next run rather than left to code for good.
+        int leftOut = 0;
         for (int b = 0; b < batches.size(); b++) {
             final Map<String, Object> answer = called.answers().get(b);
             if (answer == null) {
                 continue;
             }
             for (final Asked question : batches.get(b)) {
-                final Object one = answer.get(question.id());
-                cache.put(question.key(), one instanceof final Map<?, ?> map
-                        ? castMap(map)
-                        : Map.of());
+                if (answer.get(question.id()) instanceof final Map<?, ?> map) {
+                    cache.put(question.key(), castMap(map));
+                } else {
+                    leftOut++;
+                }
             }
         }
         final int left = (int) plan.pending().stream()
@@ -308,7 +315,7 @@ final class ThematicSpans {
         final Assembled assembled = assemble(plan, answers, plan.events());
         final List<Unit> units = new ArrayList<>(assembled.units());
         units.sort(Comparator.comparingLong(Unit::start).thenComparing(Unit::id));
-        return new Levels(units, batches.size(), assembled.rejected(), called.note(), asking
+        return new Levels(units, batches.size(), assembled.rejected(), note(called.note(), leftOut), asking
                 ? toAsk.size()
                 : 0, left);
     }
@@ -719,8 +726,22 @@ final class ThematicSpans {
         return new Called(answers, note);
     }
 
-    // One batch asked: its answer by question id; empty where it couldn't be read (kept, so a re-run doesn't ask
-    // again); null where the call failed.
+    // What the result says of the calls: a failed call's note, and how many questions the answers left out.
+    private static String note(final String failed, final int leftOut) {
+        final String left = leftOut > 0
+                ? leftOut + " question(s) the model's answer left out are code's alone, and are asked again on the "
+                  + "next run."
+                : null;
+        if (failed == null) {
+            return left;
+        }
+        return left == null
+                ? failed
+                : failed + " " + left;
+    }
+
+    // One batch asked: its answer by question id; null where the call failed or its answer couldn't be read, twice
+    // (never kept, so a re-run asks again).
     private static Map<String, Object> callOne(final List<Asked> batch,
                                                final int at,
                                                final ModelSideCalls sideCalls,
@@ -731,8 +752,8 @@ final class ThematicSpans {
         final List<Map<String, Object>> questions = new ArrayList<>();
         batch.forEach(question -> questions.add(question.question()));
         try {
-            return read(sideCalls.ask(new Question(SYSTEM, "Questions:\n" + JsonUtil.writeValueAsString(questions,
-                    false), ANSWER_TOKENS, SCHEMA)).text());
+            return sideCalls.askReadable(new Question(SYSTEM, "Questions:\n" + JsonUtil.writeValueAsString(
+                    questions, false), ANSWER_TOKENS, SCHEMA), ThematicSpans::read);
         } catch (final TaskTerminatedException e) {
             throw e;
         } catch (final SideCallException e) {
@@ -740,8 +761,9 @@ final class ThematicSpans {
                     "the model couldn't be asked") + ".");
             return null;
         } catch (final RuntimeException e) {
-            noted(notes, at, "Some tasks are code's alone: the model's answer couldn't be read.");
-            return Map.of();
+            LOGGER.warn(() -> "A grouping call failed: " + e.getMessage(), e);
+            noted(notes, at, "Some tasks are code's alone: the model's answer couldn't be used.");
+            return null;
         } finally {
             synchronized (done) {
                 progress.report("Grouping into tasks: " + done.incrementAndGet() + " of " + notes.length

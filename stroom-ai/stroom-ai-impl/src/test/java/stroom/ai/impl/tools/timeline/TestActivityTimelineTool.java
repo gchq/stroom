@@ -670,7 +670,10 @@ class TestActivityTimelineTool {
                 calls.incrementAndGet();
                 // The naming call names the themes code grouped too.
                 if (question.system().startsWith(ActivityCharacterisation.NAMING)) {
-                    return new Answer("{\"a1\": \"Q3 proposal\"}", 1, 1);
+                    return new Answer(everyOneNamed(question, "Q3 proposal"), 1, 1);
+                }
+                if (question.user().startsWith("Questions:\n")) {
+                    return new Answer(everyTaskAnswered(question), 1, 1);
                 }
                 final String items = question.user().substring(question.user().indexOf("Items:\n") + 7);
                 final List<Map<String, Object>> answers = new ArrayList<>();
@@ -763,8 +766,11 @@ class TestActivityTimelineTool {
 
             @Override
             public Answer ask(final Question question) {
+                if (question.system().startsWith(ActivityCharacterisation.NAMING)) {
+                    return new Answer(everyOneNamed(question, "Q3 proposal"), 1, 1);
+                }
                 if (!question.user().contains("Items:\n")) {
-                    return new Answer("{}", 1, 1);
+                    return new Answer(everyTaskAnswered(question), 1, 1);
                 }
                 final String items = question.user().substring(question.user().indexOf("Items:\n") + 7);
                 final List<Map<String, Object>> answers = new ArrayList<>();
@@ -937,7 +943,7 @@ class TestActivityTimelineTool {
                 .filter(question -> question.system().startsWith(ActivityCharacterisation.NAMING))
                 .findFirst()
                 .orElseThrow();
-        assertThat(naming.system()).contains("[\"<name>\", \"<reason>\", \"<action>\"]");
+        assertThat(naming.system()).contains("[\"<activity id>\", \"<name>\", \"<reason>\", \"<action>\"]");
         assertThat(naming.user()).contains("\"id\":\"a1\"").contains(
                 "\"actions\":{\"Clipboard copy\":10,\"File copy\":2,\"Web access\":1,\"Close\":1}")
                 .contains("\"id\":\"theme m1\"");
@@ -1553,5 +1559,31 @@ class TestActivityTimelineTool {
 
     private static long at(final String time) {
         return Instant.parse("2026-11-10T" + time + ":00Z").toEpochMilli();
+    }
+
+    // Every task question answered (each chain separate, each run with no description), so none is left out and
+    // asked again on a re-run.
+    private static String everyTaskAnswered(final ModelSideCalls.Question question) {
+        final List<?> given = JsonUtil.readValue(question.user().substring(question.user().indexOf('[')),
+                List.class);
+        final List<List<Object>> answers = new ArrayList<>();
+        for (final Object one : given) {
+            answers.add(List.of(String.valueOf(((Map<?, ?>) one).get("id")), "separate", "", "high", "", List.of(),
+                    List.of()));
+        }
+        return JsonUtil.writeValueAsString(Map.of("answers", answers), false);
+    }
+
+    // Every activity and theme a naming call gives named: a1 by the name given, the rest as other work, so none is
+    // left out and asked again on a re-run.
+    private static String everyOneNamed(final ModelSideCalls.Question question, final String a1) {
+        final Map<String, Object> names = new LinkedHashMap<>();
+        for (final Object profile : JsonUtil.readValue(question.user(), List.class)) {
+            final String id = String.valueOf(((Map<?, ?>) profile).get("id"));
+            names.put(id, "a1".equals(id)
+                    ? a1
+                    : "Other work");
+        }
+        return JsonUtil.writeValueAsString(names, false);
     }
 }

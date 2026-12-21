@@ -677,6 +677,21 @@ class TestActivityTimelineAnySource {
         assertThat(text).isNotBlank();
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void codesTheModelsClassificationLeavesOutAreSaidInTheResult() {
+        badge("08:00", "badge.enter", "HQ", "L2", "north");
+        badge("10:00", "badge.leave", "HQ", "L2", "south");
+        final ModelSideCalls model = model(new ArrayList<>(), "{\"badge.enter\": {\"role\": \"active\"}}");
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "event_type_field", "code");
+
+        final Map<String, Object> result = json(mcpWith(model), arguments(Map.of("sources", List.of(source))));
+
+        assertThat((List<String>) result.get("event_code_notes")).containsExactly("Source 'Codes': the model's "
+                + "answer left out 1 of its event codes (badge.leave), so their events are actions named by their "
+                + "code.");
+    }
+
     @Test
     void aFlatIndexsCategoryFieldIsFetchedSoItsSitesVisitsMergeByCategoryInCode() {
         // Three listing sites visited by turns, each request of the proxy's category, in an index not built from

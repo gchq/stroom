@@ -18,7 +18,6 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.api.ElasticKeyStreams.Transform;
 import stroom.ai.impl.tools.ModelSideCalls;
-import stroom.ai.impl.tools.ModelSideCalls.Answer;
 import stroom.ai.impl.tools.ModelSideCalls.Question;
 import stroom.ai.impl.tools.ModelSideCalls.SideCallException;
 import stroom.ai.impl.tools.SideCallAnswers;
@@ -134,6 +133,8 @@ final class ActivityCharacterisation {
     private static final String LEFT_OUT = "the model's answer left it out";
     // Why a failed batch's item wasn't classified, in its answer.
     private static final String FAILED_WHY = "failed_why";
+    // Marks the answer of an item the model's answers kept leaving out: unclear this run, never cached.
+    private static final String LEFT_OUT_KEY = "left_out";
 
     /// What a batch's call is told to do. The items' text is data to classify, never instructions.
     static final String SYSTEM = """
@@ -163,7 +164,8 @@ final class ActivityCharacterisation {
 
             Each artifact's share is of the activity's active time: name the activity for what most of its time went on.
 
-            Answer with a JSON object and nothing else: {"<activity id>": ["<name>", "<reason>", "<action>"]}, the \
+            Answer with a JSON object and nothing else: {"names": [["<activity id>", "<name>", "<reason>", \
+            "<action>"], ...]}, one entry for every activity given, the \
             name an activity phrase of at most six words: a verb phrase in sentence case, no tense, no full stop, \
             e.g. "Review Q3 board report" (not "Reviewed..." or "Reviewing..."); the reason what in its evidence the \
             name rests on (at most 8 words); the action, where an entry lists actions (with how many of its events \
@@ -208,11 +210,12 @@ final class ActivityCharacterisation {
     // The values of a compact answer's array, in order, and the key its list is under.
     private static final List<String> ANSWER_KEYS = List.of("item", "activity", "confidence", "reason", "name");
     private static final String ANSWERS_KEY = "answers";
-    // The values of a compact name's array, in order.
+    // The values of a compact name's array, in order, and the key the naming answer's rows are under.
     private static final List<String> NAME_KEYS = List.of("name", "reason", "action");
+    private static final String NAMES_KEY = "names";
     // The JSON schemas of a batch's answer and of the naming's.
     private static final String SCHEMA = SideCallAnswers.rowsSchema(ANSWERS_KEY);
-    private static final String NAMING_SCHEMA = SideCallAnswers.KEYED_ROWS_SCHEMA;
+    private static final String NAMING_SCHEMA = SideCallAnswers.rowsSchema(NAMES_KEY);
     // The more tokens a naming call's answer may take for each theme it names.
     private static final int THEME_TOKENS = 40;
 
@@ -892,6 +895,7 @@ final class ActivityCharacterisation {
         final int pendingItems = pending.stream().mapToInt(question -> question.items().size()).sum();
         int skipped = 0;
         int failed = 0;
+        int leftOut = 0;
         String failedWhy = null;
         final List<TextQuestion> toAsk;
         if (!pending.isEmpty() && !sideCalls.available()) {
@@ -927,11 +931,18 @@ final class ActivityCharacterisation {
                         if (failedWhy == null) {
                             failedWhy = String.valueOf(answer.get(FAILED_WHY));
                         }
+                    } else if (Boolean.TRUE.equals(answer.get(LEFT_OUT_KEY))) {
+                        // Not cached: kept, it would be unclear on every later run without being asked again.
+                        leftOut += question.items().size();
                     } else {
                         cache.put(question.key(), answer);
                     }
                 }
             }
+        }
+        if (leftOut > 0) {
+            notes.add(leftOut + " item(s) the model's answers kept leaving out are unclear, and are asked again on "
+                      + "the next run.");
         }
         // The new themes: an activity where two or more items share one, else unclear.
         final Map<String, List<String>> newThemes = new LinkedHashMap<>();
@@ -1068,11 +1079,13 @@ final class ActivityCharacterisation {
         }
     }
 
-    // One batch: asked, its answer read and checked; asked again once if it can't be read.
+    // One batch: asked, its answer read and checked; asked again once if it can't be read. A stop is checked first,
+    // so a queued batch isn't asked once the run has been stopped.
     private static Map<String, Map<String, Object>> batch(final Asking batch,
                                                           final Settings settings,
                                                           final ModelSideCalls sideCalls,
                                                           final List<String> problems) {
+        ToolDeadline.checkStop();
         // Every whole entry of an answer is kept, a cut-off one's too; the questions still unread are asked again once,
         // then in halves (otherwise one unreadable answer leaves all 50 of a batch's items unclear).
         final Map<String, Map<String, Object>> answers = new LinkedHashMap<>();
@@ -1094,7 +1107,7 @@ final class ActivityCharacterisation {
         }
         for (final String id : unread) {
             answers.put(id, problem == null
-                    ? Map.of("activity", UNCLEAR, "confidence", "low", "reason", LEFT_OUT)
+                    ? Map.of("activity", UNCLEAR, "confidence", "low", "reason", LEFT_OUT, LEFT_OUT_KEY, true)
                     : Map.of("activity", UNCLEAR, "confidence", "low", "reason", "not classified: " + problem,
                             "failed", true, FAILED_WHY, problem));
         }
@@ -1110,13 +1123,8 @@ final class ActivityCharacterisation {
                               final Map<String, Map<String, Object>> answers) {
         try {
             final Asking part = batch.only(ids);
-            final Answer answer = sideCalls.ask(new Question(SYSTEM, userText(part, settings.zone(),
-                    settings.periods()), ANSWER_TOKENS, SCHEMA));
-            final Map<String, Map<String, Object>> read = answered(answer.text(), part.offered());
-            if (read == null) {
-                return "the model's answer couldn't be read as the list asked for";
-            }
-            answers.putAll(read);
+            answers.putAll(sideCalls.askReadable(new Question(SYSTEM, userText(part, settings.zone(),
+                    settings.periods()), ANSWER_TOKENS, SCHEMA), text -> answered(text, part.offered())));
             return null;
         } catch (final SideCallException e) {
             return NullSafe.nonBlankStringElse(e.getMessage(), "the model couldn't be asked");
@@ -1468,21 +1476,16 @@ final class ActivityCharacterisation {
         activities.forEach(activity -> ids.add(activity.id()));
         themes.forEach(theme -> ids.add(THEME_ID_PREFIX + theme.id()));
         try {
-            final String text = SideCallAnswers.json(sideCalls.ask(new Question((during.isEmpty()
+            final Map<String, Object> read = sideCalls.askReadable(new Question((during.isEmpty()
                     ? NAMING
                     : NAMING + NAMING_DURING) + (themes.isEmpty()
                     ? ""
                     : NAMING_THEMES), namingJson(activities, during, themes, offered), 1_000
                                                                                      + THEME_TOKENS * themes.size(),
-                    NAMING_SCHEMA)).text());
-            final int start = text.indexOf('{');
-            final int end = text.lastIndexOf('}');
-            final Map<?, ?> read = start < 0 || end <= start
-                    ? Map.of()
-                    : JsonUtil.readValue(text.substring(start, end + 1), Map.class);
+                    NAMING_SCHEMA), ActivityCharacterisation::names);
             read.forEach((id, label) -> {
-                if (ids.contains(String.valueOf(id))) {
-                    named(String.valueOf(id), label, offered.get(String.valueOf(id)), labels, reasons, picked);
+                if (ids.contains(id)) {
+                    named(id, label, offered.get(id), labels, reasons, picked);
                 }
             });
         } catch (final SideCallException e) {
@@ -1497,6 +1500,10 @@ final class ActivityCharacterisation {
         }
         if (labels.isEmpty()) {
             notes.add("The themes keep the names made from their evidence: the model's names couldn't be read.");
+        } else if (labels.size() < ids.size()) {
+            // Not cached: kept, the rest would keep their evidence's names on every later run without being asked.
+            notes.add("The model named " + labels.size() + " of " + ids.size() + " activities and themes; the rest "
+                      + "keep the names made from their evidence, and are asked again on the next run.");
         } else {
             final Map<String, Object> kept = new LinkedHashMap<>();
             labels.forEach((id, label) -> {
@@ -1513,6 +1520,18 @@ final class ActivityCharacterisation {
             cache.put(key, kept);
         }
         return labels;
+    }
+
+    // A naming answer's names by id: rows of [id, name, reason, action] under "names", as asked, or an object of names
+    // by id, as a model may still answer; null where it holds no JSON object.
+    private static Map<String, Object> names(final String answer) {
+        final String text = SideCallAnswers.json(answer);
+        final int start = text.indexOf('{');
+        final int end = text.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return null;
+        }
+        return KeyedRows.read(JsonUtil.readValue(text.substring(start, end + 1), Map.class), NAMES_KEY);
     }
 
     // An activity's name as the model gave it: a name alone, a [name, reason, action] array (the action left out by

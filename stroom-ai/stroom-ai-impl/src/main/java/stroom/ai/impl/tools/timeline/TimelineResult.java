@@ -227,6 +227,9 @@ final class TimelineResult {
                     paths.events(), "suggestion", paths.suggestion())).toList());
         }
         map.put("events_xml", xml);
+        if (!reading(run).codeNotes().isEmpty()) {
+            map.put("event_code_notes", reading(run).codeNotes());
+        }
         if (!reading(run).offers().isEmpty()) {
             map.put("event_types_lines_to_offer", Map.of("by_index", reading(run).offers(), "how",
                     "The event codes classified this run, as an AGENTS doc's ## Event types lines: offer them "
@@ -1174,6 +1177,7 @@ final class TimelineResult {
             sb.append(pastCapText(run.xml(), "")).append('\n');
         }
         reading(run).xmlPaths().forEach(paths -> sb.append(TimelineReadNotes.xmlLine(paths)).append('\n'));
+        reading(run).codeNotes().forEach(note -> sb.append("- ").append(note).append('\n'));
         sb.append("\nSpans: ").append(kindsText(run.built()));
         if (run.built().count(Kind.ACTIVITY) > 0) {
             sb.append(" (an activity period shows ").append(TimelineSpans.ACTIVITY_MEANS).append(")");

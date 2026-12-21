@@ -919,8 +919,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // Said after the XML read, so its last count isn't left on screen while the events are classified.
         final String classifying = "Classifying the types of " + read.events().size() + " event(s)";
         context.progress().report(classifying);
+        final List<String> codeNotes = new ArrayList<>();
         final Map<Integer, Map<String, CodeRole>> codes = codes(request, context, sources, read, plan.fields(),
-                xml.xml(), roles, classifiedNow);
+                xml.xml(), roles, classifiedNow, codeNotes);
         final Read keyed = withPeriodKeys(context, sources, read, plan.fields(), codes, period, deadline, config,
                 plan.filters());
         context.progress().report(classifying);
@@ -929,7 +930,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final TimelineReading reading = new TimelineReading(read.scans(), resolved.read(), xml.paths(),
                 offers(sources, classifiedNow), provenance == null
                 ? 0
-                : provenance.streams().size(), deduped.duplicates(), deduped.notDeduplicated());
+                : provenance.streams().size(), deduped.duplicates(), deduped.notDeduplicated(), codeNotes);
 
         final Set<Integer> withOpen = new LinkedHashSet<>();
         for (int i = 0; i < sources.size(); i++) {
@@ -3240,7 +3241,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // and not kept). Where nothing gives any of a source's codes a role (no model to ask, as over a client that
     // doesn't sample, nor a skill's or the call's type_roles), the call is refused with the codes, for the calling
     // model to give their roles: a timeline of codes nothing classified has no focus, idle or window, so its
-    // sessions would be wrong (e.g. far fewer sessions than the plan's).
+    // sessions would be wrong (e.g. far fewer sessions than the plan's). What the model's classification left
+    // without a role (a failed call, codes its answer left out, codes past the most asked) is said in codeNotes, as
+    // those codes' events are taken as actions named by their code.
     private Map<Integer, Map<String, CodeRole>> codes(final ToolCall request,
                                                       final ToolCallContext context,
                                                       final List<Source> sources,
@@ -3248,7 +3251,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                       final Map<Integer, Fields> fields,
                                                       final EventXmlFacts xml,
                                                       final TypeRoleLookup roles,
-                                                      final Map<Integer, Map<String, CodeRole>> classifiedNow) {
+                                                      final Map<Integer, Map<String, CodeRole>> classifiedNow,
+                                                      final List<String> codeNotes) {
         final Map<Integer, Map<String, CodeRole>> out = new LinkedHashMap<>();
         final Map<Integer, Map<String, Integer>> counts = new LinkedHashMap<>();
         final Set<Integer> settled = new LinkedHashSet<>();
@@ -3278,6 +3282,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         for (final Map.Entry<Integer, Map<String, Integer>> source : counts.entrySet()) {
             final DocRef doc = sources.get(source.getKey()).doc();
             final Map<String, CodeRole> kept = new LinkedHashMap<>(EventCodes.kept(keptIn, doc.getUuid()));
+            // Why the model's classification failed, for the refusal where nothing gives the codes a role.
+            String failed = null;
             final Map<String, Integer> unknown = new LinkedHashMap<>();
             source.getValue().entrySet().stream()
                     .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
@@ -3286,7 +3292,15 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             if (!unknown.isEmpty()) {
                 context.progress().report("Asking the model what " + unknown.size() + " event code(s) of "
                                           + sources.get(source.getKey()).name() + " mean");
-                EventCodes.ask(context.sideCalls(), doc.getName(), unknown, keywordFields(doc)).ifPresent(asked -> {
+                final EventCodes.Answered answered = EventCodes.ask(context.sideCalls(), doc.getName(), unknown,
+                        keywordFields(doc));
+                failed = answered.failed();
+                if (context.sideCalls() != null && context.sideCalls().available()) {
+                    codeNotes.addAll(EventCodes.notes(sources.get(source.getKey()).name(), answered,
+                            unknown.size()));
+                }
+                if (answered.answered()) {
+                    final Map<String, CodeRole> asked = answered.roles();
                     final Boolean confirmed = confirmCodes(request, context, doc, asked);
                     if (confirmed == null) {
                         // No form: used, but not kept, as the user hasn't confirmed it.
@@ -3299,13 +3313,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         EventCodes.keep(keptIn, doc.getUuid(), kept);
                         classifiedNow.put(source.getKey(), asked);
                     }
-                });
+                }
             }
             final boolean anyRole = settled.contains(source.getKey())
                                     || source.getValue().keySet().stream().anyMatch(kept::containsKey);
             if (!anyRole) {
                 throw new WorkspaceException(EventCodes.unclassified(sources.get(source.getKey()).name(),
-                        fields.get(source.getKey()).eventType(), source.getValue(), context.sideCalls()));
+                        fields.get(source.getKey()).eventType(), source.getValue(), context.sideCalls(), failed));
             }
             out.put(source.getKey(), kept);
         }

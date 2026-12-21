@@ -36,6 +36,10 @@ class TestPeriodWording {
             List.of("e1"), List.of("7:1"), "Authenticate Connect", null,
             Map.of("EventSource/Client/IPAddress", "203.0.113.7", "Data[Note]", "x".repeat(300)), null);
 
+    private static final Period OTHER = new Period(2, "remote_session", List.of("host02"), 120_000, 180_000,
+            TimelinePeriods.SEEN, TimelinePeriods.SEEN, List.of("host02"), List.of("VPN"),
+            List.of("e2"), List.of("7:2"), "Authenticate Connect", "Authenticate Disconnect", Map.of(), null);
+
     private final List<ModelSideCalls.Question> asked = new ArrayList<>();
 
     @Test
@@ -105,7 +109,59 @@ class TestPeriodWording {
         assertThat(unread.applied(List.of(REMOTE)).getFirst().shown()).isEqualTo("remote session, host01");
     }
 
-    private ModelSideCalls model(final String answer) {
+    @Test
+    void aPeriodTheAnswerLeavesOutKeepsItsLabelIsSaidAndIsAskedAgainAlone() {
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+
+        final PeriodWording.Worded worded = PeriodWording.word(List.of(REMOTE, OTHER),
+                model("{\"periods\": [[\"pr1\", \"remote session on host01 via VPN\"]]}"), cache);
+
+        assertThat(worded.descriptions()).containsOnlyKeys("pr1");
+        assertThat(worded.note()).isEqualTo("1 period(s) the model's answer left out keep their plain labels, and "
+                                            + "are asked again on the next run.");
+        assertThat(PeriodWording.cached(List.of(REMOTE, OTHER), cache)).isFalse();
+        StrictSchemaCheck.assertStrict(asked.getFirst().schema());
+        asked.clear();
+
+        final PeriodWording.Worded again = PeriodWording.word(List.of(REMOTE, OTHER),
+                model("{\"pr2\": \"remote session on host02 via VPN\"}"), cache);
+
+        assertThat(asked).singleElement().satisfies(question -> assertThat(question.user()).contains("\"pr2\"")
+                .doesNotContain("\"pr1\""));
+        assertThat(again.descriptions()).containsOnlyKeys("pr1", "pr2");
+        assertThat(again.note()).isNull();
+        assertThat(PeriodWording.cached(List.of(REMOTE, OTHER), cache)).isTrue();
+    }
+
+    @Test
+    void anEmptyAnswerWordsNothingAndKeepsNothing() {
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+
+        final PeriodWording.Worded worded = PeriodWording.word(List.of(REMOTE), model("{}"), cache);
+
+        assertThat(worded.descriptions()).isEmpty();
+        assertThat(worded.note()).startsWith("1 period(s) the model's answer left out keep their plain labels");
+        assertThat(PeriodWording.cached(List.of(REMOTE), cache)).isFalse();
+    }
+
+    @Test
+    void anAnswerThatCantBeReadIsAskedAgainOnceThenSaid() {
+        final PeriodWording.Worded second = PeriodWording.word(List.of(REMOTE), model("no idea",
+                "{\"pr1\": \"remote session on host01 via VPN\"}"), new LinkedHashMap<>());
+
+        assertThat(asked).hasSize(2);
+        assertThat(second.descriptions()).containsOnlyKeys("pr1");
+        asked.clear();
+
+        final Map<String, Map<String, Object>> cache = new LinkedHashMap<>();
+        final PeriodWording.Worded never = PeriodWording.word(List.of(REMOTE), model("no idea"), cache);
+
+        assertThat(asked).hasSize(2);
+        assertThat(never.note()).contains("the model's answer couldn't be read, twice");
+        assertThat(cache).isEmpty();
+    }
+
+    private ModelSideCalls model(final String... answers) {
         return new ModelSideCalls() {
             @Override
             public boolean available() {
@@ -120,7 +176,7 @@ class TestPeriodWording {
             @Override
             public Answer ask(final Question question) {
                 asked.add(question);
-                return new Answer(answer, 1, 1);
+                return new Answer(answers[Math.min(asked.size(), answers.length) - 1], 1, 1);
             }
         };
     }

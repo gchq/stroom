@@ -27,8 +27,8 @@ import java.util.Set;
 
 /// How an activity timeline read its sources, for its result: the scans made (one per source), the documents of an
 /// event read more than once left out, the fields each event's own pipeline gave where the pipelines feeding an index
-/// differ, the Events XML paths read because the index doesn't map them, and the `## Event types` lines to offer for
-/// the codes classified this run.
+/// differ, the Events XML paths read because the index doesn't map them, the `## Event types` lines to offer for
+/// the codes classified this run, and what the model's classification of the codes left without a role.
 ///
 /// @param scans        The scans opened: one per source (and per user field where the pipelines differ on it).
 /// @param byStream     For each source whose pipelines differ, by its place: each thing's fields read and how many
@@ -41,17 +41,20 @@ import java.util.Set;
 ///                     sources, or a reprocessed event's old and new documents), by the source's place
 ///                     ([EventDedupe]).
 /// @param notDeduplicated The places of the sources whose index has no `StreamId` and `EventId`, not deduplicated.
+/// @param codeNotes    What the model's classification of the sources' codes left without a role (a failed call,
+///                     codes its answer left out, codes past the most asked), a line each ([EventCodes#notes]).
 record TimelineReading(int scans,
                        Map<Integer, Map<String, Map<String, Long>>> byStream,
                        List<XmlPaths> xmlPaths,
                        Map<String, String> offers,
                        int streamsSeen,
                        Map<Integer, Integer> duplicates,
-                       Set<Integer> notDeduplicated) {
+                       Set<Integer> notDeduplicated,
+                       List<String> codeNotes) {
 
     /// Nothing read.
     static final TimelineReading NONE = new TimelineReading(0, Map.of(), List.of(), Map.of(), 0, Map.of(),
-            Set.of());
+            Set.of(), List.of());
 
     /// Copies the collections, in order.
     TimelineReading {
@@ -60,6 +63,7 @@ record TimelineReading(int scans,
         offers = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(offers)));
         duplicates = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(duplicates)));
         notDeduplicated = Collections.unmodifiableSet(new LinkedHashSet<>(NullSafe.set(notDeduplicated)));
+        codeNotes = List.copyOf(NullSafe.list(codeNotes));
     }
 
 

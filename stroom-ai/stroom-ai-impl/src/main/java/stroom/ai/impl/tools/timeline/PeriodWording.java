@@ -57,7 +57,8 @@ final class PeriodWording {
             value of its key. Never give times or dates (they are shown beside it), and never describe a period \
             not given.
 
-            Answer with a JSON object and nothing else: {"<period id>": "<description>"}.""";
+            Answer with a JSON object and nothing else: {"periods": [["<period id>", "<description>"], ...]}, \
+            one entry for every period given.""";
     /// The longest description kept.
     static final int MAX_CHARS = 120;
     /// The most periods a call is asked about.
@@ -66,8 +67,13 @@ final class PeriodWording {
     static final int VALUES = 8;
     /// The longest value it is given.
     static final int VALUE_CHARS = 100;
-    /// The cache's keys' prefix.
-    static final String CACHE_PREFIX = "periods:";
+    /// The cache's keys' prefix: a period's answer is cached by its facts.
+    static final String CACHE_PREFIX = "period:";
+    // The key the answer's list is under, and its schema (strict: an object of free keys isn't).
+    private static final String ANSWERS_KEY = "periods";
+    private static final String SCHEMA = SideCallAnswers.rowsSchema(ANSWERS_KEY);
+    // The value a cached answer is kept under.
+    private static final String ANSWER = "answer";
     private static final int ANSWER_TOKENS = 4_000;
     private static final Pattern TIME_OR_DATE = Pattern.compile("\\b\\d{1,2}:\\d{2}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b");
     // What a gantt block or a CSV cell would read as syntax.
@@ -104,69 +110,89 @@ final class PeriodWording {
         if (periods.isEmpty()) {
             return new Worded(out, 0, 0, null);
         }
-        int rejected = 0;
+        // Each period's answer from the cache, by its id; those not cached asked in batches, so a period an answer
+        // left out is asked again alone rather than kept as nothing to say.
+        final Map<String, Object> answers = new LinkedHashMap<>();
+        final List<Period> toAsk = new ArrayList<>();
+        for (final Period period : periods) {
+            final Map<String, Object> cached = cache.get(cacheKey(period));
+            if (cached != null) {
+                answers.put(period.id(), cached.get(ANSWER));
+            } else {
+                toAsk.add(period);
+            }
+        }
         int calls = 0;
+        int leftOut = 0;
         String failed = null;
-        final int toCall = sideCalls == null || !sideCalls.available()
-                ? 0
-                : uncached(periods, cache);
+        final boolean asking = sideCalls != null && sideCalls.available();
+        final int toCall = asking
+                ? batches(toAsk.size())
+                : 0;
         if (toCall > 0) {
-            progress.report("Characterising: describing " + periods.size() + " period(s) in " + toCall
+            progress.report("Characterising: describing " + toAsk.size() + " period(s) in " + toCall
                             + " model call(s)");
         }
-        for (int from = 0; from < periods.size(); from += BATCH) {
-            final List<Period> batch = periods.subList(from, Math.min(periods.size(), from + BATCH));
-            final String facts = factsJson(batch);
-            final String key = cacheKey(batch);
-            Map<String, Object> answers = cache.get(key);
-            if (answers == null) {
-                if (sideCalls == null || !sideCalls.available()) {
-                    continue;
-                }
-                try {
-                    calls++;
-                    answers = read(sideCalls.ask(new Question(SYSTEM, "Periods:\n" + facts, ANSWER_TOKENS,
-                            SideCallAnswers.KEYED_STRINGS_SCHEMA))
-                            .text());
-                } catch (final TaskTerminatedException e) {
-                    throw e;
-                } catch (final SideCallException e) {
-                    failed = NullSafe.nonBlankStringElse(e.getMessage(), "the model couldn't be asked");
-                    continue;
-                } catch (final RuntimeException e) {
-                    failed = "the model's answer couldn't be read";
-                    continue;
-                } finally {
-                    progress.report("Characterising: " + calls + " of " + toCall + " period description call(s) "
-                                    + "done");
-                }
-                cache.put(key, new LinkedHashMap<>(answers));
+        for (int from = 0; from < toAsk.size() && asking; from += BATCH) {
+            final List<Period> batch = toAsk.subList(from, Math.min(toAsk.size(), from + BATCH));
+            final Map<String, Object> answered;
+            try {
+                calls++;
+                answered = sideCalls.askReadable(new Question(SYSTEM, "Periods:\n" + factsJson(batch),
+                        ANSWER_TOKENS, SCHEMA), PeriodWording::read);
+            } catch (final TaskTerminatedException e) {
+                throw e;
+            } catch (final SideCallException e) {
+                failed = NullSafe.nonBlankStringElse(e.getMessage(), "the model couldn't be asked");
+                continue;
+            } finally {
+                progress.report("Characterising: " + calls + " of " + toCall + " period description call(s) "
+                                + "done");
             }
             for (final Period period : batch) {
-                final String description = checked(period, answers.get(period.id()));
-                if (description != null) {
-                    out.put(period.id(), description);
-                } else if (answers.containsKey(period.id())) {
-                    rejected++;
+                if (answered.containsKey(period.id())) {
+                    final Object answer = answered.get(period.id());
+                    answers.put(period.id(), answer);
+                    final Map<String, Object> kept = new LinkedHashMap<>();
+                    kept.put(ANSWER, answer);
+                    cache.put(cacheKey(period), kept);
+                } else {
+                    leftOut++;
                 }
             }
         }
-        return new Worded(out, rejected, calls, failed == null
+        int rejected = 0;
+        for (final Period period : periods) {
+            final String description = checked(period, answers.get(period.id()));
+            if (description != null) {
+                out.put(period.id(), description);
+            } else if (answers.containsKey(period.id())) {
+                rejected++;
+            }
+        }
+        return new Worded(out, rejected, calls, note(failed, leftOut));
+    }
+
+    // What the result says of the calls: why one failed, and how many periods the answers left out; null for none.
+    private static String note(final String failed, final int leftOut) {
+        final List<String> said = new ArrayList<>();
+        if (failed != null) {
+            said.add("The periods keep their plain labels where the model couldn't word them: " + failed + ".");
+        }
+        if (leftOut > 0) {
+            said.add(leftOut + " period(s) the model's answer left out keep their plain labels, and are asked again "
+                     + "on the next run.");
+        }
+        return said.isEmpty()
                 ? null
-                : "The periods keep their plain labels where the model couldn't word them: " + failed + ".");
+                : String.join(" ", said);
     }
 
     /// @param periods The periods.
     /// @param cache   The characterisation's cache.
-    /// @return True if every batch of them has its answer cached (or there are none): no call to make.
+    /// @return True if every one of them has its answer cached (or there are none): no call to make.
     static boolean cached(final List<Period> periods, final Map<String, Map<String, Object>> cache) {
-        for (int from = 0; from < periods.size(); from += BATCH) {
-            final List<Period> batch = periods.subList(from, Math.min(periods.size(), from + BATCH));
-            if (!cache.containsKey(cacheKey(batch))) {
-                return false;
-            }
-        }
-        return true;
+        return periods.stream().allMatch(period -> cache.containsKey(cacheKey(period)));
     }
 
     /// @param period A period.
@@ -195,8 +221,13 @@ final class PeriodWording {
         return JsonUtil.writeValueAsString(batch.stream().map(PeriodWording::facts).toList(), false);
     }
 
-    private static String cacheKey(final List<Period> batch) {
-        return CACHE_PREFIX + hash(factsJson(batch));
+    private static String cacheKey(final Period period) {
+        return CACHE_PREFIX + hash(JsonUtil.writeValueAsString(facts(period), false));
+    }
+
+    // The model calls asking about this many periods take, a batch a call.
+    private static int batches(final int periods) {
+        return (periods + BATCH - 1) / BATCH;
     }
 
     // A period's facts, as the model is given them.
@@ -224,16 +255,20 @@ final class PeriodWording {
                 : value.substring(0, VALUE_CHARS) + "…";
     }
 
+    // An answer's descriptions by period id: rows of [id, description] under "periods", as asked, or an object of
+    // descriptions by id, as a model may still answer; null where it holds no JSON object.
     private static Map<String, Object> read(final String text) {
         final String answer = SideCallAnswers.json(text);
         final int start = answer.indexOf('{');
         final int end = answer.lastIndexOf('}');
         if (start < 0 || end <= start) {
-            throw new IllegalArgumentException("No JSON object");
+            return null;
         }
         final Map<String, Object> out = new LinkedHashMap<>();
-        JsonUtil.readValue(answer.substring(start, end + 1), Map.class)
-                .forEach((id, value) -> out.put(String.valueOf(id), value));
+        KeyedRows.read(JsonUtil.readValue(answer.substring(start, end + 1), Map.class), ANSWERS_KEY)
+                .forEach((id, value) -> out.put(id, value instanceof final List<?> list && list.size() == 1
+                        ? list.getFirst()
+                        : value));
         return out;
     }
 
@@ -244,17 +279,6 @@ final class PeriodWording {
         } catch (final NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    // How many of the periods' batches have no answer in the cache: the model calls wording them takes.
-    private static int uncached(final List<Period> periods, final Map<String, Map<String, Object>> cache) {
-        int count = 0;
-        for (int from = 0; from < periods.size(); from += BATCH) {
-            if (!cache.containsKey(cacheKey(periods.subList(from, Math.min(periods.size(), from + BATCH))))) {
-                count++;
-            }
-        }
-        return count;
     }
 
 
