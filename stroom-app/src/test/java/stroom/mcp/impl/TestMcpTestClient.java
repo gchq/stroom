@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.lang.ref.WeakReference;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,6 +36,24 @@ class TestMcpTestClient {
         final WeakReference<McpTestClient> dropped = new WeakReference<>(client(true));
 
         assertThat(collected(dropped)).isTrue();
+    }
+
+    @Test
+    void aPipelinesDocumentationGetsTheSectionsItCantBeSavedWithoutAndOthersAreSentAsTheyAre() {
+        final Map<String, Object> pipeline = Map.of("pipeline_uuid", "p", "markdown",
+                "# Acme\n\n## Purpose and data\n\nLogons.\n\n### open items\n\nOne.\n");
+
+        assertThat(McpTestClient.withDocumentationSections("write_documentation", pipeline).get("markdown"))
+                .isEqualTo("# Acme\n\n## Purpose and data\n\nLogons.\n\n### open items\n\nOne.\n\n"
+                           + "## Conformance\n\nNone.\n");
+        final Map<String, Object> placeholder = Map.of("pipeline_uuid", "p", "markdown", "unused");
+        final Map<String, Object> evaluation = Map.of("pipeline_uuid", "p", "evaluation", true, "markdown",
+                "## Findings\n\nClean.");
+        final Map<String, Object> index = Map.of("index_uuid", "i", "markdown", "## Output\n\nx");
+        assertThat(McpTestClient.withDocumentationSections("write_documentation", placeholder)).isSameAs(placeholder);
+        assertThat(McpTestClient.withDocumentationSections("write_documentation", evaluation)).isSameAs(evaluation);
+        assertThat(McpTestClient.withDocumentationSections("write_documentation", index)).isSameAs(index);
+        assertThat(McpTestClient.withDocumentationSections("propose_skill", pipeline)).isSameAs(pipeline);
     }
 
     @Test

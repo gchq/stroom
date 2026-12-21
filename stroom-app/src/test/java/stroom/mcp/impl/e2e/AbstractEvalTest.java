@@ -185,6 +185,14 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             ## Output
 
             See Field mapping.
+
+            ## Conformance
+
+            See Errors.
+
+            ## Open items
+
+            None.
             """;
     // Events read and checked a stream; a larger stream's are read in blocks of BLOCK, spread over it.
     private static final int READ_EVENTS = 300;

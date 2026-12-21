@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -270,12 +271,49 @@ public final class McpTestClient {
     /// @param arguments Its arguments.
     /// @return Its result.
     public CallToolResult callOnce(final String tool, final Map<String, Object> arguments) {
-        final CallToolRequest request = new CallToolRequest(tool, arguments);
+        final Map<String, Object> sent = withDocumentationSections(tool, arguments);
+        final CallToolRequest request = new CallToolRequest(tool, sent);
         final CallToolResult result = securityContext.asUserResult(session.owner(),
                 () -> mcpTools.call(session, exchange, request));
-        LOGGER.info(() -> LogUtil.message("{} {} -> {}", tool, arguments, abbreviated(text(result))));
-        called.add(new Called(tool, arguments, result, System.currentTimeMillis()));
+        LOGGER.info(() -> LogUtil.message("{} {} -> {}", tool, sent, abbreviated(text(result))));
+        called.add(new Called(tool, sent, result, System.currentTimeMillis()));
         return result;
+    }
+
+    /// A pipeline's documentation as an agent following the documentation guide writes it: the sections
+    /// write_documentation can't save without (Conformance, Open items) added where the test's markdown, written for
+    /// what the test checks, has none. An evaluation's, an index's and markdown without any heading (a description
+    /// round's placeholder) are sent as they are.
+    ///
+    /// @param tool      The tool's name.
+    /// @param arguments Its arguments.
+    /// @return The arguments, with the sections added where they were missing.
+    static Map<String, Object> withDocumentationSections(final String tool, final Map<String, Object> arguments) {
+        if (!"write_documentation".equals(tool) || arguments == null
+            || !(arguments.get("markdown") instanceof final String markdown)
+            || arguments.get("index_uuid") != null || "true".equals(String.valueOf(arguments.get("evaluation")))) {
+            return arguments;
+        }
+        final List<String> headings = markdown.lines()
+                .map(String::strip)
+                .filter(line -> line.startsWith("#"))
+                .map(line -> line.replaceFirst("^#+", "").strip().toLowerCase(Locale.ROOT))
+                .toList();
+        if (headings.isEmpty()) {
+            return arguments;
+        }
+        final StringBuilder added = new StringBuilder(markdown.stripTrailing());
+        for (final String section : List.of("Conformance", "Open items")) {
+            if (headings.stream().noneMatch(heading -> heading.startsWith(section.toLowerCase(Locale.ROOT)))) {
+                added.append("\n\n## ").append(section).append("\n\nNone.");
+            }
+        }
+        if (added.length() == markdown.stripTrailing().length()) {
+            return arguments;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(arguments);
+        out.put("markdown", added.append('\n').toString());
+        return out;
     }
 
     /// Calls a tool that answers in JSON, and fails if it refuses or fails. A result too large to give whole, given
