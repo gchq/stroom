@@ -18,16 +18,20 @@ package stroom.ai.impl.tools.compare;
 
 import stroom.ai.impl.FakeTabWorkspace;
 import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.StrictSchemas;
 import stroom.ai.impl.tools.compare.ActivityCategories.Category;
 import stroom.ai.impl.tools.compare.ActivityCategories.Classified;
 import stroom.ai.impl.tools.compare.ActivityCategories.Origin;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -36,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -64,8 +69,101 @@ class TestActivityCategories {
                 Map.entry("drive.example", "personal cloud storage"),
                 Map.entry("mail.example", "webmail"),
                 Map.entry("intranet.example", "other"));
-        assertThat(ActivityCategories.read("no JSON here", values)).isEmpty();
-        assertThat(ActivityCategories.read("{not json}", values)).isEmpty();
+        // Unreadable, so asked again rather than taken for an answer classifying nothing.
+        assertThat(ActivityCategories.read("no JSON here", values)).isNull();
+        assertThat(ActivityCategories.read("{not json}", values)).isNull();
+    }
+
+    @Test
+    void theAnswersPairsAreReadAndItsKeysMatchedWhateverTheirCaseOrSurroundingSpaces() {
+        final List<String> values = List.of("drive.example", "Mail.Example", "jobs.example");
+
+        assertThat(ActivityCategories.read("{\"categories\": [[\" Drive.Example \", \"personal cloud storage\"], "
+                                           + "{\"value\": \"mail.example\", \"category\": \"Webmail\"}, "
+                                           + "[\"jobs.example\"]]}", values))
+                .containsExactly(Map.entry("drive.example", "personal cloud storage"),
+                        Map.entry("Mail.Example", "webmail"));
+        assertThat(ActivityCategories.read("{\"MAIL.EXAMPLE \": \"webmail\"}", values))
+                .containsExactly(Map.entry("Mail.Example", "webmail"));
+    }
+
+    @Test
+    void theSchemaKeepsToStrictMode() {
+        StrictSchemas.assertStrict(ActivityCategories.SCHEMA);
+    }
+
+    @Test
+    void valuesTheAnswerLeftOutOrPutInNoKnownCategoryAreCountedAndSaid() {
+        final Map<String, Long> values = new LinkedHashMap<>();
+        values.put("drive.example", 10L);
+        values.put("jobs.example", 2L);
+        values.put("odd.example", 1L);
+        final ModelSideCalls model = answering(question -> "{\"drive.example\": \"personal cloud storage\", "
+                                                           + "\"jobs.example\": \"a job\"}");
+
+        final Classified classified = ActivityCategories.classify(workspace, "destination.domain", values, Map.of(),
+                Map.of(), model);
+
+        assertThat(classified.categories()).containsOnlyKeys("drive.example");
+        assertThat(classified.notes()).anySatisfy(note -> assertThat(note).contains(
+                "2 of 3 value(s) of destination.domain asked weren't classified"));
+        assertThat(classified.notes()).anySatisfy(note -> assertThat(note).contains(
+                "1 value(s) of destination.domain classified by the model in 1 side call(s)"));
+    }
+
+    @Test
+    void aFailedSideCallIsCountedAndSaidNotTakenForOneThatClassifiedNothing() {
+        final Map<String, Long> values = new LinkedHashMap<>();
+        values.put("drive.example", 10L);
+        values.put("jobs.example", 2L);
+        final ModelSideCalls model = answering(question -> {
+            throw new ModelSideCalls.SideCallException("no answer within 60 seconds");
+        });
+
+        final Classified classified = ActivityCategories.classify(workspace, "destination.domain", values, Map.of(),
+                Map.of(), model);
+
+        assertThat(classified.categories()).isEmpty();
+        assertThat(classified.notes()).anySatisfy(note -> assertThat(note).contains(
+                "1 of 1 side call(s) for destination.domain failed (no answer within 60 seconds): their 2 value(s) "
+                + "weren't classified"));
+        assertThat(classified.notes()).noneSatisfy(note -> assertThat(note).contains("classified by the model in"));
+    }
+
+    @Test
+    void anUnreadableAnswerIsAskedAgain() {
+        final List<String> answers = new ArrayList<>(List.of("Sorry, I can't classify these.",
+                "{\"drive.example\": \"personal cloud storage\"}"));
+        final ModelSideCalls model = answering(question -> answers.removeFirst());
+
+        final Classified classified = ActivityCategories.classify(workspace, "destination.domain",
+                Map.of("drive.example", 1L), Map.of(), Map.of(), model);
+
+        assertThat(answers).isEmpty();
+        assertThat(classified.categories()).containsEntry("drive.example",
+                new Category("personal cloud storage", Origin.INFERRED));
+    }
+
+    @Test
+    void anUnreadableCacheIsSetAsideNotOverwritten() throws Exception {
+        final String earlier = "{\"destination.domain\": {\"box.example\": {\"name\": \"webmail\", "
+                               + "\"origin\": \"CORRECTED\"} BROKEN";
+        workspace.write(WorkspacePath.parse(ActivityCategories.CACHE), earlier, null);
+
+        final Classified classified = ActivityCategories.classify(workspace, "destination.domain",
+                Map.of("drive.example", 1L), Map.of(), Map.of(), model());
+
+        final List<String> setAside = workspace.list(WorkspacePath.parse("/outputs/compare/")).stream()
+                .map(entry -> entry.path().toString())
+                .filter(path -> path.contains("categories-unreadable"))
+                .toList();
+        assertThat(setAside).singleElement().satisfies(path -> assertThat(Files.readString(
+                workspace.localFile(WorkspacePath.parse(path)), StandardCharsets.UTF_8)).isEqualTo(earlier));
+        assertThat(classified.notes()).anySatisfy(note -> assertThat(note)
+                .contains(ActivityCategories.CACHE + " couldn't be read")
+                .contains(setAside.getFirst()));
+        assertThat(Files.readString(workspace.localFile(WorkspacePath.parse(ActivityCategories.CACHE)),
+                StandardCharsets.UTF_8)).contains("drive.example");
     }
 
     @Test
@@ -150,6 +248,25 @@ class TestActivityCategories {
                 .containsExactly(Map.entry("box.example", "personal cloud storage"), Map.entry("a=b", "c"));
         assertThatThrownBy(() -> ActivityCategories.pairs(List.of("no category"))).hasMessageContaining(
                 "isn't value=category");
+    }
+
+    private static ModelSideCalls answering(final Function<ModelSideCalls.Question, String> answer) {
+        return new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a test model";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                return new Answer(answer.apply(question), 0, 0);
+            }
+        };
     }
 
     // A model that knows a few domains, recording what it was asked.

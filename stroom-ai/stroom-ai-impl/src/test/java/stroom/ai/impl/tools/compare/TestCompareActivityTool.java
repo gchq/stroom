@@ -697,6 +697,7 @@ class TestCompareActivityTool {
         Mockito.when(model.via()).thenReturn("a test model");
         Mockito.when(model.ask(Mockito.any())).thenReturn(new ModelSideCalls.Answer("{\"ws-1\": \"other\"}", 10,
                 5));
+        Mockito.when(model.askReadable(Mockito.any(), Mockito.any())).thenCallRealMethod();
 
         // Not asked for: no field, so no categories and no model call.
         json(mcp(model), arguments());
