@@ -177,6 +177,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String FOCUSED_LOOK = "focused_look";
     /// A result's key for the review's confident findings ([FocusedJudge]).
     static final String REVIEW = "placement_review";
+    /// The result's key for what the side calls (focused look, review, vetting) couldn't give in the call.
+    static final String SIDE_CALLS_UNANSWERED = "side_calls_unanswered";
     // The most of the placements applied for the agent said in one result.
     private static final int MOST_APPLIED_SAID = 80;
     static final String CATCH_ALL_ARG = "catch_all";
@@ -1397,6 +1399,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final List<SuggestedPlacements.Doubted> toCheck = new ArrayList<>();
         final List<SuggestedPlacements.Doubted> rejected = new ArrayList<>();
         final List<SuggestedPlacements.Doubted> over = new ArrayList<>();
+        final List<SuggestedPlacements.Suggested> notVetted = new ArrayList<>();
+        // The call's side calls: one answer to each question in the call, and what couldn't be had said.
+        final SideCallRun sideCallRun = new SideCallRun();
         if (attempt.brought().isEmpty()) {
             final Attempt agents = attempt;
             // One applied before is never applied again (otherwise, removed by the agent or the user, the side call's
@@ -1405,7 +1410,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             // suggested again.
             final SuggestedPlacements.Suggestions vetted = ToolDeadline.paused(() -> SuggestedPlacements.vetted(
                     calling.context().sideCalls(), calling.build(), agents.applied().catalogue(), agents.check(),
-                    notes.schemaOrNull(calling.context(), calling.build())));
+                    notes.schemaOrNull(calling.context(), calling.build()), sideCallRun));
             final List<SuggestedPlacements.Suggested> suggested = vetted.applied().stream()
                     .filter(one -> !appliedBefore.contains(one.key()) && !setAsideBefore.contains(one.key()))
                     .toList();
@@ -1420,6 +1425,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             vetted.over().stream()
                     .filter(one -> !appliedBefore.contains(one.suggested().key()))
                     .forEach(over::add);
+            // Not vetted: held back, never recorded as set aside, so the next check vets them again.
+            vetted.notVetted().stream()
+                    .filter(one -> !appliedBefore.contains(one.key()) && !setAsideBefore.contains(one.key()))
+                    .forEach(notVetted::add);
+            heldBack.addAll(vetted.heldBack());
             suggested.forEach(one -> {
                 keyBySaid.put(one.said(), one.key());
                 originBySaid.put(one.said(), one.origin());
@@ -1576,7 +1586,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             result.put("refused", refused.stream().map(CatalogueProposals.Refused::toJson).toList());
         }
         result.put("check", check.toJson());
-        if (!appliedForAgent.isEmpty() || !heldBack.isEmpty() || !toCheck.isEmpty() || !rejected.isEmpty()) {
+        if (!appliedForAgent.isEmpty() || !heldBack.isEmpty() || !toCheck.isEmpty() || !rejected.isEmpty()
+            || !notVetted.isEmpty()) {
             final Map<String, Object> byReview = new LinkedHashMap<>();
             byReview.put("about", "Applied for you from the focused look and the review, one placement at a time "
                                   + "(as the check allowed): undo any you disagree with by a change (placements "
@@ -1596,22 +1607,34 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 // Advice: the vetting's reason, for the agent to weigh.
                 byReview.put("not_applied", saidWithWhy(rejected));
             }
-            if (!toCheck.isEmpty() || !rejected.isEmpty()) {
+            if (!notVetted.isEmpty()) {
+                byReview.put("not_vetted", notVetted.stream().map(SuggestedPlacements.Suggested::said).toList());
+            }
+            if (!toCheck.isEmpty() || !rejected.isEmpty() || !notVetted.isEmpty()) {
                 byReview.put("vetted", "to_check: doubtful, listed for the user above the set's table as Placements "
                                        + "to check; not applied, so place one only if they keep it, except one "
                                        + "marked applied (the schema requires its element), which stays unless they "
                                        + "drop it. not_applied: rejected, with why; place one only if you're sure "
-                                       + "it is right.");
+                                       + "it is right. not_vetted: the vetting couldn't be had for them, so they "
+                                       + "weren't applied; place one only if you're sure it is right (the next check "
+                                       + "vets them again).");
             }
             result.put(APPLIED_BY_REVIEW, byReview);
         }
-        final Set<String> vettedOut = Set.copyOf(JsonValues.strings(confirmingNow.get(VETTED_OUT)));
+        // Those not vetted are said in not_vetted alone, not also as the look's to act on.
+        final Set<String> vettedOut = new LinkedHashSet<>(JsonValues.strings(confirmingNow.get(VETTED_OUT)));
+        notVetted.forEach(one -> vettedOut.add(one.key()));
         ToolDeadline.paused(() -> FocusedLooks.of(calling.context().sideCalls(), calling.build(), kept, check,
-                        vettedOut))
+                        vettedOut, sideCallRun))
                 .ifPresent(looks -> result.put(FOCUSED_LOOK, looks));
         ToolDeadline.paused(() -> FocusedJudge.of(calling.context().sideCalls(), calling.build(), kept, check,
-                        notes.schemaOrNull(calling.context(), calling.build())))
+                        notes.schemaOrNull(calling.context(), calling.build()), sideCallRun))
                 .ifPresent(review -> result.put(REVIEW, review));
+        final List<String> unanswered = sideCallRun.said();
+        if (!unanswered.isEmpty()) {
+            // A side call that couldn't be had, or answered only in part, is said rather than read as finding nothing.
+            result.put(SIDE_CALLS_UNANSWERED, unanswered);
+        }
         final List<String> notInSample = CatalogueTables.notInSample(check);
         if (!notInSample.isEmpty()) {
             result.put("not_in_sample", notInSample.stream()

@@ -21,7 +21,6 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.validation.EventSchema;
-import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
@@ -30,13 +29,12 @@ import org.w3c.dom.Element;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Callable;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -57,19 +55,42 @@ final class FocusedLooks {
     private static final int MOST_ANSWER_TOKENS = 2_000;
     private static final String DATA = "Data";
     private static final Pattern FIELD = Pattern.compile("^(.+?) \\(\\d+/\\d+");
-    private static final Pattern JSON_OBJECT = Pattern.compile("\\{[\\s\\S]*}");
     private static final Pattern DETAIL_PREFIX = Pattern.compile("^EventDetail/[A-Za-z]+/");
-    private static final SideCallCache<Map<String, Object>> ASKED = new SideCallCache<>();
+    private static final String EVENT_PREFIX = "event.";
+    private static final String PLACEMENTS = "placements";
+    private static final String LISTS = "lists";
+    private static final String PAIRS = "pairs";
+    private static final String FIELD_KEY = "field";
+    private static final String PATH = "path";
+    private static final String EACH = "each";
+    private static final String FIELDS = "fields";
+    private static final String MAP = "map";
+    /// What the run calls this side call where it couldn't be had.
+    static final String LOOK = "The focused look";
+    private static final SideCallCache<Look> ASKED = new SideCallCache<>();
     // Only the fields placed are asked for: answering every field, most of them "Data", ran a type with many fields
-    // past the answer's tokens.
-    private static final String SYSTEM = "You place a log source's fields into the event-logging XML schema. Answer "
-            + "with one JSON object and nothing else, holding only the fields you would place: each key a field's name "
-            + "as given, its value the path below the action element where it goes (e.g. {\"<field>\": \"User/Id\"}); "
-            + "where the element takes set values (true or false, a listed value), {\"path\": ..., \"map\": {<the "
-            + "field's value>: <the element's>, ...}} instead. Leave out every field that stays as Data. A field under "
-            + "Lists: where its items have fields of their own, {\"each\": <the element written once per item>, "
-            + "\"fields\": {<item key>: <path below that element>, ...}}; where it is a name/value list, {\"pairs\": "
-            + "{<pair name>: <path>, ...}}; keys and pairs left out stay Data.";
+    // past the answer's tokens. Each kind of placement is a list of rows of fixed keys, as a strict schema takes.
+    static final String SYSTEM = "You place a log source's fields into the event-logging XML schema, holding only "
+            + "the fields you would place. Leave out every field that stays as Data. Answer with one JSON object and "
+            + "nothing else: {\"placements\": [...], \"lists\": [...], \"pairs\": [...]}, [] for any with none. "
+            + "placements: {\"field\": <the field's name as given>, \"path\": <the path below the action element "
+            + "where it goes, e.g. User/Id>, \"map\": [{\"value\": <the field's value>, \"to\": <the element's>}, "
+            + "...] where the element takes set values (true or false, a listed value), else []}. A field under "
+            + "Lists whose items have fields of their own, in lists: {\"field\": ..., \"each\": <the element "
+            + "written once per item>, \"fields\": [{\"key\": <item key>, \"path\": <path below that element>}, "
+            + "...]}; a name/value list, in pairs: {\"field\": ..., \"pairs\": [{\"name\": <pair name>, \"path\": "
+            + "<path>}, ...]}. Keys and pairs left out stay Data.";
+    /// The JSON schema of the answer [#SYSTEM] asks for.
+    static final String SCHEMA = "{\"type\": \"object\", \"properties\": {"
+            + "\"placements\": " + rowsOf("\"field\": {\"type\": \"string\"}, \"path\": {\"type\": \"string\"}, "
+                                          + "\"map\": " + SideCallJson.rowsSchema("value", "to"),
+            "\"field\", \"path\", \"map\"") + ", "
+            + "\"lists\": " + rowsOf("\"field\": {\"type\": \"string\"}, \"each\": {\"type\": \"string\"}, "
+                                     + "\"fields\": " + SideCallJson.rowsSchema("key", PATH),
+            "\"field\", \"each\", \"fields\"") + ", "
+            + "\"pairs\": " + rowsOf("\"field\": {\"type\": \"string\"}, \"pairs\": "
+                                     + SideCallJson.rowsSchema("name", PATH), "\"field\", \"pairs\"")
+            + "}, \"required\": [\"placements\", \"lists\", \"pairs\"], \"additionalProperties\": false}";
 
     private FocusedLooks() {
     }
@@ -87,12 +108,11 @@ final class FocusedLooks {
                                             final String build,
                                             final Catalogue catalogue,
                                             final CatalogueCheckResult check) {
-        return of(sideCalls, build, catalogue, check, Set.of());
+        return of(sideCalls, build, catalogue, check, Set.of(), new SideCallRun());
     }
 
     /// As [#of(ModelSideCalls, String, Catalogue, CatalogueCheckResult)], leaving out the placements the vetting set
-    /// aside: put to the user or rejected, they are not for the agent to place as the look says (otherwise the look's
-    /// open list would tell the agent to place one the user had been asked about).
+    /// aside.
     ///
     /// @param sideCalls The session's side calls.
     /// @param build     The build, scoping the answers kept.
@@ -105,7 +125,28 @@ final class FocusedLooks {
                                             final Catalogue catalogue,
                                             final CatalogueCheckResult check,
                                             final Set<String> setAside) {
-        final Map<String, Map<String, Object>> looked = looked(sideCalls, build, catalogue, check);
+        return of(sideCalls, build, catalogue, check, setAside, new SideCallRun());
+    }
+
+    /// As [#of(ModelSideCalls, String, Catalogue, CatalogueCheckResult)], leaving out the placements the vetting set
+    /// aside: put to the user or rejected, they are not for the agent to place as the look says (otherwise the look's
+    /// open list would tell the agent to place one the user had been asked about).
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the answers kept.
+    /// @param catalogue The catalogue checked.
+    /// @param check     Its check.
+    /// @param setAside  The placements the vetting set aside, each `<TypeId> <path>` (its path as resolved).
+    /// @param run       The tool call's side calls: a type whose look couldn't be had is recorded there, and isn't
+    ///                  asked again in the call.
+    /// @return As the other.
+    static Optional<Map<String, Object>> of(final ModelSideCalls sideCalls,
+                                            final String build,
+                                            final Catalogue catalogue,
+                                            final CatalogueCheckResult check,
+                                            final Set<String> setAside,
+                                            final SideCallRun run) {
+        final Map<String, Map<String, Object>> looked = looked(sideCalls, build, catalogue, check, run);
         final Map<String, Object> byType = new LinkedHashMap<>();
         final List<String> open = new ArrayList<>();
         looked.forEach((typeId, placed) -> {
@@ -159,8 +200,25 @@ final class FocusedLooks {
                                                             final String build,
                                                             final Catalogue catalogue,
                                                             final CatalogueCheckResult check) {
+        return placements(sideCalls, build, catalogue, check, new SideCallRun());
+    }
+
+    /// As [#placements(ModelSideCalls, String, Catalogue, CatalogueCheckResult)], within a tool call's side calls.
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the answers kept.
+    /// @param catalogue The catalogue checked.
+    /// @param check     Its check.
+    /// @param run       The tool call's side calls: a type whose look couldn't be had is recorded there (and has no
+    ///                  placements), and isn't asked again in the call.
+    /// @return As the other.
+    static Map<String, List<Map<String, Object>>> placements(final ModelSideCalls sideCalls,
+                                                            final String build,
+                                                            final Catalogue catalogue,
+                                                            final CatalogueCheckResult check,
+                                                            final SideCallRun run) {
         final Map<String, List<Map<String, Object>>> out = new LinkedHashMap<>();
-        looked(sideCalls, build, catalogue, check).forEach((typeId, placed) -> placed.forEach((field, to) ->
+        looked(sideCalls, build, catalogue, check, run).forEach((typeId, placed) -> placed.forEach((field, to) ->
                 out.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(asPlacements(field, to))));
         return out;
     }
@@ -348,11 +406,13 @@ final class FocusedLooks {
     }
 
     // By event type, each field the look places (not as Data) to where: asked in parallel, one side call a type, the
-    // answers kept by model, build and question.
+    // answers kept by model, build and question. A type whose look couldn't be had is recorded in the run, and isn't
+    // asked again in it.
     private static Map<String, Map<String, Object>> looked(final ModelSideCalls sideCalls,
                                                            final String build,
                                                            final Catalogue catalogue,
-                                                           final CatalogueCheckResult check) {
+                                                           final CatalogueCheckResult check,
+                                                           final SideCallRun run) {
         final Map<String, Map<String, Object>> out = new LinkedHashMap<>();
         if (sideCalls == null || !sideCalls.available() || check == null || check.typing() == null) {
             return out;
@@ -361,29 +421,33 @@ final class FocusedLooks {
         if (catalogue != null) {
             catalogue.eventTypes().forEach(type -> types.put(type.typeId(), type));
         }
-        final Map<String, Future<Map<String, Object>>> asked = new LinkedHashMap<>();
-        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (final Map.Entry<String, CatalogueCheckResult.Typing> entry : check.typing().entrySet()) {
-                final CatalogueCheckResult.DataToAccount toAccount = entry.getValue().toAccount();
-                if (toAccount == null || toAccount.data().isEmpty() || toAccount.detail() == null
-                    || asked.size() >= MOST_TYPES) {
-                    continue;
-                }
-                final String question = question(entry.getKey(), types.get(entry.getKey()), toAccount);
-                asked.put(entry.getKey(), pool.submit(() -> ASKED.get(sideCalls.via() + "\n" + build + "\n" + question,
-                        key -> ask(sideCalls, question, fields(toAccount)))));
+        final Map<String, Callable<Look>> asks = new LinkedHashMap<>();
+        for (final Map.Entry<String, CatalogueCheckResult.Typing> entry : check.typing().entrySet()) {
+            final CatalogueCheckResult.DataToAccount toAccount = entry.getValue().toAccount();
+            if (toAccount == null || toAccount.data().isEmpty() || toAccount.detail() == null
+                || asks.size() >= MOST_TYPES || run.failed(LOOK, entry.getKey()).isPresent()) {
+                continue;
             }
-            asked.forEach((typeId, future) -> {
-                try {
-                    final Map<String, Object> placed = future.get(WAIT_SECONDS, TimeUnit.SECONDS);
-                    if (placed != null && !placed.isEmpty()) {
-                        out.put(typeId, placed);
-                    }
-                } catch (final Exception e) {
-                    LOGGER.debug("No focused look at {}: {}", typeId, e.getMessage());
-                }
-            });
+            final String question = question(entry.getKey(), types.get(entry.getKey()), toAccount);
+            final List<String> fields = fields(toAccount);
+            asks.put(entry.getKey(), () -> run.answer(ASKED, sideCalls.via() + "\n" + build + "\n" + question,
+                    key -> ask(sideCalls, question, fields)));
         }
+        run.await(asks).forEach((typeId, answered) -> {
+            final Look look = answered.value();
+            if (look == null) {
+                LOGGER.debug("No focused look at {}: {}", typeId, answered.failure());
+                run.fail(LOOK, typeId, Objects.requireNonNullElse(answered.failure(), "no answer"));
+                return;
+            }
+            if (!look.unmatched().isEmpty()) {
+                run.note(typeId + ": the focused look named field(s) it wasn't asked about, left out: "
+                         + String.join(", ", look.unmatched()) + ".");
+            }
+            if (!look.placed().isEmpty()) {
+                out.put(typeId, look.placed());
+            }
+        });
         return out;
     }
 
@@ -432,29 +496,134 @@ final class FocusedLooks {
         return out;
     }
 
-    // The fields asked about that the answer places somewhere other than Data; empty where the answer can't be read.
-    private static Map<String, Object> ask(final ModelSideCalls sideCalls,
-                                           final String question,
-                                           final List<String> fields) {
-        final String text = sideCalls.ask(new ModelSideCalls.Question(SYSTEM, question, MOST_ANSWER_TOKENS)).text();
-        final Matcher matcher = JSON_OBJECT.matcher(text);
-        final Map<String, Object> out = new LinkedHashMap<>();
-        if (!matcher.find()) {
-            return out;
+    // The fields asked about that the answer places somewhere other than Data: an answer that can't be read is asked
+    // once more, then a SideCallException (never kept as one that places nothing).
+    private static Look ask(final ModelSideCalls sideCalls, final String question, final List<String> fields) {
+        return sideCalls.askReadable(new ModelSideCalls.Question(SYSTEM, question, MOST_ANSWER_TOKENS, SCHEMA),
+                text -> read(text, fields));
+    }
+
+    /// Reads a look's answer: its placements, lists and pairs, each row's field matched to a field asked about (in
+    /// any case, or with or without its `event.` start, where only one asked field matches so).
+    ///
+    /// @param text   The answer.
+    /// @param fields The fields asked about.
+    /// @return By field asked about, where the answer places it, as [#asPlacements] takes it, and the fields it named
+    ///         that match none asked about; null where the answer can't be read (no JSON object, or none of the
+    ///         answer's lists). An empty object places nothing.
+    static Look read(final String text, final List<String> fields) {
+        final Map<String, Object> answer = SideCallJson.object(text);
+        if (answer == null || !(answer.isEmpty() || answer.get(PLACEMENTS) instanceof List
+                                || answer.get(LISTS) instanceof List || answer.get(PAIRS) instanceof List)) {
+            return null;
         }
-        final Map<?, ?> answer;
-        try {
-            answer = JsonUtil.readValue(matcher.group(), Map.class);
-        } catch (final RuntimeException e) {
-            LOGGER.debug("Unreadable focused look: {}", e.getMessage());
-            return out;
-        }
-        for (final String field : fields) {
-            final Object to = answer.get(field);
-            if (to != null && !asPlacements(field, to).isEmpty()) {
-                out.put(field, to);
+        final Map<String, Object> placed = new LinkedHashMap<>();
+        final List<String> unmatched = new ArrayList<>();
+        for (final Map<?, ?> row : rows(answer.get(PLACEMENTS))) {
+            final Map<String, String> map = SideCallJson.rows(row.get(MAP), "value", "to");
+            final Object to;
+            if (map == null || map.isEmpty()) {
+                to = String.valueOf(row.get(PATH));
+            } else {
+                final Map<String, Object> mapped = new LinkedHashMap<>();
+                mapped.put(PATH, String.valueOf(row.get(PATH)));
+                mapped.put(MAP, map);
+                to = mapped;
             }
+            take(row, to, fields, placed, unmatched);
+        }
+        for (final Map<?, ?> row : rows(answer.get(LISTS))) {
+            final Map<String, Object> group = new LinkedHashMap<>();
+            group.put(EACH, String.valueOf(row.get(EACH)));
+            group.put(FIELDS, Objects.requireNonNullElse(SideCallJson.rows(row.get(FIELDS), "key", PATH), Map.of()));
+            take(row, group, fields, placed, unmatched);
+        }
+        for (final Map<?, ?> row : rows(answer.get(PAIRS))) {
+            final Map<String, Object> pairs = new LinkedHashMap<>();
+            pairs.put(PAIRS, Objects.requireNonNullElse(SideCallJson.rows(row.get(PAIRS), "name", PATH), Map.of()));
+            take(row, pairs, fields, placed, unmatched);
+        }
+        return new Look(placed, List.copyOf(unmatched));
+    }
+
+    // A row's placement under the asked field it names (the first row for a field kept), where it places it; a name
+    // matching no asked field noted as unmatched.
+    private static void take(final Map<?, ?> row,
+                             final Object to,
+                             final List<String> fields,
+                             final Map<String, Object> placed,
+                             final List<String> unmatched) {
+        final Object given = row.get(FIELD_KEY);
+        if (given == null || String.valueOf(given).isBlank()) {
+            return;
+        }
+        final String field = askedField(String.valueOf(given).strip(), fields);
+        if (field == null) {
+            unmatched.add(String.valueOf(given).strip());
+        } else if (!placed.containsKey(field) && !asPlacements(field, to).isEmpty()) {
+            placed.put(field, to);
+        }
+    }
+
+    /// @param given  A field's name as an answer gives it.
+    /// @param fields The fields asked about.
+    /// @return The asked field it names: the one of its name; else the only one of its name in any case; else the
+    ///         only one of its name with or without an `event.` start, in any case; null where none, or more than one,
+    ///         matches.
+    static String askedField(final String given, final List<String> fields) {
+        if (fields.contains(given)) {
+            return given;
+        }
+        final List<String> anyCase = fields.stream().filter(field -> field.equalsIgnoreCase(given)).toList();
+        if (anyCase.size() == 1) {
+            return anyCase.getFirst();
+        }
+        if (anyCase.size() > 1) {
+            return null;
+        }
+        final String bare = withoutEventPrefix(given);
+        final List<String> unprefixed = fields.stream()
+                .filter(field -> withoutEventPrefix(field).equals(bare))
+                .toList();
+        return unprefixed.size() == 1
+                ? unprefixed.getFirst()
+                : null;
+    }
+
+    private static String withoutEventPrefix(final String field) {
+        final String lower = field.toLowerCase(Locale.ROOT);
+        return lower.startsWith(EVENT_PREFIX)
+                ? lower.substring(EVENT_PREFIX.length())
+                : lower;
+    }
+
+    private static List<Map<?, ?>> rows(final Object given) {
+        final List<Map<?, ?>> out = new ArrayList<>();
+        if (given instanceof final List<?> list) {
+            list.forEach(item -> {
+                if (item instanceof final Map<?, ?> row) {
+                    out.add(row);
+                }
+            });
         }
         return out;
+    }
+
+    // The schema of a list of objects of the given properties, each required.
+    private static String rowsOf(final String properties, final String required) {
+        return "{\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {" + properties
+               + "}, \"required\": [" + required + "], \"additionalProperties\": false}}";
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A look's answer, read.
+    ///
+    /// @param placed    By field asked about, where the look places it.
+    /// @param unmatched The fields the answer named that match none asked about.
+    record Look(Map<String, Object> placed, List<String> unmatched) {
+
     }
 }

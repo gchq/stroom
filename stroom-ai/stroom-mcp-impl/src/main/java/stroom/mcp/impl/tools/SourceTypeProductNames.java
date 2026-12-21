@@ -18,7 +18,6 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolText;
-import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -27,8 +26,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Objects;
 
 /// The names a reader knows each source type's product by, asked of a side call for the per-source-type System/Name
 /// form, as the agent may name none (for ExchangeOnline and MicrosoftTeams, say) though asked to, leaving the form only
@@ -43,11 +41,15 @@ final class SourceTypeProductNames {
                                  + "the product's name as its users know it, in its vendor's usual spelling and "
                                  + "spacing (e.g. ExchangeOnline: Exchange Online). Leave out any source type you "
                                  + "don't recognise as a product rather than guess. Answer with one JSON object and "
-                                 + "nothing else: {<source type>: <product name>, ...}, or {} if none.";
+                                 + "nothing else: {\"names\": [{\"source_type\": <source type>, \"name\": <product "
+                                 + "name>}, ...]}, the list empty if none.";
+    /// The JSON schema of the answer [#SYSTEM] asks for.
+    static final String SCHEMA = "{\"type\": \"object\", \"properties\": {\"names\": "
+                                 + SideCallJson.rowsSchema("source_type", "name")
+                                 + "}, \"required\": [\"names\"], \"additionalProperties\": false}";
     // The longest name kept: a product's name, not a sentence.
     private static final int LONGEST = 60;
     private static final int MOST_TOKENS = 400;
-    private static final Pattern JSON_OBJECT = Pattern.compile("\\{[\\s\\S]*}");
     private static final SideCallCache<Map<String, String>> ASKED = new SideCallCache<>();
 
     private SourceTypeProductNames() {
@@ -87,23 +89,20 @@ final class SourceTypeProductNames {
     /// @param text The side call's answer.
     /// @param types The source types asked.
     /// @return Each asked source type's name: one line, not blank and at most [#LONGEST] characters; others dropped.
+    ///         Null where the answer can't be read (no JSON object, or one with no list of names but not empty), so
+    ///         that it is asked again rather than kept as naming none.
     static Map<String, String> read(final String text, final Collection<String> types) {
-        final Matcher matcher = JSON_OBJECT.matcher(NullSafe.string(text));
-        if (!matcher.find()) {
-            return Map.of();
+        final Map<String, Object> answer = SideCallJson.object(text);
+        if (answer == null || !(answer.isEmpty() || answer.get("names") instanceof List)) {
+            return null;
         }
-        final Map<?, ?> json;
-        try {
-            json = JsonUtil.readValue(matcher.group(), Map.class);
-        } catch (final RuntimeException e) {
-            LOGGER.debug("Unreadable product names: {}", e.getMessage());
-            return Map.of();
-        }
+        final Map<String, String> json = Objects.requireNonNullElse(SideCallJson.rows(answer.get("names"),
+                "source_type", "name"), Map.of());
         final Map<String, String> out = new LinkedHashMap<>();
         json.forEach((type, name) -> {
-            final String said = name instanceof final String string
-                    ? string.strip()
-                    : "";
+            final String said = name == null || "null".equals(name)
+                    ? ""
+                    : name.strip();
             if (types.contains(String.valueOf(type)) && !said.isEmpty() && said.length() <= LONGEST
                 && said.lines().count() == 1) {
                 out.put(String.valueOf(type), said);
@@ -115,8 +114,12 @@ final class SourceTypeProductNames {
     private static Map<String, String> ask(final ModelSideCalls sideCalls, final String question) {
         try {
             final List<String> types = List.of(question.substring(question.indexOf(':') + 1).strip().split(", "));
-            return read(sideCalls.ask(new ModelSideCalls.Question(SYSTEM, question, MOST_TOKENS)).text(), types);
+            return sideCalls.askReadable(new ModelSideCalls.Question(SYSTEM, question, MOST_TOKENS, SCHEMA),
+                    text -> read(text, types));
         } catch (final RuntimeException e) {
+            // A stopped run stops; a name that couldn't be had is left for the user to type, and asked again next
+            // time (never kept as none).
+            SideCallRun.stopping(e);
             LOGGER.debug("No product names: {}", e.getMessage());
             return null;
         }

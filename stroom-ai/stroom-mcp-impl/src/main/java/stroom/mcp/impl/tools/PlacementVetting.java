@@ -29,13 +29,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.stream.Collectors;
 
 /// The review's vetting of the focused look's placements before they are applied: each kept, put to the user to
 /// check, or rejected. Placed with no vetting, about a third of placements are doubtful or wrong, and the review's own
@@ -52,14 +50,21 @@ final class PlacementVetting {
                                  + "are clearly what that element means for this event; \"check\" where it is "
                                  + "plausible but doubtful, for the user to confirm; \"reject\" where the element "
                                  + "means something else (a rejected field stays as Data, which loses nothing). "
-                                 + "Answer with a JSON array and nothing else: [{\"id\": <id>, \"verdict\": "
-                                 + "\"keep\"|\"check\"|\"reject\", \"reason\": <at most 20 words>}].";
+                                 + "Answer with one JSON object and nothing else, a verdict for every id: "
+                                 + "{\"verdicts\": [{\"id\": <id>, \"verdict\": \"keep\"|\"check\"|\"reject\", "
+                                 + "\"reason\": <at most 20 words>}]}.";
+    /// The JSON schema of the answer [#SYSTEM] asks for.
+    static final String SCHEMA = "{\"type\": \"object\", \"properties\": {\"verdicts\": {\"type\": \"array\", "
+                                 + "\"items\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": "
+                                 + "\"integer\"}, \"verdict\": {\"type\": \"string\", \"enum\": [\"keep\", "
+                                 + "\"check\", \"reject\"]}, \"reason\": {\"type\": \"string\"}}, \"required\": "
+                                 + "[\"id\", \"verdict\", \"reason\"], \"additionalProperties\": false}}}, "
+                                 + "\"required\": [\"verdicts\"], \"additionalProperties\": false}";
     // The most placements one side call is asked about; more are asked in parallel calls.
     private static final int MOST_A_CALL = 25;
     private static final int MOST_ANSWER_TOKENS = 3_000;
     private static final int MOST_VALUES_SAID = 4;
     private static final int MOST_VALUE_CHARS = 120;
-    private static final Pattern JSON_ARRAY = Pattern.compile("\\[[\\s\\S]*]");
     private static final SideCallCache<List<Map<String, Object>>> ASKED = new SideCallCache<>();
 
     private PlacementVetting() {
@@ -71,13 +76,34 @@ final class PlacementVetting {
     /// @param catalogue The catalogue the placements are for.
     /// @param check     Its check, for each field's values.
     /// @param proposed  By event type, the placements to vet, each `{path, field}` (and `map`).
-    /// @return By event type, then path, the verdict on each placement answered; a placement with no verdict (an
-    ///         unreadable or failed answer) is left out, and is applied as it was before vetting.
+    /// @return By event type, then path, the verdict on each placement answered; a placement with no verdict is
+    ///         left out, and is not vetted.
     static Map<String, Map<String, Verdict>> vetted(final ModelSideCalls sideCalls,
                                                     final String build,
                                                     final Catalogue catalogue,
                                                     final CatalogueCheckResult check,
                                                     final Map<String, List<Map<String, Object>>> proposed) {
+        return vetted(sideCalls, build, catalogue, check, proposed, new SideCallRun());
+    }
+
+    /// As [#vetted(ModelSideCalls, String, Catalogue, CatalogueCheckResult, Map)], within a tool call's side calls.
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the answers kept.
+    /// @param catalogue The catalogue the placements are for.
+    /// @param check     Its check, for each field's values.
+    /// @param proposed  By event type, the placements to vet, each `{path, field}` (and `map`).
+    /// @param run       The tool call's side calls, where the placements given no verdict are counted: a call that
+    ///                  couldn't be had, or an answer that left a placement out, gave an id not asked about or a
+    ///                  verdict other than keep, check or reject.
+    /// @return By event type, then path, the verdict on each placement answered; a placement with no verdict is
+    ///         left out, and is not vetted (never taken as kept).
+    static Map<String, Map<String, Verdict>> vetted(final ModelSideCalls sideCalls,
+                                                    final String build,
+                                                    final Catalogue catalogue,
+                                                    final CatalogueCheckResult check,
+                                                    final Map<String, List<Map<String, Object>>> proposed,
+                                                    final SideCallRun run) {
         final Map<String, Map<String, Verdict>> out = new LinkedHashMap<>();
         if (sideCalls == null || !sideCalls.available() || proposed.isEmpty()) {
             return out;
@@ -85,25 +111,41 @@ final class PlacementVetting {
         final List<Asked> all = new ArrayList<>();
         proposed.forEach((typeId, placements) -> placements.forEach(placement ->
                 all.add(new Asked(all.size() + 1, typeId, placement))));
-        final List<List<Asked>> calls = new ArrayList<>();
+        final Map<List<Asked>, Callable<List<Map<String, Object>>>> asks = new LinkedHashMap<>();
         for (int from = 0; from < all.size(); from += MOST_A_CALL) {
-            calls.add(all.subList(from, Math.min(all.size(), from + MOST_A_CALL)));
+            final List<Asked> one = all.subList(from, Math.min(all.size(), from + MOST_A_CALL));
+            final String question = question(one, catalogue, check);
+            final Set<String> ids = one.stream().map(asked -> String.valueOf(asked.id())).collect(Collectors.toSet());
+            // An answer giving a verdict on only some of its placements is used, never kept: the rest are asked
+            // again next time rather than left unvetted for good.
+            asks.put(one, () -> ASKED.get(sideCalls.via() + "\n" + build + "\n" + SYSTEM + "\n" + question,
+                    key -> ask(sideCalls, question),
+                    answer -> answered(answer, one).size() == ids.size()));
         }
-        final List<Future<List<Map<String, Object>>>> futures = new ArrayList<>();
-        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (final List<Asked> one : calls) {
-                final String question = question(one, catalogue, check);
-                futures.add(pool.submit(() -> ASKED.get(sideCalls.via() + "\n" + build + "\n" + SYSTEM + "\n"
-                                                        + question, key -> ask(sideCalls, question))));
+        int failed = 0;
+        int unanswered = 0;
+        final List<String> why = new ArrayList<>();
+        for (final Map.Entry<List<Asked>, SideCallRun.Answered<List<Map<String, Object>>>> entry
+                : run.await(asks).entrySet()) {
+            final List<Asked> asked = entry.getKey();
+            if (entry.getValue().value() == null) {
+                LOGGER.debug("No vetting of {} placements: {}", asked.size(), entry.getValue().failure());
+                failed += asked.size();
+                why.add(Objects.requireNonNullElse(entry.getValue().failure(), "no answer"));
+                continue;
             }
-            for (int index = 0; index < calls.size(); index++) {
-                try {
-                    read(futures.get(index).get(FocusedLooks.WAIT_SECONDS, TimeUnit.SECONDS), calls.get(index),
-                            out);
-                } catch (final Exception e) {
-                    LOGGER.debug("No vetting of {} placements: {}", calls.get(index).size(), e.getMessage());
-                }
-            }
+            final Map<Asked, Verdict> answered = answered(entry.getValue().value(), asked);
+            unanswered += asked.size() - answered.size();
+            answered.forEach((one, verdict) -> out.computeIfAbsent(one.typeId(), key -> new LinkedHashMap<>())
+                    .put(String.valueOf(one.placement().get("path")), verdict));
+        }
+        if (failed > 0) {
+            run.note("The vetting couldn't be had for " + failed + " placement(s) (" + String.join("; ",
+                    why.stream().distinct().toList()) + "): held back, not applied.");
+        }
+        if (unanswered > 0) {
+            run.note("The vetting's answer gave no verdict on " + unanswered + " placement(s) (left out, an id not "
+                     + "asked about, or a verdict other than keep, check or reject): held back, not applied.");
         }
         return out;
     }
@@ -191,51 +233,50 @@ final class PlacementVetting {
         return "'" + cut + "'";
     }
 
+    // The verdicts: an answer that can't be read is asked once more, then a SideCallException (never kept).
     private static List<Map<String, Object>> ask(final ModelSideCalls sideCalls, final String question) {
-        final String text = sideCalls.ask(new ModelSideCalls.Question(SYSTEM, question, MOST_ANSWER_TOKENS)).text();
-        final Matcher matcher = JSON_ARRAY.matcher(text);
-        if (!matcher.find()) {
-            return null;
-        }
-        try {
-            final List<?> answer = JsonUtil.readValue(matcher.group(), List.class);
-            final List<Map<String, Object>> out = new ArrayList<>();
-            for (final Object item : answer) {
-                if (item instanceof final Map<?, ?> verdict) {
-                    final Map<String, Object> copied = new LinkedHashMap<>();
-                    verdict.forEach((key, value) -> copied.put(String.valueOf(key), value));
-                    out.add(copied);
-                }
-            }
-            return out;
-        } catch (final RuntimeException e) {
-            LOGGER.debug("Unreadable vetting: {}", e.getMessage());
-            return null;
-        }
+        return sideCalls.askReadable(new ModelSideCalls.Question(SYSTEM, question, MOST_ANSWER_TOKENS, SCHEMA),
+                PlacementVetting::read);
     }
 
-    // The verdicts answered, by event type and path; an id not asked, or a verdict not known, left out.
-    private static void read(final List<Map<String, Object>> answer,
-                             final List<Asked> asked,
-                             final Map<String, Map<String, Verdict>> out) {
-        if (answer == null) {
-            return;
+    /// @param text The vetting's answer: `{"verdicts": [...]}`, or the list alone (as a model may answer without a
+    ///             schema).
+    /// @return Its verdicts, each an object; null where it can't be read.
+    static List<Map<String, Object>> read(final String text) {
+        final Map<String, Object> answer = SideCallJson.object(text);
+        final List<?> verdicts = answer != null && answer.get("verdicts") instanceof final List<?> list
+                ? list
+                : SideCallJson.array(text);
+        if (verdicts == null) {
+            return null;
         }
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (final Object item : verdicts) {
+            if (item instanceof final Map<?, ?> verdict) {
+                final Map<String, Object> copied = new LinkedHashMap<>();
+                verdict.forEach((key, value) -> copied.put(String.valueOf(key), value));
+                out.add(copied);
+            }
+        }
+        return out;
+    }
+
+    // The verdict on each placement asked about that the answer gives one (its first, where it gives several): an id
+    // not asked about, or a verdict not known, is none.
+    private static Map<Asked, Verdict> answered(final List<Map<String, Object>> answer, final List<Asked> asked) {
         final Map<String, Asked> byId = new LinkedHashMap<>();
         asked.forEach(one -> byId.put(String.valueOf(one.id()), one));
+        final Map<Asked, Verdict> out = new LinkedHashMap<>();
         for (final Map<String, Object> item : answer) {
-            final Asked one = byId.get(String.valueOf(item.get("id")).replaceAll("\\.0$", ""));
+            final Asked one = byId.get(String.valueOf(item.get("id")).strip().replaceAll("\\.0$", ""));
             final Kind kind = one == null
                     ? null
                     : Kind.of(item.get("verdict"));
-            final Verdict verdict = kind == null
-                    ? null
-                    : new Verdict(kind, reason(item));
-            if (verdict != null) {
-                out.computeIfAbsent(one.typeId(), key -> new LinkedHashMap<>()).put(
-                        String.valueOf(one.placement().get("path")), verdict);
+            if (kind != null) {
+                out.putIfAbsent(one, new Verdict(kind, reason(item)));
             }
         }
+        return out;
     }
 
 

@@ -57,7 +57,7 @@ class TestSuggestedPlacements {
     @Test
     void aPlacementIntoATrueOrFalseElementIsAppliedWithTheMapASideCallGives() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": \"Outcome/Success\", \"FailureReason\": \"Outcome/Description\"}",
+                LOOK, answer("{\"Result\": \"Outcome/Success\", \"FailureReason\": \"Outcome/Description\"}"),
                 MAP, "{\"map\": {\"Success\": true, \"Failed\": false}, \"default\": false}"));
 
         final List<SuggestedPlacements.Suggested> suggested = SuggestedPlacements.of(sideCalls, "build-1",
@@ -78,8 +78,8 @@ class TestSuggestedPlacements {
     @Test
     void theLooksPlacementsAreVettedOneRejectedAndOneDoubtedNeitherApplied() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}, "
-                      + "\"FailureReason\": \"Outcome/Description\"}",
+                LOOK, answer("{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}, "
+                      + "\"FailureReason\": \"Outcome/Description\"}"),
                 VET, "[{\"id\": 1, \"verdict\": \"reject\", \"reason\": \"Says why, not whether\"}, "
                      + "{\"id\": 2, \"verdict\": \"check\", \"reason\": \"Could be the reason\"}]"));
 
@@ -103,38 +103,53 @@ class TestSuggestedPlacements {
     }
 
     @Test
-    void aPlacementTheVettingKeepsOrDoesNotAnswerIsApplied() {
+    void aPlacementTheVettingKeepsIsAppliedAndOneItGivesNoVerdictOnIsHeldBackAsNotVetted() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}, "
-                      + "\"FailureReason\": \"Outcome/Description\"}",
+                LOOK, answer("{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}, "
+                      + "\"FailureReason\": \"Outcome/Description\"}"),
                 VET, "[{\"id\": 1, \"verdict\": \"keep\", \"reason\": \"Fine\"}, "
                      + "{\"id\": 7, \"verdict\": \"reject\"}, {\"id\": 2, \"verdict\": \"maybe\"}]"));
 
+        final SideCallRun run = new SideCallRun();
         final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-vet-2",
-                catalogue(), check(), SCHEMA);
+                catalogue(), check(), SCHEMA, run);
 
-        // An id not asked and a verdict not known are read as no answer.
+        // An id not asked and a verdict not known are no verdict: never taken as kept.
         assertThat(vetted.applied()).extracting(SuggestedPlacements.Suggested::said).containsExactly(
-                TYPE_ID + ": Result -> Outcome/Success", TYPE_ID + ": FailureReason -> Outcome/Description");
+                TYPE_ID + ": Result -> Outcome/Success");
+        assertThat(vetted.notVetted()).extracting(SuggestedPlacements.Suggested::said).containsExactly(
+                TYPE_ID + ": FailureReason -> Outcome/Description");
         assertThat(vetted.toCheck()).isEmpty();
         assertThat(vetted.rejected()).isEmpty();
+        assertThat(run.said()).containsExactly("The vetting's answer gave no verdict on 1 placement(s) (left out, an "
+                                               + "id not asked about, or a verdict other than keep, check or reject): "
+                                               + "held back, not applied.");
     }
 
     @Test
-    void anUnreadableVettingLeavesEveryPlacementApplied() {
+    void anUnreadableVettingHoldsBackEveryPlacementItWasAskedAboutAndSaysSo() {
+        // Applied unvetted, about a third of the look's placements are doubtful or wrong.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"FailureReason\": \"Outcome/Description\"}",
+                LOOK, answer("{\"FailureReason\": \"Outcome/Description\"}"),
                 VET, "I can't tell."));
+        final SideCallRun run = new SideCallRun();
 
-        assertThat(SuggestedPlacements.vetted(sideCalls, "build-vet-3", catalogue(), check(), SCHEMA).applied())
-                .extracting(SuggestedPlacements.Suggested::said)
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-vet-3",
+                catalogue(), check(), SCHEMA, run);
+
+        assertThat(vetted.applied()).isEmpty();
+        assertThat(vetted.notVetted()).extracting(SuggestedPlacements.Suggested::said)
                 .containsExactly(TYPE_ID + ": FailureReason -> Outcome/Description");
+        assertThat(sideCalls.calls(VET)).as("asked once more").isEqualTo(2);
+        assertThat(run.said()).containsExactly("The vetting couldn't be had for 1 placement(s) (the model's answer "
+                                               + "couldn't be read, twice): held back, not applied.");
+        assertThat(SuggestedPlacements.of(sideCalls, "build-vet-3", catalogue(), check(), SCHEMA)).isEmpty();
     }
 
     @Test
     void aPlacementTheReviewReachedOnItsOwnIsNotVetted() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"FailureReason\": \"Outcome/Description\"}",
+                LOOK, answer("{\"FailureReason\": \"Outcome/Description\"}"),
                 REVIEW, "{\"fields\": [{\"field\": \"FailureReason\", \"should_be\": \"Outcome/Description\", "
                         + "\"confidence\": \"high\"}]}",
                 VET, "[{\"id\": 1, \"verdict\": \"reject\", \"reason\": \"No\"}]"));
@@ -163,7 +178,7 @@ class TestSuggestedPlacements {
                     ? ""
                     : ", ").append("{\"id\": ").append(index + 1).append(", \"verdict\": \"check\"}");
         }
-        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, look + "}", VET, vet + "]"));
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, answer(look + "}"), VET, vet + "]"));
 
         final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-vet-6",
                 catalogue(), check(fields.stream().map(field -> field + " (10/10, e.g. 'x')").toList()), SCHEMA);
@@ -176,8 +191,8 @@ class TestSuggestedPlacements {
     void aPathGivenWithTheActionElementOrWithoutItsParentsIsTheSchemasWhereItIsTheOnlyOne() {
         // "Chat/SessionId" for Payload/Chat/SessionId, held back by the check as no child of Send.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": \"Authenticate/Outcome/Description\", \"FailureReason\": \"Description\", "
-                      + "\"Host\": \"Location/Building\"}"));
+                LOOK, answer("{\"Result\": \"Authenticate/Outcome/Description\", \"FailureReason\": \"Description\", "
+                      + "\"Host\": \"Location/Building\"}")));
 
         // Description is the name of several of Authenticate's elements: left as given, for the check to say so.
         assertThat(SuggestedPlacements.of(sideCalls, "build-paths", catalogue(), check(Map.of()), SCHEMA))
@@ -201,10 +216,10 @@ class TestSuggestedPlacements {
         // Told the lists, the look places their items' keys or their pairs; without them it would place a team's
         // members flat (held back) or nothing, and the values would stay Data.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Groups\": {\"each\": \"Group\", \"fields\": {\"Name\": \"Group/Name\", \"Id\": \"Id\", "
+                LOOK, answer("{\"Groups\": {\"each\": \"Group\", \"fields\": {\"Name\": \"Group/Name\", "
+                              + "\"Id\": \"Id\", "
                       + "\"Kind\": \"Data\"}}, \"Settings\": {\"pairs\": {\"Reason\": \"Outcome/Description\", "
-                      + "\"Ok\": \"Outcome/Success\", \"Mode\": \"Data\"}}}",
-                VET, "[]"));
+                      + "\"Ok\": \"Outcome/Success\", \"Mode\": \"Data\"}}}")));
 
         final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-lists",
                 catalogue(), check(LISTED, Map.of(), LISTS), SCHEMA);
@@ -231,27 +246,49 @@ class TestSuggestedPlacements {
     @Test
     void aGroupOverAnElementTheTypeWritesIsNotSuggested() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Groups\": {\"each\": \"Group\", \"fields\": {\"Name\": \"Name\", \"Id\": \"Id\"}}}"));
+                LOOK, answer("{\"Groups\": {\"each\": \"Group\", \"fields\": {\"Name\": \"Name\", \"Id\": \"Id\"}}}")));
 
         assertThat(SuggestedPlacements.of(sideCalls, "build-lists-written", catalogue(List.of(Map.of("path",
                 "Group/Id", "field", "GroupId"))), check(LISTED, Map.of(), LISTS), SCHEMA)).isEmpty();
     }
 
     @Test
-    void aPlacementIntoATrueOrFalseElementWithNoMapToBeHadIsLeftOut() {
+    void aPlacementIntoATrueOrFalseElementWithNoMapToBeHadIsHeldBackWithWhy() {
+        // Dropped without a word, the agent never learnt the look placed the field.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": \"Outcome/Success\", \"FailureReason\": \"Outcome/Description\"}",
-                MAP, "{}"));
+                LOOK, answer("{\"Result\": \"Outcome/Success\", "
+                                              + "\"FailureReason\": \"Outcome/Description\"}"),
+                MAP, "{\"map\": [], \"default\": \"\"}"));
 
-        assertThat(SuggestedPlacements.of(sideCalls, "build-2", catalogue(), check(), SCHEMA))
-                .extracting(SuggestedPlacements.Suggested::said)
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-2", catalogue(),
+                check(), SCHEMA);
+
+        assertThat(vetted.applied()).extracting(SuggestedPlacements.Suggested::said)
                 .containsExactly(TYPE_ID + ": FailureReason -> Outcome/Description");
+        assertThat(vetted.heldBack()).containsExactly(TYPE_ID + ": Result -> Outcome/Success (held back: its "
+                                                      + "element takes only true or false, and no value map could be "
+                                                      + "given for its field's values)");
+    }
+
+    @Test
+    void aPlacementWhoseValueMapCouldntBeHadIsHeldBackWithWhy() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, answer("{\"Result\": \"Outcome/Success\"}"),
+                MAP, "Not sure."));
+
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-no-map-had",
+                catalogue(), check(), SCHEMA);
+
+        assertThat(vetted.applied()).isEmpty();
+        assertThat(vetted.heldBack()).containsExactly(TYPE_ID + ": Result -> Outcome/Success (held back: its "
+                                                      + "element takes only true or false, and its value map couldn't "
+                                                      + "be had: the model's answer couldn't be read, twice)");
     }
 
     @Test
     void aPlacementWithAMapOfItsOwnIsAppliedAsItIs() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}}"));
+                LOOK, answer("{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}}")));
 
         assertThat(SuggestedPlacements.of(sideCalls, "build-3", catalogue(), check(), SCHEMA))
                 .extracting(SuggestedPlacements.Suggested::said)
@@ -264,7 +301,7 @@ class TestSuggestedPlacements {
         // Otherwise the look's {"Success": true} is applied, and the records' "Partial Success" written with no
         // outcome.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Success\": true}}}",
+                LOOK, answer("{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Success\": true}}}"),
                 MAP, "{\"map\": {\"Success\": true, \"Partial Success\": true}}"));
 
         final List<SuggestedPlacements.Suggested> suggested = SuggestedPlacements.of(sideCalls, "build-6",
@@ -280,11 +317,14 @@ class TestSuggestedPlacements {
     @Test
     void aMapAnsweredWithoutEveryValueTheRecordsHoldIsLeftOut() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": \"Outcome/Success\"}",
+                LOOK, answer("{\"Result\": \"Outcome/Success\"}"),
                 MAP, "{\"map\": {\"Success\": true}}"));
 
-        assertThat(SuggestedPlacements.of(sideCalls, "build-7", catalogue(),
-                check(Map.of("Result", List.of("Success", "Partial Success"))), SCHEMA)).isEmpty();
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-7", catalogue(),
+                check(Map.of("Result", List.of("Success", "Partial Success"))), SCHEMA);
+        assertThat(vetted.applied()).isEmpty();
+        assertThat(vetted.heldBack()).singleElement().asString().endsWith("and the value map given doesn't cover "
+                                                                          + "every value its field holds)");
     }
 
     @Test
@@ -323,7 +363,7 @@ class TestSuggestedPlacements {
     @Test
     void theLooksPlacementAtAPathComesBeforeTheReviews() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"FailureReason\": \"Outcome/Description\"}",
+                LOOK, answer("{\"FailureReason\": \"Outcome/Description\"}"),
                 REVIEW, "{\"fields\": [{\"field\": \"Result\", \"should_be\": \"Outcome/Description\", "
                         + "\"confidence\": \"high\"}]}"));
 
@@ -336,7 +376,7 @@ class TestSuggestedPlacements {
     void nothingIsSuggestedAtAPathTheTypeWrites() {
         // The review's OBJECTID -> After/Object/Id must not replace the agent's own EBELN there.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
-                LOOK, "{\"Result\": \"Outcome/Description\", \"FailureReason\": \"Outcome/Reason\"}",
+                LOOK, answer("{\"Result\": \"Outcome/Description\", \"FailureReason\": \"Outcome/Reason\"}"),
                 MAP, "{\"map\": {\"Unknown user name or bad password.\": \"IncorrectUsernameOrPassword\"}}"));
 
         assertThat(SuggestedPlacements.of(sideCalls, "build-written", catalogue(List.of(Map.of("path",
@@ -374,6 +414,11 @@ class TestSuggestedPlacements {
                 SCHEMA)).hasValueSatisfying(takes -> assertThat(takes).startsWith("one of ").contains("Logon"));
         assertThat(SuggestedPlacements.setValues(SCHEMA.resolve("EventDetail/Authenticate/Outcome/Description")
                 .getLast().decl(), SCHEMA)).isEmpty();
+    }
+
+    // The look's answer, from where it places each field.
+    private static String answer(final String keyed) {
+        return TestFocusedLooks.answer(keyed);
     }
 
     private static Catalogue catalogue() {
@@ -464,6 +509,12 @@ class TestSuggestedPlacements {
                     questions.computeIfAbsent(entry.getKey(), key -> new CopyOnWriteArrayList<>()).add(question.user());
                     return new Answer(entry.getValue(), 0, 0);
                 }
+            }
+            if (question.system().startsWith(VET)) {
+                // A vetting not set keeps every placement it is asked about.
+                calls.computeIfAbsent(VET, key -> new AtomicInteger()).incrementAndGet();
+                questions.computeIfAbsent(VET, key -> new CopyOnWriteArrayList<>()).add(question.user());
+                return new Answer(TestPlacementVetting.keepAll(question.user()), 0, 0);
             }
             return new Answer("{}", 0, 0);
         }

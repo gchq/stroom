@@ -32,9 +32,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestFocusedJudge {
 
@@ -89,10 +91,67 @@ class TestFocusedJudge {
                 .contains(Map.of("map", Map.of("Success", "true", "Failed", "false"), "default", "false"));
         assertThat(FocusedJudge.valueMap(new StubSideCalls(Map.of(MAP, "{}")), "build-4", TYPE_ID, "Result",
                 "Outcome/Success", "true or false", null)).isEmpty();
-        assertThat(FocusedJudge.valueMap(new StubSideCalls(Map.of(MAP, "no idea")), "build-5", TYPE_ID, "Result",
-                "Outcome/Success", "true or false", null)).isEmpty();
+        // Unreadable: never taken (nor kept) as no map.
+        assertThatThrownBy(() -> FocusedJudge.valueMap(new StubSideCalls(Map.of(MAP, "no idea")), "build-5", TYPE_ID,
+                "Result", "Outcome/Success", "true or false", null))
+                .isInstanceOf(ModelSideCalls.SideCallException.class);
         assertThat(FocusedJudge.valueMap(ModelSideCalls.NONE, "build-6", TYPE_ID, "Result", "Outcome/Success",
                 "true or false", null)).isEmpty();
+    }
+
+    @Test
+    void aValueMapIsReadFromItsRowsAndOneGivingNoMapIsKept() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(MAP, "{\"map\": [{\"value\": \"Success\", \"to\": "
+                + "\"true\"}, {\"value\": \"Failed\", \"to\": \"false\"}], \"default\": \"\"}"));
+        assertThat(FocusedJudge.valueMap(sideCalls, "build-rows", TYPE_ID, "Result", "Outcome/Success",
+                "true or false", null)).contains(Map.of("map", Map.of("Success", "true", "Failed", "false")));
+        assertThat(sideCalls.schemas()).containsExactly(FocusedJudge.VALUE_MAP_SCHEMA);
+        TestSideCallJson.assertStrict(FocusedJudge.VALUE_MAP_SCHEMA);
+
+        final StubSideCalls none = new StubSideCalls(Map.of(MAP, "{\"map\": [], \"default\": \"\"}"));
+        assertThat(FocusedJudge.valueMap(none, "build-no-map", TYPE_ID, "Result", "Outcome/Success",
+                "true or false", null)).isEmpty();
+        assertThat(FocusedJudge.valueMap(none, "build-no-map", TYPE_ID, "Result", "Outcome/Success",
+                "true or false", null)).isEmpty();
+        assertThat(none.calls()).isEqualTo(1);
+    }
+
+    @Test
+    void anUnreadableReviewIsAskedAgainSaidAndNeverKeptAsOneThatFoundNothing() {
+        // Kept as a review that found nothing, the type would never be reviewed again in the build.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "Looks fine to me."));
+        final SideCallRun run = new SideCallRun();
+
+        assertThat(FocusedJudge.moves(sideCalls, "build-unreadable", catalogue(), check(), null, run)).isEmpty();
+        assertThat(sideCalls.calls()).as("asked once more").isEqualTo(2);
+        assertThat(run.said()).singleElement().asString()
+                .startsWith("The review couldn't be had for 1 event type(s): " + TYPE_ID + " (the model's answer "
+                            + "couldn't be read, twice)");
+
+        // The rest of the call sees the same: not asked again for the fixed values or the findings.
+        assertThat(FocusedJudge.fixedValues(sideCalls, "build-unreadable", catalogue(), check(), null, run))
+                .isEmpty();
+        assertThat(FocusedJudge.of(sideCalls, "build-unreadable", catalogue(), check(), null, run)).isEmpty();
+        assertThat(sideCalls.calls()).isEqualTo(2);
+
+        // The next call asks again.
+        FocusedJudge.moves(sideCalls, "build-unreadable", catalogue(), check(), null, new SideCallRun());
+        assertThat(sideCalls.calls()).isEqualTo(4);
+    }
+
+    @Test
+    void theReviewIsAskedWithAStrictSchemaAndItsMapRowsAreRead() {
+        TestSideCallJson.assertStrict(FocusedJudge.SCHEMA);
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"action_element\": {\"verdict\": "
+                + "\"ok\", \"should_be\": \"\", \"why\": \"\"}, \"fields\": [{\"field\": \"TargetUserName\", "
+                + "\"should_be\": \"Outcome/Success\", \"map\": [{\"value\": \"Domain Admins\", \"to\": \"true\"}], "
+                + "\"why\": \"x\", \"confidence\": \"high\"}], \"missing\": []}"));
+
+        assertThat(FocusedJudge.moves(sideCalls, "build-review-rows", catalogue(), check(), null).get(TYPE_ID))
+                .containsExactly(Map.of("path", "Outcome/Success", "field", "TargetUserName", "map",
+                        Map.of("Domain Admins", "true")));
+        assertThat(sideCalls.schemas()).containsExactly(FocusedJudge.SCHEMA);
+        assertThat(FocusedJudge.readReview("{\"verdict\": \"fine\"}")).as("none of its keys").isNull();
     }
 
     @Test
@@ -324,6 +383,7 @@ class TestFocusedJudge {
 
         private final Map<String, String> answers;
         private final AtomicInteger calls = new AtomicInteger();
+        private final List<String> schemas = new CopyOnWriteArrayList<>();
         private volatile String lastUser;
 
         private StubSideCalls(final Map<String, String> answers) {
@@ -344,6 +404,9 @@ class TestFocusedJudge {
         public Answer ask(final Question question) {
             calls.incrementAndGet();
             lastUser = question.user();
+            if (question.schema() != null) {
+                schemas.add(question.schema());
+            }
             return answers.entrySet().stream()
                     .filter(entry -> question.system().startsWith(entry.getKey()))
                     .map(entry -> new Answer(entry.getValue(), 0, 0))
@@ -353,6 +416,10 @@ class TestFocusedJudge {
 
         private int calls() {
             return calls.get();
+        }
+
+        private List<String> schemas() {
+            return schemas;
         }
 
         private String lastUser() {

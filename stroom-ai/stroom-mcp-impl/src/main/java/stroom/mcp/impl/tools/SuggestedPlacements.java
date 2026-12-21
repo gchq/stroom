@@ -42,8 +42,8 @@ import java.util.Set;
 /// ([FocusedLooks]) and the review's confident moves into typed elements ([FocusedJudge]). Raised as advice, the agent
 /// seldom acts on them; applied, they are placed every time. Each placement is a change of its own, so that one the
 /// check refuses holds back no other. A placement into an element that takes set values (true or false, a listed
-/// value) with no value map gets one asked of a side call, and is left out without one: placed unmapped, a field's
-/// values aren't the element's, and nothing is written.
+/// value) with no value map gets one asked of a side call, and is held back without one (said, with why): placed
+/// unmapped, a field's values aren't the element's, and nothing is written.
 final class SuggestedPlacements {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SuggestedPlacements.class);
@@ -90,27 +90,52 @@ final class SuggestedPlacements {
     /// @param catalogue The catalogue as the agent's proposals leave it.
     /// @param check     Its check.
     /// @param schema    The build's schema; null where it can't be read.
-    /// @return Those to apply, to put to the user, and rejected.
+    /// @return Those to apply, to put to the user, rejected, not vetted, and held back.
     static Suggestions vetted(final ModelSideCalls sideCalls,
                               final String build,
                               final Catalogue catalogue,
                               final CatalogueCheckResult check,
                               final EventSchema schema) {
+        return vetted(sideCalls, build, catalogue, check, schema, new SideCallRun());
+    }
+
+    /// As [#vetted(ModelSideCalls, String, Catalogue, CatalogueCheckResult, EventSchema)], within a tool call's side
+    /// calls. A placement the vetting gives no verdict on (it couldn't be had, or its answer left the placement out
+    /// or gave it no known verdict) is held back as not vetted, never applied unvetted.
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the side calls' answers kept.
+    /// @param catalogue The catalogue as the agent's proposals leave it.
+    /// @param check     Its check.
+    /// @param schema    The build's schema; null where it can't be read.
+    /// @param run       The tool call's side calls, where what couldn't be had is recorded.
+    /// @return Those to apply, to put to the user, rejected, not vetted, and held back.
+    static Suggestions vetted(final ModelSideCalls sideCalls,
+                              final String build,
+                              final Catalogue catalogue,
+                              final CatalogueCheckResult check,
+                              final EventSchema schema,
+                              final SideCallRun run) {
         if (sideCalls == null || !sideCalls.available() || catalogue == null || check == null) {
             return Suggestions.NONE;
         }
-        final List<Suggested> all = suggested(sideCalls, build, catalogue, check, schema);
+        final List<String> heldBack = new ArrayList<>();
+        final List<Suggested> all = suggested(sideCalls, build, catalogue, check, schema, run, heldBack);
         final Map<String, List<Map<String, Object>>> toVet = new LinkedHashMap<>();
         all.stream().filter(Suggested::vetted).forEach(one ->
                 toVet.computeIfAbsent(one.typeId(), key -> new ArrayList<>()).add(one.placement()));
         final Map<String, Map<String, PlacementVetting.Verdict>> verdicts = PlacementVetting.vetted(sideCalls, build,
-                catalogue, check, toVet);
+                catalogue, check, toVet, run);
         final List<Suggested> applied = new ArrayList<>();
         final List<Doubted> toCheck = new ArrayList<>();
         final List<Doubted> rejected = new ArrayList<>();
+        final List<Suggested> notVetted = new ArrayList<>();
         for (final Suggested one : all) {
             final PlacementVetting.Verdict verdict = verdictOf(verdicts, one);
-            if (verdict != null && verdict.kind() == PlacementVetting.Kind.REJECT) {
+            if (verdict == null && one.vetted()) {
+                // Unvetted, about a third of the look's placements are doubtful or wrong.
+                notVetted.add(one);
+            } else if (verdict != null && verdict.kind() == PlacementVetting.Kind.REJECT) {
                 rejected.add(new Doubted(one, verdict.reason(), false));
             } else if (verdict != null && verdict.kind() == PlacementVetting.Kind.CHECK) {
                 toCheck.add(new Doubted(one, verdict.reason(), false));
@@ -124,7 +149,8 @@ final class SuggestedPlacements {
         final List<Doubted> shown = List.copyOf(toCheck.subList(0, Math.min(most, toCheck.size())));
         final List<Doubted> over = List.copyOf(toCheck.subList(shown.size(), toCheck.size()));
         over.forEach(one -> applied.add(one.suggested()));
-        return new Suggestions(List.copyOf(applied), shown, List.copyOf(rejected), over);
+        return new Suggestions(List.copyOf(applied), shown, List.copyOf(rejected), over, List.copyOf(notVetted),
+                List.copyOf(heldBack));
     }
 
     private static PlacementVetting.Verdict verdictOf(final Map<String, Map<String, PlacementVetting.Verdict>> by,
@@ -135,22 +161,25 @@ final class SuggestedPlacements {
                 : ofType.get(String.valueOf(one.placement().get("path")));
     }
 
-    // Every suggestion, unvetted: the look's, then the review's moves and fixed values, one a path.
+    // Every suggestion, unvetted: the look's, then the review's moves and fixed values, one a path. One left out for
+    // want of a value map is said in heldBack, with why.
     private static List<Suggested> suggested(final ModelSideCalls sideCalls,
                                              final String build,
                                              final Catalogue catalogue,
                                              final CatalogueCheckResult check,
-                                             final EventSchema schema) {
+                                             final EventSchema schema,
+                                             final SideCallRun run,
+                                             final List<String> heldBack) {
         final Map<String, List<Map<String, Object>>> byType = new LinkedHashMap<>();
         final Map<String, List<Map<String, Object>>> looked = FocusedLooks.placements(sideCalls, build, catalogue,
-                check);
+                check, run);
         final Map<String, List<Map<String, Object>>> moved = FocusedJudge.moves(sideCalls, build, catalogue, check,
-                schema);
+                schema, run);
         looked.forEach((typeId, placements) ->
                 byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
         moved.forEach((typeId, placements) ->
                 byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
-        FocusedJudge.fixedValues(sideCalls, build, catalogue, check, schema).forEach((typeId, placements) ->
+        FocusedJudge.fixedValues(sideCalls, build, catalogue, check, schema, run).forEach((typeId, placements) ->
                 byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
         final List<Suggested> out = new ArrayList<>();
         byType.forEach((typeId, placements) -> {
@@ -177,7 +206,7 @@ final class SuggestedPlacements {
                 if (!written.contains(path) && !byPath.containsKey(path)
                     && leaves(placement).stream().noneMatch(written::contains)
                     && mapped(sideCalls, build, typeId, detail, placement, schema,
-                        valuesOf(check, typeId, placement))) {
+                        valuesOf(check, typeId, placement), heldBack)) {
                     byPath.put(path, placement);
                 }
             }
@@ -257,14 +286,16 @@ final class SuggestedPlacements {
 
     // Whether the placement can be applied: its element takes any value, or it has a map covering every value its
     // field holds in the type's records, its own or one a side call gives (put on the placement). Otherwise the look's
-    // {"Success": true} applied would write the records' "Partial Success" with no outcome.
+    // {"Success": true} applied would write the records' "Partial Success" with no outcome. One left out for want of
+    // a value map is said in heldBack, with why.
     private static boolean mapped(final ModelSideCalls sideCalls,
                                   final String build,
                                   final String typeId,
                                   final String detail,
                                   final Map<String, Object> placement,
                                   final EventSchema schema,
-                                  final List<String> values) {
+                                  final List<String> values,
+                                  final List<String> heldBack) {
         if (schema == null) {
             return true;
         }
@@ -296,9 +327,22 @@ final class SuggestedPlacements {
         }
         placement.remove(MAP);
         placement.remove(DEFAULT);
-        final Optional<Map<String, Object>> map = FocusedJudge.valueMap(sideCalls, build, typeId,
-                String.valueOf(placement.get("field")), path, takes.get(), values);
-        if (map.isEmpty() || !covers(map.get(), values)) {
+        final String held = typeId + ": " + said(placement) + " (held back: its element takes only " + takes.get();
+        final Optional<Map<String, Object>> map;
+        try {
+            map = FocusedJudge.valueMap(sideCalls, build, typeId, String.valueOf(placement.get("field")), path,
+                    takes.get(), values);
+        } catch (final RuntimeException e) {
+            SideCallRun.stopping(e);
+            heldBack.add(held + ", and its value map couldn't be had: " + SideCallRun.why(e) + ")");
+            return false;
+        }
+        if (map.isEmpty()) {
+            heldBack.add(held + ", and no value map could be given for its field's values)");
+            return false;
+        }
+        if (!covers(map.get(), values)) {
+            heldBack.add(held + ", and the value map given doesn't cover every value its field holds)");
             return false;
         }
         placement.putAll(map.get());
@@ -445,14 +489,23 @@ final class SuggestedPlacements {
 
     /// The suggestions, vetted.
     ///
-    /// @param applied  Those to apply.
-    /// @param toCheck  Those put to the user, not applied unless they keep them.
-    /// @param rejected Those not applied, said to the agent.
-    /// @param over     Those doubted past the cap, applied (among `applied`), counted to the user in one line.
-    record Suggestions(List<Suggested> applied, List<Doubted> toCheck, List<Doubted> rejected, List<Doubted> over) {
+    /// @param applied   Those to apply.
+    /// @param toCheck   Those put to the user, not applied unless they keep them.
+    /// @param rejected  Those not applied, said to the agent.
+    /// @param over      Those doubted past the cap, applied (among `applied`), counted to the user in one line.
+    /// @param notVetted Those the vetting gave no verdict on (it couldn't be had, or its answer left them out): not
+    ///                  applied, said to the agent to place only if sure.
+    /// @param heldBack  Those left out for want of a value map, each said with why.
+    record Suggestions(List<Suggested> applied,
+                       List<Doubted> toCheck,
+                       List<Doubted> rejected,
+                       List<Doubted> over,
+                       List<Suggested> notVetted,
+                       List<String> heldBack) {
 
         /// None.
-        static final Suggestions NONE = new Suggestions(List.of(), List.of(), List.of(), List.of());
+        static final Suggestions NONE = new Suggestions(List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of());
     }
 
     /// A suggestion the vetting doubted.

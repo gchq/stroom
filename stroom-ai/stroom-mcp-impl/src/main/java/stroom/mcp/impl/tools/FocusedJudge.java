@@ -40,11 +40,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -67,7 +64,14 @@ final class FocusedJudge {
     private static final String DATA = "Data";
     private static final String SEP = " | ";
     private static final Pattern FIELD = Pattern.compile("^(.+?) \\((\\d+/\\d+.*)\\)$");
-    private static final Pattern JSON_OBJECT = Pattern.compile("\\{[\\s\\S]*}");
+    private static final String MAP = "map";
+    private static final String FIELDS = "fields";
+    private static final String MISSING = "missing";
+    private static final String ACTION_ELEMENT = "action_element";
+    private static final String STRING = "{\"type\": \"string\"}";
+    private static final String CONFIDENCE = "{\"type\": \"string\", \"enum\": [\"high\", \"medium\"]}";
+    /// What the run calls the review where it couldn't be had.
+    static final String REVIEW = "The review";
     private static final SideCallCache<Map<?, ?>> JUDGED = new SideCallCache<>();
     private static final SideCallCache<Map<String, Object>> VALUE_MAPS = new SideCallCache<>();
     // By build and event type and field, the fill and example values the check said while the field was open; by
@@ -79,12 +83,32 @@ final class FocusedJudge {
             + "child) fits the event; each field's placement (a typed element, or kept as Data with a reason, or not "
             + "decided); and anything the event's meaning implies that nothing writes (e.g. an outcome). Flag only "
             + "what is wrong, with confidence high or medium. Answer with one JSON object and nothing else: "
-            + "{\"action_element\": {\"verdict\": \"ok\" or \"change\", \"should_be\": \"...\", \"why\": "
-            + "\"...\"}, \"fields\": [{\"field\": \"...\", \"should_be\": \"<path below the action element, or "
-            + "Data>\", \"map\": {<value>: <the element's value>} where the element takes set values, \"why\": "
+            + "{\"action_element\": {\"verdict\": \"ok\" or \"change\", \"should_be\": \"<the action element it "
+            + "should be, or \"\" where ok>\", \"why\": \"...\"}, \"fields\": [{\"field\": \"...\", "
+            + "\"should_be\": \"<path below the action element, or Data>\", \"map\": [{\"value\": <the field's "
+            + "value>, \"to\": <the element's value>}, ...] where the element takes set values, else [], \"why\": "
             + "\"...\", \"confidence\": \"high|medium\"}], \"missing\": [{\"path\": \"...\", "
-            + "\"how\": \"a field, by a map, or a fixed value\", \"value\": \"<the fixed value, where it is one>\", "
-            + "\"why\": \"...\", \"confidence\": \"high|medium\"}]}";
+            + "\"how\": \"a field, by a map, or a fixed value\", \"value\": \"<the fixed value, where it is one, "
+            + "else \"\">\", \"why\": \"...\", \"confidence\": \"high|medium\"}]}, fields and missing [] "
+            + "where nothing is flagged.";
+    /// The JSON schema of the answer [#SYSTEM] asks for: fixed keys throughout, a strict schema having no keys of
+    /// the model's own choosing (a map is rows of a value and what it maps to).
+    static final String SCHEMA = "{\"type\": \"object\", \"properties\": {"
+            + "\"action_element\": " + objectOf("\"verdict\": {\"type\": \"string\", \"enum\": [\"ok\", \"change\"]}, "
+                                            + "\"should_be\": " + STRING + ", \"why\": " + STRING,
+            "\"verdict\", \"should_be\", \"why\"") + ", "
+            + "\"fields\": {\"type\": \"array\", \"items\": " + objectOf("\"field\": " + STRING + ", \"should_be\": "
+                                                                   + STRING + ", \"map\": "
+                                                                   + SideCallJson.rowsSchema("value", "to")
+                                                                   + ", \"why\": " + STRING + ", \"confidence\": "
+                                                                   + CONFIDENCE,
+            "\"field\", \"should_be\", \"map\", \"why\", \"confidence\"") + "}, "
+            + "\"missing\": {\"type\": \"array\", \"items\": " + objectOf("\"path\": " + STRING + ", \"how\": "
+                                                                    + STRING + ", \"value\": " + STRING
+                                                                    + ", \"why\": " + STRING + ", \"confidence\": "
+                                                                    + CONFIDENCE,
+            "\"path\", \"how\", \"value\", \"why\", \"confidence\"") + "}"
+            + "}, \"required\": [\"action_element\", \"fields\", \"missing\"], \"additionalProperties\": false}";
     private static final String OUTCOME_SUCCESS = "Outcome/Success";
     // The outcome elements the schema takes as true when omitted ("If omitted it is assumed that the event was
     // successful and was permitted").
@@ -97,6 +121,10 @@ final class FocusedJudge {
     private static final String VALUE_MAP_SYSTEM = "You map a log source field's values onto the values an "
             + "event-logging XML schema element takes. Use what the values mean (e.g. Success -> true, Failed -> "
             + "false). Answer with JSON only.";
+    /// The JSON schema of a value map's answer.
+    static final String VALUE_MAP_SCHEMA = "{\"type\": \"object\", \"properties\": {\"map\": "
+            + SideCallJson.rowsSchema("value", "to") + ", \"default\": " + STRING
+            + "}, \"required\": [\"map\", \"default\"], \"additionalProperties\": false}";
 
     private FocusedJudge() {
     }
@@ -114,8 +142,28 @@ final class FocusedJudge {
                                             final Catalogue catalogue,
                                             final CatalogueCheckResult check,
                                             final EventSchema schema) {
+        return of(sideCalls, build, catalogue, check, schema, new SideCallRun());
+    }
+
+    /// As [#of(ModelSideCalls, String, Catalogue, CatalogueCheckResult, EventSchema)], within a tool call's side
+    /// calls.
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the answers kept.
+    /// @param catalogue The catalogue checked.
+    /// @param check     Its check.
+    /// @param schema    The build's schema; null where not known.
+    /// @param run       The tool call's side calls: a type whose review couldn't be had is recorded there, and isn't
+    ///                  asked again in the call.
+    /// @return As the other.
+    static Optional<Map<String, Object>> of(final ModelSideCalls sideCalls,
+                                            final String build,
+                                            final Catalogue catalogue,
+                                            final CatalogueCheckResult check,
+                                            final EventSchema schema,
+                                            final SideCallRun run) {
         final List<String> findings = new ArrayList<>();
-        judged(sideCalls, build, catalogue, check, schema).forEach((type, verdict) ->
+        judged(sideCalls, build, catalogue, check, schema, run).forEach((type, verdict) ->
                 findings.addAll(findings(type, verdict)));
         if (findings.isEmpty()) {
             return Optional.empty();
@@ -143,8 +191,27 @@ final class FocusedJudge {
                                                        final Catalogue catalogue,
                                                        final CatalogueCheckResult check,
                                                        final EventSchema schema) {
+        return moves(sideCalls, build, catalogue, check, schema, new SideCallRun());
+    }
+
+    /// As [#moves(ModelSideCalls, String, Catalogue, CatalogueCheckResult, EventSchema)], within a tool call's side
+    /// calls.
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the answers kept.
+    /// @param catalogue The catalogue checked.
+    /// @param check     Its check.
+    /// @param schema    The build's schema; null where not known.
+    /// @param run       The tool call's side calls: one review a type in the call, whichever asks for it.
+    /// @return As the other.
+    static Map<String, List<Map<String, Object>>> moves(final ModelSideCalls sideCalls,
+                                                       final String build,
+                                                       final Catalogue catalogue,
+                                                       final CatalogueCheckResult check,
+                                                       final EventSchema schema,
+                                                       final SideCallRun run) {
         final Map<String, List<Map<String, Object>>> out = new LinkedHashMap<>();
-        judged(sideCalls, build, catalogue, check, schema).forEach((type, verdict) -> {
+        judged(sideCalls, build, catalogue, check, schema, run).forEach((type, verdict) -> {
             final Map<String, String> now = placedNow(type);
             for (final Map<?, ?> field : confidentFields(verdict)) {
                 final String to = FocusedLooks.pathOf(field.get("should_be"));
@@ -183,8 +250,27 @@ final class FocusedJudge {
                                                              final Catalogue catalogue,
                                                              final CatalogueCheckResult check,
                                                              final EventSchema schema) {
+        return fixedValues(sideCalls, build, catalogue, check, schema, new SideCallRun());
+    }
+
+    /// As [#fixedValues(ModelSideCalls, String, Catalogue, CatalogueCheckResult, EventSchema)], within a tool call's
+    /// side calls.
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the answers kept.
+    /// @param catalogue The catalogue checked.
+    /// @param check     Its check.
+    /// @param schema    The build's schema; null where not known.
+    /// @param run       The tool call's side calls: one review a type in the call, whichever asks for it.
+    /// @return As the other.
+    static Map<String, List<Map<String, Object>>> fixedValues(final ModelSideCalls sideCalls,
+                                                             final String build,
+                                                             final Catalogue catalogue,
+                                                             final CatalogueCheckResult check,
+                                                             final EventSchema schema,
+                                                             final SideCallRun run) {
         final Map<String, List<Map<String, Object>>> out = new LinkedHashMap<>();
-        judged(sideCalls, build, catalogue, check, schema).forEach((type, verdict) -> {
+        judged(sideCalls, build, catalogue, check, schema, run).forEach((type, verdict) -> {
             if (!(verdict.get("missing") instanceof final List<?> missing)) {
                 return;
             }
@@ -268,7 +354,10 @@ final class FocusedJudge {
     /// @param values    The field's distinct values in the type's records (one more than
     ///                  [CatalogueCheckResult.Typing#MOST_VALUES] where it holds more), each to be mapped; null where
     ///                  not known (its example then said).
-    /// @return `{map, default?}`, the field's values to the element's; empty when the answer gives no map.
+    /// @return `{map, default?}`, the field's values to the element's; empty with no model to call, or when the
+    ///         answer gives no map.
+    /// @throws ModelSideCalls.SideCallException if the map couldn't be had (no answer, or one that couldn't be read
+    ///                                          twice), so that it is never taken (nor kept) as no map.
     static Optional<Map<String, Object>> valueMap(final ModelSideCalls sideCalls,
                                                   final String build,
                                                   final String typeId,
@@ -284,11 +373,15 @@ final class FocusedJudge {
                 : valuesSaid(values);
         final String question = "Event type: " + typeId + "\nField: " + field + " (" + held
                                 + ")\nPlaced at: " + path + ", which takes only " + takes + ".\nAnswer with one "
-                                + "JSON object and nothing else: {\"map\": {<the field's value>: <the element's "
-                                + "value>, ...}, \"default\": <the element's value for any other value of the "
-                                + "field>}, or {} if the field's values don't say which.";
-        return Optional.ofNullable(VALUE_MAPS.get(sideCalls.via() + "\n" + build + "\n" + question,
-                key -> askValueMap(sideCalls, question)));
+                                + "JSON object and nothing else: {\"map\": [{\"value\": <the field's value>, \"to\": "
+                                + "<the element's value>}, ...], \"default\": <the element's value for any other "
+                                + "value of the field, or \"\" for none>}, or {\"map\": [], \"default\": \"\"} if the "
+                                + "field's values don't say which.";
+        final Map<String, Object> answer = VALUE_MAPS.get(sideCalls.via() + "\n" + build + "\n" + question,
+                key -> askValueMap(sideCalls, question));
+        return answer.get(MAP) instanceof final Map<?, ?> map && !map.isEmpty()
+                ? Optional.of(answer)
+                : Optional.empty();
     }
 
     // The values said in a value map's question: every one to be mapped, or the first and that there are more (a
@@ -369,39 +462,40 @@ final class FocusedJudge {
         return out.toString();
     }
 
-    // Each event type reviewed, in parallel, one side call a type, the answers kept by model, build and question.
+    // Each event type reviewed, in parallel, one side call a type, the answers kept by model, build and question. A
+    // type whose review couldn't be had is recorded in the run and isn't asked again in it, so every part of one tool
+    // call sees the same review of a type.
     private static Map<EventType, Map<?, ?>> judged(final ModelSideCalls sideCalls,
                                                     final String build,
                                                     final Catalogue catalogue,
                                                     final CatalogueCheckResult check,
-                                                    final EventSchema schema) {
+                                                    final EventSchema schema,
+                                                    final SideCallRun run) {
         final Map<EventType, Map<?, ?>> out = new LinkedHashMap<>();
         if (sideCalls == null || !sideCalls.available() || catalogue == null || check == null) {
             return out;
         }
         remember(build, check);
         final String actions = actionLines(schema);
-        final Map<EventType, Future<Map<?, ?>>> asked = new LinkedHashMap<>();
-        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (final EventType type : catalogue.eventTypes()) {
-                if (type.drop() || type.eventDetail() == null || asked.size() >= FocusedLooks.MOST_TYPES) {
-                    continue;
-                }
-                final String question = question(build, type, check, actions);
-                asked.put(type, pool.submit(() -> JUDGED.get(sideCalls.via() + "\n" + build + "\n" + question,
-                        key -> ask(sideCalls, question))));
+        final Map<EventType, Callable<Map<?, ?>>> asks = new LinkedHashMap<>();
+        for (final EventType type : catalogue.eventTypes()) {
+            if (type.drop() || type.eventDetail() == null || asks.size() >= FocusedLooks.MOST_TYPES
+                || run.failed(REVIEW, type.typeId()).isPresent()) {
+                continue;
             }
-            asked.forEach((type, future) -> {
-                try {
-                    final Map<?, ?> verdict = future.get(FocusedLooks.WAIT_SECONDS, TimeUnit.SECONDS);
-                    if (verdict != null && !verdict.isEmpty()) {
-                        out.put(type, verdict);
-                    }
-                } catch (final Exception e) {
-                    LOGGER.debug("No review of {}: {}", type.typeId(), e.getMessage());
-                }
-            });
+            final String question = question(build, type, check, actions);
+            asks.put(type, () -> run.answer(JUDGED, sideCalls.via() + "\n" + build + "\n" + question,
+                    key -> ask(sideCalls, question)));
         }
+        run.await(asks).forEach((type, answered) -> {
+            final Map<?, ?> verdict = answered.value();
+            if (verdict == null) {
+                LOGGER.debug("No review of {}: {}", type.typeId(), answered.failure());
+                run.fail(REVIEW, type.typeId(), Objects.requireNonNullElse(answered.failure(), "no answer"));
+            } else if (!verdict.isEmpty()) {
+                out.put(type, verdict);
+            }
+        });
         return out;
     }
 
@@ -505,44 +599,76 @@ final class FocusedJudge {
         return out.toString();
     }
 
+    // The review's answer: one that can't be read is asked once more, then a SideCallException (never kept as a
+    // review that found nothing).
     private static Map<?, ?> ask(final ModelSideCalls sideCalls, final String question) {
-        return readJson(sideCalls.ask(new ModelSideCalls.Question(SYSTEM, question, MOST_REVIEW_TOKENS)).text());
+        return sideCalls.askReadable(new ModelSideCalls.Question(SYSTEM, question, MOST_REVIEW_TOKENS, SCHEMA),
+                FocusedJudge::readReview);
     }
 
-    // The map and default the answer gives, as strings; null where it gives no map.
+    /// Reads a review's answer, each field's map read into an object of the field's values to the element's (as
+    /// rows, as the schema asks for it, or as an object).
+    ///
+    /// @param text The answer.
+    /// @return The review; null where it can't be read (no JSON object, or one with none of the review's keys). An
+    ///         empty object finds nothing.
+    static Map<String, Object> readReview(final String text) {
+        final Map<String, Object> answer = SideCallJson.object(text);
+        if (answer == null || !(answer.isEmpty() || answer.containsKey(ACTION_ELEMENT) || answer.containsKey(FIELDS)
+                                || answer.containsKey(MISSING))) {
+            return null;
+        }
+        if (answer.get(FIELDS) instanceof final List<?> fields) {
+            final List<Object> read = new ArrayList<>();
+            for (final Object item : fields) {
+                if (item instanceof final Map<?, ?> field) {
+                    final Map<String, Object> copied = new LinkedHashMap<>();
+                    field.forEach((key, value) -> copied.put(String.valueOf(key), value));
+                    final Map<String, String> map = SideCallJson.rows(field.get(MAP), "value", "to");
+                    if (map == null || map.isEmpty()) {
+                        copied.remove(MAP);
+                    } else {
+                        copied.put(MAP, map);
+                    }
+                    read.add(copied);
+                }
+            }
+            answer.put(FIELDS, read);
+        }
+        return answer;
+    }
+
+    // The map and default the answer gives, as strings, the map empty where it gives none: an answer that can't be
+    // read is asked once more, then a SideCallException (never kept as no map).
     private static Map<String, Object> askValueMap(final ModelSideCalls sideCalls, final String question) {
-        final Map<?, ?> answer;
-        try {
-            answer = readJson(sideCalls.ask(new ModelSideCalls.Question(VALUE_MAP_SYSTEM, question, MOST_MAP_TOKENS))
-                    .text());
-        } catch (final RuntimeException e) {
-            LOGGER.debug("No value map: {}", e.getMessage());
+        return sideCalls.askReadable(new ModelSideCalls.Question(VALUE_MAP_SYSTEM, question, MOST_MAP_TOKENS,
+                VALUE_MAP_SCHEMA), FocusedJudge::readValueMap);
+    }
+
+    /// @param text A value map's answer.
+    /// @return `{map, default?}`, the map's values as strings and empty where it gives none, the default left out
+    ///         where blank; null where it can't be read (no JSON object, or one with no map but not empty).
+    static Map<String, Object> readValueMap(final String text) {
+        final Map<String, Object> answer = SideCallJson.object(text);
+        if (answer == null) {
             return null;
         }
-        if (!(answer.get("map") instanceof final Map<?, ?> map) || map.isEmpty()) {
+        final Map<String, String> map = SideCallJson.rows(answer.get(MAP), "value", "to");
+        if (map == null && !answer.isEmpty()) {
             return null;
         }
-        final Map<String, String> values = new LinkedHashMap<>();
-        map.forEach((key, value) -> values.put(String.valueOf(key), String.valueOf(value)));
         final Map<String, Object> out = new LinkedHashMap<>();
-        out.put("map", values);
-        if (answer.get("default") != null) {
+        out.put(MAP, Objects.requireNonNullElse(map, Map.of()));
+        if (answer.get("default") != null && !String.valueOf(answer.get("default")).isBlank()) {
             out.put("default", String.valueOf(answer.get("default")));
         }
         return out;
     }
 
-    private static Map<?, ?> readJson(final String text) {
-        final Matcher matcher = JSON_OBJECT.matcher(text);
-        if (!matcher.find()) {
-            return Map.of();
-        }
-        try {
-            return JsonUtil.readValue(matcher.group(), Map.class);
-        } catch (final RuntimeException e) {
-            LOGGER.debug("Unreadable review: {}", e.getMessage());
-            return Map.of();
-        }
+    // The schema of an object of the given properties, each required.
+    private static String objectOf(final String properties, final String required) {
+        return "{\"type\": \"object\", \"properties\": {" + properties + "}, \"required\": [" + required
+               + "], \"additionalProperties\": false}";
     }
 
     private static Map<String, String> placedNow(final EventType type) {
@@ -577,6 +703,7 @@ final class FocusedJudge {
         if (verdict.get("action_element") instanceof final Map<?, ?> action
             && "change".equals(action.get("verdict"))
             && action.get("should_be") != null
+            && !String.valueOf(action.get("should_be")).isBlank()
             && !String.valueOf(action.get("should_be")).contains(type.eventDetail())) {
             out.add(typeId + ": is " + action.get("should_be") + " a better action element than "
                     + type.eventDetail() + "? " + action.get("why"));

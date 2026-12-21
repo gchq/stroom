@@ -1279,8 +1279,9 @@ class TestCatalogueEventTypesTool {
         tool.setTranslationInputs(() -> inputs);
         final ModelSideCalls sideCalls = new AnsweringSideCalls("list model", question ->
                 question.system().startsWith("You place")
-                        ? "{\"Groups\": {\"each\": \"AddGroups/Group\", \"fields\": {\"Name\": \"Name\", "
-                          + "\"Id\": \"Id\"}}, \"Settings\": {\"pairs\": {\"Reason\": \"Outcome/Description\"}}}"
+                        ? TestFocusedLooks.answer("{\"Groups\": {\"each\": \"AddGroups/Group\", \"fields\": "
+                                                  + "{\"Name\": \"Name\", \"Id\": \"Id\"}}, \"Settings\": {\"pairs\": "
+                                                  + "{\"Reason\": \"Outcome/Description\"}}}")
                         : "{}");
 
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "reading",
@@ -3622,7 +3623,7 @@ class TestCatalogueEventTypesTool {
         // A path the schema hasn't mustn't be put to the user, who couldn't keep it.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("refused-check model", question -> {
             if (question.system().startsWith("You place")) {
-                return "{\"level\": \"NoSuchElement/Name\"}";
+                return TestFocusedLooks.answer("{\"level\": \"NoSuchElement/Name\"}");
             }
             return question.system().startsWith("You vet")
                     ? "[{\"id\": 1, \"verdict\": \"check\", \"reason\": \"Unsure\"}]"
@@ -3647,7 +3648,7 @@ class TestCatalogueEventTypesTool {
         // invalid, so the agent places it anyway, and the user mustn't be told it was left as Data.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("required-check model", question -> {
             if (question.system().startsWith("You place")) {
-                return "{\"object\": \"Object/Id\"}";
+                return TestFocusedLooks.answer("{\"object\": \"Object/Id\"}");
             }
             return question.system().startsWith("You vet")
                     ? "[{\"id\": 1, \"verdict\": \"check\", \"reason\": \"Maybe the object\"}]"
@@ -3745,7 +3746,7 @@ class TestCatalogueEventTypesTool {
     private static ModelSideCalls vettingSideCalls(final String via, final String verdict, final String reason) {
         return new AnsweringSideCalls(via, question -> {
             if (question.system().startsWith("You place")) {
-                return "{\"level\": \"Outcome/Description\"}";
+                return TestFocusedLooks.answer("{\"level\": \"Outcome/Description\"}");
             }
             return question.system().startsWith("You vet")
                     ? "[{\"id\": 1, \"verdict\": \"" + verdict + "\", \"reason\": \"" + reason + "\"}]"
@@ -3759,8 +3760,9 @@ class TestCatalogueEventTypesTool {
         // suggestion of its event type, the good ones too.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("same-type model", question ->
                 question.system().startsWith("You place")
-                        ? "{\"level\": \"Outcome/Description\", \"src\": \"NoSuchElement/Name\", "
-                          + "\"object\": \"NoSuchElement/Name\", \"host\": \"NoSuchElement/Name\"}"
+                        ? TestFocusedLooks.answer("{\"level\": \"Outcome/Description\", \"src\": "
+                                                  + "\"NoSuchElement/Name\", \"object\": \"NoSuchElement/Name\", "
+                                                  + "\"host\": \"NoSuchElement/Name\"}")
                         : "{}");
 
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
@@ -3784,7 +3786,8 @@ class TestCatalogueEventTypesTool {
         // with the Name placement's problem.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("own-problem model", question ->
                 question.system().startsWith("You place")
-                        ? "{\"level\": \"NoSuchElement/Name\", \"object\": \"NoSuchElement/Id\"}"
+                        ? TestFocusedLooks.answer("{\"level\": \"NoSuchElement/Name\", \"object\": "
+                                                  + "\"NoSuchElement/Id\"}")
                         : "{}");
 
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
@@ -3810,8 +3813,8 @@ class TestCatalogueEventTypesTool {
                 return "{}";
             }
             return question.user().contains("Authenticate-Logon")
-                    ? "{\"level\": \"Outcome/Description\"}"
-                    : "{\"level\": \"NoSuchElement/Name\"}";
+                    ? TestFocusedLooks.answer("{\"level\": \"Outcome/Description\"}")
+                    : TestFocusedLooks.answer("{\"level\": \"NoSuchElement/Name\"}");
         });
 
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
@@ -3838,7 +3841,7 @@ class TestCatalogueEventTypesTool {
         // Result -> Outcome/Success applied unmapped would write nothing.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("value-map-test model", question -> {
             if (question.system().startsWith("You place")) {
-                return "{\"level\": \"Outcome/Success\"}";
+                return TestFocusedLooks.answer("{\"level\": \"Outcome/Success\"}");
             }
             return question.system().startsWith("You map")
                     ? "{\"map\": {\"INFO\": true, \"WARN\": false}}"
@@ -3853,6 +3856,73 @@ class TestCatalogueEventTypesTool {
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements()).anySatisfy(
                 placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Success")
                         .containsEntry("map", Map.of("INFO", "true", "WARN", "false")));
+    }
+
+    @Test
+    void aPlacementWhoseVettingCouldntBeHadIsHeldBackAsNotVettedAndSaid() {
+        // Applied unvetted and listed as applied for the agent, a third of such placements are doubtful or wrong.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("vetting-down model", question -> {
+            if (question.system().startsWith("You place")) {
+                return TestFocusedLooks.answer("{\"level\": \"Outcome/Description\"}");
+            }
+            if (question.system().startsWith("You vet")) {
+                throw new ModelSideCalls.SideCallException("the model is down");
+            }
+            return "{}";
+        });
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview).as(String.valueOf(byReview)).doesNotContainKey("applied")
+                .containsEntry("not_vetted", List.of("Authenticate-Logon: level -> Outcome/Description"));
+        assertThat(String.valueOf(byReview.get("vetted"))).contains("not_vetted: the vetting couldn't be had");
+        assertThat(checked.get(CatalogueEventTypesTool.SIDE_CALLS_UNANSWERED)).asInstanceOf(
+                InstanceOfAssertFactories.LIST).contains("The vetting couldn't be had for 1 placement(s) (the model "
+                                                          + "is down): held back, not applied.");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements()).noneSatisfy(
+                placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+        // Not set aside: the next check vets it again.
+        assertThat(JsonValues.strings(map(notes().get(RecordSourceNotesTool.CONFIRMING))
+                .get(CatalogueEventTypesTool.VETTED_OUT))).isEmpty();
+    }
+
+    @Test
+    void aLookOrReviewThatCouldntBeHadIsSaid() {
+        // Otherwise the agent reads no look or review as one that found nothing.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("unreadable model", question -> "I can't tell.");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        assertThat(checked).as("checked: %s", checked).containsEntry("recorded", true);
+        assertThat(checked.get(CatalogueEventTypesTool.SIDE_CALLS_UNANSWERED)).asInstanceOf(
+                        InstanceOfAssertFactories.list(String.class))
+                .anySatisfy(line -> assertThat(line).startsWith("The focused look couldn't be had for 1 event "
+                                                                + "type(s): Authenticate-Logon (the model's answer "
+                                                                + "couldn't be read, twice)"))
+                .anySatisfy(line -> assertThat(line).startsWith("The review couldn't be had for 1 event type(s): "
+                                                                + "Authenticate-Logon ("));
+    }
+
+    @Test
+    void aSuggestedPlacementWithNoValueMapToBeHadIsHeldBackWithWhy() {
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("no-map model", question ->
+                question.system().startsWith("You place")
+                        ? TestFocusedLooks.answer("{\"level\": \"Outcome/Success\"}")
+                        : "{}");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview.get("held_back")).as(String.valueOf(byReview)).isEqualTo(List.of(
+                "Authenticate-Logon: level -> Outcome/Success (held back: its element takes only true or false, and "
+                + "no value map could be given for its field's values)"));
     }
 
     @Test
@@ -4206,7 +4276,11 @@ class TestCatalogueEventTypesTool {
 
         @Override
         public Answer ask(final Question question) {
-            return new Answer(answer.apply(question), 0, 0);
+            final String given = answer.apply(question);
+            // A vetting the test leaves unanswered keeps every placement it is asked about.
+            return new Answer("{}".equals(given) && question.system().startsWith("You vet")
+                    ? TestPlacementVetting.keepAll(question.user())
+                    : given, 0, 0);
         }
     }
 }

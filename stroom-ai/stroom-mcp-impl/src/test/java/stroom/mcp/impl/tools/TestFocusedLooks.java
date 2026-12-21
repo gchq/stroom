@@ -19,17 +19,23 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
+import stroom.task.api.TaskTerminatedException;
+import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestFocusedLooks {
 
@@ -40,9 +46,11 @@ class TestFocusedLooks {
 
     @Test
     void theFieldsTheLookPlacesArePlacementsBelowTheActionElementAndThoseKeptAsDataAreLeftOut() {
-        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, "Here: {\"TargetUserName\": "
-                + "\"EventDetail/Authorise/AddGroups/Group/Name\", \"Result\": {\"path\": \"Outcome/Success\", "
-                + "\"map\": {\"Success\": true}}, \"Extra\": \"Data\"}"));
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, "Here: {\"placements\": [{\"field\": "
+                + "\"TargetUserName\", \"path\": \"EventDetail/Authorise/AddGroups/Group/Name\", \"map\": []}, "
+                + "{\"field\": \"Result\", \"path\": \"Outcome/Success\", \"map\": [{\"value\": \"Success\", "
+                + "\"to\": true}]}, {\"field\": \"Extra\", \"path\": \"Data\", \"map\": []}], \"lists\": [], "
+                + "\"pairs\": []}"));
 
         final Map<String, List<Map<String, Object>>> placements = FocusedLooks.placements(sideCalls, "build-1",
                 catalogue(type(TYPE_ID, "Authorise")), check(TYPE_ID, "Authorise", DATA));
@@ -57,7 +65,7 @@ class TestFocusedLooks {
     @Test
     void theFieldsStillOpenAreSaidToActOn() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK,
-                "{\"TargetUserName\": \"AddGroups/Group/Name\"}"));
+                placements("TargetUserName", "AddGroups/Group/Name")));
 
         final Map<String, Object> look = FocusedLooks.of(sideCalls, "build-2", catalogue(type(TYPE_ID, "Authorise")),
                 check(TYPE_ID, "Authorise", DATA)).orElseThrow();
@@ -71,8 +79,8 @@ class TestFocusedLooks {
         // The open list would otherwise tell the agent to place one the user had been asked about. Left out by its key
         // as the look gave the path or as it was resolved below the action element.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK,
-                "{\"TargetUserName\": \"AddGroups/Group/Name\", \"Result\": \"Group/Id\", "
-                + "\"Extra\": \"Outcome/Description\"}"));
+                placements("TargetUserName", "AddGroups/Group/Name", "Result", "Group/Id", "Extra",
+                        "Outcome/Description")));
 
         final Map<String, Object> look = FocusedLooks.of(sideCalls, "build-set-aside",
                 catalogue(type(TYPE_ID, "Authorise")), check(TYPE_ID, "Authorise", DATA),
@@ -87,7 +95,7 @@ class TestFocusedLooks {
 
     @Test
     void aTypeAskedAgainUnchangedInTheSameBuildIsNotAskedAgain() {
-        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, "{\"Extra\": \"Outcome/Description\"}"));
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, placements("Extra", "Outcome/Description")));
         final Catalogue catalogue = catalogue(type(TYPE_ID, "Authorise"));
         final CatalogueCheckResult check = check(TYPE_ID, "Authorise", DATA);
 
@@ -114,6 +122,148 @@ class TestFocusedLooks {
     }
 
     @Test
+    void anUnreadableAnswerIsAskedAgainSaidAndNeverKeptAsOneThatPlacesNothing() {
+        // Kept as an empty answer, the type's fields would never be looked at again in the build.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, "I can't tell."));
+        final Catalogue catalogue = catalogue(type(TYPE_ID, "Authorise"));
+        final CatalogueCheckResult check = check(TYPE_ID, "Authorise", DATA);
+        final SideCallRun run = new SideCallRun();
+
+        assertThat(FocusedLooks.placements(sideCalls, "build-unreadable", catalogue, check, run)).isEmpty();
+        assertThat(sideCalls.calls()).as("asked once more").isEqualTo(2);
+        assertThat(run.said()).singleElement().asString()
+                .startsWith("The focused look couldn't be had for 1 event type(s): " + TYPE_ID + " (the model's "
+                            + "answer couldn't be read, twice)");
+
+        // Not asked again in the same call; asked again in the next.
+        FocusedLooks.of(sideCalls, "build-unreadable", catalogue, check, Set.of(), run);
+        assertThat(sideCalls.calls()).isEqualTo(2);
+        FocusedLooks.placements(sideCalls, "build-unreadable", catalogue, check, new SideCallRun());
+        assertThat(sideCalls.calls()).isEqualTo(4);
+    }
+
+    @Test
+    void aReadableAnswerPlacingNothingIsKept() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK,
+                "```json\n{\"placements\": [], \"lists\": [], \"pairs\": []}\n```"));
+        final Catalogue catalogue = catalogue(type(TYPE_ID, "Authorise"));
+        final CatalogueCheckResult check = check(TYPE_ID, "Authorise", DATA);
+
+        assertThat(FocusedLooks.placements(sideCalls, "build-none-placed", catalogue, check)).isEmpty();
+        assertThat(FocusedLooks.placements(sideCalls, "build-none-placed", catalogue, check)).isEmpty();
+        assertThat(sideCalls.calls()).isEqualTo(1);
+    }
+
+    @Test
+    void theLookIsAskedWithAStrictSchemaOfItsAnswer() {
+        TestSideCallJson.assertStrict(FocusedLooks.SCHEMA);
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, "{}"));
+
+        FocusedLooks.placements(sideCalls, "build-schema", catalogue(type(TYPE_ID, "Authorise")),
+                check(TYPE_ID, "Authorise", DATA));
+
+        assertThat(sideCalls.schemas()).containsExactly(FocusedLooks.SCHEMA);
+    }
+
+    @Test
+    void listsAndPairsAreReadFromTheirRows() {
+        final FocusedLooks.Look look = FocusedLooks.read("{\"placements\": [], \"lists\": [{\"field\": \"Groups\", "
+                + "\"each\": \"AddGroups/Group\", \"fields\": [{\"key\": \"Name\", \"path\": \"Name\"}]}], "
+                + "\"pairs\": [{\"field\": \"Settings\", \"pairs\": [{\"name\": \"Reason\", \"path\": "
+                + "\"Outcome/Description\"}]}]}", List.of("Groups", "Settings"));
+
+        assertThat(look.placed()).isEqualTo(Map.of(
+                "Groups", Map.of("each", "AddGroups/Group", "fields", Map.of("Name", "Name")),
+                "Settings", Map.of("pairs", Map.of("Reason", "Outcome/Description"))));
+        assertThat(FocusedLooks.asPlacements("Settings", look.placed().get("Settings"))).containsExactly(
+                Map.of("path", "Outcome/Description", "pair", Map.of("list", "Settings", "name", "Reason")));
+        assertThat(FocusedLooks.read("{\"answer\": \"none\"}", List.of("Groups"))).as("none of its lists")
+                .isNull();
+        assertThat(FocusedLooks.read("{}", List.of("Groups"))).isEqualTo(new FocusedLooks.Look(Map.of(),
+                List.of()));
+    }
+
+    @Test
+    void aRowsFieldIsMatchedInAnyCaseOrWithoutItsEventStartWhereOnlyOneMatchesElseSaidAsUnmatched() {
+        // Otherwise a row naming targetusername for TargetUserName is dropped without a word.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, placements("targetusername",
+                "AddGroups/Group/Name", "event.Result", "Outcome/Description", "Nope", "Group/Id")));
+        final SideCallRun run = new SideCallRun();
+
+        final Map<String, List<Map<String, Object>>> placements = FocusedLooks.placements(sideCalls,
+                "build-matching", catalogue(type(TYPE_ID, "Authorise")), check(TYPE_ID, "Authorise", DATA), run);
+
+        assertThat(placements.get(TYPE_ID)).containsExactly(
+                Map.of("path", "AddGroups/Group/Name", "field", "TargetUserName"),
+                Map.of("path", "Outcome/Description", "field", "Result"));
+        assertThat(run.said()).containsExactly(TYPE_ID + ": the focused look named field(s) it wasn't asked "
+                                               + "about, left out: Nope.");
+    }
+
+    @Test
+    void anAskedFieldIsOnlyTakenWhereOneMatches() {
+        final List<String> fields = List.of("event.User", "event.user", "Name", "event.Host", "Host");
+
+        assertThat(FocusedLooks.askedField("Name", fields)).isEqualTo("Name");
+        assertThat(FocusedLooks.askedField("NAME", fields)).isEqualTo("Name");
+        assertThat(FocusedLooks.askedField("event.Name", fields)).isEqualTo("Name");
+        assertThat(FocusedLooks.askedField("Host", fields)).isEqualTo("Host");
+        assertThat(FocusedLooks.askedField("EVENT.USER", fields)).as("two in any case").isNull();
+        assertThat(FocusedLooks.askedField("user", fields)).as("two without the start").isNull();
+        assertThat(FocusedLooks.askedField("host", fields)).as("one in any case").isEqualTo("Host");
+        assertThat(FocusedLooks.askedField("Other", fields)).isNull();
+    }
+
+    @Test
+    void aLookNotAnsweredWithinTheWaitIsGivenUpOnWithoutWaitingForIt() {
+        // Waited for to its end, a hung side call held the tool past its wait.
+        final StubSideCalls sideCalls = new StubSideCalls(question -> {
+            try {
+                Thread.sleep(60_000);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ModelSideCalls.SideCallException("interrupted");
+            }
+            return "{}";
+        });
+        final SideCallRun run = new SideCallRun(Duration.ofMillis(200));
+        final long start = System.nanoTime();
+
+        assertThat(FocusedLooks.placements(sideCalls, "build-hung", catalogue(type(TYPE_ID, "Authorise")),
+                check(TYPE_ID, "Authorise", DATA), run)).isEmpty();
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
+        assertThat(run.said()).singleElement().asString().contains(TYPE_ID + " (no answer within 200 ms)");
+    }
+
+    @Test
+    void aStoppedRunStopsTheLook() {
+        // A stop swallowed as a look that couldn't be had would let a stopped run carry on.
+        final StubSideCalls stopped = new StubSideCalls(question -> {
+            throw new TaskTerminatedException();
+        });
+        assertThatThrownBy(() -> FocusedLooks.placements(stopped, "build-stopped", catalogue(type(TYPE_ID,
+                "Authorise")), check(TYPE_ID, "Authorise", DATA))).isInstanceOf(TaskTerminatedException.class);
+
+        final StubSideCalls slow = new StubSideCalls(question -> {
+            try {
+                Thread.sleep(60_000);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "{}";
+        });
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> FocusedLooks.placements(slow, "build-interrupted", catalogue(type(TYPE_ID,
+                    "Authorise")), check(TYPE_ID, "Authorise", DATA))).isInstanceOf(TaskTerminatedException.class);
+            assertThat(Thread.currentThread().isInterrupted()).as("the interrupt kept").isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void theLookIsAskedOnlyForTheFieldsItWouldPlace() {
         // Answering every field, most of them "Data", made a type with many fields run past the answer's tokens.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, "{}"));
@@ -133,6 +283,59 @@ class TestFocusedLooks {
         assertThat(FocusedLooks.pathOf("EventDetail/Authenticate/Outcome/Success")).isEqualTo("Outcome/Success");
         assertThat(FocusedLooks.pathOf(Map.of("path", " Outcome/Reason "))).isEqualTo("Outcome/Reason");
         assertThat(FocusedLooks.pathOf("User/Id")).isEqualTo("User/Id");
+    }
+
+    /// A look's answer, as its schema has it, from where it places each field keyed by the field's name: a path; a
+    /// path with a map, `{"path": ..., "map": {<value>: <the element's>}}`; a list's items, `{"each": ...,
+    /// "fields": {<key>: <path>}}`; or a name/value list's pairs, `{"pairs": {<name>: <path>}}`.
+    ///
+    /// @param keyed Where the look places each field, by field.
+    /// @return The answer.
+    static String answer(final String keyed) {
+        final List<Map<String, Object>> placements = new ArrayList<>();
+        final List<Map<String, Object>> lists = new ArrayList<>();
+        final List<Map<String, Object>> pairs = new ArrayList<>();
+        JsonUtil.readValue(keyed, Map.class).forEach((field, to) -> {
+            final Map<String, Object> row = new LinkedHashMap<>();
+            row.put("field", field);
+            if (to instanceof final Map<?, ?> given && given.containsKey("each")) {
+                row.put("each", given.get("each"));
+                row.put("fields", rows((Map<?, ?>) given.get("fields"), "key", "path"));
+                lists.add(row);
+            } else if (to instanceof final Map<?, ?> given && given.containsKey("pairs")) {
+                row.put("pairs", rows((Map<?, ?>) given.get("pairs"), "name", "path"));
+                pairs.add(row);
+            } else if (to instanceof final Map<?, ?> given) {
+                row.put("path", given.get("path"));
+                row.put("map", rows((Map<?, ?>) given.get("map"), "value", "to"));
+                placements.add(row);
+            } else {
+                row.put("path", to);
+                row.put("map", List.of());
+                placements.add(row);
+            }
+        });
+        return JsonUtil.writeValueAsString(Map.of("placements", placements, "lists", lists, "pairs", pairs));
+    }
+
+    private static List<Map<String, Object>> rows(final Map<?, ?> map, final String key, final String value) {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        if (map != null) {
+            map.forEach((from, to) -> out.add(Map.of(key, String.valueOf(from), value, String.valueOf(to))));
+        }
+        return out;
+    }
+
+    // A look's answer placing each field (then its path) given.
+    private static String placements(final String... fieldsAndPaths) {
+        final StringBuilder out = new StringBuilder("{\"placements\": [");
+        for (int i = 0; i < fieldsAndPaths.length; i += 2) {
+            out.append(i == 0
+                    ? ""
+                    : ", ").append("{\"field\": \"").append(fieldsAndPaths[i]).append("\", \"path\": \"")
+                    .append(fieldsAndPaths[i + 1]).append("\", \"map\": []}");
+        }
+        return out.append("], \"lists\": [], \"pairs\": []}").toString();
     }
 
     private static Catalogue catalogue(final Map<String, Object> type) {
@@ -169,11 +372,20 @@ class TestFocusedLooks {
     // Side calls answering by the question's instructions (its system prompt's start), counting the calls.
     private static final class StubSideCalls implements ModelSideCalls {
 
-        private final Map<String, String> answers;
+        private final Function<Question, String> answers;
         private final AtomicInteger calls = new AtomicInteger();
         private final List<String> systems = new CopyOnWriteArrayList<>();
+        private final List<String> schemas = new CopyOnWriteArrayList<>();
 
         private StubSideCalls(final Map<String, String> answers) {
+            this(question -> answers.entrySet().stream()
+                    .filter(entry -> question.system().startsWith(entry.getKey()))
+                    .map(Map.Entry::getValue)
+                    .findFirst()
+                    .orElse("{}"));
+        }
+
+        private StubSideCalls(final Function<Question, String> answers) {
             this.answers = answers;
         }
 
@@ -191,11 +403,14 @@ class TestFocusedLooks {
         public Answer ask(final Question question) {
             calls.incrementAndGet();
             systems.add(question.system());
-            return answers.entrySet().stream()
-                    .filter(entry -> question.system().startsWith(entry.getKey()))
-                    .map(entry -> new Answer(entry.getValue(), 0, 0))
-                    .findFirst()
-                    .orElse(new Answer("{}", 0, 0));
+            if (question.schema() != null) {
+                schemas.add(question.schema());
+            }
+            return new Answer(answers.apply(question), 0, 0);
+        }
+
+        private List<String> schemas() {
+            return schemas;
         }
 
         private int calls() {

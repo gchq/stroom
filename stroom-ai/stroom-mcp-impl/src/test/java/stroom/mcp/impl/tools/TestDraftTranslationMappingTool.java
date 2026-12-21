@@ -1303,7 +1303,8 @@ class TestDraftTranslationMappingTool {
             @Override
             public Answer ask(final Question question) {
                 return new Answer(question.system().equals(SourceTypeProductNames.SYSTEM)
-                        ? "{\"db\": \"Acme DB\", \"web\": \"Acme Web\"}"
+                        ? "{\"names\": [{\"source_type\": \"db\", \"name\": \"Acme DB\"}, "
+                          + "{\"source_type\": \"web\", \"name\": \"Acme Web\"}]}"
                         : "{}", 0, 0);
             }
         };

@@ -16,11 +16,14 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ModelSideCalls;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestSideCallCache {
 
@@ -34,6 +37,20 @@ class TestSideCallCache {
         assertThat(cache.get("b", key -> null)).isNull();
         assertThat(cache.get("b", key -> "answer " + asked.incrementAndGet())).isEqualTo("answer 2");
         assertThat(cache.size()).isEqualTo(2);
+    }
+
+    @Test
+    void anAnswerNotToBeKeptIsUsedAndAskedAgainAndAFailureIsNeverKept() {
+        final SideCallCache<String> cache = new SideCallCache<>();
+        final AtomicInteger asked = new AtomicInteger();
+
+        assertThat(cache.get("a", key -> "part " + asked.incrementAndGet(), answer -> false)).isEqualTo("part 1");
+        assertThat(cache.get("a", key -> "part " + asked.incrementAndGet(), answer -> false)).isEqualTo("part 2");
+        assertThatThrownBy(() -> cache.get("b", key -> {
+            throw new ModelSideCalls.SideCallException("unreadable");
+        })).isInstanceOf(ModelSideCalls.SideCallException.class);
+        assertThat(cache.get("b", key -> "answer")).isEqualTo("answer");
+        assertThat(cache.size()).isEqualTo(1);
     }
 
     @Test
