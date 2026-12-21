@@ -6703,8 +6703,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   look at the Data fields not yet accounted for and a review of each drafted type. The look's placements and the
   review's confident moves into typed elements (none to Data, none of a field the agent kept as Data) are applied
   after the agent's own, a change a placement; a placement into an element that takes set values (true or false, a
-  listed value) with no map gets one asked of a side call and is left out without one (a map's values strings,
-  covering every value the field holds in the type's records, else a default); the review's confident true or false
+  listed value) with no map gets one asked of a side call and is held back without one, said in `held_back` with why
+  (a map's values strings, covering every value the field holds in the type's records, else a default); the review's confident true or false
   for an element nothing writes is applied as a fixed value (`{path, value}`), at Outcome/Success and
   Outcome/Permitted never true (the schema's default) and false only where the type's TypeId or the values it is told
   by name a failure. One
@@ -6712,7 +6712,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   never the agent's own proposal. `applied_by_review`: `about` (undo by a change: placements
   `[{path, remove: true}]`, or kept_as_data with why; one applied is never applied again in the build, kept in the
   confirmation's `applied_for_agent` as `<TypeId> <path>`), `applied` and `held_back` (with the problem), `to_check`
-  and `not_applied` (with the vetting's reason), one `<TypeId>: <field> -> <path>` a line, at most 80 each. The look's
+  and `not_applied` (with the vetting's reason), and `not_vetted` (the vetting couldn't be had for them, or its
+  answer gave them no verdict: held back, to place only if sure, vetted again next check), one
+  `<TypeId>: <field> -> <path>` a line, at most 80 each. The look's
   placements the review didn't reach on its own are vetted first by a side call: one put to the user is not applied
   and is listed above the set's table as **Placements to check** (at most five a set, the rest applied and counted in one line), placed only if
   they keep it; one rejected is not applied, said to the agent as advice. Neither is suggested again in the build
@@ -6723,6 +6725,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   blocking: `focused_look` (`by_type`, `open`: the fields the look places still open, those the vetting set aside
   left out) and `placement_review` (`findings`, at most 30, 4 a type: a change of action
   element as a question, what nothing writes, moves). All three are kept whole in an outline (`LargeResults.ACT_ON`).
+  `side_calls_unanswered`: what the look, the review or the vetting couldn't give in the call, a line each (the event
+  types whose look or review couldn't be had, with why; placements the vetting couldn't be had for or gave no verdict
+  on; fields a look named that weren't asked about), so that none is read as having found nothing.
 * **Refuses**: no build; no survey for the build (naming the `survey_feed` call); no sample streams; a confirm while the
   check refuses the catalogue, or before the user's amendments are proposed; a confirm in Stroom AI's chat with the user
   away; the form declined.
