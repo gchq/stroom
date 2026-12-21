@@ -21,7 +21,6 @@ import stroom.analytics.shared.AnalyticDataShard;
 import stroom.analytics.shared.AnalyticRuleDoc;
 import stroom.analytics.shared.FindAnalyticDataShardCriteria;
 import stroom.analytics.shared.GetAnalyticShardDataRequest;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentNotFoundException;
@@ -114,11 +113,15 @@ public class AnalyticDataStores implements HasResultStoreInfo {
     // an empty store and never reprocesses the gap. Keying on uuid would fix it but would need
     // the dirs of every existing deployment migrating, as they all carry the name.
     private final Map<String, AnalyticDataStore> dataStoreCache;
+    // Stores taken out of the cache whose env refused to close (lmdbjava will not close an env
+    // with a txn open, and leaves it open). Keyed on dir like the cache. The env is still open on
+    // the dir's files, so the sweep keeps them, and nothing opens another env on them, until a
+    // retried close succeeds.
+    private final Map<String, AnalyticDataStore> unclosedStores = new ConcurrentHashMap<>();
     // Serialises creation of a given store without holding a lock on the map while we do it.
     private final StripedLock storeCreationLocks = new StripedLock();
     private final NodeInfo nodeInfo;
     private final SecurityContext securityContext;
-    private final ByteBufferFactory bufferFactory;
     private final ExpressionPredicateFactory expressionPredicateFactory;
     private final AnnotationMapperFactory annotationMapperFactory;
     private final AnalyticRuleStore analyticRuleStore;
@@ -134,7 +137,6 @@ public class AnalyticDataStores implements HasResultStoreInfo {
                               final ExpressionContextFactory expressionContextFactory,
                               final NodeInfo nodeInfo,
                               final SecurityContext securityContext,
-                              final ByteBufferFactory bufferFactory,
                               final ExpressionPredicateFactory expressionPredicateFactory,
                               final AnnotationMapperFactory annotationMapperFactory,
                               final WordListProvider wordListProvider) {
@@ -146,7 +148,6 @@ public class AnalyticDataStores implements HasResultStoreInfo {
         this.expressionContextFactory = expressionContextFactory;
         this.nodeInfo = nodeInfo;
         this.securityContext = securityContext;
-        this.bufferFactory = bufferFactory;
         this.expressionPredicateFactory = expressionPredicateFactory;
         this.annotationMapperFactory = annotationMapperFactory;
         this.wordListProvider = wordListProvider;
@@ -170,6 +171,7 @@ public class AnalyticDataStores implements HasResultStoreInfo {
     public void deleteOldStores() {
         // Get a set of cached docs and used dirs before we find out what the current rule docs are.
         final Set<String> cachedDirs = new HashSet<>(dataStoreCache.keySet());
+        cachedDirs.addAll(unclosedStores.keySet());
         final Set<String> actualDirs = getFileSystemAnalyticStoreDirs();
 
         // A rule we fail to read, or whose dir we fail to work out, is handled per rule: its dirs
@@ -199,12 +201,9 @@ public class AnalyticDataStores implements HasResultStoreInfo {
                 try {
                     final AnalyticDataStore dataStore = dataStoreCache.remove(cachedDir);
                     if (dataStore != null) {
-                        try {
-                            dataStore.getLmdbDataStore().close();
-                        } catch (final RuntimeException e) {
-                            LOGGER.error(() -> "Error closing old analytic store: " + e.getMessage(), e);
-                        }
+                        unclosedStores.put(cachedDir, dataStore);
                     }
+                    closeUnclosedStore(cachedDir);
                 } finally {
                     lock.unlock();
                 }
@@ -222,6 +221,11 @@ public class AnalyticDataStores implements HasResultStoreInfo {
                             LOGGER.debug(() -> "Not deleting analytic store dir that is now in use: " + actualDir);
                             continue;
                         }
+                        if (unclosedStores.containsKey(actualDir)) {
+                            LOGGER.error(() -> "Keeping old analytic store dir " + actualDir +
+                                               " as its env could not be closed");
+                            continue;
+                        }
                         final Path path = analyticResultStoreDir.resolve(actualDir);
                         if (Files.isDirectory(path)) {
                             LOGGER.info(() -> "Deleting old analytic store: " + FileUtil.getCanonicalPath(path));
@@ -234,6 +238,25 @@ public class AnalyticDataStores implements HasResultStoreInfo {
             } catch (final RuntimeException e) {
                 LOGGER.debug(e::getMessage, e);
             }
+        }
+    }
+
+    /// Retries closing the store for the dir whose close failed, if there is one. Must be called
+    /// holding the dir's creation lock.
+    ///
+    /// @return true if there is now no unclosed store for the dir.
+    private boolean closeUnclosedStore(final String dir) {
+        final AnalyticDataStore dataStore = unclosedStores.get(dir);
+        if (dataStore == null) {
+            return true;
+        }
+        try {
+            dataStore.getLmdbDataStore().close();
+            unclosedStores.remove(dir);
+            return true;
+        } catch (final RuntimeException e) {
+            LOGGER.error(() -> "Error closing old analytic store: " + e.getMessage(), e);
+            return false;
         }
     }
 
@@ -384,6 +407,11 @@ public class AnalyticDataStores implements HasResultStoreInfo {
                 LOGGER.error("Rule needs to reference a view");
                 throw new RuntimeException("Rule needs to reference a view");
             }
+            // Only one env may be open on a dir.
+            if (!closeUnclosedStore(storeDir)) {
+                throw new RuntimeException("The previous analytic store in " + storeDir +
+                                           " could not be closed");
+            }
             final LmdbDataStore lmdbDataStore = createStore(searchRequest);
             final AnalyticDataStore dataStore = new AnalyticDataStore(searchRequest, lmdbDataStore);
             dataStoreCache.put(storeDir, dataStore);
@@ -476,7 +504,6 @@ public class AnalyticDataStores implements HasResultStoreInfo {
                 dataStoreSettings,
                 executorProvider,
                 errorConsumer,
-                bufferFactory,
                 expressionPredicateFactory,
                 annotationMapperFactory, wordListProvider);
     }

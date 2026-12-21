@@ -16,26 +16,21 @@
 
 package stroom.lmdb;
 
-import org.lmdbjava.Txn;
+import java.lang.foreign.MemorySegment;
 
-import java.nio.ByteBuffer;
-
-/**
- * Intended for passing behaviour into methods that are working on LMDB database entries.
- */
+/// Passes behaviour into methods that work on LMDB database keys.
 @FunctionalInterface
 public interface KeyConsumer {
 
-    /**
-     * Accept the key buffer associated with the passed transaction. The buffer should
-     * not be mutated or used outside the scope of the accept method.
-     *
-     * @param txn The current transaction
-     */
-    void accept(final Txn<ByteBuffer> txn, final ByteBuffer keyBuffer);
+    /// Accepts a key. It may belong to LMDB, so must not be changed or used after the call.
+    ///
+    /// @param txn      The current transaction.
+    /// @param keyBytes The key.
+    void accept(LmdbTxn txn, MemorySegment keyBytes);
 
+    /// @return A consumer that does nothing.
     static KeyConsumer doNothingConsumer() {
-        return (txn, keyBuffer) -> {
+        return (txn, keyBytes) -> {
         };
     }
 }

@@ -17,7 +17,7 @@
 package stroom.pipeline.refdata.store;
 
 import stroom.pipeline.refdata.store.offheapstore.RefDataValueProxyConsumer;
-import stroom.pipeline.refdata.store.offheapstore.TypedByteBuffer;
+import stroom.pipeline.refdata.store.offheapstore.TypedSegment;
 import stroom.util.logging.LogUtil;
 
 import net.sf.saxon.trans.XPathException;
@@ -96,16 +96,16 @@ public class SingleRefDataValueProxy implements RefDataValueProxy {
 
     /**
      * If a reference data entry exists for this {@link SingleRefDataValueProxy} pass its value to the consumer
-     * as a {@link TypedByteBuffer}.
+     * as a {@link TypedSegment}.
      *
-     * @param typedByteBufferConsumer
+     * @param typedSegmentConsumer
      * @return True if the entry is found and the consumer is called.
      */
     @Override
-    public boolean consumeBytes(final Consumer<TypedByteBuffer> typedByteBufferConsumer) {
+    public boolean consumeBytes(final Consumer<TypedSegment> typedSegmentConsumer) {
         LOGGER.trace("consumeBytes(...)");
         try {
-            final boolean wasFound = refDataStore.consumeValueBytes(mapDefinition, key, typedByteBufferConsumer);
+            final boolean wasFound = refDataStore.consumeValueBytes(mapDefinition, key, typedSegmentConsumer);
             if (wasFound) {
                 successfulMapDefinition = mapDefinition;
             }

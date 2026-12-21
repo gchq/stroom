@@ -16,16 +16,15 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
-import stroom.bytebuffer.PooledByteBufferPair;
 import stroom.lmdb.UnSortedDupKey.UnsortedDupKeyFactory;
+import stroom.lmdb.segment.Scratch;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
+import stroom.lmdb.segment.UnSortedDupKeySegmentSerde;
 import stroom.lmdb.serde.IntegerSerde;
-import stroom.lmdb.serde.Serde;
 import stroom.lmdb.serde.StringSerde;
-import stroom.lmdb.serde.UnSortedDupKeySerde;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.lmdb.serde.UnsignedLong;
@@ -53,14 +52,17 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.KeyRange;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.ArrayList;
@@ -95,7 +97,6 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestBasicLmdbDb.class);
     private static final int UNSIGNED_LONG_LEN = 4;
     private static final UnsignedBytes UNSIGNED_BYTES = UnsignedBytesInstances.ofLength(UNSIGNED_LONG_LEN);
-    private final ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
 
     private final UnsignedLongSerde unsignedLongSerde = new UnsignedLongSerde(UNSIGNED_LONG_LEN, UNSIGNED_BYTES);
 
@@ -109,37 +110,31 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     void setup() {
         basicLmdbDb = new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
                 new StringSerde(),
                 new StringSerde(),
                 "MyBasicLmdb");
 
         basicLmdbDb2 = new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
                 new StringSerde(),
                 new StringSerde(),
                 "MyBasicLmdb2");
 
         basicLmdbDb3 = new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
                 new IntegerSerde(),
                 new StringSerde(),
                 "MyBasicLmdb3");
 
         basicLmdbDb4 = new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
-                Serde.usingNativeOrder(new IntegerSerde()), // MDB_INTEGERKEY needs native byte order
+                new NativeOrderIntegerSerde(), // MDB_INTEGERKEY needs native byte order
                 new StringSerde(),
                 "MyBasicLmdb4",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_INTEGERKEY);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_INTEGERKEY));
 
         basicLmdbDb5 = new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
                 new StringSerde(),
                 unsignedLongSerde,
                 "MyBasicLmdb5");
@@ -147,9 +142,9 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
     @Test
     void testPutDuplicate_noOverwrite() {
-        byteBufferPool.doWithBufferPair(50, 50, (keyBuffer, valueBuffer) -> {
-            basicLmdbDb.getKeySerde().serialize(keyBuffer, "MyKey");
-            basicLmdbDb.getValueSerde().serialize(valueBuffer, "MyValue");
+        {
+            final MemorySegment keyBuffer = basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "MyKey");
+            final MemorySegment valueBuffer = basicLmdbDb.getValueSerde().write(Segments.HEAP_ALLOCATOR, "MyValue");
 
             lmdbEnv.doWithWriteTxn(writeTxn -> {
                 PutOutcome putOutcome = basicLmdbDb.put(
@@ -176,14 +171,14 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             });
             assertThat(basicLmdbDb.getEntryCount())
                     .isEqualTo(1);
-        });
+        }
     }
 
     @Test
     void testPutDuplicate_overwrite() {
-        byteBufferPool.doWithBufferPair(50, 50, (keyBuffer, valueBuffer) -> {
-            basicLmdbDb.getKeySerde().serialize(keyBuffer, "MyKey");
-            basicLmdbDb.getValueSerde().serialize(valueBuffer, "MyValue");
+        {
+            final MemorySegment keyBuffer = basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "MyKey");
+            final MemorySegment valueBuffer = basicLmdbDb.getValueSerde().write(Segments.HEAP_ALLOCATOR, "MyValue");
 
             lmdbEnv.doWithWriteTxn(writeTxn -> {
                 PutOutcome putOutcome = basicLmdbDb.put(
@@ -211,30 +206,30 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             });
             assertThat(basicLmdbDb.getEntryCount())
                     .isEqualTo(1);
-        });
+        }
     }
 
     @Test
     void testBufferMutationAfterPut() {
 
-        byteBufferPool.doWithBufferPair(50, 50, (keyBuffer, valueBuffer) -> {
-            basicLmdbDb.getKeySerde().serialize(keyBuffer, "MyKey");
-            basicLmdbDb.getValueSerde().serialize(valueBuffer, "MyValue");
+        {
+            final MemorySegment keyBuffer = basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "MyKey");
+            final MemorySegment valueBuffer = basicLmdbDb.getValueSerde().write(Segments.HEAP_ALLOCATOR, "MyValue");
 
             lmdbEnv.doWithWriteTxn(writeTxn -> {
                 basicLmdbDb.put(writeTxn, keyBuffer, valueBuffer, false);
             });
             assertThat(basicLmdbDb.getEntryCount()).isEqualTo(1);
 
-            // it is ok to mutate the buffers used in the put outside of the txn
-            basicLmdbDb.getKeySerde().serialize(keyBuffer, "XX");
-            basicLmdbDb.getValueSerde().serialize(valueBuffer, "YY");
+            // it is ok to mutate the bytes used in the put outside of the txn
+            keyBuffer.fill((byte) 'X');
+            valueBuffer.fill((byte) 'Y');
 
             // now get the value again and it should be correct
             final String val = basicLmdbDb.get("MyKey").get();
 
             assertThat(val).isEqualTo("MyValue");
-        });
+        }
     }
 
     /**
@@ -247,37 +242,27 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
         basicLmdbDb.put("MyKey", "MyValue", false);
 
-        // the buffers have been returned to the pool and cleared
-        assertThat(basicLmdbDb.getByteBufferPool().getCurrentPoolSize()).isEqualTo(2);
-
         assertThat(basicLmdbDb.getEntryCount()).isEqualTo(1);
 
-        final ByteBuffer keyBuffer = ByteBuffer.allocateDirect(50);
-        basicLmdbDb.getKeySerde().serialize(keyBuffer, "MyKey");
+        final MemorySegment keyBuffer = basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "MyKey");
 
-        final AtomicReference<ByteBuffer> valueBufRef = new AtomicReference<>();
+        final AtomicReference<MemorySegment> valueBufRef = new AtomicReference<>();
         // now get the value again and it should be correct
         lmdbEnv.getWithReadTxn(txn -> {
-            final ByteBuffer valueBuffer = basicLmdbDb.getAsBytes(txn, keyBuffer).get();
+            final MemorySegment valueBuffer = basicLmdbDb.getAsBytes(txn, keyBuffer).get();
 
-            // hold on to the buffer for later
+            // hold on to the segment for later
             valueBufRef.set(valueBuffer);
 
-            final String val = basicLmdbDb.getValueSerde().deserialize(valueBuffer);
+            final String val = basicLmdbDb.getValueSerde().read(valueBuffer);
 
             assertThat(val).isEqualTo("MyValue");
 
             return val;
         });
 
-        // now mutate the value buffer outside any txn
-
-        assertThat(valueBufRef.get().position()).isEqualTo(0);
-
-
-        // This line will crash the JVM as we are mutating a directly allocated ByteBuffer
-        // (that points to memory managed by LMDB) outside of a txn.
-        basicLmdbDb.getValueSerde().serialize(valueBufRef.get(), "XXX");
+        // This line may crash the JVM as we are writing to memory managed by LMDB outside of a txn.
+        valueBufRef.get().fill((byte) 'X');
 
     }
 
@@ -285,12 +270,10 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     void testDupSupport() {
         final BasicLmdbDb<String, String> db = new BasicLmdbDb<>(
                 lmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new StringSerde(),
                 new StringSerde(),
                 "dupDb",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_DUPSORT);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_DUPSORT));
 
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             // Two entries with the same key
@@ -330,8 +313,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     void testDupSupport_unsortedValues() {
         final BasicLmdbDb<UnSortedDupKey<String>, String> db = new BasicLmdbDb<>(
                 lmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
-                new UnSortedDupKeySerde<>(new StringSerde()),
+                new UnSortedDupKeySegmentSerde<>(new StringSerde()),
                 new StringSerde(),
                 "dupDb",
                 DbiFlags.MDB_CREATE);
@@ -382,40 +364,35 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     void testDupSupport_noDupData() {
         final BasicLmdbDb<String, String> db = new BasicLmdbDb<>(
                 lmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new StringSerde(),
                 new StringSerde(),
                 "dupDb",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_DUPSORT);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_DUPSORT));
 
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             // Two entries with the same key
-            byteBufferPool.doWithBufferPair(10, 10, (keyBuffer, valBuffer) -> {
-                keyBuffer.clear();
-                db.serializeKey(keyBuffer, "key1");
-                valBuffer.clear();
-                db.serializeValue(valBuffer, "val1");
-                boolean didPut = db.getLmdbDbi().put(writeTxn, keyBuffer, valBuffer, PutFlags.MDB_NODUPDATA);
+            try (final Scratch.Frame frame = writeTxn.frame()) {
+                boolean didPut = db.getLmdbDbi().put(writeTxn.txn(),
+                        db.serializeKey(frame, "key1"),
+                        db.serializeValue(frame, "val1"),
+                        PutFlags.MDB_NODUPDATA);
                 Assertions.assertThat(didPut)
                         .isTrue();
 
-                keyBuffer.clear();
-                db.serializeKey(keyBuffer, "key2");
-                valBuffer.clear();
-                db.serializeValue(valBuffer, "val2a");
-                didPut = db.getLmdbDbi().put(writeTxn, keyBuffer, valBuffer, PutFlags.MDB_NODUPDATA);
+                didPut = db.getLmdbDbi().put(writeTxn.txn(),
+                        db.serializeKey(frame, "key2"),
+                        db.serializeValue(frame, "val2a"),
+                        PutFlags.MDB_NODUPDATA);
                 Assertions.assertThat(didPut)
                         .isTrue();
 
-                keyBuffer.clear();
-                db.serializeKey(keyBuffer, "key2");
-                valBuffer.clear();
-                db.serializeValue(valBuffer, "val2a");
-                didPut = db.getLmdbDbi().put(writeTxn, keyBuffer, valBuffer, PutFlags.MDB_NODUPDATA);
+                didPut = db.getLmdbDbi().put(writeTxn.txn(),
+                        db.serializeKey(frame, "key2"),
+                        db.serializeValue(frame, "val2a"),
+                        PutFlags.MDB_NODUPDATA);
                 Assertions.assertThat(didPut)
                         .isFalse();
-            });
+            }
         });
 
         db.logDatabaseContents();
@@ -445,7 +422,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         basicLmdbDb.put("key3", "value3", false);
 
         lmdbEnv.doWithReadTxn(txn -> {
-            final Optional<ByteBuffer> optKeyBuffer = basicLmdbDb.getAsBytes(txn, "key2");
+            final Optional<MemorySegment> optKeyBuffer = basicLmdbDb.getAsBytes(txn, "key2");
 
             assertThat(optKeyBuffer).isNotEmpty();
         });
@@ -460,10 +437,9 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
         lmdbEnv.doWithReadTxn(txn -> {
 
-            try (final PooledByteBuffer pooledKeyBuffer = basicLmdbDb.getPooledKeyBuffer()) {
-                final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-                basicLmdbDb.serializeKey(keyBuffer, "key2");
-                final Optional<ByteBuffer> optValueBuffer = basicLmdbDb.getAsBytes(txn, keyBuffer);
+            try (final Scratch.Frame frame = txn.frame()) {
+                final MemorySegment keyBuffer = basicLmdbDb.serializeKey(frame, "key2");
+                final Optional<MemorySegment> optValueBuffer = basicLmdbDb.getAsBytes(txn, keyBuffer);
 
                 assertThat(optValueBuffer).isNotEmpty();
                 final String val = basicLmdbDb.deserializeKey(optValueBuffer.get());
@@ -478,7 +454,6 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
         final BasicLmdbDb<String, MultiKey> lmdbDb = new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
                 new StringSerde(),
                 new MultiKeySerde(),
                 "testValueMutation");
@@ -496,13 +471,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             LOGGER.logDurationIfDebugEnabled(() -> {
                 entries
                         .forEach(entry -> {
-                            try (final PooledByteBufferPair pooledBufferPair = lmdbDb.getPooledBufferPair()) {
-                                final ByteBuffer keyBuff = pooledBufferPair.getKeyBuffer();
-                                final ByteBuffer valBuff = pooledBufferPair.getValueBuffer();
-                                lmdbDb.serializeKey(keyBuff, entry.getKey());
-                                lmdbDb.serializeValue(valBuff, entry.getValue());
+                            try (final Scratch.Frame frame = writeTxn.frame()) {
+                                final MemorySegment keyBuff = lmdbDb.serializeKey(frame, entry.getKey());
+                                final MemorySegment valBuff = lmdbDb.serializeValue(frame, entry.getValue());
                                 lmdbDb.getLmdbDbi().put(
-                                        writeTxn,
+                                        writeTxn.txn(),
                                         keyBuff,
                                         valBuff,
                                         PutFlags.MDB_NOOVERWRITE);
@@ -512,14 +485,13 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         });
 
         final TimedCase incrementLongInPlaceCase = TimedCase.of("Increment long in place", (round, iterations) -> {
-            if (lmdbEnv.getEnvFlags().contains(EnvFlags.MDB_WRITEMAP)) {
+            if (lmdbEnv.getEnvFlags().isSet(EnvFlags.MDB_WRITEMAP)) {
                 lmdbEnv.doWithWriteTxn(writeTxn -> {
                     entries
                             .forEach(entry -> {
-                                try (final PooledByteBufferPair pooledBufferPair = lmdbDb.getPooledBufferPair()) {
-                                    final ByteBuffer keyBuff = pooledBufferPair.getKeyBuffer();
-                                    lmdbDb.serializeKey(keyBuff, entry.getKey());
-                                    final ByteBuffer valBuff = lmdbDb.getLmdbDbi().get(writeTxn,
+                                try (final Scratch.Frame frame = writeTxn.frame()) {
+                                    final MemorySegment keyBuff = lmdbDb.serializeKey(frame, entry.getKey());
+                                    final MemorySegment valBuff = lmdbDb.getLmdbDbi().get(writeTxn.txn(),
                                             keyBuff);
 
                                     // Mutating the value buffer without a copy only works if MDB_WRITEMAP is set
@@ -535,13 +507,12 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         final TimedCase incUnsignedInPlaceCase = TimedCase.of(
                 "Increment unsigned long in place",
                 (round, iterations) -> {
-                    if (lmdbEnv.getEnvFlags().contains(EnvFlags.MDB_WRITEMAP)) {
+                    if (lmdbEnv.getEnvFlags().isSet(EnvFlags.MDB_WRITEMAP)) {
                         lmdbEnv.doWithWriteTxn(writeTxn -> {
                             entries.forEach(entry -> {
-                                try (final PooledByteBufferPair pooledBufferPair = lmdbDb.getPooledBufferPair()) {
-                                    final ByteBuffer keyBuff = pooledBufferPair.getKeyBuffer();
-                                    lmdbDb.serializeKey(keyBuff, entry.getKey());
-                                    final ByteBuffer valBuff = lmdbDb.getLmdbDbi().get(writeTxn,
+                                try (final Scratch.Frame frame = writeTxn.frame()) {
+                                    final MemorySegment keyBuff = lmdbDb.serializeKey(frame, entry.getKey());
+                                    final MemorySegment valBuff = lmdbDb.getLmdbDbi().get(writeTxn.txn(),
                                             keyBuff);
 
                                     // Mutating the value buffer without a copy only works if MDB_WRITEMAP is set
@@ -557,18 +528,17 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         final TimedCase getPutCase = TimedCase.of("Get/Put increment", (round, iterations) -> {
             lmdbEnv.doWithWriteTxn(writeTxn -> {
                 entries.forEach(entry -> {
-                    try (final PooledByteBufferPair pooledBufferPair = lmdbDb.getPooledBufferPair()) {
-                        final ByteBuffer keyBuff = pooledBufferPair.getKeyBuffer();
-                        final ByteBuffer newValBuff = pooledBufferPair.getValueBuffer();
-                        lmdbDb.serializeKey(keyBuff, entry.getKey());
-                        // Mutate the value using get/put via a copy of the buffer. This is the only
+                    try (final Scratch.Frame frame = writeTxn.frame()) {
+                        final MemorySegment keyBuff = lmdbDb.serializeKey(frame, entry.getKey());
+                        // Mutate the value using get/put via a copy of the value. This is the only
                         // way if MDB_WRITEMAP is not set.
-                        final ByteBuffer dbValBuff = lmdbDb.getLmdbDbi().get(
-                                writeTxn,
+                        final MemorySegment dbValBuff = lmdbDb.getLmdbDbi().get(
+                                writeTxn.txn(),
                                 keyBuff);
-                        ByteBufferUtils.copy(dbValBuff, newValBuff);
+                        final MemorySegment newValBuff = frame.allocate(dbValBuff.byteSize());
+                        MemorySegment.copy(dbValBuff, 0, newValBuff, 0, dbValBuff.byteSize());
 
-                        UNSIGNED_BYTES.increment(newValBuff);
+                        MultiKeySerde.incrementUnsignedLong(newValBuff);
                         MultiKeySerde.incrementLong2(newValBuff);
                         lmdbDb.put(writeTxn, keyBuff, newValBuff, false);
                     }
@@ -599,13 +569,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             LOGGER.logDurationIfDebugEnabled(() -> {
                 entries
                         .forEach(entry -> {
-                            try (final PooledByteBufferPair pooledBufferPair = basicLmdbDb.getPooledBufferPair()) {
-                                final ByteBuffer keyBuff = pooledBufferPair.getKeyBuffer();
-                                final ByteBuffer valBuff = pooledBufferPair.getValueBuffer();
-                                basicLmdbDb.serializeKey(keyBuff, entry.getKey());
-                                basicLmdbDb.serializeValue(valBuff, entry.getValue());
+                            try (final Scratch.Frame frame = writeTxn.frame()) {
+                                final MemorySegment keyBuff = basicLmdbDb.serializeKey(frame, entry.getKey());
+                                final MemorySegment valBuff = basicLmdbDb.serializeValue(frame, entry.getValue());
                                 basicLmdbDb.getLmdbDbi().put(
-                                        writeTxn,
+                                        writeTxn.txn(),
                                         keyBuff,
                                         valBuff,
                                         PutFlags.MDB_NOOVERWRITE);
@@ -624,17 +592,15 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             LOGGER.logDurationIfDebugEnabled(() -> {
                 sortedEntries
                         .forEach(entry -> {
-                            try (final PooledByteBufferPair pooledBufferPair = basicLmdbDb2.getPooledBufferPair()) {
-                                final ByteBuffer keyBuff = pooledBufferPair.getKeyBuffer();
-                                final ByteBuffer valBuff = pooledBufferPair.getValueBuffer();
-                                basicLmdbDb2.serializeKey(keyBuff, entry.getKey());
-                                basicLmdbDb2.serializeValue(valBuff, entry.getValue());
+                            try (final Scratch.Frame frame = writeTxn.frame()) {
+                                final MemorySegment keyBuff = basicLmdbDb2.serializeKey(frame, entry.getKey());
+                                final MemorySegment valBuff = basicLmdbDb2.serializeValue(frame, entry.getValue());
                                 basicLmdbDb2.getLmdbDbi().put(
-                                        writeTxn,
+                                        writeTxn.txn(),
                                         keyBuff,
                                         valBuff,
-                                        PutFlags.MDB_NOOVERWRITE,
-                                        PutFlags.MDB_APPEND);
+                                        PutFlagSet.of(PutFlags.MDB_NOOVERWRITE,
+                                        PutFlags.MDB_APPEND));
                             }
                         });
             }, "sorted puts");
@@ -645,13 +611,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             LOGGER.logDurationIfDebugEnabled(() -> {
                 sortedEntries
                         .forEach(entry -> {
-                            try (final PooledByteBufferPair pooledBufferPair = basicLmdbDb2.getPooledBufferPair()) {
-                                final ByteBuffer keyBuff = pooledBufferPair.getKeyBuffer();
-                                final ByteBuffer valBuff = pooledBufferPair.getValueBuffer();
-                                basicLmdbDb2.serializeKey(keyBuff, entry.getKey());
-                                basicLmdbDb2.serializeValue(valBuff, entry.getValue());
+                            try (final Scratch.Frame frame = writeTxn.frame()) {
+                                final MemorySegment keyBuff = basicLmdbDb2.serializeKey(frame, entry.getKey());
+                                final MemorySegment valBuff = basicLmdbDb2.serializeValue(frame, entry.getValue());
                                 basicLmdbDb2.getLmdbDbi().put(
-                                        writeTxn,
+                                        writeTxn.txn(),
                                         keyBuff,
                                         valBuff);
                                 // Can't user MDB_APPEND now as it will barf when it finds an existing key
@@ -775,33 +739,29 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
     private TimedCase buildPutPerfTestCase(
             final String testName,
-            final TriConsumer<Txn<ByteBuffer>, ByteBuffer, ByteBuffer> putFunc) {
+            final TriConsumer<LmdbTxn, MemorySegment, MemorySegment> putFunc) {
 
         return TimedCase.of(testName, (round, iterations) -> {
             final int roundIdx = round - 1;
-            try (final PooledByteBufferPair pooledBufferPair = basicLmdbDb.getPooledBufferPair()) {
-                final long fromInc = iterations * roundIdx;
-                final long toExc = iterations * (roundIdx + 1);
-                lmdbEnv.doWithWriteTxn(writeTxn -> {
-                    LongStream.range(fromInc, toExc)
-                            .forEach(i -> {
-                                final ByteBuffer keyBuff = pooledBufferPair.getKeyBuffer();
-                                keyBuff.clear();
-                                final ByteBuffer valBuff = pooledBufferPair.getValueBuffer();
-                                valBuff.clear();
-                                basicLmdbDb.serializeKey(
-                                        keyBuff,
+            final long fromInc = iterations * roundIdx;
+            final long toExc = iterations * (roundIdx + 1);
+            lmdbEnv.doWithWriteTxn(writeTxn -> {
+                LongStream.range(fromInc, toExc)
+                        .forEach(i -> {
+                            try (final Scratch.Frame frame = writeTxn.frame()) {
+                                final MemorySegment keyBuff = basicLmdbDb.serializeKey(
+                                        frame,
                                         "key-" + Strings.padStart(
                                                 Long.toString(i), 10, '0'));
-                                basicLmdbDb.serializeValue(
-                                        valBuff,
+                                final MemorySegment valBuff = basicLmdbDb.serializeValue(
+                                        frame,
                                         "val-" + Strings.padStart(
                                                 Long.toString(i), 10, '0'));
                                 // Do the put
                                 putFunc.accept(writeTxn, keyBuff, valBuff);
-                            });
-                });
-            }
+                            }
+                        });
+            });
         });
     }
 
@@ -811,22 +771,22 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     void testLoadingSortedKeys_perf() {
         final TimedCase case0 = buildPutPerfTestCase("DB warm up",
                 (writeTxn, keyBuffer, valueBuffer) -> {
-                    basicLmdbDb.getLmdbDbi().put(writeTxn, keyBuffer, valueBuffer);
+                    basicLmdbDb.getLmdbDbi().put(writeTxn.txn(), keyBuffer, valueBuffer);
                 });
         final TimedCase case1 = buildPutPerfTestCase("Dbi no flags",
                 (writeTxn, keyBuffer, valueBuffer) -> {
-                    basicLmdbDb.getLmdbDbi().put(writeTxn, keyBuffer, valueBuffer);
+                    basicLmdbDb.getLmdbDbi().put(writeTxn.txn(), keyBuffer, valueBuffer);
                 });
         final TimedCase case2 = buildPutPerfTestCase("Dbi NOOVERWRITE",
                 (writeTxn, keyBuffer, valueBuffer) -> {
-                    basicLmdbDb.getLmdbDbi().put(writeTxn, keyBuffer, valueBuffer, PutFlags.MDB_NOOVERWRITE);
+                    basicLmdbDb.getLmdbDbi().put(writeTxn.txn(), keyBuffer, valueBuffer, PutFlags.MDB_NOOVERWRITE);
                 });
         final TimedCase case3 = buildPutPerfTestCase("Dbi NOOVERWRITE APPEND",
                 (writeTxn, keyBuffer, valueBuffer) -> {
-                    basicLmdbDb.getLmdbDbi().put(writeTxn,
+                    basicLmdbDb.getLmdbDbi().put(writeTxn.txn(),
                             keyBuffer,
                             valueBuffer,
-                            PutFlags.MDB_NOOVERWRITE, PutFlags.MDB_APPEND);
+                            PutFlagSet.of(PutFlags.MDB_NOOVERWRITE, PutFlags.MDB_APPEND));
                 });
         final TimedCase case4 = buildPutPerfTestCase("AbstractLmdb noOverwrite noAppend",
                 (writeTxn, keyBuffer, valueBuffer) -> {
@@ -954,31 +914,35 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
         lmdbEnv.doWithReadTxn(txn -> {
 
-            try (final PooledByteBuffer pooledStartKeyBuffer = basicLmdbDb.getPooledKeyBuffer();
-                    final PooledByteBuffer pooledEndKeyBuffer = basicLmdbDb.getPooledKeyBuffer()) {
-
-                final ByteBuffer startKeyBuffer = pooledStartKeyBuffer.getByteBuffer();
-                final ByteBuffer endKeyBuffer = pooledEndKeyBuffer.getByteBuffer();
-
+            try (final Scratch.Frame frame = txn.frame()) {
                 final String startKey = "key2";
                 final String endKey = "key3";
-                basicLmdbDb.serializeKey(startKeyBuffer, startKey);
-                basicLmdbDb.serializeKey(endKeyBuffer, endKey);
+                final MemorySegment startKeyBuffer = basicLmdbDb.serializeKey(frame, startKey);
+                final MemorySegment endKeyBuffer = basicLmdbDb.serializeKey(frame, endKey);
                 LOGGER.info("{} => {}",
-                        ByteBufferUtils.byteBufferInfo(startKeyBuffer),
-                        ByteBufferUtils.byteBufferInfo(endKeyBuffer));
+                        Segments.info(startKeyBuffer),
+                        Segments.info(endKeyBuffer));
 
-                final KeyRange<ByteBuffer> keyRange = KeyRange.closedOpen(startKeyBuffer, endKeyBuffer);
+                final KeyRange keyRange = KeyRange.builder()
+                        .startInclusive(startKeyBuffer)
+                        .stopExclusive(endKeyBuffer)
+                        .build();
 
-                basicLmdbDb.forEachEntryAsBytes(txn, keyRange, kvTuple -> {
+                final List<String> keysFoundAsBytes = new ArrayList<>();
+
+                basicLmdbDb.forEachEntryAsBytes(txn, keyRange, (key, val) -> {
                     LOGGER.info("{} - {}",
-                            ByteBufferUtils.byteBufferInfo(kvTuple.key()),
-                            ByteBufferUtils.byteBufferInfo(kvTuple.val()));
+                            Segments.info(key),
+                            Segments.info(val));
+                    keysFoundAsBytes.add(basicLmdbDb.deserializeKey(key));
                 });
+
+                assertThat(keysFoundAsBytes)
+                        .containsExactly("key21", "key22", "key23");
 
                 final List<String> keysFound = new ArrayList<>();
 
-                basicLmdbDb.forEachEntry(txn, KeyRange.closedOpen(startKey, endKey), kvTuple -> {
+                basicLmdbDb.forEachEntry(txn, keyRange, kvTuple -> {
                     keysFound.add(kvTuple.getKey());
                 });
 
@@ -1058,13 +1022,19 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         final int count = 15;
         populateDb(count);
 
-        final KeyRange<String> keyRange = KeyRange.closed("06", "10");
-        final List<Entry<String, String>> entries = lmdbEnv.getWithReadTxn(txn ->
-                basicLmdbDb.streamEntries(txn, keyRange, stream ->
-                        stream
-                                .peek(entry -> LOGGER.info("key: '{}', value: '{}'",
-                                        entry.getKey(), entry.getValue()))
-                                .collect(Collectors.toList())));
+        final List<Entry<String, String>> entries;
+        {
+            final KeyRange keyRange = KeyRange.builder()
+                    .startInclusive(basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "06"))
+                    .stopInclusive(basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "10"))
+                    .build();
+            entries = lmdbEnv.getWithReadTxn(txn ->
+                    basicLmdbDb.streamEntries(txn, keyRange, stream ->
+                            stream
+                                    .peek(entry -> LOGGER.info("key: '{}', value: '{}'",
+                                            entry.getKey(), entry.getValue()))
+                                    .collect(Collectors.toList())));
+        }
 
         assertThat(entries)
                 .hasSize(5);
@@ -1088,46 +1058,41 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         basicLmdbDb2.put("key2", "value3", false);
 
         lmdbEnv.doWithReadTxn(txn -> {
-            final ByteBuffer keyBuffer = ByteBuffer.allocateDirect(100);
-            basicLmdbDb.serializeKey(keyBuffer, "key1");
-            final ByteBuffer keyBufferCopy = keyBuffer.asReadOnlyBuffer();
+            final MemorySegment keyBuffer = basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "key1");
+            final MemorySegment keyBufferCopy = Segments.heapCopy(keyBuffer);
 
-            final ByteBuffer valueBuffer = basicLmdbDb.getAsBytes(txn, keyBuffer).get();
-            final ByteBuffer keyBuffer2 = ByteBufferUtils.copyToDirectBuffer(valueBuffer);
+            final MemorySegment valueBuffer = basicLmdbDb.getAsBytes(txn, keyBuffer).get();
+            final MemorySegment keyBuffer2 = Segments.heapCopy(valueBuffer);
             final String value = basicLmdbDb.deserializeValue(valueBuffer);
-            final ByteBuffer valueBufferCopy = valueBuffer.asReadOnlyBuffer();
+            final MemorySegment valueBufferCopy = Segments.heapCopy(valueBuffer);
 
             assertThat(value).isEqualTo("key2");
-            assertThat(keyBuffer).isEqualTo(keyBufferCopy);
-            assertThat(valueBuffer).isEqualTo(valueBufferCopy);
-            assertThat(valueBuffer).isEqualTo(keyBuffer2);
+            assertThat(Segments.contentEquals(keyBuffer, keyBufferCopy)).isTrue();
+            assertThat(Segments.contentEquals(valueBuffer, valueBufferCopy)).isTrue();
+            assertThat(Segments.contentEquals(valueBuffer, keyBuffer2)).isTrue();
 
             // now use the value from the last get() as the key for a new get()
-            final ByteBuffer valueBuffer2 = basicLmdbDb.getAsBytes(txn, valueBuffer).get();
+            final MemorySegment valueBuffer2 = basicLmdbDb.getAsBytes(txn, valueBuffer).get();
 
             final String value2 = basicLmdbDb.deserializeValue(valueBuffer2);
             final String valueBufferDeserialised = basicLmdbDb.deserializeKey(valueBuffer);
 
             assertThat(value2).isEqualTo("value2");
 
-            // The second get() has overwritten our original valueBuffer with the value
-            // of the second get(). This is because the txn essentially holds a cursor
-            // whose position is updated by the get and that cursor is bound to the value
-            // buffer returned by the get. The value from the get() can be used as a key
-            // in another get() once, but that second get() will mutate it prevent it from
-            // being used as a key in another get().
-            assertThat(valueBufferDeserialised).isEqualTo("value2");
-            assertThat(valueBuffer).isEqualTo(valueBuffer2);
-            assertThat(valueBuffer).isNotEqualTo(valueBufferCopy);
-            assertThat(keyBuffer2).isNotEqualTo(valueBuffer);
+            // Each get() returns its own segment over LMDB's memory map, so the second get() leaves
+            // the first one's segment as it was, and it can be used as a key again. (lmdbjava 0.x
+            // reused one buffer per txn, so a second get() overwrote the first one's value.)
+            assertThat(valueBufferDeserialised).isEqualTo("key2");
+            assertThat(Segments.contentEquals(valueBuffer, valueBufferCopy)).isTrue();
+            assertThat(Segments.contentEquals(valueBuffer, valueBuffer2)).isFalse();
+            assertThat(Segments.contentEquals(keyBuffer2, valueBuffer)).isTrue();
 
-            // We can't use valueBuffer for our key here is it now points to "value2"
-            final ByteBuffer valueBuffer3 = basicLmdbDb2.getAsBytes(txn, keyBuffer2).get();
+            final MemorySegment valueBuffer3 = basicLmdbDb2.getAsBytes(txn, valueBuffer).get();
 
             final String value3 = basicLmdbDb2.deserializeValue(valueBuffer3);
 
             assertThat(value3).isEqualTo("value3");
-            assertThat(keyBuffer).isEqualTo(keyBufferCopy);
+            assertThat(Segments.contentEquals(keyBuffer, keyBufferCopy)).isTrue();
         });
     }
 
@@ -1138,29 +1103,27 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
         lmdbEnv.doWithReadTxn(txn -> {
 
-            final ByteBuffer keyBuffer1 = ByteBuffer.allocateDirect(100);
-            basicLmdbDb.serializeKey(keyBuffer1, "key1");
+            final MemorySegment keyBuffer1 = basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "key1");
 
-            final ByteBuffer valueBuffer1 = basicLmdbDb.getAsBytes(txn, keyBuffer1).get();
-            final ByteBuffer valueBuffer1Copy = valueBuffer1.asReadOnlyBuffer();
-            assertThat(valueBuffer1Copy).isEqualTo(valueBuffer1);
+            final MemorySegment valueBuffer1 = basicLmdbDb.getAsBytes(txn, keyBuffer1).get();
+            final MemorySegment valueBuffer1Copy = Segments.heapCopy(valueBuffer1);
+            assertThat(Segments.contentEquals(valueBuffer1Copy, valueBuffer1)).isTrue();
             String value1 = basicLmdbDb.deserializeValue(valueBuffer1);
 
             assertThat(value1).isEqualTo("value1");
 
             // now do another get on a different key to get a different value
-            final ByteBuffer keyBuffer2 = ByteBuffer.allocateDirect(100);
-            basicLmdbDb.serializeKey(keyBuffer2, "key2");
-            final ByteBuffer valueBuffer2 = basicLmdbDb.getAsBytes(txn, keyBuffer2).get();
+            final MemorySegment keyBuffer2 = basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "key2");
+            final MemorySegment valueBuffer2 = basicLmdbDb.getAsBytes(txn, keyBuffer2).get();
 
             final String value2 = basicLmdbDb.deserializeValue(valueBuffer2);
             assertThat(value2).isEqualTo("value2");
 
-            // The valueBuffer1 is tied to the txn's cursor which has now moved to key2 => value2,
-            // thus valueBuffer1 now contains "value2".
+            // Each get() returns its own segment, so valueBuffer1 still holds "value1". (lmdbjava 0.x
+            // reused one buffer per txn, so it would now hold "value2".)
             value1 = basicLmdbDb.deserializeValue(valueBuffer1);
-            assertThat(value1).isEqualTo("value2");
-            assertThat(valueBuffer1Copy).isNotEqualTo(valueBuffer1);
+            assertThat(value1).isEqualTo("value1");
+            assertThat(Segments.contentEquals(valueBuffer1Copy, valueBuffer1)).isTrue();
         });
     }
 
@@ -1171,18 +1134,17 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
         lmdbEnv.doWithReadTxn(txn -> {
 
-            final ByteBuffer keyBuffer1 = ByteBuffer.allocateDirect(100);
-            basicLmdbDb.serializeKey(keyBuffer1, "key1");
-
-            final ByteBuffer startKeyBuf = ByteBuffer.allocateDirect(100);
-            basicLmdbDb.serializeKey(startKeyBuf, "key1");
+            final MemorySegment startKeyBuf = basicLmdbDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, "key1");
 
             // Same start/end key
-            final KeyRange<ByteBuffer> keyRange = KeyRange.closed(startKeyBuf, startKeyBuf);
+            final KeyRange keyRange = KeyRange.builder()
+                    .startInclusive(startKeyBuf)
+                    .stopInclusive(startKeyBuf)
+                    .build();
 
-            ByteBuffer foundKeyBuffer = null;
-            try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb.iterate(txn, keyRange)) {
-                final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+            MemorySegment foundKeyBuffer = null;
+            try (final CursorIterable cursorIterable = basicLmdbDb.iterate(txn, keyRange)) {
+                final Iterator<KeyVal> iterator = cursorIterable.iterator();
                 if (iterator.hasNext()) {
                     foundKeyBuffer = iterator.next().key();
                 }
@@ -1196,11 +1158,9 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                     .isEqualTo("key1");
 
             // now do another get on a different key to get a different value
-            final ByteBuffer keyBuffer2 = ByteBuffer.allocateDirect(100);
-            basicLmdbDb.serializeKey(keyBuffer2, "key2");
-            basicLmdbDb.getAsBytes(txn, keyBuffer2).get();
+            basicLmdbDb.getAsBytes(txn, "key2").get();
 
-            // Now bake sure the buffer we got in the cursor is still the same
+            // Now make sure the segment we got in the cursor is still the same
             // and has not been affected by the other get.
             assertThat(basicLmdbDb.deserializeKey(foundKeyBuffer))
                     .isEqualTo("key1");
@@ -1225,7 +1185,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             });
         });
 
-        final KeyRange<Integer> keyRangeAll = KeyRange.all();
+        final KeyRange keyRangeAll = KeyRange.all();
 
         final List<Integer> output = lmdbEnv.getWithReadTxn(readTxn ->
                 basicLmdbDb3.streamEntries(readTxn, keyRangeAll, stream ->
@@ -1304,7 +1264,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         }, "Puts: Random");
 
 
-        // If you want to use MDB_INTEGERKEY then you MUST set the byte buffer to nativeOrder before
+        // If you want to use MDB_INTEGERKEY then you MUST write the key in native order before
         // writing/reading. See https://github.com/lmdbjava/lmdbjava/issues/51
         LOGGER.logDurationIfInfoEnabled(() -> {
             lmdbEnv.doWithWriteTxn(writeTxn -> {
@@ -1327,11 +1287,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         LOGGER.logDurationIfInfoEnabled(() -> {
             lmdbEnv.doWithReadTxn(readTxn -> {
                 for (int i = 0; i < iterationRounds; i++) {
-                    try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb3.iterate(readTxn)) {
-                        final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+                    try (final CursorIterable cursorIterable = basicLmdbDb3.iterate(readTxn)) {
+                        final Iterator<KeyVal> iterator = cursorIterable.iterator();
                         long sum = 0;
                         while (iterator.hasNext()) {
-                            final KeyVal<ByteBuffer> keyVal = iterator.next();
+                            final KeyVal keyVal = iterator.next();
                             final int key = basicLmdbDb3.deserializeKey(keyVal.key());
                             sum += key;
                         }
@@ -1343,11 +1303,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         LOGGER.logDurationIfInfoEnabled(() -> {
             lmdbEnv.doWithReadTxn(readTxn -> {
                 for (int i = 0; i < iterationRounds; i++) {
-                    try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb4.iterate(readTxn)) {
-                        final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+                    try (final CursorIterable cursorIterable = basicLmdbDb4.iterate(readTxn)) {
+                        final Iterator<KeyVal> iterator = cursorIterable.iterator();
                         long sum = 0;
                         while (iterator.hasNext()) {
-                            final KeyVal<ByteBuffer> keyVal = iterator.next();
+                            final KeyVal keyVal = iterator.next();
                             final int key = basicLmdbDb4.deserializeKey(keyVal.key());
                             sum += key;
                         }
@@ -1368,19 +1328,19 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
     @Test
     void testMaxReaders() {
-        assertThat(lmdbEnv.info().numReaders)
+        assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(0);
         IntStream.rangeClosed(1, 20).forEach(i -> {
             basicLmdbDb.put(buildKey(i), buildValue(i), false);
 
         });
         // Show that writes to the db do not effect the num readers high water mark
-        assertThat(lmdbEnv.info().numReaders)
+        assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(0);
 
         basicLmdbDb.get(buildKey(1));
 
-        assertThat(lmdbEnv.info().numReaders)
+        assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(1);
     }
 
@@ -1445,20 +1405,18 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                     ascendingData.forEach(tuple -> {
                         final Integer key = tuple._1();
 
-                        try (final PooledByteBuffer startKeyBuf = basicLmdbDb3.getPooledKeyBuffer();
-                                final PooledByteBuffer endKeyBuf = basicLmdbDb3.getPooledKeyBuffer()) {
+                        try (final Scratch.Frame frame = readTxn.frame()) {
+                            final MemorySegment keyBuf = basicLmdbDb3.serializeKey(frame, key);
 
-                            basicLmdbDb3.serializeKey(startKeyBuf.getByteBuffer(), key);
-                            basicLmdbDb3.serializeKey(endKeyBuf.getByteBuffer(), key);
+                            final KeyRange keyRange = KeyRange.builder()
+                                    .startInclusive(keyBuf)
+                                    .stopInclusive(keyBuf)
+                                    .build();
 
-                            final KeyRange<ByteBuffer> keyRange = KeyRange.closed(
-                                    startKeyBuf.getByteBuffer(),
-                                    endKeyBuf.getByteBuffer());
-
-                            try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb3.iterate(
+                            try (final CursorIterable cursorIterable = basicLmdbDb3.iterate(
                                     readTxn, keyRange)) {
 
-                                final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+                                final Iterator<KeyVal> iterator = cursorIterable.iterator();
                                 String val = null;
                                 if (iterator.hasNext()) {
                                     val = basicLmdbDb3.deserializeValue(iterator.next().val());
@@ -1484,9 +1442,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     void testConcurrentEnvs() throws IOException, ExecutionException, InterruptedException {
 
         try (final TemporaryPathCreator temporaryPathCreator = new TemporaryPathCreator()) {
-            final EnvFlags[] envFlags = new EnvFlags[]{
-                    EnvFlags.MDB_NOTLS
-            };
+            final EnvFlagSet envFlags = EnvFlagSet.of(EnvFlags.MDB_NOTLS);
             LOGGER.info("baseDir: {}", temporaryPathCreator.getBaseTempDir().toAbsolutePath().normalize());
 
             // Dedicated two thread executor: on the common pool a small box (parallelism 1)
@@ -1607,11 +1563,16 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
                 LOGGER.info("monthNum: {}, shortForm: {}", monthNum, shortForm);
 
-                basicLmdbDb2.forEachEntry(readTxn, KeyRange.atLeast(shortForm), entry2 -> {
-                    final String shortForm2 = entry2.getKey();
-                    final String longForm = entry2.getValue();
-                    LOGGER.info("  shortForm2: {}, longForm: {}", shortForm2, longForm);
-                });
+                try (final Scratch.Frame frame = readTxn.frame()) {
+                    final KeyRange keyRange = KeyRange.builder()
+                            .startInclusive(basicLmdbDb2.serializeKey(frame, shortForm))
+                            .build();
+                    basicLmdbDb2.forEachEntry(readTxn, keyRange, entry2 -> {
+                        final String shortForm2 = entry2.getKey();
+                        final String longForm = entry2.getValue();
+                        LOGGER.info("  shortForm2: {}, longForm: {}", shortForm2, longForm);
+                    });
+                }
             });
         });
     }
@@ -1624,7 +1585,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         try (final TemporaryPathCreator temporaryPathCreator = new TemporaryPathCreator()) {
             final BasicLmdbDb<String, String> basicLmdb1 = createEnvAndDb(
                     temporaryPathCreator,
-                    new EnvFlags[]{EnvFlags.MDB_NOTLS},
+                    EnvFlags.MDB_NOTLS,
                     false,
                     "1");
             final LmdbEnv lmdbEnv = basicLmdb1.getLmdbEnvironment();
@@ -1632,7 +1593,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             try {
                 final AtomicInteger runNo = new AtomicInteger(1);
 
-                final Consumer<Txn<ByteBuffer>> putConsumer = writeTxn -> {
+                final Consumer<LmdbTxn> putConsumer = writeTxn -> {
                     final int run = runNo.getAndIncrement();
 //                LOGGER.info("Putting for run: {}", run);
                     for (int i = 1; i <= 1_000; i++) {
@@ -1716,14 +1677,14 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     }
 
     private BasicLmdbDb<String, String> createEnvAndDb(final TemporaryPathCreator temporaryPathCreator,
-                                                       final EnvFlags[] envFlags,
+                                                       final EnvFlagSet envFlags,
                                                        final String id) {
         return createEnvAndDb(temporaryPathCreator, envFlags, true, id);
 
     }
 
     private BasicLmdbDb<String, String> createEnvAndDb(final TemporaryPathCreator temporaryPathCreator,
-                                                       final EnvFlags[] envFlags,
+                                                       final EnvFlagSet envFlags,
                                                        final boolean isReadBlockedByWrite,
                                                        final String id) {
         final LmdbEnv lmdbEnv = new LmdbEnvFactory(
@@ -1741,7 +1702,6 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
         return new BasicLmdbDb<>(
                 lmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new StringSerde(),
                 new StringSerde(),
                 "db" + id);
@@ -1849,36 +1809,38 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     // --------------------------------------------------------------------------------
 
 
-    private static class MultiKeySerde implements Serde<MultiKey> {
+    private static class MultiKeySerde implements SegmentSerde<MultiKey> {
+
+        // int1 (4 bytes) then long1 (8 bytes) come before long2
+        private static final long LONG2_OFFSET = Integer.BYTES + Long.BYTES;
+        private static final long UNSIGNED_LONG_OFFSET = LONG2_OFFSET + Long.BYTES;
 
         @Override
-        public MultiKey deserialize(final ByteBuffer byteBuffer) {
-            final MultiKey multiKey = new MultiKey(
-                    byteBuffer.getInt(),
-                    byteBuffer.getLong(),
-                    byteBuffer.getLong(),
-                    UNSIGNED_BYTES.get(byteBuffer),
-                    StandardCharsets.UTF_8.decode(byteBuffer).toString());
-            byteBuffer.rewind();
-            return multiKey;
+        public MultiKey read(final SegmentReader reader) {
+            return new MultiKey(
+                    reader.readInt(),
+                    reader.readLong(),
+                    reader.readLong(),
+                    reader.readUnsigned(UNSIGNED_LONG_LEN),
+                    reader.readUtf8Rest());
         }
 
         @Override
-        public void serialize(final ByteBuffer byteBuffer, final MultiKey multiKey) {
-            byteBuffer.putInt(multiKey.int1);
-            byteBuffer.putLong(multiKey.long1);
-            byteBuffer.putLong(multiKey.long2);
-            UNSIGNED_BYTES.put(byteBuffer, multiKey.unsignedLong);
-            byteBuffer.put(multiKey.str.getBytes(StandardCharsets.UTF_8));
-            byteBuffer.flip();
+        public void write(final SegmentWriter writer, final MultiKey multiKey) {
+            writer.writeInt(multiKey.int1);
+            writer.writeLong(multiKey.long1);
+            writer.writeLong(multiKey.long2);
+            writer.writeUnsigned(multiKey.unsignedLong, UNSIGNED_LONG_LEN);
+            writer.writeUtf8(multiKey.str);
         }
 
-        public static void incrementLong2(final ByteBuffer byteBuffer) {
-            byteBuffer.putLong(byteBuffer.getLong(12) + 1);
+        public static void incrementLong2(final MemorySegment segment) {
+            segment.set(Segments.BE_LONG, LONG2_OFFSET, segment.get(Segments.BE_LONG, LONG2_OFFSET) + 1);
         }
 
-        public static void incrementUnsignedLong(final ByteBuffer byteBuffer) {
-            UNSIGNED_BYTES.increment(byteBuffer, 12);
+        public static void incrementUnsignedLong(final MemorySegment segment) {
+            final long val = Segments.getUnsigned(segment, UNSIGNED_LONG_OFFSET, UNSIGNED_LONG_LEN);
+            Segments.putUnsigned(segment, UNSIGNED_LONG_OFFSET, UNSIGNED_LONG_LEN, val + 1);
         }
     }
 }

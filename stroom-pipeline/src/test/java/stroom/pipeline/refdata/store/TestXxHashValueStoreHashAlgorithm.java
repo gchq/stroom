@@ -16,10 +16,13 @@
 
 package stroom.pipeline.refdata.store;
 
+import net.openhft.hashing.LongHashFunction;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -38,59 +41,69 @@ class TestXxHashValueStoreHashAlgorithm {
 
         assertThat(hash1b).isEqualTo(hash1a);
 
-        final ByteBuffer byteBuffer = StandardCharsets.UTF_8.encode(input);
+        final MemorySegment segment = MemorySegment.ofArray(input.getBytes(StandardCharsets.UTF_8));
 
-        final long hash2a = valueStoreHashAlgorithm.hash(byteBuffer);
-        final long hash2b = valueStoreHashAlgorithm.hash(byteBuffer);
+        final long hash2a = valueStoreHashAlgorithm.hash(segment);
+        final long hash2b = valueStoreHashAlgorithm.hash(segment);
 
         assertThat(hash2b).isEqualTo(hash2a);
+        assertThat(hash2a).isEqualTo(hash1a);
     }
 
     @Test
     void testDirectVsHeap() {
-        final ByteBuffer direct = ByteBuffer.allocateDirect(10);
-        direct.put("foo".getBytes(StandardCharsets.UTF_8));
-        direct.flip();
-
-        final ByteBuffer heap = ByteBuffer.allocate(10);
-        heap.put("foo".getBytes(StandardCharsets.UTF_8));
-        heap.flip();
-
+        final byte[] bytes = "foo".getBytes(StandardCharsets.UTF_8);
         final ValueStoreHashAlgorithm valueStoreHashAlgorithm = new XxHashValueStoreHashAlgorithm();
-        // Same hash for direct and heap buffer
-        assertThat(valueStoreHashAlgorithm.hash(direct))
-                .isEqualTo(valueStoreHashAlgorithm.hash(heap));
+        try (final Arena arena = Arena.ofConfined()) {
+            final MemorySegment direct = arena.allocate(bytes.length);
+            direct.copyFrom(MemorySegment.ofArray(bytes));
+            final MemorySegment heap = MemorySegment.ofArray(bytes);
+
+            // Same hash for native and heap memory
+            assertThat(valueStoreHashAlgorithm.hash(direct))
+                    .isEqualTo(valueStoreHashAlgorithm.hash(heap));
+        }
     }
 
     @Test
-    void testDirectVsHeap_null() {
-        final ByteBuffer direct = ByteBuffer.allocateDirect(10);
-        direct.flip();
-
-        final ByteBuffer heap = ByteBuffer.allocate(10);
-        heap.flip();
-
+    void testDirectVsHeap_empty() {
         final ValueStoreHashAlgorithm valueStoreHashAlgorithm = new XxHashValueStoreHashAlgorithm();
-        // Same hash for direct and heap buffer
-        assertThat(valueStoreHashAlgorithm.hash(direct))
-                .isEqualTo(valueStoreHashAlgorithm.hash(heap));
-        assertThat(direct.remaining())
-                .isEqualTo(0);
-        assertThat(heap.remaining())
-                .isEqualTo(0);
+        try (final Arena arena = Arena.ofConfined()) {
+            final MemorySegment direct = arena.allocate(0);
+            final MemorySegment heap = MemorySegment.ofArray(new byte[0]);
+
+            // Same hash for native and heap memory
+            assertThat(valueStoreHashAlgorithm.hash(direct))
+                    .isEqualTo(valueStoreHashAlgorithm.hash(heap))
+                    .isEqualTo(LongHashFunction.xx().hashVoid());
+        }
     }
 
+    /**
+     * Reference stores persist these hashes, so they must stay the same as {@link LongHashFunction#xx()}
+     * gives for the same bytes, whatever memory the bytes are in and wherever they start in it.
+     */
     @Test
-    void testDirectVsHeap_null2() {
-        final ByteBuffer direct = ByteBuffer.allocateDirect(0);
-        direct.flip();
-
-        final ByteBuffer heap = ByteBuffer.wrap(new byte[0]);
-        heap.flip();
-
+    void testSameHashesAsLongHashFunction() {
         final ValueStoreHashAlgorithm valueStoreHashAlgorithm = new XxHashValueStoreHashAlgorithm();
-        // Same hash for direct and heap buffer
-        assertThat(valueStoreHashAlgorithm.hash(direct))
-                .isEqualTo(valueStoreHashAlgorithm.hash(heap));
+        final Random random = new Random(1234L);
+        try (final Arena arena = Arena.ofConfined()) {
+            for (int len = 1; len <= 100; len++) {
+                final byte[] bytes = new byte[len];
+                random.nextBytes(bytes);
+                final long expected = LongHashFunction.xx().hashBytes(bytes);
+
+                // A slice that does not start at the beginning of its memory, so is not aligned
+                final MemorySegment direct = arena.allocate(len + 3).asSlice(3, len);
+                direct.copyFrom(MemorySegment.ofArray(bytes));
+                final MemorySegment heap = MemorySegment.ofArray(new byte[len + 5]).asSlice(5, len);
+                heap.copyFrom(MemorySegment.ofArray(bytes));
+
+                assertThat(valueStoreHashAlgorithm.hash(direct))
+                        .isEqualTo(expected);
+                assertThat(valueStoreHashAlgorithm.hash(heap))
+                        .isEqualTo(expected);
+            }
+        }
     }
 }

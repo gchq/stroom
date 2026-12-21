@@ -16,18 +16,21 @@
 
 package stroom.planb.impl.dao.state;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
+import stroom.planb.impl.dao.KeyLengthException;
 import stroom.planb.impl.dao.LmdbWriter;
 import stroom.planb.impl.dao.PlanBEnv;
 import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
+import stroom.planb.impl.dao.PlanBSearchHelper.KeyLookup;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
+import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
 import stroom.planb.impl.dao.SchemaInfo;
 import stroom.planb.impl.dao.UsedLookupsRecorder;
@@ -39,6 +42,7 @@ import stroom.planb.impl.serde.keyprefix.KeyPrefixSerdeFactory;
 import stroom.planb.impl.serde.valtime.ValTime;
 import stroom.planb.impl.serde.valtime.ValTimeSerde;
 import stroom.planb.impl.serde.valtime.ValTimeSerdeFactory;
+import stroom.planb.shared.KeyType;
 import stroom.planb.shared.PlanBDocument;
 import stroom.planb.shared.StateSettings;
 import stroom.query.api.DateTimeSettings;
@@ -56,9 +60,11 @@ import stroom.util.shared.NullSafe;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 
 public class StateDb extends AbstractDb<KeyPrefix, Val> {
@@ -69,16 +75,15 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
     private final ValTimeSerde valueSerde;
     private final UsedLookupsRecorder keyRecorder;
     private final UsedLookupsRecorder valueRecorder;
+    private final KeyLookup keyLookup;
 
     private StateDb(final PlanBEnv env,
-                    final ByteBuffers byteBuffers,
                     final PlanBDocument doc,
                     final StateSettings settings,
                     final KeySerde<KeyPrefix> keySerde,
                     final ValTimeSerde valueSerde,
                     final HashClashCommitRunnable hashClashCommitRunnable) {
         super(env,
-                byteBuffers,
                 doc,
                 settings.overwrite(),
                 hashClashCommitRunnable,
@@ -90,10 +95,19 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
         this.valueSerde = valueSerde;
         this.keyRecorder = keySerde.getUsedLookupsRecorder(env);
         this.valueRecorder = valueSerde.getUsedLookupsRecorder(env);
+        this.keyLookup = createKeyLookup(settings.getKeySchema().getKeyType(), keySerde);
+    }
+
+    /// Searches for keys by equality become lookups only for keys held as strings, whose stored key
+    /// is made from the same string the search compares.
+    private static KeyLookup createKeyLookup(final KeyType keyType, final KeySerde<KeyPrefix> keySerde) {
+        return switch (keyType) {
+            case STRING, VARIABLE, UID_LOOKUP, HASH_LOOKUP -> new StringKeyLookup(keySerde);
+            default -> null;
+        };
     }
 
     public static StateDb create(final Path path,
-                                 final ByteBuffers byteBuffers,
                                  final PlanBDocument doc,
                                  final boolean readOnly) {
         // Ensure all settings are non null.
@@ -115,17 +129,14 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
                     settings.getKeySchema().getKeyType(),
                     settings.getKeySchema().getHashLength(),
                     env,
-                    byteBuffers,
                     hashClashCommitRunnable);
             final ValTimeSerde valueSerde = ValTimeSerdeFactory.createValueSerde(
                     settings.getValueSchema().getStateValueType(),
                     settings.getValueSchema().getHashLength(),
                     env,
-                    byteBuffers,
                     hashClashCommitRunnable);
             return new StateDb(
                     env,
-                    byteBuffers,
                     doc,
                     settings,
                     keySerde,
@@ -144,17 +155,17 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
 
     @Override
     public void insert(final LmdbWriter writer, final KV<KeyPrefix, Val> kv) {
-        final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
-        keySerde.write(writeTxn, kv.key(), keyByteBuffer ->
-                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueByteBuffer ->
-                        dbi.put(writeTxn, keyByteBuffer, valueByteBuffer, putFlags)));
+        final Txn writeTxn = writer.getWriteTxn();
+        keySerde.write(writeTxn, kv.key(), keySegment ->
+                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueSegment ->
+                        dbi.put(writeTxn, keySegment, valueSegment, putFlags)));
         writer.tryCommit();
     }
 
     @Override
     public void merge(final Path source) {
         env.write(writer -> {
-            try (final StateDb sourceDb = StateDb.create(source, byteBuffers, doc, true)) {
+            try (final StateDb sourceDb = StateDb.create(source, doc, true)) {
                 // Validate that the source DB has the same schema.
                 validateSchema(schemaInfo, sourceDb.getSchemaInfo());
 
@@ -184,13 +195,13 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
 
     @Override
     public Val get(final KeyPrefix key) {
-        return env.read(readTxn -> keySerde.toBufferForGet(readTxn, key, optionalKeyByteBuffer ->
-                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                    final ByteBuffer valueByteBuffer = dbi.get(readTxn, keyByteBuffer);
-                    if (valueByteBuffer == null) {
+        return env.read(readTxn -> keySerde.toKeyForGet(readTxn, key, optionalKeySegment ->
+                optionalKeySegment.map(keySegment -> {
+                    final MemorySegment valueSegment = dbi.get(readTxn, keySegment);
+                    if (valueSegment == null) {
                         return null;
                     }
-                    return NullSafe.get(valueSerde.read(readTxn, valueByteBuffer), ValTime::val);
+                    return NullSafe.get(valueSerde.read(readTxn, valueSegment), ValTime::val);
                 }).orElse(null)));
     }
 
@@ -213,17 +224,18 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
                     expressionPredicateFactory,
                     consumer,
                     valuesExtractor,
-                    dbi);
+                    dbi,
+                    keyLookup);
             return null;
         });
     }
 
-    private Function<Context, KeyPrefix> getKeyExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> keySerde.read(readTxn, context.key().duplicate());
+    private Function<Context, KeyPrefix> getKeyExtractionFunction(final Txn readTxn) {
+        return context -> keySerde.read(readTxn, context.key());
     }
 
-    private Function<Context, Val> getValExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> NullSafe.get(valueSerde.read(readTxn, context.val().duplicate()), ValTime::val);
+    private Function<Context, Val> getValExtractionFunction(final Txn readTxn) {
+        return context -> NullSafe.get(valueSerde.read(readTxn, context.val()), ValTime::val);
     }
 
     public State getState(final StateRequest request) {
@@ -250,11 +262,7 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
         return (readTxn, key, val) -> {
             final Context context = new Context(readTxn, key, val);
             final LazyKV<KeyPrefix, Val> lazyKV = new LazyKV<>(context, keyFunction, valFunction);
-            final Val[] values = new Val[fields.length];
-            for (int i = 0; i < fields.length; i++) {
-                values[i] = converters[i].convert(lazyKV);
-            }
-            return Values.of(values);
+            return new LazyValues<>(lazyKV, converters);
         };
     }
 
@@ -281,7 +289,7 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
         return env.read(readTxn -> {
             final Count changeCount = new Count();
             iterate(readTxn, (key, val) -> {
-                final ValTime value = valueSerde.read(readTxn, val.duplicate());
+                final ValTime value = valueSerde.read(readTxn, val);
 
                 if (value.insertTime().isBefore(deleteBefore)) {
                     // If this is data we no longer want to retain then delete it.
@@ -306,5 +314,27 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
 
     public interface StateConverter extends Converter<KeyPrefix, Val> {
 
+    }
+
+    /// Makes the stored key for a string value of the key field.
+    private record StringKeyLookup(KeySerde<KeyPrefix> keySerde) implements KeyLookup {
+
+        @Override
+        public String keyField() {
+            return StateFields.KEY;
+        }
+
+        @Override
+        public Optional<MemorySegment> toKey(final Txn readTxn, final String keyValue) {
+            try {
+                // Null when the value is not in a lookup table, so no row has it.
+                final Optional<MemorySegment> key = keySerde.toKeyForGet(readTxn, KeyPrefix.create(keyValue),
+                        optionalKey -> optionalKey.map(Segments::heapCopy));
+                return Objects.requireNonNullElse(key, Optional.empty());
+            } catch (final KeyLengthException e) {
+                // Too long to be stored, so no row has it.
+                return Optional.empty();
+            }
+        }
     }
 }

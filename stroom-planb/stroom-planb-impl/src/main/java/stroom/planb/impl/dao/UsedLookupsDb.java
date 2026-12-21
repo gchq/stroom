@@ -20,23 +20,24 @@ import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+
 
 public class UsedLookupsDb {
 
-    private static final ByteBuffer VALUE = ByteBuffer.allocateDirect(0);
-    private final Dbi<ByteBuffer> dbi;
+    private static final MemorySegment VALUE = MemorySegment.ofArray(new byte[0]).asReadOnly();
+    private final Dbi dbi;
 
     public UsedLookupsDb(final PlanBEnv env,
                          final String name) {
         dbi = env.openDbi(name + "-used", DbiFlags.MDB_CREATE);
     }
 
-    public void record(final LmdbWriter writer, final ByteBuffer key) {
+    public void record(final LmdbWriter writer, final MemorySegment key) {
         dbi.put(writer.getWriteTxn(), key, VALUE);
     }
 
-    public boolean isUnused(final Txn<ByteBuffer> readTxn, final ByteBuffer key) {
+    public boolean isUnused(final Txn readTxn, final MemorySegment key) {
         return dbi.get(readTxn, key) == null;
     }
 

@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.data;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.TracesResultPage;
 import stroom.pathways.shared.otel.trace.TraceRoot;
@@ -73,8 +71,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class TestPushArchive {
 
-    private static final ByteBufferFactoryImpl BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     private static final int SHARD_INDEX = 0;
     private static final String DAY_LABEL = "2024-01-10";
@@ -299,7 +295,7 @@ class TestPushArchive {
     private SharedFileStorePublisher newPublisher() {
         // pushArchive does not use NodeInfo, so null is fine here.
         return new SharedFileStorePublisher(
-                null, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, new PlanBPaths(localState));
+                null, new PlanBPaths(localState));
     }
 
     private Path stagingDir() {
@@ -326,7 +322,7 @@ class TestPushArchive {
     /** Builds a local single-trace archive batch env, as publish would produce. */
     private StagedArchive stagedBatch(final String dirName, final String traceId) throws IOException {
         final Path dir = Files.createDirectories(tempDir.resolve(dirName));
-        try (final TraceDb db = TraceDb.create(dir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dir, doc, false)) {
             db.write(writer -> db.insert(writer, new SpanKV(rootKey(traceId), span(DAY))));
         }
         return new StagedArchive(DAY_LABEL, dir);
@@ -334,7 +330,7 @@ class TestPushArchive {
 
     private List<String> archivedTraceIds() {
         try (final TraceDb archive = TraceDb.create(
-                bucketDir(), BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+                bucketDir(), doc, true)) {
             final TracesResultPage page = archive.findTraces(new FindTraceCriteria(
                     new PageRequest(0, 1000), null, null, SimpleDuration.ZERO));
             return page.getValues().stream().map(TraceRoot::getTraceId).sorted().toList();

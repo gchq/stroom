@@ -16,7 +16,6 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.pipeline.refdata.ReferenceDataConfig;
 import stroom.pipeline.refdata.ReferenceDataLmdbConfig;
 import stroom.pipeline.refdata.ReferenceDataStagingLmdbConfig;
@@ -68,8 +67,6 @@ class TestOffHeapStagingStore extends StroomUnitTest {
     private OffHeapStagingStoreFactory offHeapStagingStoreFactory;
     @Inject
     private ValueStoreHashAlgorithm valueStoreHashAlgorithm;
-    @Inject
-    private PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory;
     @Inject
     private RefDataStoreFactory refDataStoreFactory;
     @Inject
@@ -229,8 +226,7 @@ class TestOffHeapStagingStore extends StroomUnitTest {
 
     private void doWithMapDef(final BiConsumer<StagingValueOutputStream, MapDefinition> work) {
         try (final StagingValueOutputStream stagingValueOutputStream = new StagingValueOutputStream(
-                valueStoreHashAlgorithm,
-                pooledByteBufferOutputStreamFactory)) {
+                valueStoreHashAlgorithm)) {
 
             for (final String mapName : MAPS) {
                 final MapDefinition mapDefinition = new MapDefinition(refStreamDefinition, mapName);

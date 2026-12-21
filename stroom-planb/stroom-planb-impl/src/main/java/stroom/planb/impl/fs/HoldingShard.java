@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.fs;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.data.shard.AbstractStoreShard;
@@ -51,14 +49,12 @@ import java.time.Instant;
  */
 public class HoldingShard extends AbstractStoreShard {
 
-    public HoldingShard(final ByteBuffers byteBuffers,
-                      final ByteBufferFactory byteBufferFactory,
-                      final Provider<PlanBConfig> configProvider,
+    public HoldingShard(final Provider<PlanBConfig> configProvider,
                       final PlanBDocument doc,
                       final int shardIndex,
                       final Path localDir,
                       final Path sharedShardDir) throws IOException {
-        super(byteBuffers, byteBufferFactory, configProvider, doc, shardIndex, localDir, false);
+        super(configProvider, doc, shardIndex, localDir, false);
 
         // Copy whatever data file is there, without consulting .version. A shard nothing has merged yet
         // has no data file, and opening then creates an empty environment to merge into.

@@ -16,9 +16,9 @@
 
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.KeyConsumer;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.StagingValue;
 import stroom.pipeline.refdata.store.StringValue;
 import stroom.pipeline.refdata.store.ValueStoreHashAlgorithm;
@@ -35,9 +35,8 @@ import stroom.util.shared.ModelStringUtil;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,7 +54,6 @@ class TestValueStoreMetaDb extends AbstractStoreDbTest {
         // the default
         valueStoreMetaDb = new ValueStoreMetaDb(
                 refDataLmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new ValueStoreKeySerde(),
                 new ValueStoreMetaSerde());
     }
@@ -66,38 +64,33 @@ class TestValueStoreMetaDb extends AbstractStoreDbTest {
         final long valueHash = xxHashAlgorithm.hash(value);
         final short id = 123;
 
-        try (final PooledByteBuffer pooledKeyBuffer = valueStoreMetaDb.getPooledKeyBuffer()) {
-            refDataLmdbEnv.doWithWriteTxn(writeTxn -> {
-                final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
+        refDataLmdbEnv.doWithWriteTxn(writeTxn -> {
+            final MemorySegment keyBuffer = valueStoreMetaDb.getKeySerde().write(
+                    Segments.HEAP_ALLOCATOR, new ValueStoreKey(valueHash, id));
 
+            final StagingValue stagingValue = StagingValueSerde.convert(
+                    xxHashAlgorithm,
+                    StringValue.of(value));
 
-                valueStoreMetaDb.serializeKey(keyBuffer, new ValueStoreKey(valueHash, id));
+            valueStoreMetaDb.createMetaEntryForValue(
+                    writeTxn,
+                    keyBuffer,
+                    stagingValue);
 
-                final StagingValue stagingValue = StagingValueSerde.convert(
-                        ByteBuffer::allocateDirect,
-                        xxHashAlgorithm,
-                        StringValue.of(value));
+            final long refCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
+                    .orElseThrow();
 
-                valueStoreMetaDb.createMetaEntryForValue(
-                        writeTxn,
-                        keyBuffer,
-                        stagingValue);
+            assertThat(refCount)
+                    .isEqualTo(1);
 
-                final long refCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
-                        .orElseThrow();
+            valueStoreMetaDb.incrementReferenceCount(writeTxn, keyBuffer);
 
-                assertThat(refCount)
-                        .isEqualTo(1);
+            final long newRefCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
+                    .orElseThrow();
 
-                valueStoreMetaDb.incrementReferenceCount(writeTxn, keyBuffer);
-
-                final long newRefCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
-                        .orElseThrow();
-
-                assertThat(newRefCount)
-                        .isEqualTo(refCount + 1);
-            });
-        }
+            assertThat(newRefCount)
+                    .isEqualTo(refCount + 1);
+        });
     }
 
     @Test
@@ -106,42 +99,39 @@ class TestValueStoreMetaDb extends AbstractStoreDbTest {
         final long valueHash = xxHashAlgorithm.hash(value);
         final short id = 123;
 
-        try (final PooledByteBuffer pooledKeyBuffer = valueStoreMetaDb.getPooledKeyBuffer();
-                final PooledByteBuffer pooledValueBuffer = valueStoreMetaDb.getPooledValueBuffer()) {
-            refDataLmdbEnv.doWithWriteTxn(writeTxn -> {
-                final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-                final ByteBuffer valByteBuffer = pooledValueBuffer.getByteBuffer();
+        refDataLmdbEnv.doWithWriteTxn(writeTxn -> {
 
-                final long maxReferenceCount = ValueStoreMetaSerde.getMaxReferenceCount();
+            final long maxReferenceCount = ValueStoreMetaSerde.getMaxReferenceCount();
 
-                valueStoreMetaDb.serializeKey(keyBuffer, new ValueStoreKey(valueHash, id));
-                valueStoreMetaDb.serializeValue(valByteBuffer, new ValueStoreMeta(
-                        StringValue.TYPE_ID,
-                        (int) (maxReferenceCount - 1)));
+            final MemorySegment keyBuffer = valueStoreMetaDb.getKeySerde().write(
+                    Segments.HEAP_ALLOCATOR, new ValueStoreKey(valueHash, id));
+            final MemorySegment valByteBuffer = valueStoreMetaDb.getValueSerde().write(
+                    Segments.HEAP_ALLOCATOR, new ValueStoreMeta(
+                    StringValue.TYPE_ID,
+                    (int) (maxReferenceCount - 1)));
 
-                // Put a ref count just below max
-                valueStoreMetaDb.put(writeTxn, keyBuffer, valByteBuffer, true);
+            // Put a ref count just below max
+            valueStoreMetaDb.put(writeTxn, keyBuffer, valByteBuffer, true);
 
-                long refCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
-                        .orElseThrow();
+            long refCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
+                    .orElseThrow();
 
-                assertThat(refCount)
-                        .isEqualTo(maxReferenceCount - 1);
+            assertThat(refCount)
+                    .isEqualTo(maxReferenceCount - 1);
 
-                // Increment to max value
-                refCount = incrementAndGetRefCount(writeTxn, keyBuffer);
+            // Increment to max value
+            refCount = incrementAndGetRefCount(writeTxn, keyBuffer);
 
-                assertThat(refCount)
-                        .isEqualTo(maxReferenceCount);
+            assertThat(refCount)
+                    .isEqualTo(maxReferenceCount);
 
-                // Increment above max value
-                Assertions.assertThatThrownBy(() ->
-                                incrementAndGetRefCount(writeTxn, keyBuffer))
-                        .isInstanceOf(RuntimeException.class)
-                        .hasMessageContaining("Can't increment without overflowing")
-                        .hasMessageContaining(ModelStringUtil.formatCsv(maxReferenceCount));
-            });
-        }
+            // Increment above max value
+            Assertions.assertThatThrownBy(() ->
+                            incrementAndGetRefCount(writeTxn, keyBuffer))
+                    .isInstanceOf(RuntimeException.class)
+                    .hasMessageContaining("Can't increment without overflowing")
+                    .hasMessageContaining(ModelStringUtil.formatCsv(maxReferenceCount));
+        });
     }
 
     @Test
@@ -150,52 +140,49 @@ class TestValueStoreMetaDb extends AbstractStoreDbTest {
         final long valueHash = xxHashAlgorithm.hash(value);
         final short id = 123;
 
-        try (final PooledByteBuffer pooledKeyBuffer = valueStoreMetaDb.getPooledKeyBuffer();
-                final PooledByteBuffer pooledValueBuffer = valueStoreMetaDb.getPooledValueBuffer()) {
-            refDataLmdbEnv.doWithWriteTxn(writeTxn -> {
-                final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-                final ByteBuffer valByteBuffer = pooledValueBuffer.getByteBuffer();
+        refDataLmdbEnv.doWithWriteTxn(writeTxn -> {
 
-                final long maxReferenceCount = ValueStoreMetaSerde.getMaxReferenceCount();
+            final long maxReferenceCount = ValueStoreMetaSerde.getMaxReferenceCount();
 
-                valueStoreMetaDb.serializeKey(keyBuffer, new ValueStoreKey(valueHash, id));
-                final int initialRefCount = 2;
-                valueStoreMetaDb.serializeValue(valByteBuffer, new ValueStoreMeta(
-                        StringValue.TYPE_ID,
-                        initialRefCount));
+            final MemorySegment keyBuffer = valueStoreMetaDb.getKeySerde().write(
+                    Segments.HEAP_ALLOCATOR, new ValueStoreKey(valueHash, id));
+            final int initialRefCount = 2;
+            final MemorySegment valByteBuffer = valueStoreMetaDb.getValueSerde().write(
+                    Segments.HEAP_ALLOCATOR, new ValueStoreMeta(
+                    StringValue.TYPE_ID,
+                    initialRefCount));
 
-                // Put a ref count of 2
-                valueStoreMetaDb.put(writeTxn, keyBuffer, valByteBuffer, true);
+            // Put a ref count of 2
+            valueStoreMetaDb.put(writeTxn, keyBuffer, valByteBuffer, true);
 
-                long refCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
-                        .orElseThrow();
+            long refCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
+                    .orElseThrow();
 
-                assertThat(refCount)
-                        .isEqualTo(initialRefCount);
+            assertThat(refCount)
+                    .isEqualTo(initialRefCount);
 
-                final AtomicBoolean didDelete = new AtomicBoolean(false);
+            final AtomicBoolean didDelete = new AtomicBoolean(false);
 
-                // Increment to max value
-                refCount = decrementAndGetRefCount(writeTxn, keyBuffer, (txn, keyBuffer1) -> {
-                    didDelete.set(true);
-                });
-
-                assertThat(refCount)
-                        .isEqualTo(initialRefCount - 1);
-                assertThat(didDelete)
-                        .isFalse();
-
-                valueStoreMetaDb.deReferenceOrDeleteValue(writeTxn, keyBuffer, (txn, keyBuffer1) -> {
-                    didDelete.set(true);
-                });
-
-                // Was deleted
-                assertThat(valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer))
-                        .isEmpty();
-                assertThat(didDelete)
-                        .isTrue();
+            // Increment to max value
+            refCount = decrementAndGetRefCount(writeTxn, keyBuffer, (txn, keyBuffer1) -> {
+                didDelete.set(true);
             });
-        }
+
+            assertThat(refCount)
+                    .isEqualTo(initialRefCount - 1);
+            assertThat(didDelete)
+                    .isFalse();
+
+            valueStoreMetaDb.deReferenceOrDeleteValue(writeTxn, keyBuffer, (txn, keyBuffer1) -> {
+                didDelete.set(true);
+            });
+
+            // Was deleted
+            assertThat(valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer))
+                    .isEmpty();
+            assertThat(didDelete)
+                    .isTrue();
+        });
     }
 
     @Test
@@ -204,53 +191,50 @@ class TestValueStoreMetaDb extends AbstractStoreDbTest {
         final long valueHash = xxHashAlgorithm.hash(value);
         final short id = 123;
 
-        try (final PooledByteBuffer pooledKeyBuffer = valueStoreMetaDb.getPooledKeyBuffer();
-                final PooledByteBuffer pooledValueBuffer = valueStoreMetaDb.getPooledValueBuffer()) {
-            refDataLmdbEnv.doWithWriteTxn(writeTxn -> {
-                final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-                final ByteBuffer valByteBuffer = pooledValueBuffer.getByteBuffer();
+        refDataLmdbEnv.doWithWriteTxn(writeTxn -> {
 
-                final long maxReferenceCount = ValueStoreMetaSerde.getMaxReferenceCount();
+            final long maxReferenceCount = ValueStoreMetaSerde.getMaxReferenceCount();
 
-                valueStoreMetaDb.serializeKey(keyBuffer, new ValueStoreKey(valueHash, id));
-                final int initialRefCount = (int) maxReferenceCount;
-                valueStoreMetaDb.serializeValue(valByteBuffer, new ValueStoreMeta(
-                        StringValue.TYPE_ID,
-                        initialRefCount));
+            final MemorySegment keyBuffer = valueStoreMetaDb.getKeySerde().write(
+                    Segments.HEAP_ALLOCATOR, new ValueStoreKey(valueHash, id));
+            final int initialRefCount = (int) maxReferenceCount;
+            final MemorySegment valByteBuffer = valueStoreMetaDb.getValueSerde().write(
+                    Segments.HEAP_ALLOCATOR, new ValueStoreMeta(
+                    StringValue.TYPE_ID,
+                    initialRefCount));
 
-                // Put a ref count of max value
-                valueStoreMetaDb.put(writeTxn, keyBuffer, valByteBuffer, true);
+            // Put a ref count of max value
+            valueStoreMetaDb.put(writeTxn, keyBuffer, valByteBuffer, true);
 
-                long refCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
-                        .orElseThrow();
+            long refCount = valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
+                    .orElseThrow();
 
-                assertThat(refCount)
-                        .isEqualTo(initialRefCount);
+            assertThat(refCount)
+                    .isEqualTo(initialRefCount);
 
-                final AtomicBoolean didDelete = new AtomicBoolean(false);
+            final AtomicBoolean didDelete = new AtomicBoolean(false);
 
-                // Increment to max value
-                refCount = decrementAndGetRefCount(writeTxn, keyBuffer, (txn, keyBuffer1) -> {
-                    didDelete.set(true);
-                });
-
-                assertThat(refCount)
-                        .isEqualTo(initialRefCount - 1);
-                assertThat(didDelete)
-                        .isFalse();
+            // Increment to max value
+            refCount = decrementAndGetRefCount(writeTxn, keyBuffer, (txn, keyBuffer1) -> {
+                didDelete.set(true);
             });
-        }
+
+            assertThat(refCount)
+                    .isEqualTo(initialRefCount - 1);
+            assertThat(didDelete)
+                    .isFalse();
+        });
     }
 
-    private long incrementAndGetRefCount(final Txn<ByteBuffer> writeTxn, final ByteBuffer keyBuffer) {
+    private long incrementAndGetRefCount(final LmdbTxn writeTxn, final MemorySegment keyBuffer) {
         valueStoreMetaDb.incrementReferenceCount(writeTxn, keyBuffer);
 
         return valueStoreMetaDb.getReferenceCount(writeTxn, keyBuffer)
                 .orElseThrow();
     }
 
-    private long decrementAndGetRefCount(final Txn<ByteBuffer> writeTxn,
-                                         final ByteBuffer keyBuffer,
+    private long decrementAndGetRefCount(final LmdbTxn writeTxn,
+                                         final MemorySegment keyBuffer,
                                          final KeyConsumer keyConsumer) {
         valueStoreMetaDb.deReferenceOrDeleteValue(writeTxn, keyBuffer, keyConsumer);
 

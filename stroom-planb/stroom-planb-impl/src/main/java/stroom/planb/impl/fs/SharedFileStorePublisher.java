@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.fs;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.node.api.NodeInfo;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
@@ -69,18 +67,12 @@ public class SharedFileStorePublisher {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SharedFileStorePublisher.class);
 
     private final NodeInfo nodeInfo;
-    private final ByteBuffers byteBuffers;
-    private final ByteBufferFactory byteBufferFactory;
     private final Path archiveLocalDir;
 
     @Inject
     public SharedFileStorePublisher(final NodeInfo nodeInfo,
-                                    final ByteBuffers byteBuffers,
-                                    final ByteBufferFactory byteBufferFactory,
                                     final PlanBPaths planBPaths) {
         this.nodeInfo = nodeInfo;
-        this.byteBuffers = byteBuffers;
-        this.byteBufferFactory = byteBufferFactory;
 
         // Clear any local archive dirs left by a previous JVM crash; each push removes its own on the way
         // out, so anything present at startup is dead. Mirrors MergeProcessor's treatment of
@@ -210,7 +202,7 @@ public class SharedFileStorePublisher {
             // from them, including its sort indexes, is not carried — so publishing it as-is would leave a
             // bucket no query could search, and without the index DBIs a read-only query open needs.
             try (final Db<?, ?> db = PlanBDb.open(
-                    doc, localDir, byteBuffers, byteBufferFactory, false, true)) {
+                    doc, localDir, false, true)) {
                 db.merge(archiveShard.localDir());
                 // Lets the bucket rebuild its own derived state from the records it now holds, rather
                 // than inheriting whatever the batch happened to carry. merge() maintains the per-record

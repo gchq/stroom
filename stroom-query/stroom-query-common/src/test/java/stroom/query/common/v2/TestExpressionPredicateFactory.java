@@ -42,6 +42,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -595,6 +596,78 @@ class TestExpressionPredicateFactory {
                 .isTrue();
         assertThat(stringPredicate.test("bar"))
                 .isFalse();
+    }
+
+    @Test
+    void testGetExactTextValues_caseSensitiveEquals() {
+        assertThat(exactTextValues(ExpressionTerm.Condition.EQUALS_CASE_SENSITIVE, "key-1"))
+                .contains(Set.of("key-1"));
+    }
+
+    @Test
+    void testGetExactTextValues_caseSensitiveEqualsWithWildcard() {
+        assertThat(exactTextValues(ExpressionTerm.Condition.EQUALS_CASE_SENSITIVE, "key-*"))
+                .isEmpty();
+        assertThat(exactTextValues(ExpressionTerm.Condition.EQUALS_CASE_SENSITIVE, "key-?"))
+                .isEmpty();
+    }
+
+    @Test
+    void testGetExactTextValues_caseSensitiveEqualsWithEscapedWildcard() {
+        // The predicate compares with the escape removed.
+        assertThat(exactTextValues(ExpressionTerm.Condition.EQUALS_CASE_SENSITIVE, "key-\\*"))
+                .contains(Set.of("key-*"));
+    }
+
+    @Test
+    void testGetExactTextValues_inText() {
+        assertThat(exactTextValues(ExpressionTerm.Condition.IN, "key-1, key-2 key-3"))
+                .contains(Set.of("key-1", "key-2", "key-3"));
+    }
+
+    @Test
+    void testGetExactTextValues_inNumbersAreNotText() {
+        // The predicate compares these as numbers, so "01" would match too.
+        assertThat(exactTextValues(ExpressionTerm.Condition.IN, "1, 2, 3"))
+                .isEmpty();
+    }
+
+    @Test
+    void testGetExactTextValues_inDatesAreNotText() {
+        assertThat(exactTextValues(ExpressionTerm.Condition.IN, "2026-01-01T00:00:00.000Z"))
+                .isEmpty();
+    }
+
+    @Test
+    void testGetExactTextValues_caseInsensitiveEqualsIsNotExact() {
+        assertThat(exactTextValues(ExpressionTerm.Condition.EQUALS, "key-1"))
+                .isEmpty();
+        assertThat(exactTextValues(ExpressionTerm.Condition.STARTS_WITH_CASE_SENSITIVE, "key-1"))
+                .isEmpty();
+    }
+
+    @Test
+    void testGetExactTextValues_noValueOrDisabled() {
+        assertThat(exactTextValues(ExpressionTerm.Condition.EQUALS_CASE_SENSITIVE, null))
+                .isEmpty();
+        final ExpressionTerm disabled = ExpressionTerm.builder()
+                .field("Key")
+                .condition(ExpressionTerm.Condition.EQUALS_CASE_SENSITIVE)
+                .value("key-1")
+                .enabled(false)
+                .build();
+        assertThat(new ExpressionPredicateFactory().getExactTextValues(disabled, DateTimeSettings.builder().build()))
+                .isEmpty();
+    }
+
+    private static Optional<Set<String>> exactTextValues(final ExpressionTerm.Condition condition,
+                                                                   final String value) {
+        final ExpressionTerm term = ExpressionTerm.builder()
+                .field("Key")
+                .condition(condition)
+                .value(value)
+                .build();
+        return new ExpressionPredicateFactory().getExactTextValues(term, DateTimeSettings.builder().build());
     }
 
     private void testWildcardReplacement(final String in, final String expected) {

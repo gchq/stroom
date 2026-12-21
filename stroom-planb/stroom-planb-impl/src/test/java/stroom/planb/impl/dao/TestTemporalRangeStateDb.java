@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.planb.impl.dao.StateValueTestUtil.ValueFunction;
 import stroom.planb.impl.dao.temporalrangestate.TemporalRangeStateDb;
@@ -63,7 +61,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestTemporalRangeStateDb {
 
     private static final int ITERATIONS = 100;
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final TemporalRangeStateSettings BASIC_SETTINGS = new TemporalRangeStateSettings
             .Builder()
             .maxStoreSize(ByteSize.ofGibibytes(100).getBytes())
@@ -77,7 +74,6 @@ class TestTemporalRangeStateDb {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
         try (final TemporalRangeStateDb db = TemporalRangeStateDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(100);
@@ -211,7 +207,6 @@ class TestTemporalRangeStateDb {
                            final Function<Integer, Key> keyFunction,
                            final Function<Integer, Val> valueFunction) {
         try (final TemporalRangeStateDb db = TemporalRangeStateDb.create(dbDir,
-                BYTE_BUFFERS,
                 getDoc(settings),
                 false)) {
             insertData(db, insertRows, keyFunction, valueFunction);
@@ -236,7 +231,7 @@ class TestTemporalRangeStateDb {
                                 final int rows,
                                 final Function<Integer, Key> keyFunction,
                                 final Function<Integer, Val> valueFunction) {
-        try (final TemporalRangeStateDb db = TemporalRangeStateDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), true)) {
+        try (final TemporalRangeStateDb db = TemporalRangeStateDb.create(dbDir, getDoc(settings), true)) {
             for (int i = 0; i < rows; i++) {
                 final Key key = keyFunction.apply(i);
                 final TemporalRangeState temporalState = db.getState(
@@ -260,7 +255,7 @@ class TestTemporalRangeStateDb {
         testWrite(dbPath2);
 
         try (final TemporalRangeStateDb db = TemporalRangeStateDb
-                .create(dbPath1, BYTE_BUFFERS, DOC, false)) {
+                .create(dbPath1, DOC, false)) {
             db.merge(dbPath2);
         }
     }
@@ -273,7 +268,7 @@ class TestTemporalRangeStateDb {
         testWrite(dbPath);
 
         try (final TemporalRangeStateDb db = TemporalRangeStateDb
-                .create(dbPath, BYTE_BUFFERS, DOC, false)) {
+                .create(dbPath, DOC, false)) {
             assertThat(db.count()).isEqualTo(100);
             db.condense(Instant.now());
             db.runRetention(Instant.MIN, true);
@@ -313,7 +308,7 @@ class TestTemporalRangeStateDb {
             final Path dbPath = Files.createDirectory(rootDir.resolve(temporalPrecision.name()));
 
             try (final TemporalRangeStateDb db = TemporalRangeStateDb
-                    .create(dbPath, BYTE_BUFFERS, getDoc(settings), false)) {
+                    .create(dbPath, getDoc(settings), false)) {
                 db.write(writer -> {
                     db.insert(writer, new TemporalRangeState(lowKey, ValString.create("low")));
                     db.insert(writer, new TemporalRangeState(highKey, ValString.create("high")));
@@ -348,7 +343,7 @@ class TestTemporalRangeStateDb {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
 
         try (final TemporalRangeStateDb db = TemporalRangeStateDb
-                .create(dbDir, BYTE_BUFFERS, DOC, false)) {
+                .create(dbDir, DOC, false)) {
             insertData(db, refTime, "test", 100, 10);
         }
     }

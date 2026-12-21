@@ -16,8 +16,7 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.SimpleByteBufferFactory;
+import stroom.lmdb.segment.SegmentKryo;
 import stroom.query.api.Column;
 import stroom.query.api.SearchRequestSource.SourceType;
 import stroom.query.language.functions.ExpressionContext;
@@ -30,11 +29,10 @@ import stroom.query.language.functions.ref.KryoDataReader;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
 
-import com.esotericsoftware.kryo.io.ByteBufferInput;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Collections;
 import java.util.List;
 
@@ -53,12 +51,11 @@ public class TestValueSerialisation {
         final CompiledDepths compiledDepths = new CompiledDepths(compiledColumnArray, false);
         final KeyFactoryConfigImpl keyFactoryConfig =
                 new KeyFactoryConfigImpl(SourceType.DASHBOARD_UI, compiledColumnArray, compiledDepths);
-        final ByteBufferFactory byteBufferFactory = new SimpleByteBufferFactory();
         final DataWriterFactory writerFactory =
                 new DataWriterFactory(errorConsumer, 1000);
         final KeyFactory keyFactory = KeyFactoryFactory.create(keyFactoryConfig, compiledDepths);
         final LmdbRowValueFactory lmdbRowValueFactory =
-                new LmdbRowValueFactory(byteBufferFactory, valueReferenceIndex, writerFactory);
+                new LmdbRowValueFactory(valueReferenceIndex, writerFactory);
         final long timeMs = System.currentTimeMillis();
         final StoredValues storedValues = valueReferenceIndex.createStoredValues();
         compiledColumnArray[0].getGenerator().set(Val.of(ValLong.create(1L)), storedValues);
@@ -66,15 +63,13 @@ public class TestValueSerialisation {
         final long uniqueId = keyFactory.getUniqueId();
         final Key parentKey = Key.ROOT_KEY;
         final Key key = parentKey.resolve(timeMs, uniqueId);
-        final ByteBuffer rowValue = lmdbRowValueFactory.create(storedValues);
+        final MemorySegment rowValue = lmdbRowValueFactory.create(storedValues);
 
         final StoredValues readStoredValues;
         try (final DataReader reader =
-                new KryoDataReader(new ByteBufferInput(rowValue))) {
+                new KryoDataReader(SegmentKryo.input(rowValue))) {
             readStoredValues = valueReferenceIndex.read(reader);
         }
         Assertions.assertThat(readStoredValues).isEqualTo(storedValues);
-
-        byteBufferFactory.release(rowValue);
     }
 }

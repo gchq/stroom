@@ -16,8 +16,9 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.ReferenceDataConfig;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.ProcessingState;
@@ -35,9 +36,8 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -105,7 +105,7 @@ public class StoreMigrator {
                     refStreamDef.getStreamId() == refStreamId;
 
             // Initially we scan the whole range but as we find stuff we move the start key
-            final AtomicReference<KeyRange<RefStreamDefinition>> keyRangeRef = new AtomicReference<>(KeyRange.all());
+            final AtomicReference<KeyRange> keyRangeRef = new AtomicReference<>(KeyRange.all());
             boolean wasMatchFound;
             do {
                 // Allow for task termination
@@ -115,7 +115,8 @@ public class StoreMigrator {
                     throw new TaskTerminatedException();
                 }
 
-                // RefStreamDefinition has variable width serialisation, so we have to scan to find what we are after
+                // RefStreamDefinition has variable width serialisation, so we have to scan to find
+                // what we are after
                 final Optional<Entry<RefStreamDefinition, RefDataProcessingInfo>> optEntry =
                         sourceStore.getLmdbEnvironment().getWithReadTxn(readTxn ->
                                 processingInfoDb.findFirstMatchingKey(
@@ -128,8 +129,13 @@ public class StoreMigrator {
                     final RefStreamDefinition refStreamDefinition = optEntry.get().getKey();
                     LOGGER.debug("refStreamDefinition: {}", refStreamDefinition);
 
-                    // Make the next iteration start just after this entry
-                    keyRangeRef.set(KeyRange.greaterThan(refStreamDefinition));
+                    // Make the next iteration start just after this entry. The key is on the heap
+                    // as it outlives any one txn.
+                    final MemorySegment startAfterKey = processingInfoDb.getKeySerde()
+                            .write(Segments.HEAP_ALLOCATOR, refStreamDefinition);
+                    keyRangeRef.set(KeyRange.builder()
+                            .startExclusive(startAfterKey)
+                            .build());
 
                     migrateRefStreamDef(refStreamDefinition, destinationStore);
                 } else {
@@ -204,11 +210,8 @@ public class StoreMigrator {
             destStoreLoader.initialise(false, LoaderMode.MIGRATE);
             final int maxCommits = referenceDataConfig.getMaxPutsBeforeCommit();
 
-            try (final PooledByteBuffer uidPooledByteBuffer = mapDefinitionUIDStore.getUidPooledByteBuffer();
-                    final BatchingWriteTxn destBatchingWriteTxn = destinationStore.getLmdbEnvironment()
-                            .openBatchingWriteTxn(maxCommits)) {
-
-                final ByteBuffer uidByteBuffer = uidPooledByteBuffer.getByteBuffer();
+            try (final BatchingWriteTxn destBatchingWriteTxn = destinationStore.getLmdbEnvironment()
+                    .openBatchingWriteTxn(maxCommits)) {
 
                 // Read txn on source store
                 sourceStore.getLmdbEnvironment().doWithReadTxn(sourceReadTxn -> {
@@ -219,7 +222,7 @@ public class StoreMigrator {
                     migrationState = new MigrationState(mapDefinitions.size());
 
                     mapDefinitions.forEach(mapDefinition -> {
-                        final UID mapUid = mapDefinitionUIDStore.getUid(sourceReadTxn, mapDefinition, uidByteBuffer)
+                        final UID mapUid = mapDefinitionUIDStore.getUid(sourceReadTxn, mapDefinition)
                                 .orElseThrow(() ->
                                         new RuntimeException("No UID for mapDefinition " + mapDefinition));
 
@@ -254,28 +257,26 @@ public class StoreMigrator {
 
     private void migrateKeyValueEntries(final OffHeapRefDataLoader destStoreLoader,
                                         final BatchingWriteTxn destBatchingWriteTxn,
-                                        final Txn<ByteBuffer> readTxn,
+                                        final LmdbTxn readTxn,
                                         final MapDefinition mapDefinition,
                                         final UID mapUid) {
         LOGGER.debug("Migrating Key/Value entries for {}, {}", mapDefinition, migrationState);
         // Loop over all KV entries for this map name in this stream
         updateTaskContextInfoSupplier("Migrating key/value entries");
-        keyValueStoreDb.forEachEntryAsBytes(readTxn, mapUid, keyValBuffers -> {
-            final ByteBuffer keyValueStoreKeyBuffer = keyValBuffers.key();
-            final ByteBuffer valueStoreKeyBuffer = keyValBuffers.val();
+        keyValueStoreDb.forEachEntryAsBytes(readTxn, mapUid, (keyValueStoreKeyBytes, valueStoreKeyBytes) -> {
 
-            final Byte typeId = valueStore.getTypeId(readTxn, valueStoreKeyBuffer);
+            final Byte typeId = valueStore.getTypeId(readTxn, valueStoreKeyBytes);
             Objects.requireNonNull(typeId, "Every entry should have a corresponding value meta");
-            final ByteBuffer refDataValueBuffer = valueStore.getAsBytes(readTxn, valueStoreKeyBuffer)
+            final MemorySegment refDataValueBytes = valueStore.getAsBytes(readTxn, valueStoreKeyBytes)
                     .orElseThrow(() -> new RuntimeException(
                             "Every entry should have a corresponding value"));
 
             destStoreLoader.migrateKeyEntry(
                     destBatchingWriteTxn,
                     mapDefinition,
-                    keyValueStoreKeyBuffer,
+                    keyValueStoreKeyBytes,
                     typeId,
-                    refDataValueBuffer);
+                    refDataValueBytes);
             migrationState.entriesMigrated.incrementAndGet();
             destBatchingWriteTxn.commitIfRequired();
         });
@@ -284,28 +285,26 @@ public class StoreMigrator {
 
     private void migrateRangeValueEntries(final OffHeapRefDataLoader destStoreLoader,
                                           final BatchingWriteTxn destBatchingWriteTxn,
-                                          final Txn<ByteBuffer> sourceReadTxn,
+                                          final LmdbTxn sourceReadTxn,
                                           final MapDefinition mapDefinition,
                                           final UID mapUid) {
         LOGGER.debug("Migrating Range/Value entries for {}, {}", mapDefinition, migrationState);
         // Loop over all range:value entries for this map name in this stream
         updateTaskContextInfoSupplier("Migrating range/value entries");
-        rangeStoreDb.forEachEntryAsBytes(sourceReadTxn, mapUid, keyValBuffers -> {
-            final ByteBuffer rangeStoreKeyBuffer = keyValBuffers.key();
-            final ByteBuffer valueStoreKeyBuffer = keyValBuffers.val();
+        rangeStoreDb.forEachEntryAsBytes(sourceReadTxn, mapUid, (rangeStoreKeyBytes, valueStoreKeyBytes) -> {
 
-            final Byte typeId = valueStore.getTypeId(sourceReadTxn, valueStoreKeyBuffer);
+            final Byte typeId = valueStore.getTypeId(sourceReadTxn, valueStoreKeyBytes);
             Objects.requireNonNull(typeId, "Every entry should have a corresponding value meta");
-            final ByteBuffer refDataValueBuffer = valueStore.getAsBytes(sourceReadTxn, valueStoreKeyBuffer)
+            final MemorySegment refDataValueBytes = valueStore.getAsBytes(sourceReadTxn, valueStoreKeyBytes)
                     .orElseThrow(() -> new RuntimeException(
                             "Every entry should have a corresponding value"));
 
             destStoreLoader.migrateRangeEntry(
                     destBatchingWriteTxn,
                     mapDefinition,
-                    rangeStoreKeyBuffer,
+                    rangeStoreKeyBytes,
                     typeId,
-                    refDataValueBuffer);
+                    refDataValueBytes);
             migrationState.entriesMigrated.incrementAndGet();
             destBatchingWriteTxn.commitIfRequired();
         });

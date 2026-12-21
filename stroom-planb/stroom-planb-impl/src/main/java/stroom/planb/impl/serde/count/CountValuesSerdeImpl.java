@@ -16,13 +16,15 @@
 
 package stroom.planb.impl.serde.count;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.serde.temporalkey.TemporalKey;
 import stroom.planb.impl.serde.valtime.InsertTimeSerde;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.Values;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -31,98 +33,77 @@ import java.util.function.Consumer;
 
 public final class CountValuesSerdeImpl<T> implements CountValuesSerde<T> {
 
-    private final ByteBuffers byteBuffers;
     private final CountSerde<T> countSerde;
     private final InsertTimeSerde insertTimeSerde;
     final ZoneId zoneId;
     private final TemporalIndex temporalIndex;
     private final int bufferLength;
-    private final byte[] emptyBytes;
 
-    public CountValuesSerdeImpl(final ByteBuffers byteBuffers,
-                                final CountSerde<T> countSerde,
+    public CountValuesSerdeImpl(final CountSerde<T> countSerde,
                                 final InsertTimeSerde insertTimeSerde,
                                 final ZoneId zoneId,
                                 final TemporalIndex temporalIndex) {
-        this.byteBuffers = byteBuffers;
         this.countSerde = countSerde;
         this.insertTimeSerde = insertTimeSerde;
         this.zoneId = zoneId;
         this.temporalIndex = temporalIndex;
         bufferLength = (temporalIndex.getEntries() * countSerde.length()) + insertTimeSerde.getSize();
-        emptyBytes = new byte[bufferLength];
-    }
-
-    private void newByteBuffer(final Consumer<ByteBuffer> consumer) {
-        byteBuffers.use(bufferLength, byteBuffer -> {
-            consumer.accept(byteBuffer);
-            return null;
-        });
-    }
-
-    private void zeroByteBuffer(final ByteBuffer byteBuffer) {
-        byteBuffer.put(emptyBytes);
-        byteBuffer.flip();
     }
 
     @Override
-    public void newSingleValue(final Instant instant, final long value, final Consumer<ByteBuffer> consumer) {
-        newByteBuffer(valueByteBuffer -> {
-            zeroByteBuffer(valueByteBuffer);
-            final int position = getPosition(instant);
-            countSerde.put(valueByteBuffer, position, value);
-            writeInsertTime(valueByteBuffer);
-            valueByteBuffer.position(0);
-            consumer.accept(valueByteBuffer);
-        });
+    public void newSingleValue(final Instant instant, final long value, final Consumer<MemorySegment> consumer) {
+        // A new heap segment starts zeroed.
+        final MemorySegment segment = MemorySegment.ofArray(new byte[bufferLength]);
+        countSerde.put(segment, getPosition(instant), value);
+        writeInsertTime(segment);
+        consumer.accept(segment);
     }
 
     @Override
-    public void addSingleValue(final ByteBuffer byteBuffer,
+    public void addSingleValue(final MemorySegment existing,
                                final Instant instant,
                                final long value,
-                               final Consumer<ByteBuffer> consumer) {
-        newByteBuffer(valueByteBuffer -> {
-            valueByteBuffer.put(byteBuffer);
-            valueByteBuffer.flip();
-            final int position = getPosition(instant);
-            countSerde.add(valueByteBuffer, position, value);
-            writeInsertTime(valueByteBuffer);
-            valueByteBuffer.position(0);
-            consumer.accept(valueByteBuffer);
-        });
+                               final Consumer<MemorySegment> consumer) {
+        // Copy the existing value, which may be LMDB's own memory, so it can be changed.
+        final MemorySegment segment = Segments.heapCopy(existing);
+        countSerde.add(segment, getPosition(instant), value);
+        writeInsertTime(segment);
+        consumer.accept(segment);
     }
 
     @Override
-    public void merge(final ByteBuffer source,
-                      final ByteBuffer destination,
-                      final Consumer<ByteBuffer> consumer) {
-        newByteBuffer(valueByteBuffer -> {
-            for (int entry = 0; entry < temporalIndex.getEntries(); entry++) {
-                countSerde.merge(source, destination, valueByteBuffer);
-            }
-            writeInsertTime(valueByteBuffer);
-            valueByteBuffer.flip();
-            consumer.accept(valueByteBuffer);
-        });
+    public void merge(final MemorySegment source,
+                      final MemorySegment destination,
+                      final Consumer<MemorySegment> consumer) {
+        final SegmentReader sourceReader = new SegmentReader(source);
+        final SegmentReader destinationReader = new SegmentReader(destination);
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, bufferLength);
+        for (int entry = 0; entry < temporalIndex.getEntries(); entry++) {
+            countSerde.merge(sourceReader, destinationReader, writer);
+        }
+        insertTimeSerde.write(writer, Instant.now());
+        consumer.accept(writer.toSegment());
     }
 
-    private void writeInsertTime(final ByteBuffer byteBuffer) {
-        byteBuffer.position(byteBuffer.limit() - insertTimeSerde.getSize());
-        insertTimeSerde.write(byteBuffer, Instant.now());
-    }
-
-    @Override
-    public Instant readInsertTime(final ByteBuffer byteBuffer) {
-        byteBuffer.position(byteBuffer.limit() - insertTimeSerde.getSize());
-        return insertTimeSerde.read(byteBuffer);
+    private void writeInsertTime(final MemorySegment segment) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, insertTimeSerde.getSize());
+        insertTimeSerde.write(writer, Instant.now());
+        MemorySegment.copy(writer.toSegment(), 0, segment,
+                segment.byteSize() - insertTimeSerde.getSize(), insertTimeSerde.getSize());
     }
 
     @Override
-    public Long getVal(final Instant instant, final ByteBuffer byteBuffer) {
-        final int position = getPosition(instant);
-        byteBuffer.position(position);
-        return countSerde.getVal(byteBuffer);
+    public Instant readInsertTime(final MemorySegment segment) {
+        final SegmentReader reader = new SegmentReader(segment);
+        reader.offset(segment.byteSize() - insertTimeSerde.getSize());
+        return insertTimeSerde.read(reader);
+    }
+
+    @Override
+    public Long getVal(final Instant instant, final MemorySegment segment) {
+        final SegmentReader reader = new SegmentReader(segment);
+        reader.offset(getPosition(instant));
+        return countSerde.getVal(reader);
     }
 
     private int getPosition(final Instant instant) {
@@ -132,12 +113,13 @@ public final class CountValuesSerdeImpl<T> implements CountValuesSerde<T> {
 
     @Override
     public void getValues(final TemporalKey key,
-                          final ByteBuffer byteBuffer,
+                          final MemorySegment segment,
                           final List<ValConverter<T>> valConverters,
                           final Consumer<Values> consumer) {
+        final SegmentReader reader = new SegmentReader(segment);
         final ZonedDateTime zonedDateTime = ZonedDateTime.ofInstant(key.getTime(), zoneId);
         for (int entry = 0; entry < temporalIndex.getEntries(); entry++) {
-            final T value = countSerde.get(byteBuffer);
+            final T value = countSerde.get(reader);
             final Instant time = zonedDateTime.plus(entry, temporalIndex.getTemporalUnit()).toInstant();
             final TemporalKey temporalKey = new TemporalKey(key.getPrefix(), time);
             final Val[] vals = new Val[valConverters.size()];

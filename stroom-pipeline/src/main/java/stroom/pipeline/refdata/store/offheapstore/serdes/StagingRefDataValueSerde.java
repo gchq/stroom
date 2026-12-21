@@ -16,33 +16,29 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
-import stroom.lmdb.serde.Deserializer;
-import stroom.lmdb.serde.Serde;
-import stroom.lmdb.serde.Serializer;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.ValueStoreHashAlgorithm;
 import stroom.pipeline.refdata.store.offheapstore.StagingRefDataValue;
-import stroom.util.logging.LogUtil;
 
 import jakarta.inject.Inject;
 
-import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
 /**
  * <pre>{@code
- * <type ID int><hash code long><value bytes................>
+ * <typeId><valueHash><value bytes...>
+ * <1 byte><8 bytes  ><variable     >
  * }</pre>
  */
-public class StagingRefDataValueSerde
-        implements Serde<StagingRefDataValue>,
-        Serializer<StagingRefDataValue>,
-        Deserializer<StagingRefDataValue> {
+public class StagingRefDataValueSerde implements SegmentSerde<StagingRefDataValue> {
 
     private static final int TYPE_ID_OFFSET = 0;
     private static final int VALUE_HASH_OFFSET = TYPE_ID_OFFSET + Byte.BYTES;
-    private static final int VALUE_OFFSET = VALUE_HASH_OFFSET + Long.BYTES;
 
     private final GenericRefDataValueSerde genericRefDataValueSerde;
     private final ValueStoreHashAlgorithm valueStoreHashAlgorithm;
@@ -54,52 +50,33 @@ public class StagingRefDataValueSerde
         this.valueStoreHashAlgorithm = valueStoreHashAlgorithm;
     }
 
+    /// Reads the value from the rest of the reader, keeping its bytes rather than copying them.
     @Override
-    public StagingRefDataValue deserialize(final ByteBuffer byteBuffer) {
-        final byte typeId = byteBuffer.get();
-        final long valueHash = byteBuffer.getLong();
-        // Need to hide the type/hash bit from the genericRefDataValueSerde so slice off the rest of the buffer
-        final ByteBuffer valueBuffer = byteBuffer.slice();
-        // Now we can rewind the original buffer
-        byteBuffer.rewind();
-        final RefDataValue refDataValue = genericRefDataValueSerde.deserialize(valueBuffer, typeId);
-        // To save having to re-compute the hash later, set it on the value
-//        refDataValue.setValueHashCode(valueHash);
+    public StagingRefDataValue read(final SegmentReader reader) {
+        final byte typeId = reader.readByte();
+        // The hash is not needed to build the value
+        reader.readLong();
+        final RefDataValue refDataValue = genericRefDataValueSerde.read(reader.readRest(), typeId);
         return new StagingRefDataValue(typeId, refDataValue);
     }
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final StagingRefDataValue stagingRefDataValue) {
+    public void write(final SegmentWriter writer, final StagingRefDataValue stagingRefDataValue) {
         final RefDataValue refDataValue = stagingRefDataValue.getRefDataValue();
-        byteBuffer.put(stagingRefDataValue.getTypeId());
-        byteBuffer.putLong(refDataValue.getValueHashCode(valueStoreHashAlgorithm));
-        genericRefDataValueSerde.serialize(byteBuffer, refDataValue);
+        writer.writeByte(stagingRefDataValue.getTypeId());
+        writer.writeLong(refDataValue.getValueHashCode(valueStoreHashAlgorithm));
+        genericRefDataValueSerde.write(writer, refDataValue);
     }
 
-    @Override
-    public ByteBuffer serialize(final PooledByteBufferOutputStream pooledByteBufferOutputStream,
-                                final StagingRefDataValue stagingRefDataValue) {
-        final RefDataValue refDataValue = stagingRefDataValue.getRefDataValue();
-
-        try {
-            pooledByteBufferOutputStream.write(stagingRefDataValue.getTypeId());
-            pooledByteBufferOutputStream.writeLong(refDataValue.getValueHashCode(valueStoreHashAlgorithm));
-            final ByteBuffer refDataValueBuffer = genericRefDataValueSerde.serialize(
-                    pooledByteBufferOutputStream, refDataValue);
-
-            pooledByteBufferOutputStream.write(refDataValueBuffer);
-            return pooledByteBufferOutputStream.getByteBuffer();
-        } catch (final IOException e) {
-            throw new RuntimeException(LogUtil.message("Unable to write value {} to output stream: {}",
-                    stagingRefDataValue, e.getMessage()), e);
-        }
+    /// @param bytes A serialised [StagingRefDataValue].
+    /// @return Its type id.
+    public byte extractTypeId(final MemorySegment bytes) {
+        return bytes.get(ValueLayout.JAVA_BYTE, TYPE_ID_OFFSET);
     }
 
-    public byte extractTypeId(final ByteBuffer byteBuffer) {
-        return byteBuffer.get(TYPE_ID_OFFSET);
-    }
-
-    public long extractValueHash(final ByteBuffer byteBuffer) {
-        return byteBuffer.getLong(VALUE_HASH_OFFSET);
+    /// @param bytes A serialised [StagingRefDataValue].
+    /// @return Its value hash.
+    public long extractValueHash(final MemorySegment bytes) {
+        return bytes.get(Segments.BE_LONG, VALUE_HASH_OFFSET);
     }
 }

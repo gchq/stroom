@@ -18,27 +18,27 @@ package stroom.planb.impl.dao;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Function;
 
 public class UsedLookupsRecorderProxy implements UsedLookupsRecorder {
 
     private final UsedLookupsRecorder usedLookupsRecorder;
-    private final Function<ByteBuffer, ByteBuffer> keyExtractionFunction;
+    private final Function<MemorySegment, MemorySegment> keyExtractionFunction;
 
     public UsedLookupsRecorderProxy(final UsedLookupsRecorder usedLookupsRecorder,
-                                    final Function<ByteBuffer, ByteBuffer> keyExtractionFunction) {
+                                    final Function<MemorySegment, MemorySegment> keyExtractionFunction) {
         this.usedLookupsRecorder = usedLookupsRecorder;
         this.keyExtractionFunction = keyExtractionFunction;
     }
 
     @Override
-    public void recordUsed(final LmdbWriter writer, final ByteBuffer byteBuffer) {
-        usedLookupsRecorder.recordUsed(writer, keyExtractionFunction.apply(byteBuffer));
+    public void recordUsed(final LmdbWriter writer, final MemorySegment segment) {
+        usedLookupsRecorder.recordUsed(writer, keyExtractionFunction.apply(segment));
     }
 
     @Override
-    public void deleteUnused(final Txn<ByteBuffer> readTxn, final LmdbWriter writer) {
+    public void deleteUnused(final Txn readTxn, final LmdbWriter writer) {
         usedLookupsRecorder.deleteUnused(readTxn, writer);
     }
 }

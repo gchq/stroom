@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.fs;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
@@ -70,22 +68,16 @@ public class HoldingAreaMergeStrategy implements MergeStrategy {
     private static final OperationMarker COMPACT_MARKER =
             new OperationMarker(PlanBConstants.COMPACTION_LAST_FILE_NAME);
 
-    private final ByteBuffers byteBuffers;
-    private final ByteBufferFactory byteBufferFactory;
     private final Provider<PlanBConfig> configProvider;
     private final PlanBPaths planBPaths;
     private final SharedFileStorePublisher publisher;
     private final LocalArchive localArchive;
 
     @Inject
-    public HoldingAreaMergeStrategy(final ByteBuffers byteBuffers,
-                                    final ByteBufferFactory byteBufferFactory,
-                                    final Provider<PlanBConfig> configProvider,
+    public HoldingAreaMergeStrategy(final Provider<PlanBConfig> configProvider,
                                     final PlanBPaths planBPaths,
                                     final SharedFileStorePublisher publisher,
                                     final LocalArchive localArchive) {
-        this.byteBuffers = byteBuffers;
-        this.byteBufferFactory = byteBufferFactory;
         this.configProvider = configProvider;
         this.planBPaths = planBPaths;
         this.publisher = publisher;
@@ -105,7 +97,7 @@ public class HoldingAreaMergeStrategy implements MergeStrategy {
         HoldingShard shard = null;
         try {
             shard = new HoldingShard(
-                    byteBuffers, byteBufferFactory, configProvider, ctx.doc(), ctx.shardIndex(),
+                    configProvider, ctx.doc(), ctx.shardIndex(),
                     localShardDir,
                     holdingDocDir(ctx.doc()).resolve(PlanBConstants.formatShardIndex(ctx.shardIndex())));
             final MergeResult result = mergeAllBatches(shard, batchDirs);

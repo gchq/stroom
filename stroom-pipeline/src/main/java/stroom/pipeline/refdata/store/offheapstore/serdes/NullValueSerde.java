@@ -16,41 +16,29 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.pipeline.refdata.store.NullValue;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.util.logging.LogUtil;
 
-import java.nio.ByteBuffer;
-
+/// A [NullValue] has no bytes.
 public class NullValueSerde implements RefDataValueSerde {
 
     NullValueSerde() {
     }
 
     @Override
-    public RefDataValue deserialize(final ByteBuffer byteBuffer) {
-        // NullValue serialises to nothing, so as long as we are expecting a NullValue then
-        // just return it
-        if (byteBuffer.hasRemaining()) {
-            throw new RuntimeException(LogUtil.message("Expecting byteBuffer to not have anything remaining, {}",
-                    ByteBufferUtils.byteBufferInfo(byteBuffer)));
+    public RefDataValue read(final SegmentReader reader) {
+        if (reader.hasRemaining()) {
+            throw new RuntimeException(LogUtil.message("Expecting no bytes for a null value, found {}",
+                    reader.remaining()));
         }
         return NullValue.getInstance();
     }
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final RefDataValue refDataValue) {
-        // NullValue serialises to nothing so just flip the buffer to set the limit
-        byteBuffer.flip();
-    }
-
-    @Override
-    public ByteBuffer serialize(final PooledByteBufferOutputStream pooledByteBufferOutputStream,
-                                final RefDataValue refDataValue) {
-        // NullValue serialises to nothing. Getting the pooled buffer will flip it to
-        // set its limit
-        return pooledByteBufferOutputStream.getByteBuffer();
+    public void write(final SegmentWriter writer, final RefDataValue refDataValue) {
+        // Nothing to write
     }
 }

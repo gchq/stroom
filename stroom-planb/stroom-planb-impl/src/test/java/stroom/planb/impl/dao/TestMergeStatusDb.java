@@ -16,16 +16,15 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
+import stroom.lmdb.segment.SegmentReader;
 import stroom.planb.impl.dao.MergeStatusDb.MergeTracker;
 import stroom.util.io.ByteSize;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lmdbjava.EntryConsumer;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -42,7 +41,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestMergeStatusDb {
 
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final String SOURCE_UUID = "17c04f39-6d63-40a1-a3f5-fbb1eb02b995";
 
     // One more than the LmdbWriter batch commit threshold, so feeding this many entries performs exactly
@@ -54,7 +52,7 @@ class TestMergeStatusDb {
     @Test
     void interruptedMergeResumesExactlyAfterLastCommit(@TempDir final Path tempDir) {
         try (final PlanBEnv env = createEnv(tempDir)) {
-            final MergeStatusDb mergeStatusDb = new MergeStatusDb(env, BYTE_BUFFERS);
+            final MergeStatusDb mergeStatusDb = new MergeStatusDb(env);
 
             // First attempt: one batch commit happens at the threshold, then the merge is interrupted, so
             // the entries after the commit are discarded.
@@ -73,7 +71,7 @@ class TestMergeStatusDb {
                 final MergeTracker tracker = mergeStatusDb.startMerge(writer, SOURCE_UUID);
                 assertThat(tracker.isAlreadyComplete()).isFalse();
                 final EntryConsumer consumer = tracker.wrap((key, val) ->
-                        merged.add(StandardCharsets.UTF_8.decode(key.duplicate()).toString()));
+                        merged.add(new SegmentReader(key).readUtf8Rest()));
                 feedEntries(consumer, TOTAL_ENTRIES);
                 tracker.complete();
             });
@@ -92,14 +90,14 @@ class TestMergeStatusDb {
     @Test
     void legacySourceWithoutUuidIsNotTracked(@TempDir final Path tempDir) {
         try (final PlanBEnv env = createEnv(tempDir)) {
-            final MergeStatusDb mergeStatusDb = new MergeStatusDb(env, BYTE_BUFFERS);
+            final MergeStatusDb mergeStatusDb = new MergeStatusDb(env);
 
             final List<String> merged = new ArrayList<>();
             env.write(writer -> {
                 final MergeTracker tracker = mergeStatusDb.startMerge(writer, null);
                 assertThat(tracker.isAlreadyComplete()).isFalse();
                 final EntryConsumer consumer = tracker.wrap((key, val) ->
-                        merged.add(StandardCharsets.UTF_8.decode(key.duplicate()).toString()));
+                        merged.add(new SegmentReader(key).readUtf8Rest()));
                 feedEntries(consumer, 10);
                 tracker.complete();
             });
@@ -121,7 +119,7 @@ class TestMergeStatusDb {
     @Test
     void abortDiscardsUncommittedWrites(@TempDir final Path tempDir) {
         try (final PlanBEnv env = createEnv(tempDir)) {
-            final MergeStatusDb mergeStatusDb = new MergeStatusDb(env, BYTE_BUFFERS);
+            final MergeStatusDb mergeStatusDb = new MergeStatusDb(env);
 
             env.write(writer -> {
                 final MergeTracker tracker = mergeStatusDb.startMerge(writer, SOURCE_UUID);
@@ -142,7 +140,7 @@ class TestMergeStatusDb {
     @Test
     void deleteOldStatusHonoursAge(@TempDir final Path tempDir) {
         try (final PlanBEnv env = createEnv(tempDir)) {
-            final MergeStatusDb mergeStatusDb = new MergeStatusDb(env, BYTE_BUFFERS);
+            final MergeStatusDb mergeStatusDb = new MergeStatusDb(env);
             env.write(writer -> {
                 final MergeTracker tracker = mergeStatusDb.startMerge(writer, SOURCE_UUID);
                 feedEntries(tracker.wrap((key, val) -> {
@@ -186,10 +184,10 @@ class TestMergeStatusDb {
      * Feed synthetic source entries in the fixed order iteration over an immutable source would produce.
      */
     private void feedEntries(final EntryConsumer consumer, final int count) {
-        final ByteBuffer val = ByteBuffer.allocate(1);
+        final MemorySegment val = MemorySegment.ofArray(new byte[1]);
         for (int i = 1; i <= count; i++) {
-            final ByteBuffer key = ByteBuffer.wrap(entryKey(i).getBytes(StandardCharsets.UTF_8));
-            consumer.accept(key, val.duplicate());
+            final MemorySegment key = MemorySegment.ofArray(entryKey(i).getBytes(StandardCharsets.UTF_8));
+            consumer.accept(key, val);
         }
     }
 

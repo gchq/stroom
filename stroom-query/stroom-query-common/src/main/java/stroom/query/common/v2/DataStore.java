@@ -50,6 +50,22 @@ public interface DataStore extends ValuesConsumer {
                Consumer<Item> resultConsumer,
                Consumer<Long> totalRowCountConsumer);
 
+    /// Gets a page of items, as [#fetch(List, OffsetRange, OpenGroups, TimeFilter, ItemMapper, Consumer, Consumer)]
+    /// does, letting the store keep the sorted rows for the pages after it while the data is unchanged.
+    ///
+    /// @param pageCacheKey Says the mapper makes one item of every row, depending on nothing but the
+    ///                     columns and this key, and that it reports no errors; null if it may not.
+    default void fetch(final List<Column> columns,
+                       final OffsetRange range,
+                       final OpenGroups openGroups,
+                       final TimeFilter timeFilter,
+                       final ItemMapper mapper,
+                       final Consumer<Item> resultConsumer,
+                       final Consumer<Long> totalRowCountConsumer,
+                       final Object pageCacheKey) {
+        fetch(columns, range, openGroups, timeFilter, mapper, resultConsumer, totalRowCountConsumer);
+    }
+
     /**
      * Clear the data store.
      */

@@ -16,26 +16,28 @@
 
 package stroom.planb.impl.dao.temporalstate;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
+import stroom.planb.impl.dao.KeyLengthException;
 import stroom.planb.impl.dao.LmdbWriter;
 import stroom.planb.impl.dao.PlanBEnv;
 import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
+import stroom.planb.impl.dao.PlanBSearchHelper.KeyLookup;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
+import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
 import stroom.planb.impl.dao.SchemaInfo;
 import stroom.planb.impl.dao.UsedLookupsRecorder;
 import stroom.planb.impl.data.value.TemporalState;
+import stroom.planb.impl.serde.keyprefix.KeyPrefix;
 import stroom.planb.impl.serde.temporalkey.TemporalKey;
 import stroom.planb.impl.serde.temporalkey.TemporalKeySerde;
 import stroom.planb.impl.serde.temporalkey.TemporalKeySerdeFactory;
@@ -63,17 +65,22 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -87,9 +94,9 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
     private final KeyType keyType;
     private final UsedLookupsRecorder keyRecorder;
     private final UsedLookupsRecorder valueRecorder;
+    private final KeyLookup keyLookup;
 
     private TemporalStateDb(final PlanBEnv env,
-                            final ByteBuffers byteBuffers,
                             final PlanBDocument doc,
                             final TemporalStateSettings settings,
                             final TimeSerde timeSerde,
@@ -97,7 +104,6 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
                             final ValTimeSerde valueSerde,
                             final HashClashCommitRunnable hashClashCommitRunnable) {
         super(env,
-                byteBuffers,
                 doc,
                 settings.overwrite(),
                 hashClashCommitRunnable,
@@ -111,10 +117,16 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
         this.keyType = settings.getKeySchema().getKeyType();
         this.keyRecorder = keySerde.getUsedLookupsRecorder(env);
         this.valueRecorder = valueSerde.getUsedLookupsRecorder(env);
+        this.keyLookup = switch (keyType) {
+            // Only keys held as strings are made from the same string the search compares.
+            case STRING, TERMINATED_STRING, VARIABLE, UID_LOOKUP, HASH_LOOKUP -> new StringKeyPrefixLookup(
+                    keySerde,
+                    timeSerde.getSize());
+            default -> null;
+        };
     }
 
     public static TemporalStateDb create(final Path path,
-                                         final ByteBuffers byteBuffers,
                                          final PlanBDocument doc,
                                          final boolean readOnly) {
         // Ensure all settings are non null.
@@ -138,18 +150,15 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
                     settings.getKeySchema().getKeyType(),
                     settings.getKeySchema().getHashLength(),
                     env,
-                    byteBuffers,
                     timeSerde,
                     hashClashCommitRunnable);
             final ValTimeSerde valueSerde = ValTimeSerdeFactory.createValueSerde(
                     settings.getValueSchema().getStateValueType(),
                     settings.getValueSchema().getHashLength(),
                     env,
-                    byteBuffers,
                     hashClashCommitRunnable);
             return new TemporalStateDb(
                     env,
-                    byteBuffers,
                     doc,
                     settings,
                     timeSerde,
@@ -180,17 +189,17 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
 
     @Override
     public void insert(final LmdbWriter writer, final KV<TemporalKey, Val> kv) {
-        final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
-        keySerde.write(writeTxn, kv.key(), keyByteBuffer ->
-                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueByteBuffer ->
-                        dbi.put(writeTxn, keyByteBuffer, valueByteBuffer, putFlags)));
+        final Txn writeTxn = writer.getWriteTxn();
+        keySerde.write(writeTxn, kv.key(), keySegment ->
+                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueSegment ->
+                        dbi.put(writeTxn, keySegment, valueSegment, putFlags)));
         writer.tryCommit();
     }
 
     @Override
     public void merge(final Path source) {
         env.write(writer -> {
-            try (final TemporalStateDb sourceDb = TemporalStateDb.create(source, byteBuffers, doc, true)) {
+            try (final TemporalStateDb sourceDb = TemporalStateDb.create(source, doc, true)) {
                 // Validate that the source DB has the same schema.
                 validateSchema(schemaInfo, sourceDb.getSchemaInfo());
 
@@ -220,13 +229,13 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
 
     @Override
     public Val get(final TemporalKey key) {
-        return env.read(readTxn -> keySerde.toBufferForGet(readTxn, key, optionalKeyByteBuffer ->
-                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                    final ByteBuffer valueByteBuffer = dbi.get(readTxn, keyByteBuffer);
-                    if (valueByteBuffer == null) {
+        return env.read(readTxn -> keySerde.toKeyForGet(readTxn, key, optionalKeySegment ->
+                optionalKeySegment.map(keySegment -> {
+                    final MemorySegment valueSegment = dbi.get(readTxn, keySegment);
+                    if (valueSegment == null) {
                         return null;
                     }
-                    return NullSafe.get(valueSerde.read(readTxn, valueByteBuffer), ValTime::val);
+                    return NullSafe.get(valueSerde.read(readTxn, valueSegment), ValTime::val);
                 }).orElse(null)));
     }
 
@@ -249,7 +258,8 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
                     expressionPredicateFactory,
                     consumer,
                     valuesExtractor,
-                    dbi);
+                    dbi,
+                    keyLookup);
             return null;
         });
     }
@@ -328,9 +338,9 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
                     .orElse(vals -> true);
 
             // Walk the distinct key prefixes, seeking each one's answer.
-            ByteBuffer prefix = null;
+            MemorySegment prefix = null;
             while (true) {
-                final ByteBuffer next = nextPrefix(readTxn, prefix);
+                final MemorySegment next = nextPrefix(readTxn, prefix);
                 if (next == null) {
                     break;
                 }
@@ -350,31 +360,27 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
     /// avoids needing to know anything about the time encoding's range.
     ///
     /// @param afterPrefix the prefix just handled, or `null` to start at the first entry
-    private ByteBuffer nextPrefix(final Txn<ByteBuffer> readTxn, final ByteBuffer afterPrefix) {
+    private MemorySegment nextPrefix(final Txn readTxn, final MemorySegment afterPrefix) {
         if (afterPrefix == null) {
-            return firstPrefix(readTxn, LmdbKeyRange.all());
+            return firstPrefix(readTxn, KeyRange.all());
         }
-        // Pooled and direct: LMDB will not accept a heap buffer as a cursor bound.
-        return byteBuffers.use(afterPrefix.remaining() + timeSerde.getSize(), buffer -> {
-            buffer.put(afterPrefix.duplicate());
-            for (int i = 0; i < timeSerde.getSize(); i++) {
-                buffer.put((byte) 0xFF);
-            }
-            buffer.flip();
-            return firstPrefix(readTxn, LmdbKeyRange.builder().start(buffer, false).build());
-        });
+        // A heap bound is fine: lmdbjava copies it into its own memory to seek.
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                afterPrefix.byteSize() + timeSerde.getSize());
+        writer.writeBytes(afterPrefix);
+        for (int i = 0; i < timeSerde.getSize(); i++) {
+            writer.writeByte((byte) 0xFF);
+        }
+        return firstPrefix(readTxn, KeyRange.builder().startExclusive(writer.toSegment()).build());
     }
 
     /// The key prefix of the first entry in `keyRange`, copied to the heap so it outlives the
     /// cursor, or `null` where the range is empty.
-    private ByteBuffer firstPrefix(final Txn<ByteBuffer> readTxn, final LmdbKeyRange keyRange) {
-        try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-            for (final LmdbEntry entry : iterable) {
-                final ByteBuffer key = entry.getKey();
-                final int prefixLength = key.remaining() - timeSerde.getSize();
-                final ByteBuffer prefix = ByteBuffer.allocate(prefixLength);
-                prefix.put(key.slice(key.position(), prefixLength));
-                return prefix.flip();
+    private MemorySegment firstPrefix(final Txn readTxn, final KeyRange keyRange) {
+        try (final CursorIterable iterable = dbi.iterate(readTxn, keyRange)) {
+            for (final KeyVal entry : iterable) {
+                final MemorySegment key = entry.key();
+                return Segments.heapCopy(key.asSlice(0, key.byteSize() - timeSerde.getSize()));
             }
         }
         return null;
@@ -384,77 +390,79 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
     ///
     /// Keys are `prefix + time` with the time last and of fixed width, which is what makes
     /// this a slice rather than a decode.
-    private Instant timeAt(final ByteBuffer key) {
-        return timeSerde.read(key.slice(
-                key.position() + key.remaining() - timeSerde.getSize(),
-                timeSerde.getSize()));
+    private Instant timeAt(final MemorySegment key) {
+        return timeSerde.read(new SegmentReader(key).offset(key.byteSize() - timeSerde.getSize()));
     }
 
     /// Emits the newest entry for `prefix` at or before `asAt` that satisfies
     /// `predicate`, if there is one in scope.
-    private void emitLatestAsAt(final Txn<ByteBuffer> readTxn,
-                                final ByteBuffer prefix,
+    private void emitLatestAsAt(final Txn readTxn,
+                                final MemorySegment prefix,
                                 final Instant asAt,
                                 final Instant notBefore,
                                 final ValuesExtractor valuesExtractor,
                                 final Predicate<Values> predicate,
                                 final ValuesConsumer consumer) {
-        // Pooled and direct: LMDB will not accept a heap buffer as a cursor bound.
-        byteBuffers.use(prefix.remaining() + timeSerde.getSize(), seekTo -> {
-            seekTo.put(prefix.duplicate());
-            timeSerde.write(seekTo, asAt);
-            seekTo.flip();
+        // Heap bounds are fine: lmdbjava copies them into its own memory to seek.
+        final SegmentWriter seekToWriter = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                prefix.byteSize() + timeSerde.getSize());
+        seekToWriter.writeBytes(prefix);
+        timeSerde.write(seekToWriter, asAt);
+        final MemorySegment seekTo = seekToWriter.toSegment();
 
-            // Reversed, so `start` is the upper bound: iteration begins at the greatest key at or
-            // below seekTo and walks down. Leaving the prefix means this key had no entry at or
-            // before asAt.
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().start(seekTo).reverse().build();
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-                for (final LmdbEntry entry : iterable) {
-                    if (!ByteBufferUtils.containsPrefix(entry.getKey(), prefix)) {
-                        return;
-                    }
-                    // Below the caller's floor, and entries only get older from here, so this key
-                    // has nothing in scope at all. The time is sliced off the end of the key rather
-                    // than decoded through keySerde, which would allocate the key's value to read a
-                    // field that is already in hand - and this runs once per key per read.
-                    if (notBefore != null && timeAt(entry.getKey()).isBefore(notBefore)) {
-                        return;
-                    }
-                    final Values values = valuesExtractor.apply(readTxn, entry.getKey(), entry.getVal());
-                    if (predicate.test(values)) {
-                        consumer.accept(values.toArray());
-                        return;
-                    }
+        // Reversed, so `start` is the upper bound: iteration begins at the greatest key at or
+        // below seekTo and walks down. seekTo starts with the prefix, so every key from the
+        // prefix up to seekTo starts with it too, and the range ends where the prefix does: an
+        // empty range means this key had no entry at or before asAt.
+        final KeyRange keyRange = KeyRange.builder()
+                .reverse()
+                .startInclusive(seekTo)
+                .stopInclusive(prefix)
+                .build();
+        try (final CursorIterable iterable = dbi.iterate(readTxn, keyRange)) {
+            for (final KeyVal entry : iterable) {
+                ThreadUtil.checkInterrupt();
+                // Below the caller's floor, and entries only get older from here, so this key
+                // has nothing in scope at all. The time is sliced off the end of the key rather
+                // than decoded through keySerde, which would allocate the key's value to read a
+                // field that is already in hand - and this runs once per key per read.
+                if (notBefore != null && timeAt(entry.key()).isBefore(notBefore)) {
+                    return;
+                }
+                final Values values = valuesExtractor.apply(readTxn, entry.key(), entry.val());
+                if (predicate.test(values)) {
+                    consumer.accept(values.toArray());
+                    return;
                 }
             }
-        });
+        }
     }
 
-    private Function<Context, TemporalKey> getKeyExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> keySerde.read(readTxn, context.key().duplicate());
+    private Function<Context, TemporalKey> getKeyExtractionFunction(final Txn readTxn) {
+        return context -> keySerde.read(readTxn, context.key());
     }
 
-    private Function<Context, Val> getValExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> NullSafe.get(valueSerde.read(readTxn, context.val().duplicate()), ValTime::val);
+    private Function<Context, Val> getValExtractionFunction(final Txn readTxn) {
+        return context -> NullSafe.get(valueSerde.read(readTxn, context.val()), ValTime::val);
     }
 
     public TemporalState getState(final TemporalStateRequest request) {
         return env.read(readTxn ->
-                keySerde.toBufferForGet(readTxn, request.key(), optionalKeyByteBuffer ->
-                        optionalKeyByteBuffer.map(keyByteBuffer -> {
-                            final ByteBuffer prefix = keyByteBuffer.slice(0,
-                                    keyByteBuffer.remaining() - timeSerde.getSize());
-                            final LmdbKeyRange keyRange =
-                                    LmdbKeyRange.builder().start(keyByteBuffer).reverse().build();
-                            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-                                for (final LmdbEntry entry : iterable) {
-                                    if (!ByteBufferUtils.containsPrefix(entry.getKey(), prefix)) {
-                                        return null;
-                                    }
-
-                                    final TemporalKey key = keySerde.read(readTxn, entry.getKey());
-                                    final Val val = valueSerde.read(readTxn, entry.getVal()).val();
+                keySerde.toKeyForGet(readTxn, request.key(), optionalKeySegment ->
+                        optionalKeySegment.map(keySegment -> {
+                            // The newest entry for this key at or before the requested time: the
+                            // key starts with the prefix, so the range ends where the prefix does.
+                            final MemorySegment prefix = keySegment.asSlice(0,
+                                    keySegment.byteSize() - timeSerde.getSize());
+                            final KeyRange keyRange = KeyRange.builder()
+                                    .reverse()
+                                    .startInclusive(keySegment)
+                                    .stopInclusive(prefix)
+                                    .build();
+                            try (final CursorIterable iterable = dbi.iterate(readTxn, keyRange)) {
+                                for (final KeyVal entry : iterable) {
+                                    final TemporalKey key = keySerde.read(readTxn, entry.key());
+                                    final Val val = valueSerde.read(readTxn, entry.val()).val();
                                     return new TemporalState(key, val);
                                 }
                             }
@@ -480,11 +488,7 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
         return (readTxn, key, val) -> {
             final Context context = new Context(readTxn, key, val);
             final LazyKV<TemporalKey, Val> lazyKV = new LazyKV<>(context, keyFunction, valFunction);
-            final Val[] values = new Val[fields.length];
-            for (int i = 0; i < fields.length; i++) {
-                values[i] = converters[i].convert(lazyKV);
-            }
-            return Values.of(values);
+            return new LazyValues<>(lazyKV, converters);
         };
     }
 
@@ -512,12 +516,12 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
         return env.read(readTxn -> {
             final Count changeCount = new Count();
             iterate(readTxn, (key, val) -> {
-                final TemporalKey temporalKey = keySerde.read(readTxn, key.duplicate());
+                final TemporalKey temporalKey = keySerde.read(readTxn, key);
                 final Instant time;
                 if (useStateTime) {
                     time = temporalKey.getTime();
                 } else {
-                    final ValTime valTime = valueSerde.read(readTxn, val.duplicate());
+                    final ValTime valTime = valueSerde.read(readTxn, val);
                     time = valTime.insertTime();
                 }
 
@@ -543,10 +547,11 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
             long changeCount = 0;
             TemporalState lastState = null;
             TemporalState newState = null;
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi)) {
-                for (final LmdbEntry entry : iterable) {
-                    final TemporalKey key = keySerde.read(readTxn, entry.getKey().duplicate());
-                    final ValTime valTime = valueSerde.read(readTxn, entry.getVal().duplicate());
+            try (final CursorIterable iterable = dbi.iterate(readTxn)) {
+                for (final KeyVal entry : iterable) {
+                    ThreadUtil.checkInterrupt();
+                    final TemporalKey key = keySerde.read(readTxn, entry.key());
+                    final ValTime valTime = valueSerde.read(readTxn, entry.val());
                     TemporalState state = new TemporalState(key, valTime.val());
                     final Instant time = key.getTime();
 
@@ -604,13 +609,43 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
     }
 
     private void deleteState(final LmdbWriter writer, final TemporalState state) {
-        keySerde.write(writer.getWriteTxn(), state.key(), keyByteBuffer -> {
-            dbi.delete(writer.getWriteTxn(), keyByteBuffer);
+        keySerde.write(writer.getWriteTxn(), state.key(), keySegment -> {
+            dbi.delete(writer.getWriteTxn(), keySegment);
             writer.incrementChangeCount();
         });
     }
 
     public interface TemporalStateConverter extends Converter<TemporalKey, Val> {
 
+    }
+
+    /// Makes the start of every stored key, at any time, for a string value of the key field.
+    private record StringKeyPrefixLookup(TemporalKeySerde keySerde, int timeLength) implements KeyLookup {
+
+        @Override
+        public String keyField() {
+            return TemporalStateFields.KEY;
+        }
+
+        @Override
+        public Optional<MemorySegment> toKey(final Txn readTxn, final String keyValue) {
+            try {
+                // Null when the value is not in a lookup table, so no row has it.
+                final Optional<MemorySegment> prefix = keySerde.toKeyForGet(
+                        readTxn,
+                        new TemporalKey(KeyPrefix.create(keyValue), Instant.EPOCH),
+                        optionalKey -> optionalKey.map(key ->
+                                Segments.heapCopy(key.asSlice(0, key.byteSize() - timeLength))));
+                return Objects.requireNonNullElse(prefix, Optional.empty());
+            } catch (final KeyLengthException e) {
+                // Too long to be stored, so no row has it.
+                return Optional.empty();
+            }
+        }
+
+        @Override
+        public boolean isPrefix() {
+            return true;
+        }
     }
 }

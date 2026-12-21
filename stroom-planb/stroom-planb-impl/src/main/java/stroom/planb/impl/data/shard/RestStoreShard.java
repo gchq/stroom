@@ -17,8 +17,6 @@
 package stroom.planb.impl.data.shard;
 
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
@@ -69,12 +67,10 @@ public class RestStoreShard extends AbstractStoreShard implements SnapshotCapabl
     private volatile Instant lastSnapshotFailureTime;
     private final AtomicInteger snapshotFailureCount = new AtomicInteger();
 
-    public RestStoreShard(final ByteBuffers byteBuffers,
-                          final ByteBufferFactory byteBufferFactory,
-                          final Provider<PlanBConfig> configProvider,
+    public RestStoreShard(final Provider<PlanBConfig> configProvider,
                           final PlanBPaths planBPaths,
                           final PlanBDocument doc) {
-        super(byteBuffers, byteBufferFactory, configProvider, planBPaths, doc);
+        super(configProvider, planBPaths, doc);
         this.snapshotDir = planBPaths.getSnapshotDir().resolve(doc.getUuid());
     }
 

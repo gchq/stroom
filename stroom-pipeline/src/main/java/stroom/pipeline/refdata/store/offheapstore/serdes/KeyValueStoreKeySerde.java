@@ -16,97 +16,74 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.serde.Serde;
+import stroom.lmdb.segment.SegmentKryo;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.pipeline.refdata.store.offheapstore.KeyValueStoreKey;
 import stroom.pipeline.refdata.store.offheapstore.UID;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
-import stroom.util.logging.LogUtil;
 
-import com.esotericsoftware.kryo.io.ByteBufferInputStream;
-import com.esotericsoftware.kryo.io.ByteBufferOutputStream;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SegmentAllocator;
 import java.util.Objects;
 
-public class KeyValueStoreKeySerde implements Serde<KeyValueStoreKey> {
+/**
+ * <pre>{@code
+ * < mapUid ><key (Kryo string)>
+ * < 4 bytes><variable length  >
+ * }</pre>
+ */
+public class KeyValueStoreKeySerde implements SegmentSerde<KeyValueStoreKey> {
 
     private static final int UID_OFFSET = 0;
     private static final int KEY_OFFSET = UID_OFFSET + UID.UID_ARRAY_LENGTH;
 
     @Override
-    public KeyValueStoreKey deserialize(final ByteBuffer byteBuffer) {
-
-        // This advances the position to aftet the UID
-        final UID uid = UIDSerde.getUid(byteBuffer);
-
-        try (final Input input = new Input(new ByteBufferInputStream(byteBuffer))) {
-            final String key = input.readString();
-            byteBuffer.flip();
-            return new KeyValueStoreKey(uid, key);
+    public KeyValueStoreKey read(final SegmentReader reader) {
+        final UID uid = UID.read(reader);
+        try (final Input input = SegmentKryo.input(reader.readRest())) {
+            return new KeyValueStoreKey(uid, input.readString());
         }
     }
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final KeyValueStoreKey keyValueStoreKey) {
-
-        final ByteBuffer uidBuffer = keyValueStoreKey.getMapUid().getBackingBuffer();
-
-        byteBuffer.put(uidBuffer);
-        uidBuffer.rewind();
-
-        try (final Output output = new Output(new ByteBufferOutputStream(byteBuffer))) {
+    public void write(final SegmentWriter writer, final KeyValueStoreKey keyValueStoreKey) {
+        keyValueStoreKey.getMapUid().write(writer);
+        try (final Output output = SegmentKryo.output(writer)) {
             output.writeString(keyValueStoreKey.getKey());
         }
-        byteBuffer.flip();
     }
 
-
-    public void serializeWithoutKeyPart(final ByteBuffer byteBuffer, final KeyValueStoreKey key) {
-
-        final int startPos = byteBuffer.position();
-
-        serialize(byteBuffer, key);
-
-        // set the limit to just after the UID part
-        byteBuffer.limit(startPos + UID.UID_ARRAY_LENGTH);
+    /// @param allocator Where the bytes go.
+    /// @param key       A key.
+    /// @return The map UID part of the key, the prefix of every key in that map.
+    public MemorySegment serializeWithoutKeyPart(final SegmentAllocator allocator, final KeyValueStoreKey key) {
+        final MemorySegment bytes = allocator.allocate(UID.UID_ARRAY_LENGTH);
+        key.getMapUid().write(bytes, 0);
+        return bytes;
     }
 
-    /**
-     * The returned UID is just a wrapper onto the passed {@link ByteBuffer}. If you need to use it outside
-     * a txn/cursor then you will need to copy it.
-     */
-    public UID extractUid(final ByteBuffer byteBuffer) {
-        return UIDSerde.extractUid(byteBuffer, UID_OFFSET);
+    /// @param keyBytes A serialised [KeyValueStoreKey].
+    /// @return Its map UID.
+    public UID extractUid(final MemorySegment keyBytes) {
+        return UID.read(keyBytes, UID_OFFSET);
     }
 
-    /**
-     * Copy the contents of sourceByteBuffer into destByteBuffer but with the supplied UID.
-     */
-    public static void copyWithNewUid(final ByteBuffer sourceByteBuffer,
-                                      final ByteBuffer destByteBuffer,
-                                      final UID newUid) {
-        Objects.requireNonNull(sourceByteBuffer);
-        Objects.requireNonNull(destByteBuffer);
+    /// @param source    A serialised [KeyValueStoreKey].
+    /// @param allocator Where the copy goes.
+    /// @param newUid    The map UID to give it.
+    /// @return A copy of the key with the new map UID.
+    public static MemorySegment copyWithNewUid(final MemorySegment source,
+                                               final SegmentAllocator allocator,
+                                               final UID newUid) {
+        Objects.requireNonNull(source);
         Objects.requireNonNull(newUid);
-
-        if (destByteBuffer.remaining() < sourceByteBuffer.remaining()) {
-            throw new RuntimeException(LogUtil.message("Insufficient remaining,\nsource: {},\ndest: {}",
-                    ByteBufferUtils.byteBufferInfo(sourceByteBuffer),
-                    ByteBufferUtils.byteBufferInfo(destByteBuffer)));
-        }
-
-        destByteBuffer.put(newUid.getBackingBuffer());
-        final ByteBuffer keyPartBuffer = sourceByteBuffer.slice(
-                KEY_OFFSET,
-                sourceByteBuffer.remaining() - UID.UID_ARRAY_LENGTH);
-        destByteBuffer.put(keyPartBuffer);
-        destByteBuffer.flip();
-        sourceByteBuffer.rewind();
+        final MemorySegment copy = allocator.allocate(source.byteSize());
+        newUid.write(copy, 0);
+        MemorySegment.copy(source, KEY_OFFSET, copy, KEY_OFFSET, source.byteSize() - KEY_OFFSET);
+        return copy;
     }
 }

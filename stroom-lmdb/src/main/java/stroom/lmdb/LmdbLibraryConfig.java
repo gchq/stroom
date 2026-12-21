@@ -26,6 +26,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import org.lmdbjava.SystemProperties;
 
 
 @JsonPropertyOrder(alphabetic = true)
@@ -36,9 +37,10 @@ public class LmdbLibraryConfig extends AbstractConfig implements IsStroomConfig 
     static final String EXTRACT_DIR_PROP_NAME = "systemLibraryExtractDir";
     static final String DEFAULT_LIBRARY_EXTRACT_SUB_DIR_NAME = "lmdb_library";
 
-    // These are dups of org.lmdbjava.Library.LMDB_* but that class is pkg private for some reason.
-    public static final String LMDB_EXTRACT_DIR_PROP = "lmdbjava.extract.dir";
-    public static final String LMDB_NATIVE_LIB_PROP = "lmdbjava.native.lib";
+    // lmdbjava 1.0 names. Setting its 0.x names, lmdbjava.extract.dir and lmdbjava.native.lib, makes it
+    // throw. The JFFI ones are for lmdbjava 0.x, which used jnr-ffi; lmdbjava 1.0 ignores them.
+    public static final String LMDB_EXTRACT_DIR_PROP = SystemProperties.LIBRARY_EXTRACT_DIR;
+    public static final String LMDB_NATIVE_LIB_PROP = SystemProperties.LIBRARY_PATH;
     public static final String JFFI_EXTRACT_DIR_PROP = "jffi.extract.dir";
     public static final String JFFI_NATIVE_LIB_PROP = "jffi.boot.library.path";
 

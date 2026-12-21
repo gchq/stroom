@@ -16,7 +16,8 @@
 
 package stroom.planb.impl.serde.session;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
@@ -24,22 +25,21 @@ import stroom.query.language.functions.ValFloat;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 
 public class FloatSessionSerde extends SimpleSessionSerde {
 
-    public FloatSessionSerde(final ByteBuffers byteBuffers, final TimeSerde timeSerde) {
-        super(byteBuffers, timeSerde, Float.BYTES);
+    public FloatSessionSerde(final TimeSerde timeSerde) {
+        super(timeSerde, Float.BYTES);
     }
 
     @Override
-    Val readPrefix(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final float f = byteBuffer.getFloat();
+    Val readPrefix(final Txn txn, final SegmentReader reader) {
+        final float f = reader.readFloat();
         return ValFloat.create(f);
     }
 
     @Override
-    void writePrefix(final Val val, final ByteBuffer byteBuffer) {
-        ValSerdeUtil.writeFloat(val, byteBuffer);
+    void writePrefix(final Val val, final SegmentWriter writer) {
+        ValSerdeUtil.writeFloat(val, writer);
     }
 }

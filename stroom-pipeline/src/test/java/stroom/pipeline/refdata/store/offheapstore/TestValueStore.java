@@ -17,11 +17,8 @@
 package stroom.pipeline.refdata.store.offheapstore;
 
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.PooledByteBuffer;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
-import stroom.bytebuffer.PooledByteBufferOutputStream.Factory;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.BasicValueStoreHashAlgorithmImpl;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.StagingValue;
@@ -39,11 +36,10 @@ import stroom.pipeline.refdata.store.offheapstore.serdes.ValueStoreMetaSerde;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.lmdbjava.Txn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -55,13 +51,6 @@ class TestValueStore extends AbstractStoreDbTest {
     private final RefDataValueSerdeFactory refDataValueSerdeFactory = new RefDataValueSerdeFactory();
     private final ValueStoreHashAlgorithm xxHashAlgorithm = new XxHashValueStoreHashAlgorithm();
     private final ValueStoreHashAlgorithm basicHashAlgorithm = new BasicValueStoreHashAlgorithmImpl();
-    private final ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
-    private final PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory = new Factory() {
-        @Override
-        public PooledByteBufferOutputStream create(final int initialCapacity) {
-            return new PooledByteBufferOutputStream(byteBufferPool, initialCapacity);
-        }
-    };
     private ValueStore valueStore = null;
     private ValueStoreDb valueStoreDb = null;
     private ValueStoreMetaDb valueStoreMetaDb = null;
@@ -70,16 +59,13 @@ class TestValueStore extends AbstractStoreDbTest {
     void setup() {
         valueStoreDb = new ValueStoreDb(
                 refDataLmdbEnv,
-                byteBufferPool,
                 new ValueStoreKeySerde(),
                 new GenericRefDataValueSerde(refDataValueSerdeFactory),
-                xxHashAlgorithm,
-                pooledByteBufferOutputStreamFactory);
+                xxHashAlgorithm);
 
 
         valueStoreMetaDb = new ValueStoreMetaDb(
                 refDataLmdbEnv,
-                byteBufferPool,
                 new ValueStoreKeySerde(),
                 new ValueStoreMetaSerde());
 
@@ -89,28 +75,23 @@ class TestValueStore extends AbstractStoreDbTest {
     private void setupValueStoreDb(final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
         valueStoreDb = new ValueStoreDb(
                 refDataLmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new ValueStoreKeySerde(),
                 new GenericRefDataValueSerde(refDataValueSerdeFactory),
-                valueStoreHashAlgorithm,
-                pooledByteBufferOutputStreamFactory);
+                valueStoreHashAlgorithm);
 
         valueStore = new ValueStore(refDataLmdbEnv, valueStoreDb, valueStoreMetaDb);
     }
 
-    private ValueStoreKey getOrCreate(final Txn<ByteBuffer> writeTxn, final RefDataValue refDataValue) {
-        try (final PooledByteBuffer valueStoreKeyPooledBuffer = valueStore.getPooledKeyBuffer()) {
-            final StagingValue stagingValue = StagingValueSerde.convert(
-                    ByteBuffer::allocateDirect,
-                    basicHashAlgorithm,
-                    refDataValue);
-            final ByteBuffer valueStoreKeyBuffer = valueStore.getOrCreateKey(
-                    writeTxn,
-                    valueStoreKeyPooledBuffer,
-                    stagingValue);
+    private ValueStoreKey getOrCreate(final LmdbTxn writeTxn, final RefDataValue refDataValue) {
+        final StagingValue stagingValue = StagingValueSerde.convert(
+                basicHashAlgorithm,
+                refDataValue);
+        final MemorySegment valueStoreKeyBuffer = valueStore.getOrCreateKey(
+                writeTxn,
+                Segments.HEAP_ALLOCATOR,
+                stagingValue);
 
-            return valueStoreDb.deserializeKey(valueStoreKeyBuffer);
-        }
+        return valueStoreDb.deserializeKey(valueStoreKeyBuffer);
     }
 
     @Test
@@ -362,24 +343,21 @@ class TestValueStore extends AbstractStoreDbTest {
         }
     }
 
-    private void deReferenceOrDeleteValue(final Txn<ByteBuffer> writeTxn, final ValueStoreKey valueStoreKey) {
-        try (final PooledByteBuffer pooledByteBuffer = valueStoreDb.getPooledKeyBuffer()) {
-            final ByteBuffer valueStoreKeyBuffer = pooledByteBuffer.getByteBuffer();
-
-            valueStoreDb.serializeKey(valueStoreKeyBuffer, valueStoreKey);
-            valueStore.deReferenceOrDeleteValue(writeTxn, valueStoreKeyBuffer);
-        }
+    private void deReferenceOrDeleteValue(final LmdbTxn writeTxn, final ValueStoreKey valueStoreKey) {
+        final MemorySegment valueStoreKeyBuffer = valueStoreDb.getKeySerde().write(
+                Segments.HEAP_ALLOCATOR, valueStoreKey);
+        valueStore.deReferenceOrDeleteValue(writeTxn, valueStoreKeyBuffer);
     }
 
 
-    private int getRefCount(final Txn<ByteBuffer> txn, final ValueStoreKey valueStoreKey) {
+    private int getRefCount(final LmdbTxn txn, final ValueStoreKey valueStoreKey) {
         final ValueStoreMeta valueStoreMeta = valueStoreMetaDb.get(txn, valueStoreKey).get();
         final int referenceCount = valueStoreMeta.getReferenceCount();
         LOGGER.info("Ref count: {}", referenceCount);
         return referenceCount;
     }
 
-    private void assertRefCount(final Txn<ByteBuffer> txn,
+    private void assertRefCount(final LmdbTxn txn,
                                 final ValueStoreKey valueStoreKey,
                                 final int expectedRefCount) {
         final ValueStoreMeta valueStoreMeta = valueStoreMetaDb.get(txn, valueStoreKey).get();

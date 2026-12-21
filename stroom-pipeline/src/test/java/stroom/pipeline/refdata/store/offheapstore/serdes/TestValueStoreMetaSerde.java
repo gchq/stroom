@@ -17,6 +17,7 @@
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
 
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.StringValue;
 import stroom.pipeline.refdata.store.offheapstore.ValueStoreMeta;
@@ -31,7 +32,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -77,7 +78,7 @@ class TestValueStoreMetaSerde extends AbstractSerdeTest<ValueStoreMeta, ValueSto
                     final ValueStoreMeta valueStoreMeta = new ValueStoreMeta(
                             StringValue.TYPE_ID,
                             testCase.getInput());
-                    final ByteBuffer byteBuffer = serialize(valueStoreMeta);
+                    final MemorySegment byteBuffer = serialize(valueStoreMeta);
                     return getSerde().isLastReference(byteBuffer);
                 })
                 .withSimpleEqualityAssertion()
@@ -100,7 +101,7 @@ class TestValueStoreMetaSerde extends AbstractSerdeTest<ValueStoreMeta, ValueSto
     void testIsLastReference_perf() {
         final ValueStoreMeta valueStoreMeta = new ValueStoreMeta(
                 StringValue.TYPE_ID, 2);
-        final ByteBuffer byteBuffer = serialize(valueStoreMeta);
+        final MemorySegment byteBuffer = serialize(valueStoreMeta);
         final ValueStoreMetaSerde serde = getSerde();
         final int count = 100_000_000;
 
@@ -121,27 +122,25 @@ class TestValueStoreMetaSerde extends AbstractSerdeTest<ValueStoreMeta, ValueSto
     @Test
     void testIncrementRefCount() {
         final ValueStoreMeta valueStoreMeta = new ValueStoreMeta(StringValue.TYPE_ID, 123);
-        final ByteBuffer byteBuffer1 = ByteBuffer.allocate(20);
 
         assertThat(valueStoreMeta.getReferenceCount())
                 .isEqualTo(123);
 
-        getSerde().serialize(byteBuffer1, valueStoreMeta);
+        final MemorySegment byteBuffer1 = serialize(valueStoreMeta);
 
-        final ByteBuffer byteBuffer2 = ByteBuffer.allocate(20);
+        final MemorySegment byteBuffer2 = getSerde().cloneAndIncrementRefCount(byteBuffer1, Segments.HEAP_ALLOCATOR);
 
-        getSerde().cloneAndIncrementRefCount(byteBuffer1, byteBuffer2);
-
-        final ValueStoreMeta valueStoreMeta2 = getSerde().deserialize(byteBuffer2);
+        final ValueStoreMeta valueStoreMeta2 = deserialize(byteBuffer2);
 
         assertThat(valueStoreMeta2.getReferenceCount())
                 .isEqualTo(valueStoreMeta.getReferenceCount() + 1);
+        // The source is unchanged
+        assertThat(deserialize(byteBuffer1))
+                .isEqualTo(valueStoreMeta);
 
-        final ByteBuffer byteBuffer3 = ByteBuffer.allocate(20);
+        final MemorySegment byteBuffer3 = getSerde().cloneAndIncrementRefCount(byteBuffer2, Segments.HEAP_ALLOCATOR);
 
-        getSerde().cloneAndIncrementRefCount(byteBuffer2, byteBuffer3);
-
-        final ValueStoreMeta valueStoreMeta3 = getSerde().deserialize(byteBuffer3);
+        final ValueStoreMeta valueStoreMeta3 = deserialize(byteBuffer3);
 
         assertThat(valueStoreMeta3.getReferenceCount())
                 .isEqualTo(valueStoreMeta.getReferenceCount() + 2)
@@ -151,27 +150,25 @@ class TestValueStoreMetaSerde extends AbstractSerdeTest<ValueStoreMeta, ValueSto
     @Test
     void testDecrementRefCount() {
         final ValueStoreMeta valueStoreMeta = new ValueStoreMeta(StringValue.TYPE_ID, 123);
-        final ByteBuffer byteBuffer1 = ByteBuffer.allocate(20);
 
         assertThat(valueStoreMeta.getReferenceCount())
                 .isEqualTo(123);
 
-        getSerde().serialize(byteBuffer1, valueStoreMeta);
+        final MemorySegment byteBuffer1 = serialize(valueStoreMeta);
 
-        final ByteBuffer byteBuffer2 = ByteBuffer.allocate(20);
+        final MemorySegment byteBuffer2 = getSerde().cloneAndDecrementRefCount(byteBuffer1, Segments.HEAP_ALLOCATOR);
 
-        getSerde().cloneAndDecrementRefCount(byteBuffer1, byteBuffer2);
-
-        final ValueStoreMeta valueStoreMeta2 = getSerde().deserialize(byteBuffer2);
+        final ValueStoreMeta valueStoreMeta2 = deserialize(byteBuffer2);
 
         assertThat(valueStoreMeta2.getReferenceCount())
                 .isEqualTo(valueStoreMeta.getReferenceCount() - 1);
+        // The source is unchanged
+        assertThat(deserialize(byteBuffer1))
+                .isEqualTo(valueStoreMeta);
 
-        final ByteBuffer byteBuffer3 = ByteBuffer.allocate(20);
+        final MemorySegment byteBuffer3 = getSerde().cloneAndDecrementRefCount(byteBuffer2, Segments.HEAP_ALLOCATOR);
 
-        getSerde().cloneAndDecrementRefCount(byteBuffer2, byteBuffer3);
-
-        final ValueStoreMeta valueStoreMeta3 = getSerde().deserialize(byteBuffer3);
+        final ValueStoreMeta valueStoreMeta3 = deserialize(byteBuffer3);
 
         assertThat(valueStoreMeta3.getReferenceCount())
                 .isEqualTo(valueStoreMeta.getReferenceCount() - 2)

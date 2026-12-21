@@ -16,8 +16,7 @@
 
 package stroom.pathways.impl;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferPoolOutput;
+import stroom.lmdb.segment.SegmentKryo;
 import stroom.pathways.shared.otel.trace.NanoTime;
 import stroom.pathways.shared.pathway.AnyBoolean;
 import stroom.pathways.shared.pathway.AnyTypeValue;
@@ -50,10 +49,9 @@ import stroom.util.shared.NullSafe;
 
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
-import com.esotericsoftware.kryo.unsafe.UnsafeByteBufferInput;
 import jakarta.inject.Inject;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -67,16 +65,16 @@ import java.util.function.Function;
 
 public class PathwaySerde {
 
-    private final ByteBufferFactory byteBufferFactory;
     private int bufferSize = 128;
 
     @Inject
-    public PathwaySerde(final ByteBufferFactory byteBufferFactory) {
-        this.byteBufferFactory = byteBufferFactory;
+    public PathwaySerde() {
     }
 
-    public Pathway readPathway(final ByteBuffer byteBuffer) {
-        return readPathway(new UnsafeByteBufferInput(byteBuffer));
+    /// @param segment The bytes of a stored pathway.
+    /// @return The pathway.
+    public Pathway readPathway(final MemorySegment segment) {
+        return readPathway(SegmentKryo.input(segment));
     }
 
     private Pathway readPathway(final Input input) {
@@ -184,13 +182,13 @@ public class PathwaySerde {
         };
     }
 
-    public void writePathway(final Pathway pathway, final Consumer<ByteBuffer> consumer) {
-        try (final ByteBufferPoolOutput output =
-                new ByteBufferPoolOutput(byteBufferFactory, bufferSize, -1)) {
+    /// @param pathway  The pathway.
+    /// @param consumer Receives its bytes, a heap segment.
+    public void writePathway(final Pathway pathway, final Consumer<MemorySegment> consumer) {
+        try (final Output output = new Output(bufferSize, -1)) {
             writePathway(pathway, output);
-            final ByteBuffer byteBuffer = output.getByteBuffer().flip();
-            bufferSize = Math.max(bufferSize, byteBuffer.capacity());
-            consumer.accept(byteBuffer);
+            bufferSize = Math.max(bufferSize, output.getBuffer().length);
+            consumer.accept(MemorySegment.ofArray(output.getBuffer()).asSlice(0, output.position()));
         }
     }
 

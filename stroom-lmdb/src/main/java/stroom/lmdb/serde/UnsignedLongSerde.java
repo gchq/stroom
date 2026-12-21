@@ -16,9 +16,12 @@
 
 package stroom.lmdb.serde;
 
-import java.nio.ByteBuffer;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
 
-public class UnsignedLongSerde implements Serde<UnsignedLong> {
+
+public class UnsignedLongSerde implements SegmentSerde<UnsignedLong> {
 
     private final int len;
     private final UnsignedBytes unsignedBytes;
@@ -36,25 +39,7 @@ public class UnsignedLongSerde implements Serde<UnsignedLong> {
         this.unsignedBytes = unsignedBytes;
     }
 
-    @Override
-    public UnsignedLong deserialize(final ByteBuffer byteBuffer) {
-        final UnsignedLong unsignedLong = new UnsignedLong(unsignedBytes.get(byteBuffer), len);
-        byteBuffer.flip();
-        return unsignedLong;
-    }
-
-    @Override
-    public void serialize(final ByteBuffer byteBuffer, final UnsignedLong unsignedLong) {
-        unsignedBytes.put(byteBuffer, unsignedLong.getValue());
-        byteBuffer.flip();
-    }
-
     public int getLength() {
-        return len;
-    }
-
-    @Override
-    public int getBufferCapacity() {
         return len;
     }
 
@@ -63,5 +48,25 @@ public class UnsignedLongSerde implements Serde<UnsignedLong> {
         return "UnsignedLongSerde{" +
                 "len=" + len +
                 '}';
+    }
+
+    @Override
+    public void write(final SegmentWriter writer, final UnsignedLong unsignedLong) {
+        if (unsignedLong.getValue() > unsignedBytes.getMaxVal()) {
+            throw new IllegalArgumentException("Value " + unsignedLong.getValue() + " exceeds max value of "
+                                               + unsignedBytes.getMaxVal() + " that can be stored in " + len
+                                               + " bytes(s)");
+        }
+        writer.writeUnsigned(unsignedLong.getValue(), len);
+    }
+
+    @Override
+    public UnsignedLong read(final SegmentReader reader) {
+        return new UnsignedLong(reader.readUnsigned(len), len);
+    }
+
+    @Override
+    public long initialCapacity() {
+        return len;
     }
 }

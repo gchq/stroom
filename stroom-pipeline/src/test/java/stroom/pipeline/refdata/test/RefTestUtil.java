@@ -16,7 +16,6 @@
 
 package stroom.pipeline.refdata.test;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.PutOutcome;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.MapDefinition;
@@ -51,13 +50,12 @@ public class RefTestUtil {
     }
 
     public static void doPut(final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
-                             final PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory,
                              final RefDataLoader refDataLoader,
                              final MapDefinition mapDefinition,
                              final String key,
                              final RefDataValue refDataValue) {
         try (final StagingValueOutputStream stagingValueOutputStream = new StagingValueOutputStream(
-                valueStoreHashAlgorithm, pooledByteBufferOutputStreamFactory)) {
+                valueStoreHashAlgorithm)) {
 
             writeValue(stagingValueOutputStream, refDataValue);
             refDataLoader.put(mapDefinition, key, stagingValueOutputStream);
@@ -65,13 +63,12 @@ public class RefTestUtil {
     }
 
     public static void doPut(final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
-                             final PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory,
                              final RefDataLoader refDataLoader,
                              final MapDefinition mapDefinition,
                              final Range<Long> range,
                              final RefDataValue refDataValue) {
         try (final StagingValueOutputStream stagingValueOutputStream = new StagingValueOutputStream(
-                valueStoreHashAlgorithm, pooledByteBufferOutputStreamFactory)) {
+                valueStoreHashAlgorithm)) {
 
             writeValue(stagingValueOutputStream, refDataValue);
             refDataLoader.put(mapDefinition, range, stagingValueOutputStream);
@@ -87,7 +84,7 @@ public class RefTestUtil {
                 stagingValueOutputStream.write(stringValue.getValue());
                 stagingValueOutputStream.setTypeId(StringValue.TYPE_ID);
             } else if (refDataValue instanceof FastInfosetValue) {
-                stagingValueOutputStream.write(((FastInfosetValue) refDataValue).getByteBuffer());
+                stagingValueOutputStream.write(((FastInfosetValue) refDataValue).getBytes());
                 stagingValueOutputStream.setTypeId(FastInfosetValue.TYPE_ID);
             } else if (refDataValue instanceof NullValue) {
                 stagingValueOutputStream.setTypeId(NullValue.TYPE_ID);

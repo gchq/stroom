@@ -22,14 +22,13 @@ import stroom.pipeline.refdata.store.offheapstore.UID;
 import com.google.inject.TypeLiteral;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
 
 class TestUIDSerde extends AbstractSerdeTest<UID, UIDSerde> {
 
     @Test
     void testSerialisationDeserialisation() {
 
-        final UID uid = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 1, 2, 3);
+        final UID uid = UID.ofBytes(0, 1, 2, 3);
 
         doSerialisationDeserialisationTest(uid);
     }

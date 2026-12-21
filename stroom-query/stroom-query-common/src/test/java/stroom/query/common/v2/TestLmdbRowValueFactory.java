@@ -16,8 +16,6 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.SimpleByteBufferFactory;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValReference;
@@ -27,9 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import java.nio.ByteBuffer;
-import java.util.Collections;
-import java.util.IdentityHashMap;
+import java.lang.foreign.MemorySegment;
+import java.util.HashSet;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,10 +36,8 @@ class TestLmdbRowValueFactory {
 
     private static final int LARGE = 100_000;
 
-    private final TrackingByteBufferFactory byteBufferFactory = new TrackingByteBufferFactory();
     private final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
     private final LmdbRowValueFactory lmdbRowValueFactory = new LmdbRowValueFactory(
-            byteBufferFactory,
             valueReferenceIndex,
             new DataWriterFactory(new ErrorConsumerImpl(), LARGE));
 
@@ -52,24 +47,27 @@ class TestLmdbRowValueFactory {
         valueReferenceIndex.addCount("count");
         final StoredValues storedValues = valueReferenceIndex.createStoredValues();
 
-        final ByteBuffer before = lmdbRowValueFactory.create(storedValues);
-        final ByteBuffer merged = lmdbRowValueFactory.useOutput(10, output -> output.write(new byte[LARGE]));
-        assertThat(merged.remaining()).isEqualTo(LARGE);
+        final MemorySegment before = lmdbRowValueFactory.create(storedValues);
+        final MemorySegment merged = lmdbRowValueFactory.useOutput(10, output -> output.write(new byte[LARGE]));
+        assertThat(merged.byteSize()).isEqualTo(LARGE);
 
-        final ByteBuffer after = lmdbRowValueFactory.create(storedValues);
-        assertThat(after.capacity()).isEqualTo(before.capacity()).isLessThan(1000);
-        assertThat(after).isEqualTo(before);
-        byteBufferFactory.release(before);
-        byteBufferFactory.release(merged);
-        byteBufferFactory.release(after);
+        final MemorySegment after = lmdbRowValueFactory.create(storedValues);
+        assertThat(capacity(after)).isEqualTo(capacity(before)).isLessThan(1000);
+        assertThat(after.mismatch(before)).isEqualTo(-1);
     }
 
     @Test
     void testExpectedSizeIsUsed() {
-        final ByteBuffer merged = lmdbRowValueFactory.useOutput(LARGE, output -> output.write(new byte[LARGE]));
-        assertThat(merged.remaining()).isEqualTo(LARGE);
-        assertThat(merged.capacity()).isEqualTo(LARGE);
-        byteBufferFactory.release(merged);
+        final MemorySegment merged = lmdbRowValueFactory.useOutput(LARGE, output -> output.write(new byte[LARGE]));
+        assertThat(merged.byteSize()).isEqualTo(LARGE);
+        assertThat(capacity(merged)).isEqualTo(LARGE);
+    }
+
+    @Test
+    void testValueIsOnTheHeap() {
+        final MemorySegment value = lmdbRowValueFactory.useOutput(10, output -> output.write(new byte[]{1, 2, 3}));
+        assertThat(value.isNative()).isFalse();
+        assertThat(value.byteSize()).isEqualTo(3);
     }
 
     // One large new row must not make every row after it large.
@@ -88,96 +86,61 @@ class TestLmdbRowValueFactory {
         assertThat(createRow(valReference, 10)).isEqualTo(before);
     }
 
-    // Rows of about the same size should not have to grow their buffers.
+    // Rows of about the same size should not have to grow their arrays.
     @Test
-    void testBufferIsBigEnoughForRowsOfTheSameSize() {
+    void testArrayIsBigEnoughForRowsOfTheSameSize() {
         final ValReference valReference = valueReferenceIndex.addValue("value");
         createRow(valReference, 5_000);
-        byteBufferFactory.acquired = 0;
+        final Set<Integer> capacities = new HashSet<>();
         for (int i = 0; i < 100; i++) {
-            createRow(valReference, 5_000 - i);
+            capacities.add(createRow(valReference, 5_000 - i));
         }
-        assertThat(byteBufferFactory.acquired).isEqualTo(100);
+        // An array that had to grow would be twice the size of the others.
+        assertThat(capacities).hasSize(1);
     }
 
-    // Buffers of up to 1,024 bytes are pooled.
+    // The merged row is no bigger than both rows together.
     @ParameterizedTest
     @CsvSource({
             "100, 100, 200",
-            "500, 500, 1000",
-            "700, 700, 1024",
-            "1024, 1024, 1024",
-            "1024, 1, 1024",
-            "1025, 10, 1035",
+            "700, 700, 1400",
+            "1024, 1, 1025",
             "10, 12290, 12300"})
-    void testMergedBufferIsPooledIfEitherRowCouldBe(final int existingSize,
-                                                    final int newSize,
-                                                    final int expectedSize) {
+    void testMergedArrayNeverGrows(final int existingSize,
+                                   final int newSize,
+                                   final int expectedSize) {
         final int size = LmdbRowValueFactory.getMergedSize(existingSize, newSize);
         assertThat(size).isEqualTo(expectedSize);
 
-        // It is enough if the merged row is no bigger than the larger one.
-        final int largest = Math.max(existingSize, newSize);
-        final ByteBuffer merged = lmdbRowValueFactory.useOutput(size, output -> output.write(new byte[largest]));
-        assertThat(byteBufferFactory.acquired).isEqualTo(1);
-        assertThat(merged.remaining()).isEqualTo(largest);
-        byteBufferFactory.release(merged);
+        final MemorySegment merged = lmdbRowValueFactory.useOutput(size, output -> output.write(new byte[size]));
+        assertThat(merged.byteSize()).isEqualTo(size);
+        assertThat(capacity(merged)).isEqualTo(Math.max(size, 128));
     }
 
     @Test
-    void testMergedBufferGrowsIfBothRowsAreNeeded() {
-        final int size = LmdbRowValueFactory.getMergedSize(700, 700);
-        final ByteBuffer merged = lmdbRowValueFactory.useOutput(size, output -> output.write(new byte[1_400]));
-        assertThat(merged.remaining()).isEqualTo(1_400);
-        byteBufferFactory.release(merged);
-        assertThat(byteBufferFactory.held).isEmpty();
+    void testMergedSizeOverflow() {
+        assertThatThrownBy(() -> LmdbRowValueFactory.getMergedSize(Integer.MAX_VALUE, 1))
+                .isInstanceOf(ArithmeticException.class);
     }
 
     @Test
-    void testBufferIsReleasedIfWritingFails() {
+    void testWritingFailurePropagates() {
         assertThatThrownBy(() -> lmdbRowValueFactory.useOutput(10, output -> {
-            // Make the buffer grow first.
             output.write(new byte[LARGE]);
             throw new IllegalStateException("Unable to write");
         }))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Unable to write");
-        assertThat(byteBufferFactory.acquired).isGreaterThan(1);
-        assertThat(byteBufferFactory.held).isEmpty();
     }
 
     private int createRow(final ValReference valReference, final int length) {
         final StoredValues storedValues = valueReferenceIndex.createStoredValues();
         valReference.set(storedValues, ValString.create("x".repeat(length)));
-        final ByteBuffer byteBuffer = lmdbRowValueFactory.create(storedValues);
-        final int capacity = byteBuffer.capacity();
-        byteBufferFactory.release(byteBuffer);
-        assertThat(byteBufferFactory.held).isEmpty();
-        return capacity;
+        return capacity(lmdbRowValueFactory.create(storedValues));
     }
 
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class TrackingByteBufferFactory implements ByteBufferFactory {
-
-        private final ByteBufferFactory delegate = new SimpleByteBufferFactory();
-        private final Set<ByteBuffer> held = Collections.newSetFromMap(new IdentityHashMap<>());
-        private int acquired;
-
-        @Override
-        public ByteBuffer acquire(final int size) {
-            final ByteBuffer byteBuffer = delegate.acquire(size);
-            held.add(byteBuffer);
-            acquired++;
-            return byteBuffer;
-        }
-
-        @Override
-        public void release(final ByteBuffer byteBuffer) {
-            assertThat(held.remove(byteBuffer)).isTrue();
-            delegate.release(byteBuffer);
-        }
+    // The length of the array behind a heap segment.
+    private static int capacity(final MemorySegment segment) {
+        return ((byte[]) segment.heapBase().orElseThrow()).length;
     }
 }

@@ -16,26 +16,26 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.serde.Serde;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.offheapstore.RangeStoreKey;
 import stroom.pipeline.refdata.store.offheapstore.UID;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.Range;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SegmentAllocator;
 import java.util.Objects;
 
 /**
- * < mapUid >< rangeStartInc >< rangeEndExc >
- * < 4 bytes >< 8 bytes >< 8 bytes >
+ * <pre>{@code
+ * < mapUid ><rangeFromInc><rangeToExc>
+ * < 4 bytes>< 8 bytes    >< 8 bytes  >
+ * }</pre>
  */
-public class RangeStoreKeySerde implements Serde<RangeStoreKey> {
+public class RangeStoreKeySerde implements SegmentSerde<RangeStoreKey> {
 
     public static final int UID_OFFSET = 0;
     public static final int RANGE_FROM_OFFSET = UID_OFFSET + UID.UID_ARRAY_LENGTH;
@@ -44,51 +44,32 @@ public class RangeStoreKeySerde implements Serde<RangeStoreKey> {
     private static final int BUFFER_CAPACITY = UID.UID_ARRAY_LENGTH + (Long.BYTES * 2);
 
     @Override
-    public RangeStoreKey deserialize(final ByteBuffer byteBuffer) {
-
-        // Create a bytebuffer that is a view onto the existing buffer
-        // NOTE: if the passed bytebuffer is owned by LMDB then this deserialize method
-        // needs to be used with care
-        final ByteBuffer dupBuffer = byteBuffer.duplicate();
-
-        // Set the limit at the end of the UID part
-        dupBuffer.limit(byteBuffer.position() + UID.UID_ARRAY_LENGTH);
-        final UID mapUid = UID.wrap(dupBuffer);
-
-        // advance the position now we have a dup of the UID portion
-        byteBuffer.position(byteBuffer.position() + UID.UID_ARRAY_LENGTH);
-
-        final long rangeFromInc = byteBuffer.getLong();
-        final long rangeToExc = byteBuffer.getLong();
-        byteBuffer.flip();
-
+    public RangeStoreKey read(final SegmentReader reader) {
+        final UID mapUid = UID.read(reader);
+        final long rangeFromInc = reader.readLong();
+        final long rangeToExc = reader.readLong();
         return new RangeStoreKey(mapUid, new Range<>(rangeFromInc, rangeToExc));
     }
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final RangeStoreKey rangeStoreKey) {
-        UIDSerde.writeUid(byteBuffer, rangeStoreKey.getMapUid());
+    public void write(final SegmentWriter writer, final RangeStoreKey rangeStoreKey) {
+        rangeStoreKey.getMapUid().write(writer);
         final Range<Long> range = rangeStoreKey.getKeyRange();
-        byteBuffer.putLong(range.getFrom());
-        byteBuffer.putLong(range.getTo());
-        byteBuffer.flip();
+        writer.writeLong(range.getFrom());
+        writer.writeLong(range.getTo());
     }
 
-    public static CompareResult isKeyInRange(final ByteBuffer byteBuffer,
+    /// @param keyBytes         A serialised [RangeStoreKey].
+    /// @param mapDefinitionUid The map it should be in.
+    /// @param key              The key to test.
+    /// @return Where the key is in relation to the range.
+    public static CompareResult isKeyInRange(final MemorySegment keyBytes,
                                              final UID mapDefinitionUid,
                                              final long key) {
-        // from = inclusive, to = exclusive
-
-        // Create a view of just the uid part so we can do an equality check on it
-//        final ByteBuffer uidPartBuffer = byteBuffer.duplicate();
-//        uidPartBuffer.position(UID_OFFSET);
-//        uidPartBuffer.limit(UID.UID_ARRAY_LENGTH);
-
-        if (ByteBufferUtils.containsPrefix(byteBuffer, mapDefinitionUid.getBackingBuffer())) {
-            final long rangeFromInc = byteBuffer.getLong(RANGE_FROM_OFFSET);
-
+        if (UID.read(keyBytes, UID_OFFSET).equals(mapDefinitionUid)) {
+            final long rangeFromInc = keyBytes.get(Segments.BE_LONG, RANGE_FROM_OFFSET);
             if (key >= rangeFromInc) {
-                final long rangeToExc = byteBuffer.getLong(RANGE_TO_OFFSET);
+                final long rangeToExc = keyBytes.get(Segments.BE_LONG, RANGE_TO_OFFSET);
                 if (key < rangeToExc) {
                     return CompareResult.IN_RANGE;
                 } else {
@@ -102,55 +83,44 @@ public class RangeStoreKeySerde implements Serde<RangeStoreKey> {
         }
     }
 
-    public void serializeWithoutRangePart(final ByteBuffer byteBuffer, final RangeStoreKey key) {
-
-        serialize(byteBuffer, key);
-
-        // set the limit to just after the UID part
-        byteBuffer.limit(UID.UID_ARRAY_LENGTH);
+    /// @param allocator Where the bytes go.
+    /// @param key       A key.
+    /// @return The map UID part of the key, the prefix of every key in that map.
+    public MemorySegment serializeWithoutRangePart(final SegmentAllocator allocator, final RangeStoreKey key) {
+        final MemorySegment bytes = allocator.allocate(UID.UID_ARRAY_LENGTH);
+        key.getMapUid().write(bytes, 0);
+        return bytes;
     }
 
-    /**
-     * The returned UID is just a wrapper onto the passed {@link ByteBuffer}. If you need to use it outside
-     * a txn/cursor then you will need to copy it.
-     */
-    public UID extractUid(final ByteBuffer byteBuffer) {
-        return UIDSerde.extractUid(byteBuffer, UID_OFFSET);
+    /// @param keyBytes A serialised [RangeStoreKey].
+    /// @return Its map UID.
+    public UID extractUid(final MemorySegment keyBytes) {
+        return UID.read(keyBytes, UID_OFFSET);
     }
 
-    /**
-     * Copy the contents of sourceByteBuffer into destByteBuffer but with the supplied UID.
-     */
-    public static void copyWithNewUid(final ByteBuffer sourceByteBuffer,
-                                      final ByteBuffer destByteBuffer,
-                                      final UID newUid) {
-        Objects.requireNonNull(sourceByteBuffer);
-        Objects.requireNonNull(destByteBuffer);
+    /// @param source    A serialised [RangeStoreKey].
+    /// @param allocator Where the copy goes.
+    /// @param newUid    The map UID to give it.
+    /// @return A copy of the key with the new map UID.
+    public static MemorySegment copyWithNewUid(final MemorySegment source,
+                                               final SegmentAllocator allocator,
+                                               final UID newUid) {
+        Objects.requireNonNull(source);
         Objects.requireNonNull(newUid);
-
-        if (destByteBuffer.remaining() < sourceByteBuffer.remaining()) {
-            throw new RuntimeException(LogUtil.message("Insufficient remaining, source: {}, dest: {}",
-                    sourceByteBuffer.remaining(),
-                    destByteBuffer.remaining()));
+        if (source.byteSize() != BUFFER_CAPACITY) {
+            throw new RuntimeException(LogUtil.message("Expecting a range key of {} bytes, found {}",
+                    BUFFER_CAPACITY, Segments.info(source)));
         }
-
-        destByteBuffer.put(newUid.getBackingBuffer());
-        final ByteBuffer rangePartBuffer = sourceByteBuffer.slice(
-                RANGE_FROM_OFFSET,
-                Long.BYTES * 2);
-        destByteBuffer.put(rangePartBuffer);
-        destByteBuffer.flip();
-        sourceByteBuffer.rewind();
+        final MemorySegment copy = allocator.allocate(BUFFER_CAPACITY);
+        newUid.write(copy, 0);
+        MemorySegment.copy(source, RANGE_FROM_OFFSET, copy, RANGE_FROM_OFFSET, Long.BYTES * 2);
+        return copy;
     }
 
     @Override
-    public int getBufferCapacity() {
+    public long initialCapacity() {
         return BUFFER_CAPACITY;
     }
-
-
-    // --------------------------------------------------------------------------------
-
 
     public enum CompareResult {
         MAP_UID_MISMATCH,

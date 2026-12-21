@@ -260,7 +260,7 @@ public class DelegatingRefDataOffHeapStore implements RefDataStore, HasSystemInf
     @Override
     public boolean consumeValueBytes(final MapDefinition mapDefinition,
                                      final String key,
-                                     final Consumer<TypedByteBuffer> valueBytesConsumer) {
+                                     final Consumer<TypedSegment> valueBytesConsumer) {
         return getEffectiveStore(mapDefinition).consumeValueBytes(mapDefinition, key, valueBytesConsumer);
     }
 

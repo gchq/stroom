@@ -21,41 +21,12 @@ import stroom.lmdb.serde.IntegerSerde;
 import com.google.inject.TypeLiteral;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
-
-import static org.assertj.core.api.Assertions.assertThat;
-
 class TestIntegerSerde extends AbstractSerdeTest<Integer, IntegerSerde> {
 
     @Test
     void testSerialisationDeSerialisation() {
 
         doSerialisationDeserialisationTest(123);
-    }
-
-    @Test
-    void testIncrement() {
-        final int input = 10;
-
-        final ByteBuffer inputBuf = serialize(input);
-
-        getSerde().increment(inputBuf);
-
-        final Integer output = deserialize(inputBuf);
-
-        assertThat(output).isEqualTo(input + 1);
-    }
-
-    @Test
-    void testDecrement() {
-        final int input = 10;
-        final ByteBuffer inputBuf = serialize(input);
-
-        getSerde().decrement(inputBuf);
-
-        final Integer output = deserialize(inputBuf);
-
-        assertThat(output).isEqualTo(input - 1);
     }
 
     @Override

@@ -16,7 +16,6 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.LmdbEnvFactory;
 import stroom.pipeline.refdata.ReferenceDataConfig;
 import stroom.pipeline.refdata.ReferenceDataLmdbConfig;
@@ -63,8 +62,6 @@ class TestOffHeapStagingStoreFactory extends StroomUnitTest {
     private RangeValueStagingDb.Factory rangeValueStagingDbFactory;
     @Inject
     private KeyValueStagingDb.Factory keyValueStagingDbFactory;
-    @Inject
-    private PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory;
     @Inject
     private PathCreator pathCreator;
     @Inject
@@ -172,7 +169,6 @@ class TestOffHeapStagingStoreFactory extends StroomUnitTest {
                 lmdbEnvFactory,
                 keyValueDbFactory,
                 rangeValueStagingDbFactory,
-                pooledByteBufferOutputStreamFactory,
                 () -> referenceDataConfig.getStagingLmdbConfig(),
                 pathCreator);
     }

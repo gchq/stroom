@@ -20,7 +20,6 @@ import stroom.pipeline.refdata.store.offheapstore.serdes.StringValueSerde;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
-import java.nio.ByteBuffer;
 import java.util.Objects;
 
 public class StringValue implements RefDataValue {
@@ -43,8 +42,7 @@ public class StringValue implements RefDataValue {
         if (TYPE_ID != typeId) {
             throw new RuntimeException(LogUtil.message("Expecting type {}, got {}", FastInfosetValue.TYPE_ID, typeId));
         }
-        final ByteBuffer valueBuffer = stagingValue.getValueBuffer();
-        this.value = StringValueSerde.extractValue(valueBuffer);
+        this.value = StringValueSerde.extractValue(stagingValue.getValueBytes());
         this.valueHash = stagingValue.getValueHashCode();
     }
 

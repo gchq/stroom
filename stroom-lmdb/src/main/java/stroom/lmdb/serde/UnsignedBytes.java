@@ -16,6 +16,9 @@
 
 package stroom.lmdb.serde;
 
+import stroom.lmdb.segment.Segments;
+
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 
 /**
@@ -53,6 +56,29 @@ public interface UnsignedBytes {
      * The position of the byteBuffer is advanced
      */
     long get(ByteBuffer byteBuffer);
+
+    /// Reads [#length()] unsigned big-endian bytes.
+    ///
+    /// @param segment The segment.
+    /// @param offset  Where the bytes start.
+    /// @return The number.
+    default long get(final MemorySegment segment, final long offset) {
+        return Segments.getUnsigned(segment, offset, length());
+    }
+
+    /// Writes the number as [#length()] unsigned big-endian bytes.
+    ///
+    /// @param segment The segment.
+    /// @param offset  Where to write.
+    /// @param val     The number, from 0 to [#getMaxVal()].
+    default void put(final MemorySegment segment, final long offset, final long val) {
+        if (val > getMaxVal()) {
+            throw new IllegalArgumentException(
+                    "Value " + val + " exceeds max value of " + getMaxVal() + " that can be stored in "
+                    + length() + " bytes(s)");
+        }
+        Segments.putUnsigned(segment, offset, length(), val);
+    }
 
     long getMaxVal();
 

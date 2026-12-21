@@ -16,11 +16,11 @@
 
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.AbstractLmdbDb;
+import stroom.lmdb.LmdbTxn;
 import stroom.lmdb.PutOutcome;
+import stroom.lmdb.segment.Scratch;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.RefStreamDefinition;
 import stroom.pipeline.refdata.store.offheapstore.RefDataLmdbEnv;
@@ -32,118 +32,87 @@ import stroom.util.logging.LogUtil;
 import com.google.inject.assistedinject.Assisted;
 import jakarta.inject.Inject;
 import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Supplier;
 
+/// Maps a [MapDefinition] to its [UID].
 public class MapUidForwardDb extends AbstractLmdbDb<MapDefinition, UID> {
 
     public static final String DB_NAME = "MapUidForward";
 
     @Inject
     public MapUidForwardDb(@Assisted final RefDataLmdbEnv lmdbEnvironment,
-                           final ByteBufferPool byteBufferPool,
                            final MapDefinitionSerde keySerde,
                            final UIDSerde valueSerde) {
-
-        super(lmdbEnvironment.getEnvironment(), byteBufferPool, keySerde, valueSerde, DB_NAME);
+        super(lmdbEnvironment.getEnvironment(), keySerde, valueSerde, DB_NAME);
         lmdbEnvironment.registerDatabases(this);
     }
 
-    public Optional<ByteBuffer> getUID(final Txn<ByteBuffer> txn, final ByteBuffer keyBuffer) {
-        return Optional.ofNullable(getLmdbDbi().get(txn, keyBuffer));
+    /// @param txn      The transaction.
+    /// @param keyBytes A serialised [MapDefinition].
+    /// @return The UID's bytes, owned by LMDB, if there is one.
+    public Optional<MemorySegment> getUID(final LmdbTxn txn, final MemorySegment keyBytes) {
+        return getAsBytes(txn, keyBytes);
     }
 
-    public void putForwardEntry(final Txn<ByteBuffer> writeTxn,
-                                final ByteBuffer mapDefinitionKeyBuffer,
-                                final ByteBuffer uidValueBuffer) {
-
-        final PutOutcome putOutcome = put(writeTxn, mapDefinitionKeyBuffer, uidValueBuffer, false);
+    /// @param writeTxn           The write transaction.
+    /// @param mapDefinitionBytes A serialised [MapDefinition], which must not be in the database.
+    /// @param uidBytes           A serialised [UID].
+    public void putForwardEntry(final LmdbTxn writeTxn,
+                                final MemorySegment mapDefinitionBytes,
+                                final MemorySegment uidBytes) {
+        final PutOutcome putOutcome = put(writeTxn, mapDefinitionBytes, uidBytes, false);
         if (!putOutcome.isSuccess()) {
             throw new RuntimeException(LogUtil.message("Failed to put mapDefinition {}, uid {}",
-                    ByteBufferUtils.byteBufferInfo(mapDefinitionKeyBuffer),
-                    ByteBufferUtils.byteBufferInfo(uidValueBuffer)));
+                    Segments.info(mapDefinitionBytes),
+                    Segments.info(uidBytes)));
         }
     }
 
-    public Optional<UID> getNextMapDefinition(final Txn<ByteBuffer> readTxn,
-                                              final RefStreamDefinition refStreamDefinition,
-                                              final Supplier<ByteBuffer> uidBufferSupplier) {
-
-        Optional<UID> optMatchedMapUid = Optional.empty();
-        final MapDefinition mapDefinitionWithNoMapName = new MapDefinition(refStreamDefinition);
-        try (final PooledByteBuffer pooledStartKeyIncBuffer = getPooledKeyBuffer()) {
-            final ByteBuffer startKeyIncBuffer = pooledStartKeyIncBuffer.getByteBuffer();
-
-            getKeySerde().serialize(startKeyIncBuffer, mapDefinitionWithNoMapName);
-
-            final KeyRange<ByteBuffer> keyRange = KeyRange.atLeast(startKeyIncBuffer);
-
-            try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(readTxn, keyRange)) {
-                for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
-
-                    // our startKeyIncBuffer contains only the refStreamDefinition part
-                    // so ensure the key we get back from the cursor is prefixed with that
-                    // else we are on a different refStreamDefinition
-                    if (!ByteBufferUtils.containsPrefix(keyVal.key(), startKeyIncBuffer)) {
-                        break;
-                    }
-
-                    // we want to use the bytebuffer outside the cursor so we must clone it first
-                    final ByteBuffer newBuffer = uidBufferSupplier.get();
-                    ByteBufferUtils.copy(keyVal.val(), newBuffer);
-                    final UID mapUid = UID.wrap(newBuffer);
-                    optMatchedMapUid = Optional.of(mapUid);
-                    // got our match so break
-                    break;
+    /// @param readTxn             The transaction.
+    /// @param refStreamDefinition A stream.
+    /// @return The UID of the first map of the stream, if it has any.
+    public Optional<UID> getNextMapDefinition(final LmdbTxn readTxn,
+                                              final RefStreamDefinition refStreamDefinition) {
+        try (final Scratch.Frame frame = readTxn.frame()) {
+            final KeyRange range = streamPrefixRange(frame, refStreamDefinition);
+            try (final CursorIterable cursorIterable = iterate(readTxn, range)) {
+                final Iterator<KeyVal> iterator = cursorIterable.iterator();
+                if (iterator.hasNext()) {
+                    return Optional.of(UID.read(iterator.next().val(), 0));
+                } else {
+                    return Optional.empty();
                 }
             }
         }
-        return optMatchedMapUid;
     }
 
-    /**
-     * Gets all store map names for a given refStreamDefinition.
-     */
-    public List<MapDefinition> getMapDefinitions(final Txn<ByteBuffer> readTxn,
+    /// @param readTxn             The transaction.
+    /// @param refStreamDefinition A stream.
+    /// @return The definitions of every map of the stream, in key order.
+    public List<MapDefinition> getMapDefinitions(final LmdbTxn readTxn,
                                                  final RefStreamDefinition refStreamDefinition) {
-
         final List<MapDefinition> mapDefinitions = new ArrayList<>();
-        final MapDefinition mapDefinitionWithNoMapName = new MapDefinition(refStreamDefinition);
-
-        try (final PooledByteBuffer pooledStartKeyIncBuffer = getPooledKeyBuffer()) {
-            final ByteBuffer startKeyIncBuffer = pooledStartKeyIncBuffer.getByteBuffer();
-
-            getKeySerde().serialize(startKeyIncBuffer, mapDefinitionWithNoMapName);
-
-            final KeyRange<ByteBuffer> keyRange = KeyRange.atLeast(startKeyIncBuffer);
-
-            try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(readTxn, keyRange)) {
-                for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
-
-                    // our startKeyIncBuffer contains only the refStreamDefinition part
-                    // so ensure the key we get back from the cursor is prefixed with that
-                    // else we are on a different refStreamDefinition
-                    if (!ByteBufferUtils.containsPrefix(keyVal.key(), startKeyIncBuffer)) {
-                        break;
-                    }
-
-                    final MapDefinition mapDefinition = deserializeKey(keyVal.key());
-                    mapDefinitions.add(mapDefinition);
-                }
-            }
+        try (final Scratch.Frame frame = readTxn.frame()) {
+            forEachEntryAsBytes(readTxn, streamPrefixRange(frame, refStreamDefinition), (key, val) ->
+                    mapDefinitions.add(deserializeKey(key)));
         }
         return mapDefinitions;
     }
 
-
-    // --------------------------------------------------------------------------------
-
+    private KeyRange streamPrefixRange(final Scratch.Frame frame,
+                                       final RefStreamDefinition refStreamDefinition) {
+        // With no map name the key holds only the refStreamDefinition part, so it is the prefix of
+        // every map of the stream
+        final MapDefinition mapDefinitionWithNoMapName = new MapDefinition(refStreamDefinition);
+        return KeyRange.prefix(serializeKey(frame, mapDefinitionWithNoMapName));
+    }
 
     public interface Factory {
 

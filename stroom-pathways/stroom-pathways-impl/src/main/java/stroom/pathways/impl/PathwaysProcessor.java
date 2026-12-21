@@ -16,11 +16,11 @@
 
 package stroom.pathways.impl;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.bytebuffer.ByteArrayUtils;
 import stroom.cluster.lock.api.ClusterLockService;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentNotFoundException;
+import stroom.lmdb.segment.Segments;
 import stroom.node.api.NodeInfo;
 import stroom.pathways.shared.FindPathwayCriteria;
 import stroom.pathways.shared.PathwayResultPage;
@@ -78,7 +78,6 @@ public class PathwaysProcessor {
 
     private final PathwaysStore pathwaysStore;
     private final MessageReceiverFactory messageReceiverFactory;
-    private final ByteBuffers byteBuffers;
     private final Path dbPath;
     private final Map<String, Store> pathwaysDbMap = new ConcurrentHashMap<>();
     // Serialises creation of a given store without holding a lock on the map while we do it.
@@ -93,7 +92,6 @@ public class PathwaysProcessor {
     public PathwaysProcessor(final PathwaysStore pathwaysStore,
                              final MessageReceiverFactory messageReceiverFactory,
                              final PathCreator pathCreator,
-                             final ByteBuffers byteBuffers,
                              final PathwaySerde pathwaySerde,
                              final ShardManager shardManager,
                              final NodeInfo nodeInfo,
@@ -101,7 +99,6 @@ public class PathwaysProcessor {
                              final ArchiveShardLocator archiveShardLocator) {
         this.pathwaysStore = pathwaysStore;
         this.messageReceiverFactory = messageReceiverFactory;
-        this.byteBuffers = byteBuffers;
         this.pathwaySerde = pathwaySerde;
         this.shardManager = shardManager;
         this.nodeInfo = nodeInfo;
@@ -158,6 +155,11 @@ public class PathwaysProcessor {
      */
     void openForTesting(final DocRef docRef) {
         useStore(docRef, true, pathwaysDb -> null);
+    }
+
+    /// Only for tests that need to hold a txn open on a store's env.
+    PathwaysDb getDbForTesting(final DocRef docRef) {
+        return useStore(docRef, true, pathwaysDb -> pathwaysDb);
     }
 
     private Path getPathwaysPath(final DocRef docRef) {
@@ -228,7 +230,7 @@ public class PathwaysProcessor {
             } catch (final IOException e) {
                 throw new UncheckedIOException(e);
             }
-            final Store store = new Store(PathwaysDb.create(processingPath, byteBuffers, false));
+            final Store store = new Store(PathwaysDb.create(processingPath, false));
             pathwaysDbMap.put(uuid, store);
             return store;
         } finally {
@@ -284,9 +286,8 @@ public class PathwaysProcessor {
         final Lock lock = creationLocks.getLockForKey(uuid);
         lock.lock();
         try {
-            // Single arg remove is safe here because creation takes the same stripe, so no
-            // replacement can have been published since we read it.
-            final Store store = pathwaysDbMap.remove(uuid);
+            // Creation takes the same stripe, so no replacement can be published while we hold it.
+            final Store store = pathwaysDbMap.get(uuid);
             boolean closed = true;
             if (store != null) {
                 // Waits for in-flight users, so the env is never closed under a live txn.
@@ -294,9 +295,13 @@ public class PathwaysProcessor {
                 // ignores interrupts and restores the flag once acquired.
                 store.lock.writeLock().lock();
                 try {
-                    store.closed = true;
-                    // Must close the env before deleting the dir it lives in.
+                    // Must close the env before deleting the dir it lives in. lmdbjava refuses
+                    // to close an env with a txn open and leaves it open, so the store is only
+                    // forgotten once it has closed; until then it stays usable and in the map,
+                    // and the next sweep retries.
                     store.db.close();
+                    store.closed = true;
+                    pathwaysDbMap.remove(uuid);
                 } catch (final RuntimeException e) {
                     closed = false;
                     LOGGER.error(() -> LogUtil.message("Error closing pathways store '{}': {}",
@@ -371,7 +376,8 @@ public class PathwaysProcessor {
         pathwaysDb.getPathways().iterate((key, val) -> {
             boolean match = false;
             if (NullSafe.isNonEmptyString(criteria.getFilter())) {
-                final String string = ByteBufferUtils.byteBufferToString(key);
+                // Pre-existing: this matches against the key as decimal bytes, not as text.
+                final String string = ByteArrayUtils.byteArrayToString(Segments.toBytes(key));
                 if (string.contains(criteria.getFilter())) {
                     match = true;
                 }
@@ -490,7 +496,7 @@ public class PathwaysProcessor {
             messageReceiverFactory.create(infoFeed.getName(), messageReceiver -> {
                 try (final LmdbWriter writer = pathwaysDb.createWriter()) {
                     final TraceProcessor traceProcessor =
-                            new TraceProcessor(byteBuffers, pathwaySerde);
+                            new TraceProcessor(pathwaySerde);
                     for (final byte[] traceId : eligible) {
                         traceProcessor.processTrace(
                                 writer,

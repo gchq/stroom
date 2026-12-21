@@ -16,22 +16,23 @@
 
 package stroom.planb.impl.serde.val;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValLong;
 
-import java.nio.ByteBuffer;
 
 public class LongValSerde extends SimpleValSerde {
 
     @Override
-    Val readVal(final ByteBuffer byteBuffer) {
-        final long l = byteBuffer.getLong();
+    Val readVal(final SegmentReader reader) {
+        final long l = reader.readLong();
         return ValLong.create(l);
     }
 
     @Override
-    void writeVal(final ByteBuffer byteBuffer, final Val val) {
-        ValSerdeUtil.writeLong(val, byteBuffer);
+    void writeVal(final SegmentWriter writer, final Val val) {
+        ValSerdeUtil.writeLong(val, writer);
     }
 
     @Override

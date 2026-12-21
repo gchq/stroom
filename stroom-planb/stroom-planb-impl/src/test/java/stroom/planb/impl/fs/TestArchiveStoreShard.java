@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.fs;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
@@ -54,8 +51,6 @@ class TestArchiveStoreShard {
     private static final String DATE_LABEL = "2026-09-02_11";
     private static final int SHARD_INDEX = 0;
 
-    private final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
-    private final ByteBuffers byteBuffers = new ByteBuffers(byteBufferFactory);
     private final PlanBConfig config = PlanBConfig.builder().build();
 
     /**
@@ -177,7 +172,7 @@ class TestArchiveStoreShard {
     private Path createBucket(final Path tempDir, final PlanBDoc doc, final String version) throws IOException {
         final PlanBPaths sourcePaths = new PlanBPaths(tempDir.resolve("source"));
         final RestStoreShard source = new RestStoreShard(
-                byteBuffers, byteBufferFactory, () -> config, sourcePaths, doc);
+                () -> config, sourcePaths, doc);
         source.close();
 
         final Path bucket = tempDir
@@ -194,8 +189,6 @@ class TestArchiveStoreShard {
 
     private ArchiveStoreShard createArchiveShard(final Path tempDir, final PlanBDoc doc, final Path bucket) {
         return new ArchiveStoreShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 new PlanBPaths(tempDir.resolve("local")),
                 doc,
@@ -205,8 +198,6 @@ class TestArchiveStoreShard {
 
     private ShardManager createShardManager(final Path tempDir) {
         return new ShardManager(
-                byteBuffers,
-                byteBufferFactory,
                 null,
                 null,
                 null,

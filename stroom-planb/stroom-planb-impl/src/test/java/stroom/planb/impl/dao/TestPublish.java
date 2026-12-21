@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.TracesResultPage;
 import stroom.pathways.shared.otel.trace.Trace;
@@ -66,8 +64,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestPublish {
 
-    private static final ByteBufferFactoryImpl BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     /** Anything whose root start time is strictly before this instant is archived. */
     private static final Instant CUTOFF = Instant.parse("2024-02-01T00:00:00.000Z");
@@ -98,13 +94,13 @@ class TestPublish {
         final Instant rootTime = Instant.parse("2024-01-10T09:00:00.000Z");
         final Instant childInsert = Instant.parse("2024-01-12T09:00:00.000Z");
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(rootTime, rootTime)));
                 db.insert(writer, new SpanKV(childKey(TRACE_A), span(childInsert, childInsert)));
             });
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, archiveBaseDir);
         }
 
@@ -116,7 +112,7 @@ class TestPublish {
         // The delta carries spans only — the bucket derives its own root when pushArchive merges it in —
         // so assert via getTrace, which assembles from a span prefix scan and needs no root.
         try (final TraceDb delta =
-                     TraceDb.create(archiveDirs.getFirst(), BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+                     TraceDb.create(archiveDirs.getFirst(), doc, true)) {
             assertThat(spanCount(delta.getTrace(HexStringUtil.decode(TRACE_A))))
                     .as("root span and child both staged")
                     .isEqualTo(2);
@@ -138,17 +134,17 @@ class TestPublish {
         final Path archiveBaseDir = Files.createDirectory(tempDir.resolve("archive"));
         final PlanBDoc doc = buildDoc();
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(AFTER_CUTOFF, AFTER_CUTOFF)));
                 db.insert(writer, new SpanKV(childKey(TRACE_A), span(AFTER_CUTOFF, AFTER_CUTOFF)));
             });
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, archiveBaseDir);
         }
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(db.get(rootKey(TRACE_A))).as("root span archived out too").isNull();
             assertThat(db.get(childKey(TRACE_A))).as("child archived out").isNull();
 
@@ -178,20 +174,20 @@ class TestPublish {
         final Path secondArchive = Files.createDirectory(tempDir.resolve("archive2"));
         final PlanBDoc doc = buildDoc();
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(AFTER_CUTOFF, AFTER_CUTOFF)));
                 db.insert(writer, new SpanKV(childKey(TRACE_A), span(AFTER_CUTOFF, AFTER_CUTOFF)));
             });
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, firstArchive);
         }
         assertThat(listSubDirs(firstArchive)).as("first pass stages the trace").hasSize(1);
 
         // The root is younger than the cut-off so it is still held — the case a staging decision based on
         // the root alone would re-stage.
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, secondArchive);
         }
         assertThat(listSubDirs(secondArchive))
@@ -207,20 +203,20 @@ class TestPublish {
         final Path secondArchive = Files.createDirectory(tempDir.resolve("archive2"));
         final PlanBDoc doc = buildDoc();
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(AFTER_CUTOFF, AFTER_CUTOFF)));
             });
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, firstArchive);
         }
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer ->
                     db.insert(writer, new SpanKV(childKey(TRACE_A), span(AFTER_CUTOFF, AFTER_CUTOFF))));
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, secondArchive);
         }
 
@@ -229,7 +225,7 @@ class TestPublish {
                 .as("the late child is staged, into the root's start bucket")
                 .containsExactly("2024-03-20");
         try (final TraceDb delta =
-                     TraceDb.create(secondDirs.getFirst(), BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+                     TraceDb.create(secondDirs.getFirst(), doc, true)) {
             assertThat(spanCount(delta.getTrace(HexStringUtil.decode(TRACE_A))))
                     .as("just the late child — the root span went with the first pass")
                     .isEqualTo(1);
@@ -247,28 +243,28 @@ class TestPublish {
         final Path secondArchive = Files.createDirectory(tempDir.resolve("archive2"));
         final PlanBDoc doc = buildDoc();
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(AFTER_CUTOFF, AFTER_CUTOFF)));
                 db.insert(writer, new SpanKV(childKey(TRACE_A), span(AFTER_CUTOFF, AFTER_CUTOFF)));
             });
         }
         // Staged while younger than the cut-off, so the root is retained and nothing is left pending.
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, firstArchive);
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(traceIds(db)).as("root still held after the first pass").containsExactly(TRACE_A);
         }
 
         // Now past the cut-off, with nothing new to stage.
         final Instant laterCutOff = Instant.parse("2024-04-01T00:00:00.000Z");
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(laterCutOff, secondArchive);
         }
 
         assertThat(listSubDirs(secondArchive)).as("nothing to stage").isEmpty();
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(traceIds(db)).as("root retired anyway").isEmpty();
             assertThat(db.get(rootKey(TRACE_A))).as("root span removed with it").isNull();
         }
@@ -282,19 +278,19 @@ class TestPublish {
         final PlanBDoc doc = buildDoc();
 
         final Instant old = Instant.parse("2024-01-10T09:00:00.000Z");
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(old, old)));
                 db.insert(writer, new SpanKV(childKey(TRACE_A), span(old, old)));
             });
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             assertThat(db.publish(CUTOFF, archiveBaseDir))
                     .as("two spans plus the root row")
                     .isGreaterThanOrEqualTo(3);
         }
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(db.get(rootKey(TRACE_A))).as("root span gone").isNull();
             assertThat(traceIds(db)).as("root entry gone").isEmpty();
         }
@@ -311,13 +307,13 @@ class TestPublish {
         final PlanBDoc doc = buildDoc();
 
         final Instant agedStart = Instant.parse("2024-01-10T09:00:00.000Z");
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(agedStart, agedStart)));
                 db.insert(writer, new SpanKV(rootKey(TRACE_B), span(AFTER_CUTOFF, AFTER_CUTOFF)));
             });
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, archiveBaseDir);
         }
 
@@ -325,7 +321,7 @@ class TestPublish {
                 .as("both traces staged, each to its own start-time bucket")
                 .containsExactly("2024-01-10", "2024-03-20");
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(traceIds(db)).as("only the aged root is retired").containsExactly(TRACE_B);
         }
     }
@@ -348,20 +344,20 @@ class TestPublish {
         final PlanBDoc doc = buildDoc();
 
         final Instant old = Instant.parse("2024-01-15T12:00:00.000Z");
-        try (final TraceDb db = TraceDb.create(batch, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(batch, doc, false)) {
             db.write(writer -> db.insert(writer, new SpanKV(childKey(TRACE_A), span(old, old))));
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.merge(batch);
             db.mergeComplete();
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             assertThat(db.publish(CUTOFF, archiveBaseDir))
                     .isGreaterThanOrEqualTo(1);
         }
 
         assertThat(listSubDirs(archiveBaseDir)).hasSize(1);
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(db.get(childKey(TRACE_A))).as("span archived out of the live shard").isNull();
         }
     }
@@ -378,7 +374,7 @@ class TestPublish {
         final PlanBDoc doc = buildDoc();
 
         final Instant january = Instant.parse("2024-01-10T09:00:00.000Z");
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(january, january)));
                 db.insert(writer, new SpanKV(childKey(TRACE_A), span(january, january)));
@@ -386,7 +382,7 @@ class TestPublish {
                 db.insert(writer, new SpanKV(childKey(TRACE_B), span(AFTER_CUTOFF, AFTER_CUTOFF)));
             });
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, archiveBaseDir);
         }
 
@@ -398,7 +394,7 @@ class TestPublish {
                                              final PlanBDoc doc,
                                              final String presentTraceId,
                                              final String absentTraceId) {
-        try (final TraceDb delta = TraceDb.create(deltaDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb delta = TraceDb.create(deltaDir, doc, true)) {
             assertThat(spanCount(delta.getTrace(HexStringUtil.decode(presentTraceId))))
                     .as("root span and child of " + presentTraceId)
                     .isEqualTo(2);
@@ -424,12 +420,12 @@ class TestPublish {
 
         mergeChild(dbDir, doc, tempDir, "b1", CHILD_SPAN, AFTER_CUTOFF);
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             assertThat(db.publish(CUTOFF, archiveBaseDir)).isZero();
         }
 
         assertThat(listSubDirs(archiveBaseDir)).as("no bucket for a trace still awaiting its root").isEmpty();
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(db.get(childKeyAt(TRACE_A, AFTER_CUTOFF))).as("span held back").isNotNull();
         }
     }
@@ -443,7 +439,7 @@ class TestPublish {
 
         mergeChild(dbDir, doc, tempDir, "b1", CHILD_SPAN, AFTER_CUTOFF);
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             assertThat(db.publish(Instant.parse("2024-06-01T00:00:00.000Z"), archiveBaseDir))
                     .as("span plus the retired root row")
                     .isGreaterThanOrEqualTo(2);
@@ -451,7 +447,7 @@ class TestPublish {
 
         assertThat(listSubDirs(archiveBaseDir).stream().map(p -> p.getFileName().toString()).toList())
                 .containsExactly("2024-03-20");
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(traceIds(db)).as("root retired with the span").isEmpty();
         }
     }
@@ -473,16 +469,16 @@ class TestPublish {
         final Instant rootStart = Instant.parse("2024-03-19T23:30:00.000Z");
 
         mergeChild(dbDir, doc, tempDir, "b1", CHILD_SPAN, childStart);
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(CUTOFF, archiveBaseDir);
         }
         assertThat(listSubDirs(archiveBaseDir)).as("nothing staged while the root is outstanding").isEmpty();
 
         final Path rootBatch = Files.createDirectory(tempDir.resolve("b2"));
-        try (final TraceDb db = TraceDb.create(rootBatch, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(rootBatch, doc, false)) {
             db.write(w -> db.insert(w, new SpanKV(rootKeyAt(TRACE_A, rootStart), span(rootStart, rootStart))));
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.merge(rootBatch);
             db.mergeComplete();
             db.publish(CUTOFF, archiveBaseDir);
@@ -493,7 +489,7 @@ class TestPublish {
                 .as("one bucket, the real root's start day")
                 .containsExactly("2024-03-19");
         try (final TraceDb delta =
-                     TraceDb.create(archiveDirs.getFirst(), BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+                     TraceDb.create(archiveDirs.getFirst(), doc, true)) {
             assertThat(spanCount(delta.getTrace(HexStringUtil.decode(TRACE_A))))
                     .as("root span and child together")
                     .isEqualTo(2);
@@ -509,10 +505,10 @@ class TestPublish {
 
         // insert() writes a root entry only for a root span, and queues no rebuild, so this leaves a span
         // with no root row at all.
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> db.insert(writer, new SpanKV(childKey(TRACE_A), span(CUTOFF, CUTOFF))));
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             assertThat(db.publish(CUTOFF, archiveBaseDir)).isZero();
         }
         assertThat(listSubDirs(archiveBaseDir)).isEmpty();
@@ -539,18 +535,18 @@ class TestPublish {
 
         // First archive batch for the day: trace A only.
         final Path batch1 = Files.createDirectory(tempDir.resolve("batch1"));
-        try (final TraceDb db = TraceDb.create(batch1, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(batch1, doc, false)) {
             db.write(writer -> db.insert(writer, new SpanKV(rootKey(TRACE_A), span(day, day))));
         }
         // Second archive batch for the SAME day: trace B only.
         final Path batch2 = Files.createDirectory(tempDir.resolve("batch2"));
-        try (final TraceDb db = TraceDb.create(batch2, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(batch2, doc, false)) {
             db.write(writer -> db.insert(writer, new SpanKV(rootKey(TRACE_B), span(day, day))));
         }
 
         // pushArchive does not use NodeInfo, so null is fine here.
         final SharedFileStorePublisher publisher = new SharedFileStorePublisher(
-                null, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, new PlanBPaths(tempDir.resolve("local_state")));
+                null, new PlanBPaths(tempDir.resolve("local_state")));
         publisher.pushArchive(doc, 0, new StagedArchive(dayLabel, batch1));
         publisher.pushArchive(doc, 0, new StagedArchive(dayLabel, batch2)); // must MERGE
 
@@ -561,7 +557,7 @@ class TestPublish {
                 .resolve(PlanBConstants.formatShardIndex(0))
                 .resolve(dayLabel);
         assertThat(bucket.resolve(PlanBConstants.VERSION_FILE_NAME)).exists();
-        try (final TraceDb archive = TraceDb.create(bucket, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb archive = TraceDb.create(bucket, doc, true)) {
             assertThat(traceIds(archive)).containsExactly(TRACE_A, TRACE_B);
         }
     }
@@ -585,7 +581,7 @@ class TestPublish {
         final Instant start = Instant.parse("2024-01-15T12:00:00.000Z");
         final int childCount = 5_000;
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_A), span(start, start)));
                 for (int i = 0; i < childCount; i++) {
@@ -597,14 +593,14 @@ class TestPublish {
         }
 
         final long archived;
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             archived = db.publish(CUTOFF, archiveBaseDir);
         }
         // root + all children (+ the root-DBI entry) archived and deleted.
         assertThat(archived).isGreaterThanOrEqualTo(childCount + 1);
 
         // Live shard emptied of the trace.
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             assertThat(db.get(rootKey(TRACE_A))).isNull();
             assertThat(traceIds(db)).isEmpty();
         }
@@ -614,7 +610,7 @@ class TestPublish {
         final List<Path> archiveDirs = listSubDirs(archiveBaseDir);
         assertThat(archiveDirs).hasSize(1);
         try (final TraceDb archive =
-                     TraceDb.create(archiveDirs.getFirst(), BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+                     TraceDb.create(archiveDirs.getFirst(), doc, true)) {
             final Optional<Trace> trace = archive.findTrace(HexStringUtil.decode(TRACE_A));
             assertThat(trace).isPresent();
             assertThat(spanCount(trace.get())).isEqualTo(childCount + 1);
@@ -647,12 +643,12 @@ class TestPublish {
 
         // Source containing ONLY the root span -> its per-batch trace-root depth is 1.
         final Path rootSrc = Files.createDirectory(base.resolve("root-src"));
-        try (final TraceDb db = TraceDb.create(rootSrc, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(rootSrc, doc, false)) {
             db.write(w -> db.insert(w, new SpanKV(spanKey(TRACE_A, "", root), span(t, t))));
         }
         // Source containing the two descendants (no root span -> no trace-root entry).
         final Path descSrc = Files.createDirectory(base.resolve("desc-src"));
-        try (final TraceDb db = TraceDb.create(descSrc, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(descSrc, doc, false)) {
             db.write(w -> {
                 db.insert(w, new SpanKV(spanKey(TRACE_A, root, child), span(t, t)));
                 db.insert(w, new SpanKV(spanKey(TRACE_A, child, grandchild), span(t, t)));
@@ -660,7 +656,7 @@ class TestPublish {
         }
 
         final Path target = Files.createDirectory(base.resolve("target"));
-        try (final TraceDb db = TraceDb.create(target, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             if (descendantsFirst) {
                 db.merge(descSrc);
                 db.merge(rootSrc);
@@ -673,7 +669,7 @@ class TestPublish {
             db.mergeComplete();
         }
 
-        try (final TraceDb db = TraceDb.create(target, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(target, doc, true)) {
             final TracesResultPage page = db.findTraces(new FindTraceCriteria(
                     new PageRequest(0, 100), null, null, SimpleDuration.ZERO));
             assertThat(page.getValues()).hasSize(1);
@@ -754,11 +750,11 @@ class TestPublish {
                                    final String spanId,
                                    final Instant start) throws IOException {
         final Path batch = Files.createDirectory(tempDir.resolve(batchName));
-        try (final TraceDb db = TraceDb.create(batch, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(batch, doc, false)) {
             db.write(writer -> db.insert(writer,
                     new SpanKV(keyAt(TRACE_A, ROOT_SPAN, spanId, start), span(start, start))));
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.merge(batch);
             db.mergeComplete();
         }

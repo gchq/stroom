@@ -16,12 +16,7 @@
 
 package stroom.lmdb2;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.PooledByteBufferPair;
 import stroom.lmdb.LmdbConfig;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -30,12 +25,17 @@ import stroom.util.logging.LogUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.EnvFlags;
+import org.lmdbjava.PutFlagSet;
+import org.lmdbjava.PutFlags;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -51,7 +51,6 @@ public class TestLmdbDb {
 
     @Mock
     private LmdbConfig mockLmdbConfig;
-    private final ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
 
     @Test
     void testDropDb(@TempDir final Path tempDir) {
@@ -82,31 +81,67 @@ public class TestLmdbDb {
         }
     }
 
+    @Test
+    void testPutFlags(@TempDir final Path tempDir) {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(1);
+
+        try (final LmdbEnv lmdbEnv = createEnv(tempDir)) {
+            final LmdbDb db = lmdbEnv.openDb(DB_NAME);
+            final MemorySegment keyB = nativeSegment("b");
+
+            lmdbEnv.write(writeTxn -> {
+                // No flags: put, then overwrite
+                assertThat(db.put(writeTxn, keyB, nativeSegment("1"))).isTrue();
+                assertThat(db.put(writeTxn, keyB, nativeSegment("2"))).isTrue();
+                assertThat(getString(db.get(writeTxn, keyB))).isEqualTo("2");
+
+                // MDB_NOOVERWRITE on an existing key: not put, value kept
+                assertThat(db.put(writeTxn, keyB, nativeSegment("3"), PutFlags.MDB_NOOVERWRITE)).isFalse();
+                assertThat(getString(db.get(writeTxn, keyB))).isEqualTo("2");
+
+                // MDB_APPEND with a key before the last key: not put
+                final PutFlagSet appendFlags = PutFlagSet.of(PutFlags.MDB_NOOVERWRITE, PutFlags.MDB_APPEND);
+                assertThat(db.put(writeTxn, nativeSegment("a"), nativeSegment("4"), appendFlags)).isFalse();
+                assertThat(db.get(writeTxn, nativeSegment("a"))).isNull();
+
+                // MDB_APPEND with a key after the last key: put
+                assertThat(db.put(writeTxn, nativeSegment("c"), nativeSegment("5"), appendFlags)).isTrue();
+                assertThat(getString(db.get(writeTxn, nativeSegment("c")))).isEqualTo("5");
+                writeTxn.commit();
+            });
+        }
+    }
+
+    private static MemorySegment nativeSegment(final String value) {
+        final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        return Arena.ofAuto().allocate(bytes.length).copyFrom(MemorySegment.ofArray(bytes));
+    }
+
+    private static MemorySegment heapSegment(final String value) {
+        return MemorySegment.ofArray(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String getString(final MemorySegment segment) {
+        return new String(segment.toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8);
+    }
+
     private void putData(final LmdbEnv lmdbEnv, final LmdbDb db) {
         lmdbEnv.write(writeTxn -> {
-            try (final PooledByteBufferPair pair = byteBufferPool.getPooledBufferPair(
-                    20, 20)) {
-                final ByteBuffer keyBuf = pair.getKeyBuffer();
-                final ByteBuffer valBuf = pair.getValueBuffer();
-
-                for (int i = 0; i < 10; i++) {
-                    keyBuf.clear();
-                    valBuf.clear();
-                    keyBuf.put(("key-" + i).getBytes(StandardCharsets.UTF_8));
-                    keyBuf.flip();
-                    valBuf.put(("val-" + i).getBytes(StandardCharsets.UTF_8));
-                    valBuf.flip();
-                    db.put(writeTxn, keyBuf, valBuf);
-                }
-                writeTxn.commit();
+            // Heap keys and values, which lmdbjava copies to native memory for the put.
+            for (int i = 0; i < 10; i++) {
+                db.put(writeTxn, heapSegment("key-" + i), heapSegment("val-" + i));
             }
+            writeTxn.commit();
         });
     }
 
     private static int getCount(final LmdbEnv lmdbEnv, final LmdbDb db) {
         final AtomicInteger counter = new AtomicInteger();
         lmdbEnv.read(readTxn -> {
-            try (final Stream<LmdbEntry> stream  = db.stream(readTxn)) {
+            try (final Stream<KeyVal> stream = db.stream(readTxn)) {
                 counter.set((int) stream.count());
             }
         });

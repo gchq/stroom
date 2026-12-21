@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -62,7 +62,7 @@ class TestRefDataProcessingInfoSerde extends AbstractSerdeTest<RefDataProcessing
                 1L,
                 ProcessingState.COMPLETE);
 
-        doByteBufferModificationTest(
+        doSegmentModificationTest(
                 input,
                 expectedOutput,
                 (serde, byteBuffer) ->
@@ -84,7 +84,7 @@ class TestRefDataProcessingInfoSerde extends AbstractSerdeTest<RefDataProcessing
                 1L,
                 ProcessingState.LOAD_IN_PROGRESS);
 
-        doByteBufferModificationTest(
+        doSegmentModificationTest(
                 input,
                 expectedOutput,
                 (serde, byteBuffer) ->
@@ -105,7 +105,7 @@ class TestRefDataProcessingInfoSerde extends AbstractSerdeTest<RefDataProcessing
                 1L,
                 ProcessingState.COMPLETE);
 
-        doByteBufferModificationTest(
+        doSegmentModificationTest(
                 input,
                 expectedOutput,
                 (serde, byteBuffer) -> {
@@ -123,18 +123,17 @@ class TestRefDataProcessingInfoSerde extends AbstractSerdeTest<RefDataProcessing
                 100L,
                 ProcessingState.COMPLETE);
 
-        final ByteBuffer valueBuffer = serialize(refDataProcessingInfo);
+        final MemorySegment valueBuffer = serialize(refDataProcessingInfo);
 
         doAccessTest(refDataProcessingInfo.getLastAccessedTimeEpochMs(), valueBuffer, false);
         doAccessTest(refDataProcessingInfo.getLastAccessedTimeEpochMs() - 1, valueBuffer, true);
         doAccessTest(refDataProcessingInfo.getLastAccessedTimeEpochMs() + 1, valueBuffer, false);
     }
 
-    private void doAccessTest(final long timeUnderTestMs, final ByteBuffer valueBuffer, final boolean expectedResult) {
-        final ByteBuffer timeBuffer = ByteBuffer.allocate(Long.BYTES);
-        timeBuffer.putLong(timeUnderTestMs);
-        timeBuffer.flip();
-        final boolean result = RefDataProcessingInfoSerde.wasAccessedAfter(valueBuffer, timeBuffer);
+    private void doAccessTest(final long timeUnderTestMs,
+                              final MemorySegment valueBuffer,
+                              final boolean expectedResult) {
+        final boolean result = RefDataProcessingInfoSerde.wasAccessedAfter(valueBuffer, timeUnderTestMs);
         assertThat(result).isEqualTo(expectedResult);
     }
 
@@ -148,7 +147,7 @@ class TestRefDataProcessingInfoSerde extends AbstractSerdeTest<RefDataProcessing
                     100L,
                     processingState);
 
-            final ByteBuffer valueBuffer = serialize(refDataProcessingInfo);
+            final MemorySegment valueBuffer = serialize(refDataProcessingInfo);
 
             final ProcessingState foundProcessingState = RefDataProcessingInfoSerde.extractProcessingState(valueBuffer);
 
@@ -178,7 +177,7 @@ class TestRefDataProcessingInfoSerde extends AbstractSerdeTest<RefDataProcessing
                 100L,
                 ProcessingState.TERMINATED);
 
-        final Predicate<ByteBuffer> processingStatePredicate =
+        final Predicate<MemorySegment> processingStatePredicate =
                 RefDataProcessingInfoSerde.createProcessingStatePredicate(
                         ProcessingState.COMPLETE,
                         ProcessingState.FAILED);

@@ -16,91 +16,75 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.serde.Serde;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.offheapstore.ValueStoreKey;
-import stroom.util.logging.LogUtil;
 
-import java.nio.ByteBuffer;
-import java.util.Objects;
+import java.lang.foreign.MemorySegment;
 
-public class ValueStoreKeySerde implements Serde<ValueStoreKey> {
+/**
+ * <pre>{@code
+ * < hashCode ><id>
+ * < 8 bytes  ><2 >
+ * }</pre>
+ */
+public class ValueStoreKeySerde implements SegmentSerde<ValueStoreKey> {
 
     public static final int VALUE_HASH_CODE_OFFSET = 0;
     public static final int VALUE_HASH_CODE_BYTES = Long.BYTES;
     public static final int ID_BYTES = Short.BYTES;
-    private static final int BUFFER_CAPACITY = VALUE_HASH_CODE_BYTES + ID_BYTES;
     public static final int ID_OFFSET = VALUE_HASH_CODE_OFFSET + VALUE_HASH_CODE_BYTES;
+    private static final int BUFFER_CAPACITY = VALUE_HASH_CODE_BYTES + ID_BYTES;
 
     @Override
-    public int getBufferCapacity() {
+    public long initialCapacity() {
         return BUFFER_CAPACITY;
     }
 
     @Override
-    public ValueStoreKey deserialize(final ByteBuffer byteBuffer) {
-        final long hashCode = byteBuffer.getLong();
-        final short uniqueId = byteBuffer.getShort();
-        byteBuffer.flip();
+    public ValueStoreKey read(final SegmentReader reader) {
+        final long hashCode = reader.readLong();
+        final short uniqueId = reader.readShort();
         return new ValueStoreKey(hashCode, uniqueId);
     }
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final ValueStoreKey valueStoreKey) {
-        byteBuffer
-                .putLong(valueStoreKey.getValueHashCode())
-                .putShort(valueStoreKey.getUniqueId());
-        byteBuffer.flip();
+    public void write(final SegmentWriter writer, final ValueStoreKey valueStoreKey) {
+        writer.writeLong(valueStoreKey.getValueHashCode())
+                .writeShort(valueStoreKey.getUniqueId());
     }
 
-    /**
-     * Increments the ID part of the {@link ByteBuffer} by one. Does not
-     * alter the offset/limit
-     */
-    public static void incrementId(final ByteBuffer byteBuffer) {
-        byteBuffer.putShort(
-                ID_OFFSET,
-                ((short) (byteBuffer.getShort(ID_OFFSET) + (short) 1)));
+    /// @param keyBytes A serialised key, which is changed.
+    public static void incrementId(final MemorySegment keyBytes) {
+        updateId(keyBytes, (short) (extractId(keyBytes) + 1));
     }
 
-    /**
-     * Updates the ID part of the {@link ByteBuffer} by one. Does not
-     * alter the offset/limit
-     */
-    public static void updateId(final ByteBuffer byteBuffer, final short newId) {
-        byteBuffer.putShort(ID_OFFSET, newId);
+    /// @param keyBytes A serialised key, which is changed.
+    /// @param newId    The id to give it.
+    public static void updateId(final MemorySegment keyBytes, final short newId) {
+        keyBytes.set(Segments.BE_SHORT, ID_OFFSET, newId);
     }
 
-    /**
-     * Extracts the valueHashCode part of the {@link ByteBuffer} by one. Does not
-     * alter the offset/limit
-     */
-    public static long extractValueHashCode(final ByteBuffer byteBuffer) {
-        return byteBuffer.getLong(VALUE_HASH_CODE_OFFSET);
+    /// @param keyBytes A serialised key.
+    /// @return Its value hash code.
+    public static long extractValueHashCode(final MemorySegment keyBytes) {
+        return keyBytes.get(Segments.BE_LONG, VALUE_HASH_CODE_OFFSET);
     }
 
-    /**
-     * Extracts the ID part of the {@link ByteBuffer} by one. Does not
-     * alter the offset/limit
-     */
-    public static short extractId(final ByteBuffer byteBuffer) {
-        return byteBuffer.getShort(ID_OFFSET);
+    /// @param keyBytes A serialised key.
+    /// @return Its id.
+    public static short extractId(final MemorySegment keyBytes) {
+        return keyBytes.get(Segments.BE_SHORT, ID_OFFSET);
     }
 
-    /**
-     * Check equality of valueHashCode part of both byte buffers
-     */
-    public static boolean valueHashCodeEquals(final ByteBuffer thisBuffer, final ByteBuffer thatBuffer) {
-        try {
-            return Objects.equals(getValueHashCodeSlice(thisBuffer), getValueHashCodeSlice(thatBuffer));
-        } catch (final Exception e) {
-            throw new RuntimeException(LogUtil.message("Error checking equality [{}] & [{}]",
-                    ByteBufferUtils.byteBufferInfo(thisBuffer),
-                    ByteBufferUtils.byteBufferInfo(thatBuffer)), e);
-        }
-    }
-
-    private static ByteBuffer getValueHashCodeSlice(final ByteBuffer byteBuffer) {
-        return byteBuffer.slice(VALUE_HASH_CODE_OFFSET, VALUE_HASH_CODE_BYTES);
+    /// Gets the valueHashCode part of a serialised key, e.g. as the prefix of every key
+    /// with that valueHashCode.
+    ///
+    /// @param keyBytes A serialised [ValueStoreKey].
+    /// @return A slice of `keyBytes` sharing its memory.
+    public static MemorySegment getValueHashCodeSlice(final MemorySegment keyBytes) {
+        return keyBytes.asSlice(VALUE_HASH_CODE_OFFSET, VALUE_HASH_CODE_BYTES);
     }
 }

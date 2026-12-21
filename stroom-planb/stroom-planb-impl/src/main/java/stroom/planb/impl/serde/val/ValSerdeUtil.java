@@ -16,8 +16,9 @@
 
 package stroom.planb.impl.serde.val;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
@@ -35,7 +36,7 @@ import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValXml;
 import stroom.util.shared.NullSafe;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -50,184 +51,132 @@ public class ValSerdeUtil {
         return NullSafe.getOrElse(string, str -> str.getBytes(StandardCharsets.UTF_8), EMPTY_BYTES);
     }
 
+    /// Writes a value as its type id followed by its bytes.
+    ///
+    /// @param val      The value.
+    /// @param function Receives the bytes, a heap segment.
+    /// @param <R>      The type of the result.
+    /// @return What the function returns.
     public static <R> R write(final Val val,
-                              final ByteBuffers byteBuffers,
-                              final Function<ByteBuffer, R> function) {
-        return write(val, byteBuffers, function, Addition.NONE, Addition.NONE);
+                              final Function<MemorySegment, R> function) {
+        return write(val, function, Addition.NONE, Addition.NONE);
     }
 
-    public static class Addition {
-
-        public static final Addition NONE = new Addition(0, bb -> {
-        });
-
-        private final int length;
-        private final Consumer<ByteBuffer> consumer;
-
-        public Addition(final int length, final Consumer<ByteBuffer> consumer) {
-            this.length = length;
-            this.consumer = consumer;
-        }
-
-        public int getLength() {
-            return length;
-        }
-
-        public Consumer<ByteBuffer> getConsumer() {
-            return consumer;
-        }
-    }
-
+    /// Writes a value as its type id followed by its bytes, with other bytes before and after it.
+    ///
+    /// @param val      The value.
+    /// @param function Receives the bytes, a heap segment.
+    /// @param prefix   What to write before the value.
+    /// @param suffix   What to write after the value.
+    /// @param <R>      The type of the result.
+    /// @return What the function returns.
     public static <R> R write(final Val val,
-                              final ByteBuffers byteBuffers,
-                              final Function<ByteBuffer, R> function,
+                              final Function<MemorySegment, R> function,
                               final Addition prefix,
                               final Addition suffix) {
-        final int len = prefix.length + 1 + suffix.length;
         final Type type = val.type();
-        return switch (type) {
-            case NULL -> byteBuffers.use(len, byteBuffer -> {
-                prefix.getConsumer().accept(byteBuffer);
-                byteBuffer.put(type.getId());
-                suffix.getConsumer().accept(byteBuffer);
-                byteBuffer.flip();
-                return function.apply(byteBuffer);
-            });
-            case BOOLEAN -> byteBuffers.use(len + Byte.BYTES, byteBuffer -> {
-                prefix.getConsumer().accept(byteBuffer);
-                byteBuffer.put(type.getId());
-                byteBuffer.put(val.toBoolean()
-                        ? (byte) 1
-                        : (byte) 0);
-                suffix.getConsumer().accept(byteBuffer);
-                byteBuffer.flip();
-                return function.apply(byteBuffer);
-            });
-            case BYTE -> byteBuffers.use(len + Byte.BYTES, byteBuffer -> {
-                prefix.getConsumer().accept(byteBuffer);
-                byteBuffer.put(type.getId());
-                byteBuffer.put(((ValByte) val).getValue());
-                suffix.getConsumer().accept(byteBuffer);
-                byteBuffer.flip();
-                return function.apply(byteBuffer);
-            });
-            case SHORT -> byteBuffers.use(len + Short.BYTES, byteBuffer -> {
-                prefix.getConsumer().accept(byteBuffer);
-                byteBuffer.put(type.getId());
-                byteBuffer.putShort(((ValShort) val).getValue());
-                suffix.getConsumer().accept(byteBuffer);
-                byteBuffer.flip();
-                return function.apply(byteBuffer);
-            });
-            case INTEGER -> byteBuffers.use(len + Integer.BYTES, byteBuffer -> {
-                prefix.getConsumer().accept(byteBuffer);
-                byteBuffer.put(type.getId());
-                byteBuffer.putInt(val.toInteger());
-                suffix.getConsumer().accept(byteBuffer);
-                byteBuffer.flip();
-                return function.apply(byteBuffer);
-            });
-            case LONG, DURATION, DATE -> byteBuffers.use(len + Long.BYTES, byteBuffer -> {
-                prefix.getConsumer().accept(byteBuffer);
-                byteBuffer.put(type.getId());
-                byteBuffer.putLong(val.toLong());
-                suffix.getConsumer().accept(byteBuffer);
-                byteBuffer.flip();
-                return function.apply(byteBuffer);
-            });
-            case FLOAT -> byteBuffers.use(len + Float.BYTES, byteBuffer -> {
-                prefix.getConsumer().accept(byteBuffer);
-                byteBuffer.put(type.getId());
-                byteBuffer.putFloat(val.toFloat());
-                suffix.getConsumer().accept(byteBuffer);
-                byteBuffer.flip();
-                return function.apply(byteBuffer);
-            });
-            case DOUBLE -> byteBuffers.use(len + Double.BYTES, byteBuffer -> {
-                prefix.getConsumer().accept(byteBuffer);
-                byteBuffer.put(type.getId());
-                byteBuffer.putDouble(val.toDouble());
-                suffix.getConsumer().accept(byteBuffer);
-                byteBuffer.flip();
-                return function.apply(byteBuffer);
-            });
-            case STRING, ERR -> {
-                final byte[] bytes = val.toString().getBytes(StandardCharsets.UTF_8);
-                yield byteBuffers.use(len + bytes.length, byteBuffer -> {
-                    prefix.getConsumer().accept(byteBuffer);
-                    byteBuffer.put(type.getId());
-                    byteBuffer.put(bytes);
-                    suffix.getConsumer().accept(byteBuffer);
-                    byteBuffer.flip();
-                    return function.apply(byteBuffer);
-                });
-            }
-            case XML -> {
-                final byte[] bytes = ((ValXml) val).getBytes();
-                yield byteBuffers.use(len + bytes.length, byteBuffer -> {
-                    prefix.getConsumer().accept(byteBuffer);
-                    byteBuffer.put(type.getId());
-                    byteBuffer.put(bytes);
-                    suffix.getConsumer().accept(byteBuffer);
-                    byteBuffer.flip();
-                    return function.apply(byteBuffer);
-                });
-            }
+        final byte[] bytes = switch (type) {
+            case STRING, ERR -> val.toString().getBytes(StandardCharsets.UTF_8);
+            case XML -> ((ValXml) val).getBytes();
+            default -> null;
         };
+        final int valueLength = switch (type) {
+            case NULL -> 0;
+            case BOOLEAN, BYTE -> Byte.BYTES;
+            case SHORT -> Short.BYTES;
+            case INTEGER -> Integer.BYTES;
+            case LONG, DURATION, DATE -> Long.BYTES;
+            case FLOAT -> Float.BYTES;
+            case DOUBLE -> Double.BYTES;
+            case STRING, ERR, XML -> bytes.length;
+        };
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                prefix.getLength() + 1 + valueLength + suffix.getLength());
+        prefix.getConsumer().accept(writer);
+        writer.writeByte(type.getId());
+        switch (type) {
+            case NULL -> {
+                // Nothing more to write.
+            }
+            case BOOLEAN -> writer.writeByte(val.toBoolean()
+                    ? (byte) 1
+                    : (byte) 0);
+            case BYTE -> writer.writeByte(((ValByte) val).getValue());
+            case SHORT -> writer.writeShort(((ValShort) val).getValue());
+            case INTEGER -> writer.writeInt(val.toInteger());
+            case LONG, DURATION, DATE -> writer.writeLong(val.toLong());
+            case FLOAT -> writer.writeFloat(val.toFloat());
+            case DOUBLE -> writer.writeDouble(val.toDouble());
+            case STRING, ERR, XML -> writer.writeBytes(bytes);
+        }
+        suffix.getConsumer().accept(writer);
+        return function.apply(writer.toSegment());
     }
 
-    public static Val read(final ByteBuffer byteBuffer) {
-        final byte b = byteBuffer.get();
+    /// Reads a value written by [#write], taking every remaining byte for strings, errors and XML.
+    ///
+    /// @param reader Where to read the value from, at its offset.
+    /// @return The value.
+    public static Val read(final SegmentReader reader) {
+        final byte b = reader.readByte();
         final Type type = Type.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(b);
         return switch (type) {
             case NULL -> ValNull.INSTANCE;
-            case BOOLEAN -> ValBoolean.create(byteBuffer.get() != 0);
-            case BYTE -> ValByte.create(byteBuffer.get());
-            case SHORT -> ValShort.create(byteBuffer.getShort());
-            case INTEGER -> ValInteger.create(byteBuffer.getInt());
-            case LONG -> ValLong.create(byteBuffer.getLong());
-            case FLOAT -> ValFloat.create(byteBuffer.getFloat());
-            case DOUBLE -> ValDouble.create(byteBuffer.getDouble());
-            case DATE -> ValDate.create(byteBuffer.getLong());
-            case DURATION -> ValDuration.create(byteBuffer.getLong());
-            case STRING -> ValString.create(ByteBufferUtils.toString(byteBuffer));
-            case XML -> ValXml.create(ByteBufferUtils.getBytes(byteBuffer));
-            case ERR -> ValErr.create(ByteBufferUtils.toString(byteBuffer));
+            case BOOLEAN -> ValBoolean.create(reader.readByte() != 0);
+            case BYTE -> ValByte.create(reader.readByte());
+            case SHORT -> ValShort.create(reader.readShort());
+            case INTEGER -> ValInteger.create(reader.readInt());
+            case LONG -> ValLong.create(reader.readLong());
+            case FLOAT -> ValFloat.create(reader.readFloat());
+            case DOUBLE -> ValDouble.create(reader.readDouble());
+            case DATE -> ValDate.create(reader.readLong());
+            case DURATION -> ValDuration.create(reader.readLong());
+            case STRING -> ValString.create(reader.readUtf8Rest());
+            case XML -> ValXml.create(Segments.toBytes(reader.readRest()));
+            case ERR -> ValErr.create(reader.readUtf8Rest());
         };
     }
 
-    public static void writeBoolean(final Val val, final ByteBuffer byteBuffer) {
-        byteBuffer.put(getBoolean(val)
+    /// Reads a value written by [#write] that fills the whole segment.
+    ///
+    /// @param segment The bytes of the value.
+    /// @return The value.
+    public static Val read(final MemorySegment segment) {
+        return read(new SegmentReader(segment));
+    }
+
+    public static void writeBoolean(final Val val, final SegmentWriter writer) {
+        writer.writeByte(getBoolean(val)
                 ? (byte) 1
                 : (byte) 0);
     }
 
-    public static void writeByte(final Val val, final ByteBuffer byteBuffer) {
-        byteBuffer.put(getByte(val));
+    public static void writeByte(final Val val, final SegmentWriter writer) {
+        writer.writeByte(getByte(val));
     }
 
-    public static void writeShort(final Val val, final ByteBuffer byteBuffer) {
-        byteBuffer.putShort(getShort(val));
+    public static void writeShort(final Val val, final SegmentWriter writer) {
+        writer.writeShort(getShort(val));
     }
 
-    public static void writeInteger(final Val val, final ByteBuffer byteBuffer) {
-        byteBuffer.putInt(getInteger(val));
+    public static void writeInteger(final Val val, final SegmentWriter writer) {
+        writer.writeInt(getInteger(val));
     }
 
-    public static void writeLong(final Val val, final ByteBuffer byteBuffer) {
-        byteBuffer.putLong(getLong(val));
+    public static void writeLong(final Val val, final SegmentWriter writer) {
+        writer.writeLong(getLong(val));
     }
 
-    public static void writeFloat(final Val val, final ByteBuffer byteBuffer) {
-        byteBuffer.putFloat(getFloat(val));
+    public static void writeFloat(final Val val, final SegmentWriter writer) {
+        writer.writeFloat(getFloat(val));
     }
 
-    public static void writeDouble(final Val val, final ByteBuffer byteBuffer) {
-        byteBuffer.putDouble(getDouble(val));
+    public static void writeDouble(final Val val, final SegmentWriter writer) {
+        writer.writeDouble(getDouble(val));
     }
 
-    public static void writeDate(final Val val, final ByteBuffer byteBuffer) {
-        byteBuffer.putLong(getDate(val));
+    public static void writeDate(final Val val, final SegmentWriter writer) {
+        writer.writeLong(getDate(val));
     }
 
     private static boolean getBoolean(final Val val) {
@@ -350,4 +299,26 @@ public class ValSerdeUtil {
         }
     }
 
+    /// Bytes to write before or after a value.
+    public static class Addition {
+
+        public static final Addition NONE = new Addition(0, writer -> {
+        });
+
+        private final int length;
+        private final Consumer<SegmentWriter> consumer;
+
+        public Addition(final int length, final Consumer<SegmentWriter> consumer) {
+            this.length = length;
+            this.consumer = consumer;
+        }
+
+        public int getLength() {
+            return length;
+        }
+
+        public Consumer<SegmentWriter> getConsumer() {
+            return consumer;
+        }
+    }
 }

@@ -16,16 +16,14 @@
 
 package stroom.pipeline.refdata;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.PutOutcome;
+import stroom.lmdb.segment.SegmentInputStream;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.LocationFactoryProxy;
 import stroom.pipeline.errorhandler.ErrorReceiverProxy;
 import stroom.pipeline.errorhandler.FatalErrorReceiver;
 import stroom.pipeline.filter.TestFilter;
 import stroom.pipeline.filter.TestSAXEventFilter;
-import stroom.pipeline.refdata.store.ByteBufferConsumerId;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.GenericRefDataValueProxyConsumer;
 import stroom.pipeline.refdata.store.MapDefinition;
@@ -36,21 +34,21 @@ import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.RefDataValueProxy;
 import stroom.pipeline.refdata.store.RefDataValueProxyConsumerFactory;
 import stroom.pipeline.refdata.store.RefStreamDefinition;
+import stroom.pipeline.refdata.store.SegmentConsumerId;
 import stroom.pipeline.refdata.store.StagingValue;
 import stroom.pipeline.refdata.store.StagingValueOutputStream;
 import stroom.pipeline.refdata.store.StringValue;
 import stroom.pipeline.refdata.store.XxHashValueStoreHashAlgorithm;
-import stroom.pipeline.refdata.store.offheapstore.FastInfosetByteBufferConsumer;
+import stroom.pipeline.refdata.store.offheapstore.FastInfosetSegmentConsumer;
 import stroom.pipeline.refdata.store.offheapstore.OffHeapRefDataValueProxyConsumer;
 import stroom.pipeline.refdata.store.offheapstore.RefDataValueProxyConsumer;
-import stroom.pipeline.refdata.store.offheapstore.TypedByteBuffer;
+import stroom.pipeline.refdata.store.offheapstore.TypedSegment;
 import stroom.pipeline.util.ProcessorUtil;
 import stroom.test.common.StroomPipelineTestFileUtil;
 import stroom.test.common.util.test.StroomUnitTest;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.Range;
 
-import com.esotericsoftware.kryo.io.ByteBufferInputStream;
 import com.sun.xml.fastinfoset.sax.SAXDocumentParser;
 import jakarta.validation.constraints.NotNull;
 import net.sf.saxon.Configuration;
@@ -78,7 +76,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringWriter;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -114,9 +111,6 @@ class TestReferenceDataFilter extends StroomUnitTest {
     @Mock
     private RefDataLoader refDataLoader;
 
-    private ByteBufferPool getByteBufferPool() {
-        return new ByteBufferPoolFactory().getByteBufferPool();
-    }
 
     @Test
     void testStringKeyValues() {
@@ -552,9 +546,7 @@ class TestReferenceDataFilter extends StroomUnitTest {
         final ReferenceDataFilter referenceDataFilter = new ReferenceDataFilter(
                 errorReceiverProxy,
                 refDataLoaderHolder,
-                new StagingValueOutputStream(new XxHashValueStoreHashAlgorithm(),
-                        capacity ->
-                                new PooledByteBufferOutputStream(getByteBufferPool(), capacity)));
+                new StagingValueOutputStream(new XxHashValueStoreHashAlgorithm()));
 
         final TestFilter testFilter = new TestFilter(null, null);
         final TestSAXEventFilter testSAXEventFilter = new TestSAXEventFilter();
@@ -600,17 +592,17 @@ class TestReferenceDataFilter extends StroomUnitTest {
         } catch (final XPathException e) {
             throw new RuntimeException(e);
         }
-        final FastInfosetByteBufferConsumer fastInfosetByteBufferConsumer = new FastInfosetByteBufferConsumer(
+        final FastInfosetSegmentConsumer fastInfosetByteBufferConsumer = new FastInfosetSegmentConsumer(
                 xmlEmitter, pipelineConfiguration);
 
-        final RefDataValueByteBufferConsumer.Factory refDataValueByteBufferConsumerFactory =
+        final RefDataValueSegmentConsumer.Factory refDataValueByteBufferConsumerFactory =
                 (receiver, pipelineConfiguration1)
                         -> fastInfosetByteBufferConsumer;
 
         final OffHeapRefDataValueProxyConsumer offHeapRefDataValueProxyConsumer = new OffHeapRefDataValueProxyConsumer(
                 xmlEmitter,
                 pipelineConfiguration,
-                Map.of(new ByteBufferConsumerId(FastInfosetValue.TYPE_ID), refDataValueByteBufferConsumerFactory));
+                Map.of(new SegmentConsumerId(FastInfosetValue.TYPE_ID), refDataValueByteBufferConsumerFactory));
 
         final OffHeapRefDataValueProxyConsumer.Factory offHeapRefDataValueProxyConsumerFactory =
                 (receiver, pipelineConfiguration12)
@@ -653,10 +645,10 @@ class TestReferenceDataFilter extends StroomUnitTest {
             }
 
             @Override
-            public boolean consumeBytes(final Consumer<TypedByteBuffer> typedByteBufferConsumer) {
-                final TypedByteBuffer typedByteBuffer = new TypedByteBuffer(FastInfosetValue.TYPE_ID,
-                        fastInfosetValue.getByteBuffer());
-                typedByteBufferConsumer.accept(typedByteBuffer);
+            public boolean consumeBytes(final Consumer<TypedSegment> typedSegmentConsumer) {
+                final TypedSegment typedSegment = new TypedSegment(FastInfosetValue.TYPE_ID,
+                        fastInfosetValue.getBytes());
+                typedSegmentConsumer.accept(typedSegment);
                 return true;
             }
 
@@ -692,9 +684,6 @@ class TestReferenceDataFilter extends StroomUnitTest {
 
         Assertions.assertThat(xml)
                 .matches(expectedXMLRegex);
-
-        // Flip the buffer for the next reader
-        fastInfosetValue.getByteBuffer().flip();
     }
 
     private String getString(final String resourceName) {
@@ -729,13 +718,10 @@ class TestReferenceDataFilter extends StroomUnitTest {
 //        saxDocumentParser.setParseFragments(true);
         saxDocumentParser.setContentHandler(testSAXEventFilter);
         try {
-            saxDocumentParser.parse(new ByteBufferInputStream(fastInfosetValue.getByteBuffer()));
+            saxDocumentParser.parse(new SegmentInputStream(fastInfosetValue.getBytes()));
         } catch (final IOException | FastInfosetException | SAXException e) {
             throw new RuntimeException(e);
         }
-        // flip the buffer now we have read it so it can be read again if required
-        fastInfosetValue.getByteBuffer().flip();
-
         return testSAXEventFilter.getOutput();
     }
 
@@ -836,12 +822,9 @@ class TestReferenceDataFilter extends StroomUnitTest {
 
         @NotNull
         private static StagingValue copyValue(final StagingValue value) {
-            assertThat(value.getFullByteBuffer().position()).isEqualTo(0);
-            assertThat(value.getValueBuffer().position()).isEqualTo(0);
-            final StagingValue valueCopy = value.copy(
-                    () -> ByteBuffer.allocateDirect(value.size()));
-            assertThat(valueCopy.getFullByteBuffer().position()).isEqualTo(0);
-            assertThat(valueCopy.getValueBuffer().position()).isEqualTo(0);
+            final StagingValue valueCopy = value.copy();
+            assertThat(Segments.contentEquals(valueCopy.getFullBytes(), value.getFullBytes()))
+                    .isTrue();
             return valueCopy;
         }
     }

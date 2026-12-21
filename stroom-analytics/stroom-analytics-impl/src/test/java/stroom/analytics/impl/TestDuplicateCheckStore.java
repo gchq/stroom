@@ -21,10 +21,8 @@ import stroom.analytics.shared.DeleteDuplicateCheckRequest;
 import stroom.analytics.shared.DuplicateCheckRow;
 import stroom.analytics.shared.DuplicateCheckRows;
 import stroom.analytics.shared.FindDuplicateCheckCriteria;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.lmdb.LmdbConfig;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.LmdbEnvDir;
@@ -72,8 +70,6 @@ class TestDuplicateCheckStore {
     private static final String DIGITS = "0123456789";
     private static final String ALPHANUMERIC = UPPER + LOWER + DIGITS;
 
-    private final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
-    private final ByteBuffers byteBuffers = new ByteBuffers(byteBufferFactory);
     private final SecureRandom secureRandom = new SecureRandom();
 
     /**
@@ -113,13 +109,11 @@ class TestDuplicateCheckStore {
                 .thenReturn(lmdbEnvDir);
 
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = createConfig();
-        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde(byteBufferFactory);
+        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde();
 
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -160,6 +154,37 @@ class TestDuplicateCheckStore {
         }
     }
 
+    /// Rows are committed after every 100 puts, not only on flush. Only rows whose hash clashed were
+    /// counted towards the 100, so rows without a clash stayed uncommitted until a flush.
+    @Test
+    void testCommitsAfterMaxPuts(@TempDir final Path tempDir) {
+        final LmdbEnvDir lmdbEnvDir = new LmdbEnvDir(tempDir, true);
+        Mockito.when(mockDuplicateCheckDirs.getDir(UUID))
+                .thenReturn(lmdbEnvDir);
+
+        try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
+            final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
+                    mockDuplicateCheckDirs,
+                    createConfig(),
+                    new DuplicateCheckRowSerde(),
+                    () -> executorService,
+                    UUID);
+            try {
+                for (int i = 0; i < 150; i++) {
+                    assertThat(duplicateCheckStore.tryInsert(new DuplicateCheckRow(List.of("row" + i))))
+                            .isTrue();
+                }
+                // No flush: the first 100 are committed, so a read sees them.
+                assertThat(duplicateCheckStore.size()).isEqualTo(100);
+
+                duplicateCheckStore.flush();
+                assertThat(duplicateCheckStore.size()).isEqualTo(150);
+            } finally {
+                closeQuietly(duplicateCheckStore);
+            }
+        }
+    }
+
     @Test
     void testLargeValue(@TempDir final Path tempDir) {
         final LmdbEnvDir lmdbEnvDir = new LmdbEnvDir(tempDir, true);
@@ -167,13 +192,11 @@ class TestDuplicateCheckStore {
                 .thenReturn(lmdbEnvDir);
 
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = createConfig();
-        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde(byteBufferFactory);
+        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde();
 
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -215,13 +238,11 @@ class TestDuplicateCheckStore {
                 .thenReturn(lmdbEnvDir);
 
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = createConfig();
-        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde(byteBufferFactory);
+        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde();
 
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -277,13 +298,11 @@ class TestDuplicateCheckStore {
 
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = createConfig();
         // Every value gets the same hash, so 100% hash clashes
-        final DuplicateCheckRowSerde serde = new HashClashDupCheckRowSerde(byteBufferFactory);
+        final DuplicateCheckRowSerde serde = new HashClashDupCheckRowSerde();
 
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -332,13 +351,11 @@ class TestDuplicateCheckStore {
 
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = createConfig();
         // Every value gets the same hash, so 100% hash clashes
-        final DuplicateCheckRowSerde serde = new HashClashDupCheckRowSerde(byteBufferFactory);
+        final DuplicateCheckRowSerde serde = new HashClashDupCheckRowSerde();
 
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -391,15 +408,13 @@ class TestDuplicateCheckStore {
                 .thenReturn(lmdbEnvDir);
 
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = createConfig();
-        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde(byteBufferFactory);
+        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde();
         final ThreadFactory threadFactory = new ThreadFactoryBuilder().setNameFormat("duplicate-check-transfer-%d")
                 .build();
 
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor(threadFactory)) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -465,7 +480,7 @@ class TestDuplicateCheckStore {
                 .thenReturn(lmdbEnvDir);
 
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = createConfig();
-        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde(byteBufferFactory);
+        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde();
 
         // Each store gets its own executor, closed (which awaits the store's writer thread) before
         // the same env dir is opened again. LMDB does not support opening the same env twice in one
@@ -478,8 +493,6 @@ class TestDuplicateCheckStore {
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -500,7 +513,7 @@ class TestDuplicateCheckStore {
         try {
             final LmdbDb infoDb = lmdbEnv.openDb(DuplicateCheckStore.INFO_DB_NAME);
             lmdbEnv.write(writeTxn -> {
-                infoDb.delete(writeTxn, InfoKey.SCHEMA_VERSION.getByteBuffer());
+                infoDb.delete(writeTxn, InfoKey.SCHEMA_VERSION.getSegment());
                 writeTxn.commit();
             });
         } finally {
@@ -512,8 +525,6 @@ class TestDuplicateCheckStore {
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -536,7 +547,7 @@ class TestDuplicateCheckStore {
         try {
             final LmdbDb infoDb2 = lmdbEnv2.openDb(DuplicateCheckStore.INFO_DB_NAME);
             version = lmdbEnv2.readResult(readTxn ->
-                    infoDb2.get(readTxn, InfoKey.SCHEMA_VERSION.getByteBuffer()).getInt());
+                    infoDb2.get(readTxn, InfoKey.SCHEMA_VERSION.getSegment()).get(Segments.BE_INT, 0));
         } finally {
             lmdbEnv2.close();
         }
@@ -551,7 +562,7 @@ class TestDuplicateCheckStore {
                 .thenReturn(lmdbEnvDir);
 
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = createConfig();
-        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde(byteBufferFactory);
+        final DuplicateCheckRowSerde serde = new DuplicateCheckRowSerde();
 
         // Separate executor per store; see testOldVersion for why.
 
@@ -559,8 +570,6 @@ class TestDuplicateCheckStore {
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -580,8 +589,6 @@ class TestDuplicateCheckStore {
         try (final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final DuplicateCheckStore duplicateCheckStore = new DuplicateCheckStore(
                     mockDuplicateCheckDirs,
-                    byteBufferFactory,
-                    byteBuffers,
                     duplicateCheckStoreConfig,
                     serde,
                     () -> executorService,
@@ -634,8 +641,8 @@ class TestDuplicateCheckStore {
 
         private static final long HASH = 123L;
 
-        public HashClashDupCheckRowSerde(final ByteBufferFactory byteBufferFactory) {
-            super(byteBufferFactory);
+        public HashClashDupCheckRowSerde() {
+            super();
         }
 
         @Override

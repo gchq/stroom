@@ -797,6 +797,7 @@ tasks.register('Stroom Node 1 (GWT Super Dev)', JavaExec) {
         jvmArgsCopy.add("java.base/sun.nio.ch=ALL-UNNAMED")
         jvmArgsCopy.add("--add-opens")
         jvmArgsCopy.add("java.base/java.lang=ALL-UNNAMED")
+        jvmArgsCopy.add("--enable-native-access=ALL-UNNAMED")
         jvmArgs = jvmArgsCopy
     }
 
@@ -830,6 +831,7 @@ tasks.register('Stroom Node 2 (GWT Super Dev)', JavaExec) {
         jvmArgsCopy.add("java.base/sun.nio.ch=ALL-UNNAMED")
         jvmArgsCopy.add("--add-opens")
         jvmArgsCopy.add("java.base/java.lang=ALL-UNNAMED")
+        jvmArgsCopy.add("--enable-native-access=ALL-UNNAMED")
         jvmArgs = jvmArgsCopy
     }
 
@@ -863,6 +865,7 @@ tasks.register('Stroom Node 3 (GWT Super Dev)', JavaExec) {
         jvmArgsCopy.add("java.base/sun.nio.ch=ALL-UNNAMED")
         jvmArgsCopy.add("--add-opens")
         jvmArgsCopy.add("java.base/java.lang=ALL-UNNAMED")
+        jvmArgsCopy.add("--enable-native-access=ALL-UNNAMED")
         jvmArgs = jvmArgsCopy
     }
 

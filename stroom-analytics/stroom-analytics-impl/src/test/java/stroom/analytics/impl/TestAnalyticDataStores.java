@@ -118,6 +118,32 @@ class TestAnalyticDataStores {
     }
 
     /**
+     * lmdbjava refuses to close an env with a txn open and leaves it open, so the dir must be kept
+     * until a later sweep's retried close succeeds.
+     */
+    @Test
+    void keepsTheDirOfADeletedRuleUntilItsStoreCloses(@TempDir final Path tempDir) throws IOException {
+        final AnalyticRuleDoc deleted = rule("a rule that is about to be deleted");
+        final AnalyticRuleStore ruleStore = Mockito.mock(AnalyticRuleStore.class);
+        Mockito.when(ruleStore.list()).thenReturn(Collections.emptyList());
+
+        final AnalyticDataStores dataStores = create(tempDir, ruleStore);
+        final Path storeDir = createStoreDir(tempDir, dataStores, deleted);
+        final LmdbDataStore lmdbDataStore = Mockito.mock(LmdbDataStore.class);
+        Mockito.doThrow(new RuntimeException("Env still in use"))
+                .doNothing()
+                .when(lmdbDataStore).close();
+        dataStores.putStoreForTesting(new AnalyticDataStore(searchRequest(), lmdbDataStore));
+
+        dataStores.deleteOldStores();
+        assertThat(storeDir).exists();
+
+        dataStores.deleteOldStores();
+        assertThat(storeDir).doesNotExist();
+        Mockito.verify(lmdbDataStore, Mockito.times(2)).close();
+    }
+
+    /**
      * A rule we cannot read might still exist, so its store must survive. Its dirs are protected
      * by uuid rather than the whole sweep aborting, so one rule the docstore cannot serve does not
      * stop every deleted rule's store ever being reclaimed.
@@ -326,7 +352,7 @@ class TestAnalyticDataStores {
                 .thenThrow(new RuntimeException("Cannot build a search request for this rule"));
         return new AnalyticDataStores(
                 null, pathCreator, ruleStore, helper, AnalyticResultStoreConfig::new,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     private AnalyticDataStores create(final Path tempDir, final AnalyticRuleStore ruleStore) {
@@ -342,7 +368,6 @@ class TestAnalyticDataStores {
                 ruleStore,
                 helper,
                 AnalyticResultStoreConfig::new,
-                null,
                 null,
                 null,
                 null,

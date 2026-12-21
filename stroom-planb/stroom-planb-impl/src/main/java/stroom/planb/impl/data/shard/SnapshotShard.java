@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.data.shard;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.node.api.NodeCallException;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBPaths;
@@ -34,6 +32,7 @@ import stroom.util.io.FileUtil;
 import stroom.util.io.PathSegmentUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Provider;
@@ -95,8 +94,6 @@ class SnapshotShard implements Shard {
 
     private static final int MAX_ATTEMPTS = 100; // Reasonable upper bound
 
-    private final ByteBuffers byteBuffers;
-    private final ByteBufferFactory byteBufferFactory;
     private final Provider<PlanBConfig> configProvider;
     private final PlanBPaths planBPaths;
     private final FileTransferClient fileTransferClient;
@@ -121,16 +118,12 @@ class SnapshotShard implements Shard {
     private volatile Instant lastFetchFailureTime;
     private volatile RuntimeException lastFetchFailure;
 
-    public SnapshotShard(final ByteBuffers byteBuffers,
-                         final ByteBufferFactory byteBufferFactory,
-                         final Provider<PlanBConfig> configProvider,
+    public SnapshotShard(final Provider<PlanBConfig> configProvider,
                          final PlanBPaths planBPaths,
                          final FileTransferClient fileTransferClient,
                          final PlanBDocument doc,
                          final DbFactory dbFactory,
                          final Executor executor) {
-        this.byteBuffers = byteBuffers;
-        this.byteBufferFactory = byteBufferFactory;
         this.configProvider = configProvider;
         this.planBPaths = planBPaths;
         this.fileTransferClient = fileTransferClient;
@@ -428,7 +421,7 @@ class SnapshotShard implements Shard {
 
                     // Eagerly open the DB now that the snapshot is fetched.
                     LOGGER.debug("Opening local snapshot for '{}'", doc.getName());
-                    final Db<?, ?> db = dbFactory.open(doc, dbDir, byteBuffers, byteBufferFactory, true);
+                    final Db<?, ?> db = dbFactory.open(doc, dbDir, true);
                     return new SnapshotInstance(doc, dbDir, currentSnapshotTime, db);
 
                 } catch (final NodeCallException e) {
@@ -643,7 +636,12 @@ class SnapshotShard implements Shard {
                 try {
                     db.close();
                 } catch (final Exception e) {
-                    LOGGER.error(e::getMessage, e);
+                    // lmdbjava refuses to close an env with a txn open and leaves it open, so the
+                    // files must stay. The dir is unique to this instance, so nothing reuses it,
+                    // and fetched snapshots are all deleted when the node next starts.
+                    LOGGER.error(() -> LogUtil.message("Keeping snapshot dir '{}' as its DB could not be closed: {}",
+                            FileUtil.getCanonicalPath(dbDir), e.getMessage()), e);
+                    return;
                 }
             }
 
@@ -663,8 +661,6 @@ class SnapshotShard implements Shard {
 
         Db<?, ?> open(PlanBDocument doc,
                       Path dbDir,
-                      ByteBuffers byteBuffers,
-                      ByteBufferFactory byteBufferFactory,
                       boolean readOnly);
     }
 }

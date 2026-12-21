@@ -16,9 +16,9 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.serde.hash.Hash;
 import stroom.planb.impl.serde.hash.HashClashCount;
 import stroom.planb.impl.serde.hash.HashFactory;
@@ -29,7 +29,7 @@ import stroom.util.io.ByteSize;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,7 +38,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestHashLookupDb {
 
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     // Sized for the 1,000,000 small lookup entries the biggest tests write (in a single write
     // txn, so the map must hold all its dirty pages at once), rather than the production default
     // of 10GiB of reserved address space.
@@ -81,35 +80,31 @@ class TestHashLookupDb {
 
             final AtomicInteger count = new AtomicInteger();
             final HashClashCount hashClashCount = count::getAndIncrement;
-            final HashLookupDb db = new HashLookupDb(env, BYTE_BUFFERS, hashFactory, hashClashCount, "keys");
+            final HashLookupDb db = new HashLookupDb(env, hashFactory, hashClashCount, "keys");
             env.write(writer -> {
-                db.put(writer.getWriteTxn(), bytes1, idByteBuffer -> null);
-                db.put(writer.getWriteTxn(), bytes2, idByteBuffer -> null);
+                db.put(writer.getWriteTxn(), bytes1, id -> null);
+                db.put(writer.getWriteTxn(), bytes2, id -> null);
             });
 
             env.read(readTxn -> {
-                db.get(readTxn, bytes1, optionalIdByteBuffer -> {
-                    assertThat(optionalIdByteBuffer).isPresent();
-                    assertThat(ByteBufferUtils.toBytes(optionalIdByteBuffer.get()))
+                db.get(readTxn, bytes1, optionalId -> {
+                    assertThat(optionalId).isPresent();
+                    assertThat(Segments.toBytes(optionalId.get()))
                             .isEqualTo(hash1);
                     return null;
                 });
-                db.get(readTxn, bytes2, optionalIdByteBuffer -> {
-                    assertThat(optionalIdByteBuffer).isPresent();
-                    assertThat(ByteBufferUtils.toBytes(optionalIdByteBuffer.get()))
+                db.get(readTxn, bytes2, optionalId -> {
+                    assertThat(optionalId).isPresent();
+                    assertThat(Segments.toBytes(optionalId.get()))
                             .isEqualTo(hash2);
                     return null;
                 });
-                BYTE_BUFFERS.useBytes(hash1, byteBuffer -> {
-                    final ByteBuffer value = db.getValue(readTxn, byteBuffer);
-                    assertThat(value).isNotNull();
-                    assertThat(ByteBufferUtils.toString(value)).isEqualTo(string1);
-                });
-                BYTE_BUFFERS.useBytes(hash2, byteBuffer -> {
-                    final ByteBuffer value = db.getValue(readTxn, byteBuffer);
-                    assertThat(value).isNotNull();
-                    assertThat(ByteBufferUtils.toString(value)).isEqualTo(string2);
-                });
+                final MemorySegment value1 = db.getValue(readTxn, MemorySegment.ofArray(hash1));
+                assertThat(value1).isNotNull();
+                assertThat(new SegmentReader(value1).readUtf8Rest()).isEqualTo(string1);
+                final MemorySegment value2 = db.getValue(readTxn, MemorySegment.ofArray(hash2));
+                assertThat(value2).isNotNull();
+                assertThat(new SegmentReader(value2).readUtf8Rest()).isEqualTo(string2);
 
                 return null;
             });
@@ -128,23 +123,23 @@ class TestHashLookupDb {
                 new HashClashCommitRunnable())) {
             final AtomicInteger count = new AtomicInteger();
             final HashClashCount hashClashCount = count::getAndIncrement;
-            final HashLookupDb db = new HashLookupDb(env, BYTE_BUFFERS, hashFactory, hashClashCount, "keys");
+            final HashLookupDb db = new HashLookupDb(env, hashFactory, hashClashCount, "keys");
             env.write(writer -> {
                 for (int i = 0; i < iterations; i++) {
                     final String key = "test" + i;
                     final byte[] bytes = key.getBytes(StandardCharsets.UTF_8);
-                    db.put(writer.getWriteTxn(), bytes, idByteBuffer -> null);
+                    db.put(writer.getWriteTxn(), bytes, id -> null);
                 }
             });
 
             env.read(readTxn -> {
                 for (int i = 0; i < iterations; i++) {
                     final byte[] bytes = ("test" + i).getBytes(StandardCharsets.UTF_8);
-                    db.get(readTxn, bytes, optionalIdByteBuffer -> {
-                        assertThat(optionalIdByteBuffer).isPresent();
-                        final ByteBuffer value = db.getValue(readTxn, optionalIdByteBuffer.get());
+                    db.get(readTxn, bytes, optionalId -> {
+                        assertThat(optionalId).isPresent();
+                        final MemorySegment value = db.getValue(readTxn, optionalId.get());
                         assertThat(value).isNotNull();
-                        assertThat(ByteBufferUtils.toBytes(value)).isEqualTo(bytes);
+                        assertThat(Segments.toBytes(value)).isEqualTo(bytes);
                         return null;
                     });
                 }
@@ -163,7 +158,7 @@ class TestHashLookupDb {
         }
 
         @Override
-        public Hash create(final ByteBuffer byteBuffer) {
+        public Hash create(final MemorySegment segment) {
             return new BadHash();
         }
 
@@ -176,8 +171,8 @@ class TestHashLookupDb {
     private static class BadHash implements Hash {
 
         @Override
-        public void write(final ByteBuffer byteBuffer) {
-            byteBuffer.put((byte) 0);
+        public void write(final SegmentWriter writer) {
+            writer.writeByte((byte) 0);
         }
 
         @Override

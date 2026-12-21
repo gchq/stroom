@@ -16,56 +16,51 @@
 
 package stroom.planb.impl.serde.keyprefix;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.query.language.functions.Val;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 public abstract class SimpleKeyPrefixSerde implements KeyPrefixSerde {
 
-    private final ByteBuffer reusableWriteBuffer;
-    private final ByteBuffers byteBuffers;
     private final int length;
 
-    public SimpleKeyPrefixSerde(final ByteBuffers byteBuffers,
-                                final int prefixLength) {
-        this.byteBuffers = byteBuffers;
+    public SimpleKeyPrefixSerde(final int prefixLength) {
         length = prefixLength;
-        reusableWriteBuffer = ByteBuffer.allocateDirect(length);
     }
 
-    abstract Val readPrefix(final ByteBuffer byteBuffer);
+    abstract Val readPrefix(final SegmentReader reader);
 
-    abstract void writePrefix(final Val val, final ByteBuffer byteBuffer);
+    abstract void writePrefix(final Val val, final SegmentWriter writer);
 
     @Override
-    public KeyPrefix read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final Val prefix = readPrefix(byteBuffer);
+    public KeyPrefix read(final Txn txn, final MemorySegment segment) {
+        final Val prefix = readPrefix(new SegmentReader(segment));
         return KeyPrefix.create(prefix);
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final KeyPrefix key, final Consumer<ByteBuffer> consumer) {
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        writePrefix(key.getVal(), reusableWriteBuffer);
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+    public void write(final Txn txn, final KeyPrefix key, final Consumer<MemorySegment> consumer) {
+        consumer.accept(toSegment(key));
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final KeyPrefix key,
-                                final Function<Optional<ByteBuffer>, R> function) {
-        return byteBuffers.use(length, byteBuffer -> {
-            writePrefix(key.getVal(), byteBuffer);
-            byteBuffer.flip();
-            return function.apply(Optional.of(byteBuffer));
-        });
+    public <R> R toKeyForGet(final Txn txn,
+                             final KeyPrefix key,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return function.apply(Optional.of(toSegment(key)));
+    }
+
+    private MemorySegment toSegment(final KeyPrefix key) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, length);
+        writePrefix(key.getVal(), writer);
+        return writer.toSegment();
     }
 }

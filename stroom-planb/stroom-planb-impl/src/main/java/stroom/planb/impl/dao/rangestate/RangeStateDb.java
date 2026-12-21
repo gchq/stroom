@@ -16,11 +16,7 @@
 
 package stroom.planb.impl.dao.rangestate;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
@@ -31,6 +27,7 @@ import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
+import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
 import stroom.planb.impl.dao.SchemaInfo;
 import stroom.planb.impl.dao.UsedLookupsRecorder;
@@ -56,14 +53,18 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.function.Function;
@@ -78,14 +79,12 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
     private final UsedLookupsRecorder valueRecorder;
 
     private RangeStateDb(final PlanBEnv env,
-                         final ByteBuffers byteBuffers,
                          final PlanBDocument doc,
                          final RangeStateSettings settings,
                          final RangeKeySerde keySerde,
                          final ValTimeSerde valueSerde,
                          final HashClashCommitRunnable hashClashCommitRunnable) {
         super(env,
-                byteBuffers,
                 doc,
                 settings.overwrite(),
                 hashClashCommitRunnable,
@@ -100,7 +99,6 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
     }
 
     public static RangeStateDb create(final Path path,
-                                      final ByteBuffers byteBuffers,
                                       final PlanBDocument doc,
                                       final boolean readOnly) {
         // Ensure all settings are non null.
@@ -119,17 +117,14 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
                 hashClashCommitRunnable);
         try {
             final RangeKeySerde keySerde = createKeySerde(
-                    settings.getKeySchema().getRangeType(),
-                    byteBuffers);
+                    settings.getKeySchema().getRangeType());
             final ValTimeSerde valueSerde = ValTimeSerdeFactory.createValueSerde(
                     settings.getValueSchema().getStateValueType(),
                     settings.getValueSchema().getHashLength(),
                     env,
-                    byteBuffers,
                     hashClashCommitRunnable);
             return new RangeStateDb(
                     env,
-                    byteBuffers,
                     doc,
                     settings,
                     keySerde,
@@ -146,29 +141,28 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
         }
     }
 
-    private static RangeKeySerde createKeySerde(final RangeType rangeType,
-                                                final ByteBuffers byteBuffers) {
+    private static RangeKeySerde createKeySerde(final RangeType rangeType) {
         return switch (rangeType) {
-            case BYTE -> new ByteRangeKeySerde(byteBuffers);
-            case SHORT -> new ShortRangeKeySerde(byteBuffers);
-            case INT -> new IntegerRangeKeySerde(byteBuffers);
-            case LONG -> new LongRangeKeySerde(byteBuffers);
+            case BYTE -> new ByteRangeKeySerde();
+            case SHORT -> new ShortRangeKeySerde();
+            case INT -> new IntegerRangeKeySerde();
+            case LONG -> new LongRangeKeySerde();
         };
     }
 
     @Override
     public void insert(final LmdbWriter writer, final KV<Key, Val> kv) {
-        final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
-        keySerde.write(writeTxn, kv.key(), keyByteBuffer ->
-                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueByteBuffer ->
-                        dbi.put(writeTxn, keyByteBuffer, valueByteBuffer, putFlags)));
+        final Txn writeTxn = writer.getWriteTxn();
+        keySerde.write(writeTxn, kv.key(), keySegment ->
+                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueSegment ->
+                        dbi.put(writeTxn, keySegment, valueSegment, putFlags)));
         writer.tryCommit();
     }
 
     @Override
     public void merge(final Path source) {
         env.write(writer -> {
-            try (final RangeStateDb sourceDb = RangeStateDb.create(source, byteBuffers, doc, true)) {
+            try (final RangeStateDb sourceDb = RangeStateDb.create(source, doc, true)) {
                 // Validate that the source DB has the same schema.
                 validateSchema(schemaInfo, sourceDb.getSchemaInfo());
 
@@ -198,13 +192,13 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
 
     @Override
     public Val get(final Key key) {
-        return env.read(readTxn -> keySerde.toBufferForGet(readTxn, key, optionalKeyByteBuffer ->
-                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                    final ByteBuffer valueByteBuffer = dbi.get(readTxn, keyByteBuffer);
-                    if (valueByteBuffer == null) {
+        return env.read(readTxn -> keySerde.toKeyForGet(readTxn, key, optionalKeySegment ->
+                optionalKeySegment.map(keySegment -> {
+                    final MemorySegment valueSegment = dbi.get(readTxn, keySegment);
+                    if (valueSegment == null) {
                         return null;
                     }
-                    return NullSafe.get(valueSerde.read(readTxn, valueByteBuffer), ValTime::val);
+                    return NullSafe.get(valueSerde.read(readTxn, valueSegment), ValTime::val);
                 }).orElse(null)));
     }
 
@@ -232,26 +226,27 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
         });
     }
 
-    private Function<Context, Key> getKeyExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> keySerde.read(readTxn, context.key().duplicate());
+    private Function<Context, Key> getKeyExtractionFunction(final Txn readTxn) {
+        return context -> keySerde.read(readTxn, context.key());
     }
 
-    private Function<Context, Val> getValExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> NullSafe.get(valueSerde.read(readTxn, context.val().duplicate()), ValTime::val);
+    private Function<Context, Val> getValExtractionFunction(final Txn readTxn) {
+        return context -> NullSafe.get(valueSerde.read(readTxn, context.val()), ValTime::val);
     }
 
     public RangeState getState(final RangeStateRequest request) {
         return env.read(readTxn ->
                 keySerde.toKeyStart(request.key(), start -> {
                     RangeState result = null;
-                    final LmdbKeyRange keyRange = LmdbKeyRange.builder().start(start).reverse().build();
-                    try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-                        for (final LmdbEntry entry : iterable) {
-                            final Key k = keySerde.read(readTxn, entry.getKey());
+                    final KeyRange keyRange = KeyRange.builder().reverse().startInclusive(start).build();
+                    try (final CursorIterable iterable = dbi.iterate(readTxn, keyRange)) {
+                        for (final KeyVal entry : iterable) {
+                            ThreadUtil.checkInterrupt();
+                            final Key k = keySerde.read(readTxn, entry.key());
                             if (k.getKeyEnd() < request.key()) {
                                 return result;
                             } else if (k.getKeyStart() <= request.key()) {
-                                final Val value = valueSerde.read(readTxn, entry.getVal()).val();
+                                final Val value = valueSerde.read(readTxn, entry.val()).val();
                                 result = new RangeState(k, value);
                             }
                         }
@@ -277,11 +272,7 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
         return (readTxn, key, val) -> {
             final Context context = new Context(readTxn, key, val);
             final LazyKV<Key, Val> lazyKV = new LazyKV<>(context, keyFunction, valFunction);
-            final Val[] values = new Val[fields.length];
-            for (int i = 0; i < fields.length; i++) {
-                values[i] = converters[i].convert(lazyKV);
-            }
-            return Values.of(values);
+            return new LazyValues<>(lazyKV, converters);
         };
     }
 
@@ -308,7 +299,7 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
         return env.read(readTxn -> {
             final Count changeCount = new Count();
             iterate(readTxn, (key, val) -> {
-                final ValTime value = valueSerde.read(readTxn, val.duplicate());
+                final ValTime value = valueSerde.read(readTxn, val);
 
                 if (value.insertTime().isBefore(deleteBefore)) {
                     // If this is data we no longer want to retain then delete it.

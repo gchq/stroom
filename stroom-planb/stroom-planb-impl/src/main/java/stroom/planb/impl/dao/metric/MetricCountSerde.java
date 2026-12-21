@@ -16,10 +16,14 @@
 
 package stroom.planb.impl.dao.metric;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.planb.impl.serde.count.CountSerde;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+
 
 public class MetricCountSerde implements CountSerde<Metric> {
 
@@ -63,88 +67,93 @@ public class MetricCountSerde implements CountSerde<Metric> {
         this.length = length;
     }
 
-    private void put(final ByteBuffer byteBuffer, final long value) {
-        unsignedBytes.put(byteBuffer, Math.min(unsignedBytes.maxValue(), value));
+    private void put(final SegmentWriter writer, final long value) {
+        writer.writeUnsigned(Math.min(unsignedBytes.maxValue(), value), unsignedBytes.length());
     }
 
     @Override
-    public void put(final ByteBuffer byteBuffer, final int position, final long value) {
+    public void put(final MemorySegment segment, final long offset, final long value) {
         final Metric metric = new Metric(
                 value,
                 value,
                 value,
                 1,
                 value);
-        byteBuffer.position(position);
-        writeMetric(byteBuffer, metric);
+        writeMetric(segment, offset, metric);
     }
 
     @Override
-    public void add(final ByteBuffer byteBuffer, final int position, final long value) {
-        byteBuffer.position(position);
-        final Metric metric = readMetric(byteBuffer);
+    public void add(final MemorySegment segment, final long offset, final long value) {
+        final Metric metric = readMetric(new SegmentReader(segment).offset(offset));
         final Metric combined = new Metric(
                 value,
                 Math.min(value, metric.min()),
                 Math.max(value, metric.max()),
                 metric.count() + 1,
                 metric.sum() + value);
-        byteBuffer.position(position);
-        writeMetric(byteBuffer, combined);
+        writeMetric(segment, offset, combined);
     }
 
-    private Metric readMetric(final ByteBuffer byteBuffer) {
+    // Writes a metric over the entry at an offset of a segment.
+    private void writeMetric(final MemorySegment segment, final long offset, final Metric metric) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, length);
+        writeMetric(writer, metric);
+        MemorySegment.copy(writer.toSegment(), 0, segment, offset, writer.offset());
+    }
+
+    private Metric readMetric(final SegmentReader reader) {
         final long value = storeLatestValue
-                ? unsignedBytes.get(byteBuffer)
+                ? reader.readUnsigned(unsignedBytes.length())
                 : 0;
         final long min = storeMin
-                ? unsignedBytes.get(byteBuffer)
+                ? reader.readUnsigned(unsignedBytes.length())
                 : Long.MAX_VALUE;
         final long max = storeMax
-                ? unsignedBytes.get(byteBuffer)
+                ? reader.readUnsigned(unsignedBytes.length())
                 : 0;
         final long count = storeCount
-                ? unsignedBytes.get(byteBuffer)
+                ? reader.readUnsigned(unsignedBytes.length())
                 : 0;
         final long sum = storeSum
-                ? unsignedBytes.get(byteBuffer)
+                ? reader.readUnsigned(unsignedBytes.length())
                 : 0;
         return new Metric(value, min, max, count, sum);
     }
 
-    private void writeMetric(final ByteBuffer byteBuffer, final Metric metric) {
+    private void writeMetric(final SegmentWriter writer, final Metric metric) {
         if (storeLatestValue) {
-            put(byteBuffer, metric.value());
+            put(writer, metric.value());
         }
         if (storeMin) {
-            put(byteBuffer, metric.min());
+            put(writer, metric.min());
         }
         if (storeMax) {
-            put(byteBuffer, metric.max());
+            put(writer, metric.max());
         }
         if (storeCount) {
-            put(byteBuffer, metric.count());
+            put(writer, metric.count());
         }
         if (storeSum) {
-            put(byteBuffer, metric.sum());
+            put(writer, metric.sum());
         }
     }
 
     @Override
-    public long getVal(final ByteBuffer byteBuffer) {
-        return get(byteBuffer).value();
+    public long getVal(final SegmentReader reader) {
+        return get(reader).value();
     }
 
     @Override
-    public Metric get(final ByteBuffer byteBuffer) {
-        return readMetric(byteBuffer);
+    public Metric get(final SegmentReader reader) {
+        return readMetric(reader);
     }
 
-    public void merge(final ByteBuffer buffer1,
-                      final ByteBuffer buffer2,
-                      final ByteBuffer output) {
-        final Metric value1 = readMetric(buffer1);
-        final Metric value2 = readMetric(buffer2);
+    @Override
+    public void merge(final SegmentReader reader1,
+                      final SegmentReader reader2,
+                      final SegmentWriter output) {
+        final Metric value1 = readMetric(reader1);
+        final Metric value2 = readMetric(reader2);
         final Metric combined = new Metric(
                 value2.value(),
                 Math.min(value1.min(), value2.min()),

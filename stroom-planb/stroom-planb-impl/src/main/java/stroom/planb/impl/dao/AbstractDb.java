@@ -16,13 +16,11 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
+import stroom.lmdb.LmdbIteration;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.PlanBEnv.EnvInf;
 import stroom.planb.impl.dao.PlanBEnv.Usage;
-import stroom.planb.shared.PlanBDoc;
 import stroom.planb.shared.PlanBDocument;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
@@ -33,11 +31,14 @@ import stroom.util.shared.HasPrimitiveValue;
 import org.lmdbjava.CopyFlags;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EntryConsumer;
+import org.lmdbjava.KeyRange;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Stat;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -56,24 +57,21 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
     private static final String NAME = "db";
     private static final String INFO_NAME = "info_db";
 
-    protected final PutFlags[] putFlags;
+    protected final PutFlagSet putFlags;
 
     protected final PlanBEnv env;
-    protected final ByteBuffers byteBuffers;
     protected final PlanBDocument doc;
-    protected final Dbi<ByteBuffer> dbi;
-    protected final Dbi<ByteBuffer> infoDbi;
+    protected final Dbi dbi;
+    protected final Dbi infoDbi;
     protected final SchemaInfo schemaInfo;
     private final String instanceUuid;
 
     public AbstractDb(final PlanBEnv env,
-                      final ByteBuffers byteBuffers,
                       final PlanBDocument doc,
                       final Boolean overwrite,
                       final HashClashCommitRunnable hashClashCommitRunnable,
                       final SchemaInfo schema) {
         this.env = env;
-        this.byteBuffers = byteBuffers;
         this.doc = doc;
 
         dbi = env.openDbi(NAME, DbiFlags.MDB_CREATE);
@@ -119,8 +117,8 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         }
 
         this.putFlags = overwrite
-                ? new PutFlags[]{}
-                : new PutFlags[]{PutFlags.MDB_NOOVERWRITE};
+                ? PutFlagSet.empty()
+                : PutFlags.MDB_NOOVERWRITE;
     }
 
     protected void validateSchema(final SchemaInfo expected,
@@ -152,15 +150,15 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
 
     @Override
     public final long count() {
-        return env.read(readTxn -> dbi.stat(readTxn).entries);
+        return env.read(readTxn -> dbi.stat(readTxn).entries());
     }
 
-    protected final void iterate(final Txn<ByteBuffer> txn,
+    protected final void iterate(final Txn txn,
                                  final EntryConsumer consumer) {
-        LmdbIterable.iterate(txn, dbi, consumer);
+        LmdbIteration.forEach(txn, dbi, KeyRange.all(), consumer);
     }
 
-    private Optional<SchemaInfo> readSchema(final Txn<ByteBuffer> txn) {
+    private Optional<SchemaInfo> readSchema(final Txn txn) {
         final OptionalInt optionalSchemaVersion = readInfoInt(txn, InfoKey.SCHEMA_VERSION);
         if (optionalSchemaVersion.isEmpty()) {
             return Optional.empty();
@@ -172,13 +170,13 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         return Optional.of(schemaInfo);
     }
 
-    private OptionalInt readInfoInt(final Txn<ByteBuffer> txn,
+    private OptionalInt readInfoInt(final Txn txn,
                                     final InfoKey infoKey) {
         OptionalInt version = OptionalInt.empty();
         try {
-            final ByteBuffer valueBuffer = infoDbi.get(txn, infoKey.getByteBuffer());
-            if (valueBuffer != null) {
-                final int v = valueBuffer.getInt();
+            final MemorySegment value = infoDbi.get(txn, infoKey.getSegment());
+            if (value != null) {
+                final int v = value.get(Segments.BE_INT, 0);
                 version = OptionalInt.of(v);
             }
         } catch (final Exception e) {
@@ -187,13 +185,13 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         return version;
     }
 
-    private Optional<String> readInfoString(final Txn<ByteBuffer> txn,
+    private Optional<String> readInfoString(final Txn txn,
                                             final InfoKey infoKey) {
         Optional<String> info = Optional.empty();
         try {
-            final ByteBuffer valueBuffer = infoDbi.get(txn, infoKey.getByteBuffer());
-            if (valueBuffer != null) {
-                final String string = ByteBufferUtils.toString(valueBuffer);
+            final MemorySegment value = infoDbi.get(txn, infoKey.getSegment());
+            if (value != null) {
+                final String string = new SegmentReader(value).readUtf8Rest();
                 info = Optional.of(string);
             }
         } catch (final Exception e) {
@@ -209,33 +207,29 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         writer.commit();
     }
 
-    private void writeInfoInt(final Txn<ByteBuffer> txn,
+    private void writeInfoInt(final Txn txn,
                               final InfoKey infoKey,
                               final int schemaVersion) {
-        byteBuffers.useInt(schemaVersion, byteBuffer -> {
-            infoDbi.put(txn, infoKey.getByteBuffer(), byteBuffer);
-        });
+        infoDbi.put(txn, infoKey.getSegment(), intSegment(schemaVersion));
     }
 
-    private void writeInfoString(final Txn<ByteBuffer> txn,
+    private void writeInfoString(final Txn txn,
                                  final InfoKey infoKey,
                                  final String info) {
         if (info != null) {
             final byte[] bytes = info.getBytes(StandardCharsets.UTF_8);
-            byteBuffers.useBytes(bytes, byteBuffer -> {
-                infoDbi.put(txn, infoKey.getByteBuffer(), byteBuffer);
-            });
+            infoDbi.put(txn, infoKey.getSegment(), MemorySegment.ofArray(bytes));
         }
     }
 
 
-    private OptionalLong readInfoLong(final Txn<ByteBuffer> txn,
+    private OptionalLong readInfoLong(final Txn txn,
                                       final InfoKey infoKey) {
         OptionalLong result = OptionalLong.empty();
         try {
-            final ByteBuffer valueBuffer = infoDbi.get(txn, infoKey.getByteBuffer());
-            if (valueBuffer != null) {
-                result = OptionalLong.of(valueBuffer.getLong());
+            final MemorySegment value = infoDbi.get(txn, infoKey.getSegment());
+            if (value != null) {
+                result = OptionalLong.of(value.get(Segments.BE_LONG, 0));
             }
         } catch (final Exception e) {
             debug(e);
@@ -243,12 +237,12 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         return result;
     }
 
-    private void writeInfoLong(final Txn<ByteBuffer> txn,
+    private void writeInfoLong(final Txn txn,
                                final InfoKey infoKey,
                                final long value) {
-        byteBuffers.useLong(value, byteBuffer -> {
-            infoDbi.put(txn, infoKey.getByteBuffer(), byteBuffer);
-        });
+        final MemorySegment segment = MemorySegment.ofArray(new byte[Long.BYTES]);
+        segment.set(Segments.BE_LONG, 0, value);
+        infoDbi.put(txn, infoKey.getSegment(), segment);
     }
 
     @Override
@@ -268,12 +262,12 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         return env.read(txn -> readInfoLong(txn, InfoKey.SOURCE_META_ID));
     }
 
-    private int readHashClashes(final Txn<ByteBuffer> txn) {
+    private int readHashClashes(final Txn txn) {
         int hashClashes = -1;
         try {
-            final ByteBuffer valueBuffer = infoDbi.get(txn, InfoKey.HASH_CLASHES.getByteBuffer());
-            if (valueBuffer != null) {
-                hashClashes = valueBuffer.getInt();
+            final MemorySegment value = infoDbi.get(txn, InfoKey.HASH_CLASHES.getSegment());
+            if (value != null) {
+                hashClashes = value.get(Segments.BE_INT, 0);
             }
 
         } catch (final Exception e) {
@@ -282,10 +276,14 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         return hashClashes;
     }
 
-    private void writeHashClashes(final Txn<ByteBuffer> txn, final int schemaVersion) {
-        byteBuffers.useInt(schemaVersion, byteBuffer -> {
-            infoDbi.put(txn, InfoKey.HASH_CLASHES.getByteBuffer(), byteBuffer);
-        });
+    private void writeHashClashes(final Txn txn, final int schemaVersion) {
+        infoDbi.put(txn, InfoKey.HASH_CLASHES.getSegment(), intSegment(schemaVersion));
+    }
+
+    private static MemorySegment intSegment(final int value) {
+        final MemorySegment segment = MemorySegment.ofArray(new byte[Integer.BYTES]);
+        segment.set(Segments.BE_INT, 0, value);
+        return segment;
     }
 
     private enum InfoKey implements HasPrimitiveValue {
@@ -297,13 +295,11 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
         SOURCE_META_ID(5);
 
         private final byte primitiveValue;
-        private final ByteBuffer byteBuffer;
+        private final MemorySegment segment;
 
         InfoKey(final int primitiveValue) {
             this.primitiveValue = (byte) primitiveValue;
-            this.byteBuffer = ByteBuffer.allocateDirect(1);
-            byteBuffer.put((byte) primitiveValue);
-            byteBuffer.flip();
+            this.segment = MemorySegment.ofArray(new byte[]{(byte) primitiveValue}).asReadOnly();
         }
 
         @Override
@@ -311,8 +307,8 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
             return primitiveValue;
         }
 
-        public ByteBuffer getByteBuffer() {
-            return byteBuffer.duplicate();
+        public MemorySegment getSegment() {
+            return segment;
         }
     }
 
@@ -338,7 +334,7 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
 
     @Override
     public void compact(final Path destination) {
-        env.copy(destination.toFile(), CopyFlags.MDB_CP_COMPACT);
+        env.copy(destination, CopyFlags.MDB_CP_COMPACT);
     }
 
     @Override

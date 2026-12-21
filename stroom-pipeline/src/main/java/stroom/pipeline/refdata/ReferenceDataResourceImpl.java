@@ -260,16 +260,4 @@ public class ReferenceDataResourceImpl implements ReferenceDataResource {
 
         return result;
     }
-
-    @AutoLogged(OperationType.UNLOGGED)
-    @Override
-    public void clearBufferPool(final String nodeName) {
-        try {
-            referenceDataServiceProvider.get()
-                    .clearBufferPool(nodeName);
-        } catch (final RuntimeException e) {
-            LOGGER.error("Failed to clear buffer pool", e);
-            throw e;
-        }
-    }
 }

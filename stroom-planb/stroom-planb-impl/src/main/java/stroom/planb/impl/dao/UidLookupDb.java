@@ -16,18 +16,19 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.LmdbIteration;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
-import stroom.lmdb.stream.LmdbIterable;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -36,33 +37,24 @@ public class UidLookupDb {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UidLookupDb.class);
 
-    private static final ByteBuffer MAX_ID_KEY = ByteBuffer.allocateDirect(1);
-
-    static {
-        MAX_ID_KEY.put((byte) 0);
-        MAX_ID_KEY.flip();
-    }
+    private static final MemorySegment MAX_ID_KEY = MemorySegment.ofArray(new byte[]{0}).asReadOnly();
 
     private final String name;
-    private final ByteBuffers byteBuffers;
-    private final Dbi<ByteBuffer> keyToUidDbi;
-    private final Dbi<ByteBuffer> uidToKeyDbi;
-    private final Dbi<ByteBuffer> infoDbi;
+    private final Dbi keyToUidDbi;
+    private final Dbi uidToKeyDbi;
+    private final Dbi infoDbi;
     private long maxId;
     private final UnsignedBytesFactory unsignedBytesFactory;
 
     public UidLookupDb(final PlanBEnv env,
-                       final ByteBuffers byteBuffers,
                        final String name) {
-        this(env, byteBuffers, name, new VariableUnsignedBytesFactory());
+        this(env, name, new VariableUnsignedBytesFactory());
     }
 
     public UidLookupDb(final PlanBEnv env,
-                       final ByteBuffers byteBuffers,
                        final String name,
                        final UnsignedBytesFactory unsignedBytesFactory) {
         this.name = name;
-        this.byteBuffers = byteBuffers;
         this.unsignedBytesFactory = unsignedBytesFactory;
         keyToUidDbi = env.openDbi(name + "-keyToUid", DbiFlags.MDB_CREATE);
         uidToKeyDbi = env.openDbi(name + "-uidToKey", DbiFlags.MDB_CREATE);
@@ -74,12 +66,12 @@ public class UidLookupDb {
         return name;
     }
 
-    private long readMaxId(final Txn<ByteBuffer> txn) {
+    private long readMaxId(final Txn txn) {
         long id = 0;
         try {
-            final ByteBuffer valueBuffer = infoDbi.get(txn, MAX_ID_KEY);
-            if (valueBuffer != null) {
-                id = valueBuffer.getLong();
+            final MemorySegment value = infoDbi.get(txn, MAX_ID_KEY);
+            if (value != null) {
+                id = value.get(Segments.BE_LONG, 0);
             }
         } catch (final Exception e) {
             LOGGER.debug(e::getMessage, e);
@@ -87,85 +79,108 @@ public class UidLookupDb {
         return id;
     }
 
-    private void writeMaxId(final Txn<ByteBuffer> txn, final long id) {
-        byteBuffers.useLong(id, valueByteBuffer -> {
-            infoDbi.put(txn, MAX_ID_KEY, valueByteBuffer);
-        });
+    private void writeMaxId(final Txn txn, final long id) {
+        final MemorySegment value = MemorySegment.ofArray(new byte[Long.BYTES]);
+        value.set(Segments.BE_LONG, 0, id);
+        infoDbi.put(txn, MAX_ID_KEY, value);
     }
 
-    public ByteBuffer getValue(final Txn<ByteBuffer> readTxn,
-                               final ByteBuffer keyByteBuffer) {
-        final ByteBuffer value = uidToKeyDbi.get(readTxn, keyByteBuffer);
+    /// @param readTxn The transaction.
+    /// @param uid     The bytes of a UID.
+    /// @return The value the UID stands for, which may be LMDB's own memory.
+    /// @throws IllegalStateException If there is no such UID.
+    public MemorySegment getValue(final Txn readTxn,
+                                  final MemorySegment uid) {
+        final MemorySegment value = uidToKeyDbi.get(readTxn, uid);
         if (value == null) {
-            final long uid = byteBufferToUid(keyByteBuffer);
+            throw new IllegalStateException("Unable to find value for UID: " + segmentToUid(uid));
+        }
+        return value;
+    }
+
+    /// @param readTxn The transaction.
+    /// @param uid     A UID.
+    /// @return The value the UID stands for, which may be LMDB's own memory.
+    /// @throws IllegalStateException If there is no such UID.
+    public MemorySegment getValue(final Txn readTxn,
+                                  final long uid) {
+        final MemorySegment value = uidToKeyDbi.get(readTxn, uidToSegment(uid));
+        if (value == null) {
             throw new IllegalStateException("Unable to find value for UID: " + uid);
         }
         return value;
     }
 
-    public ByteBuffer getValue(final Txn<ByteBuffer> readTxn,
-                               final long uid) {
-        final ByteBuffer value = uidToByteBuffer(uid, byteBuffer -> uidToKeyDbi.get(readTxn, byteBuffer));
-        if (value == null) {
-            throw new IllegalStateException("Unable to find value for UID: " + uid);
-        }
-        return value;
-    }
-
-    public <R> R uidToByteBuffer(final long uid, final Function<ByteBuffer, R> function) {
+    /// @param uid A UID.
+    /// @return Its bytes as stored, in a heap segment.
+    public MemorySegment uidToSegment(final long uid) {
         final UnsignedBytes unsignedBytes = unsignedBytesFactory.forValue(uid);
-        return byteBuffers.use(unsignedBytes.length(), byteBuffer -> {
-            unsignedBytes.put(byteBuffer, uid);
-            byteBuffer.flip();
-            return function.apply(byteBuffer);
-        });
+        final MemorySegment segment = MemorySegment.ofArray(new byte[unsignedBytes.length()]);
+        Segments.putUnsigned(segment, 0, unsignedBytes.length(), uid);
+        return segment;
     }
 
-    private long byteBufferToUid(final ByteBuffer byteBuffer) {
-        final UnsignedBytes unsignedBytes = unsignedBytesFactory.ofLength(byteBuffer.remaining());
-        return unsignedBytes.get(byteBuffer);
+    private long segmentToUid(final MemorySegment segment) {
+        final UnsignedBytes unsignedBytes = unsignedBytesFactory.ofLength(Math.toIntExact(segment.byteSize()));
+        return Segments.getUnsigned(segment, 0, unsignedBytes.length());
     }
 
-    public <R> R get(final Txn<ByteBuffer> readTxn,
-                     final ByteBuffer byteBuffer,
-                     final Function<Optional<ByteBuffer>, R> idConsumer) {
-        final ByteBuffer uidByteBuffer = keyToUidDbi.get(readTxn, byteBuffer.duplicate());
-        return idConsumer.apply(Optional.ofNullable(uidByteBuffer));
+    /// Finds the UID of a value without adding it.
+    ///
+    /// @param readTxn    The transaction.
+    /// @param value      The value.
+    /// @param idConsumer Receives the UID's bytes, which may be LMDB's own memory, or empty if the
+    ///                   value has none.
+    /// @param <R>        The type of the result.
+    /// @return What the consumer returns.
+    public <R> R get(final Txn readTxn,
+                     final MemorySegment value,
+                     final Function<Optional<MemorySegment>, R> idConsumer) {
+        final MemorySegment uid = keyToUidDbi.get(readTxn, value);
+        return idConsumer.apply(Optional.ofNullable(uid));
     }
 
-    public <R> R put(final Txn<ByteBuffer> writeTxn,
-                     final ByteBuffer keyByteBuffer,
-                     final Function<ByteBuffer, R> idConsumer) {
-        KeyLength.check(keyByteBuffer, Db.MAX_KEY_LENGTH);
+    /// Finds the UID of a value, adding the value if it has none.
+    ///
+    /// @param writeTxn   The write transaction.
+    /// @param value      The value.
+    /// @param idConsumer Receives the UID's bytes, in a heap segment, so they outlast later puts.
+    /// @param <R>        The type of the result.
+    /// @return What the consumer returns.
+    public <R> R put(final Txn writeTxn,
+                     final MemorySegment value,
+                     final Function<MemorySegment, R> idConsumer) {
+        KeyLength.check(value, Db.MAX_KEY_LENGTH);
 
         // See if we already have this key.
-        final ByteBuffer existingUidByteBuffer = keyToUidDbi.get(writeTxn, keyByteBuffer);
-        if (existingUidByteBuffer != null) {
-            return idConsumer.apply(existingUidByteBuffer);
+        final MemorySegment existingUid = keyToUidDbi.get(writeTxn, value);
+        if (existingUid != null) {
+            return idConsumer.apply(Segments.heapCopy(existingUid));
 
         } else {
             final long uid = ++maxId;
-            final UnsignedBytes unsignedBytes = unsignedBytesFactory.forValue(uid);
-            return byteBuffers.use(unsignedBytes.length(), uidByteBuffer -> {
-                unsignedBytes.put(uidByteBuffer, uid);
-                uidByteBuffer.flip();
-
-                keyToUidDbi.put(writeTxn, keyByteBuffer, uidByteBuffer);
-                uidToKeyDbi.put(writeTxn, uidByteBuffer, keyByteBuffer);
-                writeMaxId(writeTxn, maxId);
-
-                return idConsumer.apply(uidByteBuffer);
-            });
+            final MemorySegment uidSegment = uidToSegment(uid);
+            keyToUidDbi.put(writeTxn, value, uidSegment);
+            uidToKeyDbi.put(writeTxn, uidSegment, value);
+            writeMaxId(writeTxn, maxId);
+            return idConsumer.apply(uidSegment);
         }
     }
 
-    public void forEachUid(final Txn<ByteBuffer> readTxn, final Consumer<ByteBuffer> keyConsumer) {
-        LmdbIterable.iterate(readTxn, uidToKeyDbi, (key, val) -> keyConsumer.accept(key));
+    /// @param readTxn     The transaction.
+    /// @param uidConsumer Receives the bytes of each UID, LMDB's own memory valid until the next step.
+    public void forEachUid(final Txn readTxn, final Consumer<MemorySegment> uidConsumer) {
+        LmdbIteration.forEach(readTxn, uidToKeyDbi, KeyRange.all(), (key, val) -> uidConsumer.accept(key));
     }
 
-    public void deleteByUid(final Txn<ByteBuffer> writeTxn, final ByteBuffer uid) {
-        final ByteBuffer key = uidToKeyDbi.get(writeTxn, uid);
-        keyToUidDbi.delete(writeTxn, key);
+    /// Deletes a UID and the value it stands for.
+    ///
+    /// @param writeTxn The write transaction.
+    /// @param uid      The bytes of the UID.
+    public void deleteByUid(final Txn writeTxn, final MemorySegment uid) {
+        // Copy the value, as it is LMDB's own memory, which the first delete may change.
+        final MemorySegment value = Segments.heapCopy(uidToKeyDbi.get(writeTxn, uid));
+        keyToUidDbi.delete(writeTxn, value);
         uidToKeyDbi.delete(writeTxn, uid);
     }
 

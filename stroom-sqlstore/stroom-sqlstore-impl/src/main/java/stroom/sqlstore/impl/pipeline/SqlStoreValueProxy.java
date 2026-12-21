@@ -25,7 +25,7 @@ import stroom.pipeline.refdata.store.RefDataValueProxy;
 import stroom.pipeline.refdata.store.RefDataValueProxyConsumerFactory;
 import stroom.pipeline.refdata.store.StringValue;
 import stroom.pipeline.refdata.store.offheapstore.RefDataValueProxyConsumer;
-import stroom.pipeline.refdata.store.offheapstore.TypedByteBuffer;
+import stroom.pipeline.refdata.store.offheapstore.TypedSegment;
 import stroom.util.shared.NullSafe;
 import stroom.util.xml.XMLReaderPool;
 
@@ -35,7 +35,7 @@ import org.xml.sax.InputSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.StringReader;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
@@ -109,7 +109,7 @@ public class SqlStoreValueProxy implements RefDataValueProxy {
                 });
 
                 serializer.endDocument();
-                return new FastInfosetValue(ByteBuffer.wrap(bos.toByteArray()));
+                return new FastInfosetValue(MemorySegment.ofArray(bos.toByteArray()));
             } catch (final Exception e) {
                 return new StringValue(rawValue);
             }
@@ -119,16 +119,16 @@ public class SqlStoreValueProxy implements RefDataValueProxy {
     }
 
     @Override
-    public boolean consumeBytes(final Consumer<TypedByteBuffer> typedByteBufferConsumer) {
+    public boolean consumeBytes(final Consumer<TypedSegment> typedSegmentConsumer) {
         final RefDataValue refDataValue = supplyValue().orElse(null);
         if (refDataValue instanceof FastInfosetValue) {
-            typedByteBufferConsumer.accept(new TypedByteBuffer(
+            typedSegmentConsumer.accept(new TypedSegment(
                     FastInfosetValue.TYPE_ID,
-                    ((FastInfosetValue) refDataValue).getByteBuffer()));
+                    ((FastInfosetValue) refDataValue).getBytes()));
         } else if (refDataValue instanceof StringValue) {
-            typedByteBufferConsumer.accept(new TypedByteBuffer(
+            typedSegmentConsumer.accept(new TypedSegment(
                     StringValue.TYPE_ID,
-                    ByteBuffer.wrap(((StringValue) refDataValue).getValue().getBytes(StandardCharsets.UTF_8))));
+                    MemorySegment.ofArray(((StringValue) refDataValue).getValue().getBytes(StandardCharsets.UTF_8))));
         }
         return true;
     }

@@ -16,15 +16,16 @@
 
 package stroom.planb.impl.serde.rangestate;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.planb.impl.data.value.RangeState.Key;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -33,62 +34,55 @@ public class IntegerRangeKeySerde implements RangeKeySerde {
 
     private static final UnsignedBytes UNSIGNED_BYTES = UnsignedBytesInstances.ofLength(4);
 
-    private final ByteBuffer reusableWriteBuffer;
-    private final ByteBuffers byteBuffers;
     private final int length;
 
-    public IntegerRangeKeySerde(final ByteBuffers byteBuffers) {
-        this.byteBuffers = byteBuffers;
+    public IntegerRangeKeySerde() {
         length = Integer.BYTES + Integer.BYTES;
-        reusableWriteBuffer = ByteBuffer.allocateDirect(length);
     }
 
     @Override
-    public Key read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final long start = UNSIGNED_BYTES.get(byteBuffer);
-        final long end = UNSIGNED_BYTES.get(byteBuffer);
+    public Key read(final Txn txn, final MemorySegment segment) {
+        final SegmentReader reader = new SegmentReader(segment);
+        final long start = reader.readUnsigned(UNSIGNED_BYTES.length());
+        final long end = reader.readUnsigned(UNSIGNED_BYTES.length());
         return new Key(start, end);
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final Key key, final Consumer<ByteBuffer> consumer) {
-//        byteBuffers.use(Byte.BYTES, byteBuffer -> {
-//            byteBuffer.put(getByte(value));
-//            byteBuffer.flip();
-//            consumer.accept(byteBuffer);
-//        });
-
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        writeInteger(key.getKeyStart(), reusableWriteBuffer);
-        writeInteger(key.getKeyEnd(), reusableWriteBuffer);
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+    public void write(final Txn txn, final Key key, final Consumer<MemorySegment> consumer) {
+        consumer.accept(toSegment(key));
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final Key key,
-                                final Function<Optional<ByteBuffer>, R> function) {
-        return byteBuffers.use(length, byteBuffer -> {
-            writeInteger(key.getKeyStart(), byteBuffer);
-            writeInteger(key.getKeyEnd(), byteBuffer);
-            byteBuffer.flip();
-            return function.apply(Optional.of(byteBuffer));
-        });
+    public <R> R toKeyForGet(final Txn txn,
+                             final Key key,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return function.apply(Optional.of(toSegment(key)));
     }
 
     @Override
-    public <R> R toKeyStart(final long key, final Function<ByteBuffer, R> function) {
-        return byteBuffers.use(length, byteBuffer -> {
-            writeInteger(key, byteBuffer);
-            ByteBufferUtils.padMax(byteBuffer, Integer.BYTES);
-            byteBuffer.flip();
-            return function.apply(byteBuffer);
-        });
+    public <R> R toKeyStart(final long key, final Function<MemorySegment, R> function) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, length);
+        writeInteger(key, writer);
+        // Fill the end slot with 0xFF so the key sorts after every stored key with this start.
+        padMax(writer, Integer.BYTES);
+        return function.apply(writer.toSegment());
     }
 
-    private void writeInteger(final long l, final ByteBuffer byteBuffer) {
-        UNSIGNED_BYTES.put(byteBuffer, l);
+    private MemorySegment toSegment(final Key key) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, length);
+        writeInteger(key.getKeyStart(), writer);
+        writeInteger(key.getKeyEnd(), writer);
+        return writer.toSegment();
+    }
+
+    private void writeInteger(final long l, final SegmentWriter writer) {
+        writer.writeUnsigned(l, UNSIGNED_BYTES.length());
+    }
+
+    private static void padMax(final SegmentWriter writer, final int length) {
+        for (int i = 0; i < length; i++) {
+            writer.writeByte((byte) 0xFF);
+        }
     }
 }

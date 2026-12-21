@@ -26,7 +26,7 @@ import stroom.pipeline.refdata.store.RefDataStore;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.RefStoreEntry;
 import stroom.pipeline.refdata.store.RefStreamDefinition;
-import stroom.pipeline.refdata.store.offheapstore.TypedByteBuffer;
+import stroom.pipeline.refdata.store.offheapstore.TypedSegment;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -209,7 +209,7 @@ public class RefDataOnHeapStore extends AbstractRefDataStore {
     @Override
     public boolean consumeValueBytes(final MapDefinition mapDefinition,
                                      final String key,
-                                     final Consumer<TypedByteBuffer> valueBytesConsumer) {
+                                     final Consumer<TypedSegment> valueBytesConsumer) {
 
         throw new UnsupportedOperationException(
                 "This implementation doesn't support this method as the values are heap objects ");

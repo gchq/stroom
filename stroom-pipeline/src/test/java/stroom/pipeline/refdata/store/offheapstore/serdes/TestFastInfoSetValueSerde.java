@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Supplier;
 
 class TestFastInfoSetValueSerde extends AbstractSerdeTest<RefDataValue, RefDataValueSerde> {
@@ -35,8 +35,8 @@ class TestFastInfoSetValueSerde extends AbstractSerdeTest<RefDataValue, RefDataV
     @Test
     void testSerialisationDeserialisation() {
 
-        final FastInfosetValue fastInfosetValue = new FastInfosetValue(ByteBuffer.wrap(new byte[]{0, 1, 2, 3, 4}));
-//        FastInfosetValue fastInfosetValue = new FastInfosetValue(new byte[]{0, 1, 2, 3, 4});
+        final FastInfosetValue fastInfosetValue = new FastInfosetValue(
+                MemorySegment.ofArray(new byte[]{0, 1, 2, 3, 4}));
         doSerialisationDeserialisationTest(fastInfosetValue);
     }
 

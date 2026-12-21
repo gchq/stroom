@@ -16,27 +16,27 @@
 
 package stroom.planb.impl.serde.keyprefix;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValFloat;
 
-import java.nio.ByteBuffer;
 
 public class FloatKeySerde extends SimpleKeyPrefixSerde {
 
-    public FloatKeySerde(final ByteBuffers byteBuffers) {
-        super(byteBuffers, Float.BYTES);
+    public FloatKeySerde() {
+        super(Float.BYTES);
     }
 
     @Override
-    Val readPrefix(final ByteBuffer byteBuffer) {
-        final float f = byteBuffer.getFloat();
+    Val readPrefix(final SegmentReader reader) {
+        final float f = reader.readFloat();
         return ValFloat.create(f);
     }
 
     @Override
-    void writePrefix(final Val val, final ByteBuffer byteBuffer) {
-        ValSerdeUtil.writeFloat(val, byteBuffer);
+    void writePrefix(final Val val, final SegmentWriter writer) {
+        ValSerdeUtil.writeFloat(val, writer);
     }
 }

@@ -16,9 +16,9 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.lmdb.serde.Serde;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.lmdb.serde.StringSerde;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
@@ -32,8 +32,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lmdbjava.KeyRange;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.stream.Collectors;
@@ -45,8 +43,6 @@ public class TestLmdbOrdering extends AbstractLmdbDbTest {
     private static final UnsignedBytes TWO_BYTE_UNSIGNED = UnsignedBytesInstances.TWO;
     private static final UnsignedBytes THREE_BYTE_UNSIGNED = UnsignedBytesInstances.THREE;
 
-    private final ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
-
     @BeforeEach
     void setup() {
     }
@@ -55,7 +51,6 @@ public class TestLmdbOrdering extends AbstractLmdbDbTest {
     void testOrder_customKey() {
         final BasicLmdbDb<TestKey, String> db = new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
                 new TestKeySerde(),
                 new StringSerde(),
                 "customKeyLmdbDb");
@@ -109,7 +104,6 @@ public class TestLmdbOrdering extends AbstractLmdbDbTest {
     void testOrder_signedLongs() {
         final BasicLmdbDb<Long, String> db = new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
                 new SignedLongSerde(),
                 new StringSerde(),
                 "customKeyLmdbDb");
@@ -142,19 +136,16 @@ public class TestLmdbOrdering extends AbstractLmdbDbTest {
         });
     }
 
-    private static class SignedLongSerde implements Serde<Long> {
+    private static class SignedLongSerde implements SegmentSerde<Long> {
 
         @Override
-        public Long deserialize(final ByteBuffer byteBuffer) {
-            final long val = byteBuffer.getLong();
-            byteBuffer.rewind();
-            return val;
+        public Long read(final SegmentReader reader) {
+            return reader.readLong();
         }
 
         @Override
-        public void serialize(final ByteBuffer byteBuffer, final Long val) {
-            byteBuffer.putLong(val);
-            byteBuffer.flip();
+        public void write(final SegmentWriter writer, final Long val) {
+            writer.writeLong(val);
         }
     }
     // --------------------------------------------------------------------------------
@@ -195,23 +186,21 @@ public class TestLmdbOrdering extends AbstractLmdbDbTest {
 
     // --------------------------------------------------------------------------------
 
-    private static class TestKeySerde implements Serde<TestKey> {
+    private static class TestKeySerde implements SegmentSerde<TestKey> {
 
         @Override
-        public TestKey deserialize(final ByteBuffer byteBuffer) {
-            final long part1 = TWO_BYTE_UNSIGNED.get(byteBuffer);
-            final long part2 = THREE_BYTE_UNSIGNED.get(byteBuffer);
-            final String str = StandardCharsets.UTF_8.decode(byteBuffer).toString();
-            byteBuffer.rewind();
+        public TestKey read(final SegmentReader reader) {
+            final long part1 = reader.readUnsigned(TWO_BYTE_UNSIGNED.length());
+            final long part2 = reader.readUnsigned(THREE_BYTE_UNSIGNED.length());
+            final String str = reader.readUtf8Rest();
             return TestKey.of(part1, part2, str);
         }
 
         @Override
-        public void serialize(final ByteBuffer byteBuffer, final TestKey testKey) {
-            TWO_BYTE_UNSIGNED.put(byteBuffer, testKey.part1);
-            THREE_BYTE_UNSIGNED.put(byteBuffer, testKey.part2);
-            byteBuffer.put(testKey.str.getBytes(StandardCharsets.UTF_8));
-            byteBuffer.flip();
+        public void write(final SegmentWriter writer, final TestKey testKey) {
+            writer.writeUnsigned(testKey.part1, TWO_BYTE_UNSIGNED.length());
+            writer.writeUnsigned(testKey.part2, THREE_BYTE_UNSIGNED.length());
+            writer.writeUtf8(testKey.str);
         }
     }
 }

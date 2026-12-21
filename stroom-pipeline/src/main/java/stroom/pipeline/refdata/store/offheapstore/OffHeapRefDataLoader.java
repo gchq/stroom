@@ -16,9 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
+import stroom.lmdb.LmdbTxn;
 import stroom.lmdb.PutOutcome;
+import stroom.lmdb.segment.Scratch;
 import stroom.pipeline.errorhandler.ProcessException;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.ProcessingState;
@@ -50,9 +51,8 @@ import com.google.common.base.Strings;
 import com.google.common.util.concurrent.Striped;
 import com.google.inject.assistedinject.Assisted;
 import jakarta.inject.Inject;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -114,11 +114,6 @@ public class OffHeapRefDataLoader implements RefDataLoader {
     private LoaderState currentLoaderState = LoaderState.NEW;
     private LoaderMode loaderMode = null;
 
-    private final PooledByteBuffer keyValuePooledKeyBuffer;
-    private final PooledByteBuffer rangeValuePooledKeyBuffer;
-    private final PooledByteBuffer valueStorePooledKeyBuffer;
-    private final PooledByteBuffer pooledUidBuffer;
-    private final List<PooledByteBuffer> pooledByteBuffers = new ArrayList<>();
     private int maxPutsBeforeCommit = 0;
     private KeyPutOutcomeHandler keyPutOutcomeHandler = null;
     private RangePutOutcomeHandler rangePutOutcomeHandler = null;
@@ -149,11 +144,6 @@ public class OffHeapRefDataLoader implements RefDataLoader {
         this.refDataOffHeapStore = refDataOffHeapStore;
         this.effectiveTimeMs = effectiveTimeMs;
 
-        // get three buffers to (re)use for the life of the loader
-        this.keyValuePooledKeyBuffer = getAndRegisterPooledByteBuffer(keyValueStoreDb::getPooledKeyBuffer);
-        this.rangeValuePooledKeyBuffer = getAndRegisterPooledByteBuffer(rangeStoreDb::getPooledKeyBuffer);
-        this.valueStorePooledKeyBuffer = getAndRegisterPooledByteBuffer(valueStore::getPooledKeyBuffer);
-        this.pooledUidBuffer = getAndRegisterPooledByteBuffer(mapDefinitionUIDStore::getUidPooledByteBuffer);
         this.taskContext = taskContextFactory.current();
 
         // Get the lock object for this refStreamDefinition
@@ -180,12 +170,6 @@ public class OffHeapRefDataLoader implements RefDataLoader {
                     "Acquisition of lock for {} aborted due to thread interruption",
                     refStreamDefinition), e));
         }
-    }
-
-    private PooledByteBuffer getAndRegisterPooledByteBuffer(final Supplier<PooledByteBuffer> pooledByteBufferSupplier) {
-        final PooledByteBuffer pooledByteBuffer = pooledByteBufferSupplier.get();
-        pooledByteBuffers.add(pooledByteBuffer);
-        return pooledByteBuffer;
     }
 
     @Override
@@ -487,7 +471,7 @@ public class OffHeapRefDataLoader implements RefDataLoader {
         // Need to assess if we are appending data onto the end of the DB. This is so we can make
         // use of the MDB_APPEND put flag. If other loads are happening then it is possible one has loaded entries
         // since we generated these UIDs, so they are no longer at the head of the dbs.
-        final Optional<UID> optMaxUidInDb = entryStoreDb.getMaxUid(batchingWriteTxn.getTxn(), pooledUidBuffer);
+        final Optional<UID> optMaxUidInDb = entryStoreDb.getMaxUid(batchingWriteTxn.getTxn());
         final Set<UID> stagedUids = offHeapStagingStore.getStagedUids();
 
         final boolean isAppendable;
@@ -547,7 +531,6 @@ public class OffHeapRefDataLoader implements RefDataLoader {
                     destBatchingWriteTxn,
                     keyValueStoreKey,
                     entry.getValue(),
-                    keyValuePooledKeyBuffer,
                     keyValueStoreDb,
                     isAppendableData);
 
@@ -568,7 +551,6 @@ public class OffHeapRefDataLoader implements RefDataLoader {
                     batchingWriteTxn,
                     rangeStoreKey,
                     entry.getValue(),
-                    rangeValuePooledKeyBuffer,
                     rangeStoreDb,
                     isAppendableData);
 
@@ -593,7 +575,6 @@ public class OffHeapRefDataLoader implements RefDataLoader {
     <K> PutOutcome transferEntryToRefStore(final BatchingWriteTxn batchingWriteTxn,
                                            final K dbKey,
                                            final StagingValue stagingValue,
-                                           final PooledByteBuffer pooledKeyBuffer,
                                            final EntryStoreDb<K> entryStoreDb,
                                            final boolean isAppendableData) {
 
@@ -602,77 +583,15 @@ public class OffHeapRefDataLoader implements RefDataLoader {
 
         Objects.requireNonNull(dbKey);
         Objects.requireNonNull(stagingValue);
-        Objects.requireNonNull(pooledKeyBuffer);
 
-        final Txn<ByteBuffer> writeTxn = batchingWriteTxn.getTxn();
-        final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-        // ensure the buffer is clear as we are reusing the same one for each put
-        keyBuffer.clear();
-        // See if the store already has an entry for this lookup key
-        entryStoreDb.serializeKey(keyBuffer, dbKey);
-        // Even if isAppendableData is true, within the staged entries there may be dups that we have to
-        // handle.
-        final Optional<ByteBuffer> optCurrValueStoreKeyBuffer = entryStoreDb.getAsBytes(writeTxn, keyBuffer);
-
-        // see if we have a value already for this key
-        // if overwrite == false, we can just drop out here
-        // if overwrite == true we need to de-reference the value (and maybe delete)
-        // then create a new value, assuming they are different
+        final LmdbTxn writeTxn = batchingWriteTxn.getTxn();
         final PutOutcome putOutcome;
-        if (optCurrValueStoreKeyBuffer.isPresent()) {
-            if (!overwriteExistingEntries) {
-                // already have an entry for this key so drop out here
-                // with nothing to do as we can't overwrite anything
-                putOutcome = PutOutcome.failed();
-                ignoredCount++;
-            } else {
-                // overwriting and we already have a value so see if the old and
-                // new values are the same.
-                final ByteBuffer currValueStoreKeyBuffer = optCurrValueStoreKeyBuffer.get();
-
-                if (stagingValue.isNullValue()) {
-                    // New value is null, so we need to de-reference/delete the old one
-                    valueStore.deReferenceOrDeleteValue(writeTxn, currValueStoreKeyBuffer);
-
-                    // Delete the existing entry
-                    entryStoreDb.delete(writeTxn, keyBuffer);
-
-                    putOutcome = PutOutcome.replacedEntry();
-                    removedEntriesCount++;
-                } else {
-                    final boolean areValuesEqual = valueStore.areValuesEqual(
-                            writeTxn, currValueStoreKeyBuffer, stagingValue);
-                    if (areValuesEqual) {
-                        // value is the same as the existing value so nothing to do
-                        // and no ref counts to change
-                        // We haven't really replaced the entry but as they are the same, that is the effect
-                        putOutcome = PutOutcome.replacedEntry();
-                        unchangedEntriesCount++;
-                    } else {
-                        // value is different so we need to de-reference the old one
-                        valueStore.deReferenceOrDeleteValue(writeTxn, currValueStoreKeyBuffer);
-
-                        // Now create the replacement entry (and a value if one does not already exist)
-                        putOutcome = putEntryWithValue(
-                                writeTxn, entryStoreDb, stagingValue, keyBuffer, false);
-//                        putOutcome = entryCreationFunc.apply(refDataValue, keyBuffer);
-                        replacedEntriesCount++;
-                    }
-                }
-            }
-        } else {
-            // no existing valueStoreKey so create the entry+value if non-null
-            if (stagingValue.isNullValue()) {
-                putOutcome = PutOutcome.success();
-                ignoredNullsCount++;
-            } else {
-                putOutcome = putEntryWithValue(writeTxn, entryStoreDb, stagingValue, keyBuffer, isAppendableData);
-                newEntriesCount++;
-            }
+        // The frame must close before the batch commits, as a commit frees the txn's scratch
+        try (final Scratch.Frame frame = writeTxn.frame()) {
+            final MemorySegment keyBytes = entryStoreDb.serializeKey(frame, dbKey);
+            putOutcome = transferEntry(writeTxn, frame, keyBytes, stagingValue, entryStoreDb, isAppendableData);
         }
-
         batchingWriteTxn.commitIfRequired();
-        keyBuffer.clear();
 
         LOGGER.trace("Returning outcome: {}, inputCount: {}, newEntriesCount: {}, " +
                      "replacedEntriesCount: {}, removedEntriesCount: {}, unchangedEntriesCount: {}, " +
@@ -683,81 +602,159 @@ public class OffHeapRefDataLoader implements RefDataLoader {
         return putOutcome;
     }
 
-    private <K> PutOutcome putEntryWithValue(final Txn<ByteBuffer> writeTxn,
+    private <K> PutOutcome transferEntry(final LmdbTxn writeTxn,
+                                         final Scratch.Frame frame,
+                                         final MemorySegment keyBytes,
+                                         final StagingValue stagingValue,
+                                         final EntryStoreDb<K> entryStoreDb,
+                                         final boolean isAppendableData) {
+        // See if the store already has an entry for this lookup key.
+        // Even if isAppendableData is true, within the staged entries there may be dups that we have to
+        // handle.
+        final Optional<MemorySegment> optLmdbValueStoreKey = entryStoreDb.getAsBytes(writeTxn, keyBytes);
+
+        // see if we have a value already for this key
+        // if overwrite == false, we can just drop out here
+        // if overwrite == true we need to de-reference the value (and maybe delete)
+        // then create a new value, assuming they are different
+        final PutOutcome putOutcome;
+        if (optLmdbValueStoreKey.isPresent()) {
+            if (!overwriteExistingEntries) {
+                // already have an entry for this key so drop out here
+                // with nothing to do as we can't overwrite anything
+                putOutcome = PutOutcome.failed();
+                ignoredCount++;
+            } else {
+                // overwriting and we already have a value so see if the old and
+                // new values are the same. Copy the old value's key, as the deletes and puts below
+                // may change the page it is on.
+                final MemorySegment currValueStoreKey = copy(frame, optLmdbValueStoreKey.get());
+
+                if (stagingValue.isNullValue()) {
+                    // New value is null, so we need to de-reference/delete the old one
+                    valueStore.deReferenceOrDeleteValue(writeTxn, currValueStoreKey);
+
+                    // Delete the existing entry
+                    entryStoreDb.delete(writeTxn, keyBytes);
+
+                    putOutcome = PutOutcome.replacedEntry();
+                    removedEntriesCount++;
+                } else {
+                    final boolean areValuesEqual = valueStore.areValuesEqual(
+                            writeTxn, currValueStoreKey, stagingValue);
+                    if (areValuesEqual) {
+                        // value is the same as the existing value so nothing to do
+                        // and no ref counts to change
+                        // We haven't really replaced the entry but as they are the same, that is the effect
+                        putOutcome = PutOutcome.replacedEntry();
+                        unchangedEntriesCount++;
+                    } else {
+                        // value is different so we need to de-reference the old one
+                        valueStore.deReferenceOrDeleteValue(writeTxn, currValueStoreKey);
+
+                        // Now create the replacement entry (and a value if one does not already exist)
+                        putOutcome = putEntryWithValue(
+                                writeTxn, frame, entryStoreDb, stagingValue, keyBytes, false);
+                        replacedEntriesCount++;
+                    }
+                }
+            }
+        } else {
+            // no existing valueStoreKey so create the entry+value if non-null
+            if (stagingValue.isNullValue()) {
+                putOutcome = PutOutcome.success();
+                ignoredNullsCount++;
+            } else {
+                putOutcome = putEntryWithValue(
+                        writeTxn, frame, entryStoreDb, stagingValue, keyBytes, isAppendableData);
+                newEntriesCount++;
+            }
+        }
+        return putOutcome;
+    }
+
+    private <K> PutOutcome putEntryWithValue(final LmdbTxn writeTxn,
+                                             final Scratch.Frame frame,
                                              final EntryStoreDb<K> entryStoreDb,
                                              final StagingValue refDataValue,
-                                             final ByteBuffer keyBuffer,
+                                             final MemorySegment keyBytes,
                                              final boolean isAppending) {
 
         // First get/create the value entry, so we can then link our entry to it
-        final ByteBuffer valueStoreKeyBuffer = valueStore.getOrCreateKey(
-                writeTxn, valueStorePooledKeyBuffer, refDataValue);
+        final MemorySegment valueStoreKey = valueStore.getOrCreateKey(writeTxn, frame, refDataValue);
 
         return entryStoreDb.put(
-                writeTxn, keyBuffer, valueStoreKeyBuffer, overwriteExistingEntries, isAppending);
+                writeTxn, keyBytes, valueStoreKey, overwriteExistingEntries, isAppending);
     }
 
+    /// Puts an entry read from another store, with a new map UID.
+    ///
+    /// @param batchingWriteTxn The batching write transaction.
+    /// @param mapDefinition    The entry's map.
+    /// @param sourceKeyBytes   The entry's key in the other store.
+    /// @param valueTypeId      The value's type.
+    /// @param refDataValueBytes The value's bytes.
     void migrateKeyEntry(final BatchingWriteTxn batchingWriteTxn,
                          final MapDefinition mapDefinition,
-                         final ByteBuffer sourceKeyBuffer,
+                         final MemorySegment sourceKeyBytes,
                          final byte valueTypeId,
-                         final ByteBuffer refDataValueBuffer) {
+                         final MemorySegment refDataValueBytes) {
         newEntriesCount++;
+        final LmdbTxn writeTxn = batchingWriteTxn.getTxn();
         // Need to assign a new map UID in the dest store
-        final UID newMapUid = mapDefinitionUIDStore.getOrCreateUid(batchingWriteTxn.getTxn(),
-                mapDefinition,
-                pooledUidBuffer);
+        final UID newMapUid = mapDefinitionUIDStore.getOrCreateUid(writeTxn, mapDefinition);
 
-        final ByteBuffer destKeyBuffer = keyValuePooledKeyBuffer.getByteBuffer();
-        destKeyBuffer.clear();
-        KeyValueStoreKeySerde.copyWithNewUid(sourceKeyBuffer, destKeyBuffer, newMapUid);
+        try (final Scratch.Frame frame = writeTxn.frame()) {
+            final MemorySegment destKeyBytes = KeyValueStoreKeySerde.copyWithNewUid(
+                    sourceKeyBytes, frame, newMapUid);
+            final StagingValue stagingValue = new MigrationValue(
+                    valueTypeId,
+                    refDataValueBytes,
+                    valueStore.getValueStoreHashAlgorithm());
 
-        final StagingValue stagingValue = new MigrationValue(
-                valueTypeId,
-                refDataValueBuffer,
-                valueStore.getValueStoreHashAlgorithm());
-
-        // This is a migration, so we know the entries do not exist in the destination.
-        // We are reading the entries from the source in key order and we are creating new UIDs
-        // for each map, so we can run in append mode for speed.
-        putEntryWithValue(
-                batchingWriteTxn.getTxn(),
-                keyValueStoreDb,
-                stagingValue,
-                destKeyBuffer,
-                true);
+            // This is a migration, so we know the entries do not exist in the destination.
+            // We are reading the entries from the source in key order and we are creating new UIDs
+            // for each map, so we can run in append mode for speed.
+            putEntryWithValue(writeTxn, frame, keyValueStoreDb, stagingValue, destKeyBytes, true);
+        }
     }
 
+    /// Puts a range entry read from another store, with a new map UID.
+    ///
+    /// @param batchingWriteTxn  The batching write transaction.
+    /// @param mapDefinition     The entry's map.
+    /// @param sourceKeyBytes    The entry's key in the other store.
+    /// @param valueTypeId       The value's type.
+    /// @param refDataValueBytes The value's bytes.
     void migrateRangeEntry(final BatchingWriteTxn batchingWriteTxn,
                            final MapDefinition mapDefinition,
-                           final ByteBuffer sourceKeyBuffer,
+                           final MemorySegment sourceKeyBytes,
                            final byte valueTypeId,
-                           final ByteBuffer refDataValueBuffer) {
+                           final MemorySegment refDataValueBytes) {
         newEntriesCount++;
-
+        final LmdbTxn writeTxn = batchingWriteTxn.getTxn();
         // Need to assign a new map UID in the dest store
-        final UID newMapUid = mapDefinitionUIDStore.getOrCreateUid(batchingWriteTxn.getTxn(),
-                mapDefinition,
-                pooledUidBuffer);
+        final UID newMapUid = mapDefinitionUIDStore.getOrCreateUid(writeTxn, mapDefinition);
 
-        final ByteBuffer destKeyBuffer = rangeValuePooledKeyBuffer.getByteBuffer();
-        destKeyBuffer.clear();
-        RangeStoreKeySerde.copyWithNewUid(sourceKeyBuffer, destKeyBuffer, newMapUid);
+        try (final Scratch.Frame frame = writeTxn.frame()) {
+            final MemorySegment destKeyBytes = RangeStoreKeySerde.copyWithNewUid(
+                    sourceKeyBytes, frame, newMapUid);
+            final StagingValue stagingValue = new MigrationValue(
+                    valueTypeId,
+                    refDataValueBytes,
+                    valueStore.getValueStoreHashAlgorithm());
 
-        final StagingValue stagingValue = new MigrationValue(
-                valueTypeId,
-                refDataValueBuffer,
-                valueStore.getValueStoreHashAlgorithm());
+            // This is a migration, so we know the entries do not exist in the destination.
+            // We are reading the entries from the source in key order and we are creating new UIDs
+            // for each map, so we can run in append mode for speed.
+            putEntryWithValue(writeTxn, frame, rangeStoreDb, stagingValue, destKeyBytes, true);
+        }
+    }
 
-        // This is a migration, so we know the entries do not exist in the destination.
-        // We are reading the entries from the source in key order and we are creating new UIDs
-        // for each map, so we can run in append mode for speed.
-        putEntryWithValue(
-                batchingWriteTxn.getTxn(),
-                rangeStoreDb,
-                stagingValue,
-                destKeyBuffer,
-                true);
+    private static MemorySegment copy(final Scratch.Frame frame, final MemorySegment source) {
+        final MemorySegment copy = frame.allocate(source.byteSize());
+        MemorySegment.copy(source, 0, copy, 0, source.byteSize());
+        return copy;
     }
 
     @Override
@@ -778,15 +775,6 @@ public class OffHeapRefDataLoader implements RefDataLoader {
         } catch (final Exception e) {
             LOGGER.error("Error closing offHeapStagingStore: {}", e.getMessage(), e);
         }
-
-        // release our pooled buffers back to the pool
-        pooledByteBuffers.forEach(pooledByteBuffer -> {
-            try {
-                pooledByteBuffer.close();
-            } catch (final Exception e) {
-                LOGGER.error("Error releasing pooled buffer: {}", e.getMessage(), e);
-            }
-        });
 
         currentLoaderState = LoaderState.CLOSED;
 

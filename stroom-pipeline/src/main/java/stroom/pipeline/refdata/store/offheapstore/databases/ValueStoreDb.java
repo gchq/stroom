@@ -16,14 +16,11 @@
 
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.AbstractLmdbDb;
 import stroom.lmdb.EntryConsumer;
-import stroom.lmdb.LmdbUtils;
+import stroom.lmdb.LmdbTxn;
 import stroom.lmdb.PutOutcome;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.StagingValue;
 import stroom.pipeline.refdata.store.ValueStoreHashAlgorithm;
@@ -38,75 +35,39 @@ import stroom.util.logging.LogUtil;
 import com.google.common.base.Preconditions;
 import com.google.inject.assistedinject.Assisted;
 import jakarta.inject.Inject;
-import org.lmdbjava.Cursor;
-import org.lmdbjava.GetOp;
-import org.lmdbjava.Txn;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SegmentAllocator;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
-
-/**
- * A database to hold reference data values using a generated unique surrogate key. The key
- * consists of the valueHashcode of the {@link RefDataValue} suffixed with a unique identifier. The
- * unique identifier is just a short value to distinguish different {@link RefDataValue} objects
- * that share the same valueHashcode. On creation of an entry, if an existing entry is found with the same
- * valueHashcode but a different value then the next id will be used.
- * The key structure is identical to the structure of the value in {@link KeyValueStoreDb} and {@link RangeStoreDb}
- * databases. The key structure is also identical to the key structure in the {@link ValueStoreMetaDb}
- * database. Each entry in this DB has a corresponding entry in the {@link ValueStoreMetaDb} which holds
- * the type information and reference counts.
- * For this to perform we need to use a hash with minimal clashes else we have to scan over multiple
- * values with the same hash each time.
- * <p>
- * The purpose of this table is to de-duplicate the storage of identical reference data values. E.g. if
- * multiple reference data keys are associated with the same reference data value then we only need
- * to store the value one in this table and each key then stores a pointer to it (the {@link ValueStoreKey}.)
- * <p>
- * <pre>
- * key        | value
- * (hash|id)  | (valueBytes)
- * ---------------------------------------------
- * (1234|00)  | (363838)
- * (1234|01)  | (857489)
- * (4567|00)  | (263673)
- * (7890|00)  | (689390)
- * </pre>
- * <p>
- * As values are deleted it means there can be gaps in the ids for that hash code. These gaps will
- * be reused to ensure the ids are not exhausted.
- */
+/// Holds each distinct value once, keyed by its hash and an id to tell apart values whose hashes
+/// collide.
+///
+/// <pre>{@code
+/// < hashCode ><id> => <value bytes>
+/// }</pre>
 public class ValueStoreDb extends AbstractLmdbDb<ValueStoreKey, RefDataValue> {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ValueStoreDb.class);
 
-    private static final int BUFFER_OUTPUT_STREAM_INITIAL_CAPACITY = 1_000;
-
     public static final String DB_NAME = "ValueStore";
 
     private final ValueStoreKeySerde keySerde;
-    // the values in the DB are not typed so on retrieval we have no idea what type they are so have to extract them
-    // in their raw form and the caller can do the deserialisation. On insertion if we are given a typed object
-    // we can serialise them appropriately.
     private final GenericRefDataValueSerde valueSerde;
     private final ValueStoreHashAlgorithm valueStoreHashAlgorithm;
-    private final PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory;
 
     @Inject
     public ValueStoreDb(@Assisted final RefDataLmdbEnv lmdbEnvironment,
-                        final ByteBufferPool byteBufferPool,
                         final ValueStoreKeySerde keySerde,
                         final GenericRefDataValueSerde valueSerde,
-                        final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
-                        final PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory) {
-
-        super(lmdbEnvironment.getEnvironment(), byteBufferPool, keySerde, valueSerde, DB_NAME);
+                        final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
+        super(lmdbEnvironment.getEnvironment(), keySerde, valueSerde, DB_NAME);
         this.keySerde = keySerde;
         this.valueSerde = valueSerde;
         this.valueStoreHashAlgorithm = valueStoreHashAlgorithm;
-        this.pooledByteBufferOutputStreamFactory = pooledByteBufferOutputStreamFactory;
         lmdbEnvironment.registerDatabases(this);
     }
 
@@ -114,122 +75,76 @@ public class ValueStoreDb extends AbstractLmdbDb<ValueStoreKey, RefDataValue> {
         return valueStoreHashAlgorithm;
     }
 
-    private PooledByteBufferOutputStream getPooledByteBufferOutputStream() {
-        return pooledByteBufferOutputStreamFactory.create(BUFFER_OUTPUT_STREAM_INITIAL_CAPACITY);
-    }
-
-    /**
-     * Tests if the passed newRefDataValue is equal to the value associated with the
-     * passed valueStoreKey (if there is one). If there is no value associated with
-     * the passed valueStoreKey, false will be returned.
-     */
-    public boolean areValuesEqual(final Txn<ByteBuffer> txn,
-                                  final ByteBuffer valueStoreKeyBuffer,
+    /// @param txn                The transaction.
+    /// @param valueStoreKeyBytes A serialised [ValueStoreKey], which must have an entry.
+    /// @param newRefDataValue    A value.
+    /// @return Whether the stored value is the same as the new one.
+    public boolean areValuesEqual(final LmdbTxn txn,
+                                  final MemorySegment valueStoreKeyBytes,
                                   final StagingValue newRefDataValue) {
-
-        final long currentValueHashCode = ValueStoreKeySerde.extractValueHashCode(valueStoreKeyBuffer);
+        final long currentValueHashCode = ValueStoreKeySerde.extractValueHashCode(valueStoreKeyBytes);
         final long newValueHashCode = newRefDataValue.getValueHashCode();
-        final boolean areValuesEqual;
         if (currentValueHashCode != newValueHashCode) {
-            // valueHashCodes differ so values differ
-            areValuesEqual = false;
+            return false;
         } else {
-            // valueHashCodes match so need to do a full equality check
-            final ByteBuffer currentValueBuf = getAsBytes(txn, valueStoreKeyBuffer)
+            // Hashes match, so compare the values to be sure
+            final MemorySegment currentValueBytes = getAsBytes(txn, valueStoreKeyBytes)
                     .orElseThrow(() -> new RuntimeException("The value should exist at this point"));
-
-            final ByteBuffer newValueBuffer = newRefDataValue.getValueBuffer();
-
-            areValuesEqual = currentValueBuf.equals(newValueBuffer);
+            final boolean areValuesEqual = Segments.contentEquals(
+                    currentValueBytes, newRefDataValue.getValueBytes());
             if (!areValuesEqual) {
-                // Hopefully this won't happen often, logging in case we want to track collisions.
                 LOGGER.debug("Hash collision");
             }
+            return areValuesEqual;
         }
-        return areValuesEqual;
     }
 
-//    /**
-//     * For testing use
-//     */
-//    ByteBuffer getOrCreateKey(final Txn<ByteBuffer> writeTxn,
-//                              final StagingValue refDataValue,
-//                              final PooledByteBuffer valueStoreKeyPooledBuffer,
-//                              final EntryConsumer onExistingEntryAction,
-//                              final EntryConsumer onNewEntryAction) {
-//
-//        return getOrCreateKey(
-//                writeTxn,
-//                refDataValue,
-//                valueStoreKeyPooledBuffer,
-//                false,
-//                onExistingEntryAction,
-//                onNewEntryAction);
-//    }
-
-    /**
-     * Either gets the {@link ValueStoreKey} corresponding to the passed refDataValue
-     * from the database if we already hold it or creates the entry in the database
-     * and returns the generated key. To determine if we already hold it, the value
-     * will be hashed and that hash will be looked up and any matches tested for equality
-     * using the serialised bytes.
-     * <p>
-     * onExistingValueAction Action to perform when the value is found to already exist
-     *
-     * @param valueStoreKeyPooledBuffer A pooled buffer to use for the return value
-     * @return A clone of the {@link ByteBuffer} containing the database key.
-     */
-    public ByteBuffer getOrCreateKey(final Txn<ByteBuffer> writeTxn,
-                                     final StagingValue refDataValue,
-                                     final PooledByteBuffer valueStoreKeyPooledBuffer,
-                                     final EntryConsumer onExistingEntryAction,
-                                     final EntryConsumer onNewEntryAction) {
-
+    /// Gets the key of the value, putting the value with a new key if it is not already in the
+    /// store.
+    ///
+    /// @param writeTxn              The write transaction.
+    /// @param refDataValue          The value.
+    /// @param allocator             Where the returned key goes.
+    /// @param onExistingEntryAction Called if the value is already in the store.
+    /// @param onNewEntryAction      Called if the value is new.
+    /// @return The value's key, in memory from the allocator.
+    public MemorySegment getOrCreateKey(final LmdbTxn writeTxn,
+                                        final StagingValue refDataValue,
+                                        final SegmentAllocator allocator,
+                                        final EntryConsumer onExistingEntryAction,
+                                        final EntryConsumer onNewEntryAction) {
         Preconditions.checkArgument(!writeTxn.isReadOnly(), "A write transaction is required");
-
         LOGGER.trace("getOrCreate called for refDataValue: {}", refDataValue);
 
-        final ByteBuffer valueBuffer = refDataValue.getValueBuffer();
+        final MemorySegment valueBytes = refDataValue.getValueBytes();
+        LOGGER.trace(() -> LogUtil.message("valueBytes: {}", Segments.info(valueBytes)));
 
-        LOGGER.trace(() ->
-                LogUtil.message("valueBuffer: {}", ByteBufferUtils.byteBufferInfo(valueBuffer)));
+        // Every key with the value's hash, holding the lowest id to start with
+        final MemorySegment keyBytes = keySerde.write(allocator, ValueStoreKey.lowestKey(
+                refDataValue.getValueHashCode()));
+        final MemorySegment hashPrefix = ValueStoreKeySerde.getValueHashCodeSlice(keyBytes);
 
-        // Use atomics so they can be mutated and then used in lambdas
-        final AtomicBoolean isValueInDb = new AtomicBoolean(false);
-        final AtomicInteger valuesCount = new AtomicInteger(0);
+        boolean isValueInDb = false;
+        boolean foundAnyEntry = false;
+        int valuesCount = 0;
         short firstUnusedKeyId = -1;
         short firstUsedKeyId = -1;
 
-        // We have to allocate a new ByteBuffer here as we may/may not return it
-        final ByteBuffer startKey = buildStartKeyBuffer(refDataValue, valueStoreKeyPooledBuffer);
-        ByteBuffer lastKeyBufferClone = null;
-
-        try (final Cursor<ByteBuffer> cursor = getLmdbDbi().openCursor(writeTxn)) {
-            // get this key or one greater than it
-            boolean isFound = cursor.get(startKey, GetOp.MDB_SET_RANGE);
-
+        // Keys with the same hash are in id order. Look for our value amongst them, noting the
+        // first gap in the ids in case we need a new one.
+        try (final CursorIterable entries = iterate(writeTxn, KeyRange.prefix(hashPrefix))) {
             short lastKeyId = -1;
-            while (isFound) {
-                if (!ValueStoreKeySerde.valueHashCodeEquals(startKey, cursor.key())) {
-                    // cursor key has a different hashcode to ours so we can stop looping
-                    break;
-                }
-                valuesCount.incrementAndGet();
+            for (final KeyVal entry : entries) {
+                valuesCount++;
+                final MemorySegment valueFromDb = entry.val();
+                final MemorySegment keyFromDb = entry.key();
+                final short thisKeyId = ValueStoreKeySerde.extractId(keyFromDb);
 
-                final ByteBuffer valueFromDbBuf = cursor.val();
-                final ByteBuffer keyFromDbBuf = cursor.key();
-                final short thisKeyId = ValueStoreKeySerde.extractId(keyFromDbBuf);
-
-                // Because we have removal of entries we can end up with sparse id sequences
-                // therefore capture the first used and unused IDs so we can use it if we need to put a
-                // new key/value.
                 if (firstUsedKeyId == -1) {
-                    // Capture the first id we find for this hash
                     firstUsedKeyId = thisKeyId;
                 }
                 if (firstUnusedKeyId == -1 && firstUsedKeyId > ValueStoreKey.MIN_UNIQUE_ID) {
-                    // There is a gap before the first used key so use the lowest id
-                    // e.g. 2,3,7, so use 0
+                    // The lowest id is free
                     firstUnusedKeyId = ValueStoreKey.MIN_UNIQUE_ID;
                 } else if (firstUnusedKeyId == -1 && lastKeyId != -1) {
                     if (thisKeyId <= lastKeyId) {
@@ -237,107 +152,62 @@ public class ValueStoreDb extends AbstractLmdbDb<ValueStoreKey, RefDataValue> {
                                 "thisKeyId [{}] should be greater than lastId [{}]", thisKeyId, lastKeyId));
                     }
                     if ((thisKeyId - lastKeyId) > 1) {
-                        // There is a gap between this id and the last so use one after the last
-                        // e.g. 0,1,2,3,7, so use 4
                         firstUnusedKeyId = (short) (lastKeyId + 1);
                     }
                 }
                 lastKeyId = thisKeyId;
+                foundAnyEntry = true;
 
-                LOGGER.trace(() -> LogUtil.message("Our value {}, db value {}",
-                        LmdbUtils.byteBufferToHex(valueBuffer),
-                        LmdbUtils.byteBufferToHex(valueFromDbBuf)));
+                // Keep the last key seen, as either our value's key or the one to go after
+                MemorySegment.copy(keyFromDb, 0, keyBytes, 0, keyBytes.byteSize());
 
-                // we cannot use keyVal outside of the cursor loop so have to copy the content
-                if (lastKeyBufferClone == null) {
-                    // make a new buffer from the cursor key content
-                    lastKeyBufferClone = valueStoreKeyPooledBuffer.getByteBuffer();
-                }
-                lastKeyBufferClone.clear();
-
-                // copy the cursor key content out of the LMDB managed buffer and into our passed in one
-                ByteBufferUtils.copy(keyFromDbBuf, lastKeyBufferClone);
-
-                // see if the found value is identical to the value passed in
-                if (valueBuffer.equals(valueFromDbBuf)) {
-                    isValueInDb.set(true);
-                    LOGGER.trace(() ->
-                            "Found our value so incrementing its ref count and breaking out");
-
-                    // perform any entry found actions
-                    onExistingEntryAction.accept(writeTxn, keyFromDbBuf, valueFromDbBuf);
-
+                if (Segments.contentEquals(valueBytes, valueFromDb)) {
+                    isValueInDb = true;
+                    LOGGER.trace("Found our value so incrementing its ref count and breaking out");
+                    onExistingEntryAction.accept(writeTxn, keyFromDb, valueFromDb);
                     break;
                 } else {
-                    LOGGER.trace(() -> "Values are not equal, keep looking");
+                    LOGGER.trace("Values are not equal, keep looking");
                 }
-                // advance cursor
-                isFound = cursor.next();
             }
         }
+        final int finalValuesCount = valuesCount;
+        final boolean finalIsValueInDb = isValueInDb;
+        LOGGER.trace(() -> LogUtil.message("isValueInMap: {}, valuesCount {}", finalIsValueInDb, finalValuesCount));
 
-        LOGGER.trace(() -> LogUtil.message("isValueInMap: {}, valuesCount {}",
-                isValueInDb.get(),
-                valuesCount.get()));
-
-        final ByteBuffer valueStoreKeyBuffer;
-
-        if (isValueInDb.get()) {
-            // value is already in the map, so use its key
+        if (isValueInDb) {
             LOGGER.trace("Found value");
-            valueStoreKeyBuffer = lastKeyBufferClone;
         } else {
-            // value is not in the map so we need to add it
-            final ByteBuffer keyBuffer;
-            if (lastKeyBufferClone == null) {
+            if (!foundAnyEntry) {
                 LOGGER.trace("no existing entry for this valueHashCode so use first uniqueId");
-                // the start key is the first key for that valueHashcode so use that
-                keyBuffer = startKey;
+            } else if (firstUnusedKeyId != -1) {
+                // Use the first gap in the ids
+                ValueStoreKeySerde.updateId(keyBytes, firstUnusedKeyId);
             } else {
-                // One or more entries share our valueHashCode (but with different values)
-                // so give it a new ID value
-                if (firstUnusedKeyId != -1) {
-                    ValueStoreKeySerde.updateId(lastKeyBufferClone, firstUnusedKeyId);
-                } else {
-                    // No gaps in the ids so just use one more than last one
-                    ValueStoreKeySerde.incrementId(lastKeyBufferClone);
-                }
-                keyBuffer = lastKeyBufferClone;
-//                LOGGER.trace("Incrementing key, valueStoreKey {}", valueStoreKey);
+                // No gaps, so go after the last id
+                ValueStoreKeySerde.incrementId(keyBytes);
             }
-            valueStoreKeyBuffer = keyBuffer;
-            final PutOutcome putOutcome = put(writeTxn, keyBuffer, valueBuffer, false);
-
-            // perform any new entry created actions
-            onNewEntryAction.accept(writeTxn, keyBuffer, valueBuffer);
-
+            final PutOutcome putOutcome = put(writeTxn, keyBytes, valueBytes, false);
+            onNewEntryAction.accept(writeTxn, keyBytes, valueBytes);
             if (!putOutcome.isSuccess()) {
                 throw new RuntimeException(LogUtil.message("Put failed for key: {}, value {}",
-                        ByteBufferUtils.byteBufferInfo(keyBuffer),
-                        ByteBufferUtils.byteBufferInfo(valueBuffer)));
+                        Segments.info(keyBytes),
+                        Segments.info(valueBytes)));
             }
         }
-        return valueStoreKeyBuffer;
+        return keyBytes;
     }
 
-    public Optional<RefDataValue> get(final Txn<ByteBuffer> txn,
-                                      final ByteBuffer keyBuffer,
+    /// @param txn      The transaction.
+    /// @param keyBytes A serialised [ValueStoreKey].
+    /// @param typeId   The value's type.
+    /// @return The value, whose bytes belong to LMDB, if there is one.
+    public Optional<RefDataValue> get(final LmdbTxn txn,
+                                      final MemorySegment keyBytes,
                                       final byte typeId) {
-        return getAsBytes(txn, keyBuffer)
-                .map(valueBuffer ->
-                        valueSerde.deserialize(valueBuffer, typeId));
+        return getAsBytes(txn, keyBytes)
+                .map(valueBytes -> valueSerde.read(valueBytes, typeId));
     }
-
-    private ByteBuffer buildStartKeyBuffer(final StagingValue value,
-                                           final PooledByteBuffer pooledKeyBuffer) {
-        return keySerde.serialize(
-                pooledKeyBuffer::getByteBuffer,
-                ValueStoreKey.lowestKey(value.getValueHashCode()));
-    }
-
-
-    // --------------------------------------------------------------------------------
-
 
     public interface Factory {
 

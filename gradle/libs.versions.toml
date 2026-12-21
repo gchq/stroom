@@ -158,11 +158,14 @@ junit-jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params" } # v
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" } # version controlled by junit-bom
 kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" } # version controlled by junit-bom
 kryo = { module = "com.esotericsoftware:kryo", version = "5.7.1" }
-# lmdbjava 0.8.3 causes FFI errors on centos7 due to glibc version
-# See https:#github.com/gchq/stroom/issues/3485 & https:#github.com/gchq/stroom/issues/4133
-# Potentially caused by https:#github.com/jnr/jffi/issues/138 and fixable with a jnr-ffi uplift in lmdbjava
-# lmdbjava 0.9.0 has a cursor bug though, https:#github.com/lmdbjava/lmdbjava/issues/228
-lmdbjava = { module = "org.lmdbjava:lmdbjava", version = "0.8.2" }
+# Experimental: lmdbjava ffm-candidate (to be lmdbjava 1.0), FFM and MemorySegment based, at commit
+# 56a2b426. Its pom still says 0.10.0-SNAPSHOT, so it is installed in mavenLocal as
+# org.lmdbjava:lmdbjava-ffm-experiment:56a2b42 (install:install-file with a generated pom), so as not to
+# replace lmdbjava master's snapshot. The generated pom has no dependencies, hence lmdbjava-native below.
+lmdbjava = { module = "org.lmdbjava:lmdbjava-ffm-experiment", version = "56a2b42" }
+# The LMDB native library. ffm-candidate bundles LMDB 1.x (native 1.0.4-1), which cannot open LMDB 0.9
+# files, so Stroom uses LMDB 0.9 to keep reading the stores it already has.
+lmdbjava-native = { module = "org.lmdbjava:native", version = "0.9.38-2" }
 # These are the non-shaded lucene dependencies as used in stroom-index:stroom-index-lucene
 lucene-analysis-common = { module = "org.apache.lucene:lucene-analysis-common", version.ref = "lucene" }
 lucene-backward-codecs = { module = "org.apache.lucene:lucene-backward-codecs", version.ref = "lucene" }

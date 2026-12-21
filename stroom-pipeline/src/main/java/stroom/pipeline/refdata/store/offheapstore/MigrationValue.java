@@ -16,34 +16,38 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.StagingValue;
 import stroom.pipeline.refdata.store.ValueStoreHashAlgorithm;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Objects;
-import java.util.function.Supplier;
 
+/// A value read from one store to be put in another. Unlike other staging values its bytes are
+/// only the value, without the type and hash.
 class MigrationValue implements StagingValue {
 
     private final byte typeId;
-    private final ByteBuffer valueBuffer;
+    private final MemorySegment valueBytes;
     private final ValueStoreHashAlgorithm valueStoreHashAlgorithm;
-    private volatile Long valueHash = null;
+    private Long valueHash;
 
+    /// @param typeId                  The value's type.
+    /// @param valueBytes              The value's bytes, kept not copied.
+    /// @param valueStoreHashAlgorithm Hashes the value.
     MigrationValue(final byte typeId,
-                   final ByteBuffer valueBuffer,
+                   final MemorySegment valueBytes,
                    final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
-        this(typeId, valueBuffer, valueStoreHashAlgorithm, null);
+        this(typeId, valueBytes, valueStoreHashAlgorithm, null);
     }
 
     private MigrationValue(final byte typeId,
-                           final ByteBuffer valueBuffer,
+                           final MemorySegment valueBytes,
                            final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
                            final Long valueHash) {
         this.typeId = typeId;
-        this.valueBuffer = valueBuffer;
-        this.valueStoreHashAlgorithm = valueStoreHashAlgorithm;
+        this.valueBytes = Objects.requireNonNull(valueBytes);
+        this.valueStoreHashAlgorithm = Objects.requireNonNull(valueStoreHashAlgorithm);
         this.valueHash = valueHash;
     }
 
@@ -53,7 +57,7 @@ class MigrationValue implements StagingValue {
         if (valueStoreHashAlgorithm.getClass().equals(this.valueStoreHashAlgorithm.getClass())) {
             return getValueHashCode();
         } else {
-            return valueStoreHashAlgorithm.hash(valueBuffer);
+            return valueStoreHashAlgorithm.hash(valueBytes);
         }
     }
 
@@ -65,7 +69,7 @@ class MigrationValue implements StagingValue {
     @Override
     public long getValueHashCode() {
         if (valueHash == null) {
-            valueHash = valueStoreHashAlgorithm.hash(valueBuffer);
+            valueHash = valueStoreHashAlgorithm.hash(valueBytes);
         }
         return valueHash;
     }
@@ -77,23 +81,27 @@ class MigrationValue implements StagingValue {
 
     @Override
     public int size() {
-        return valueBuffer.remaining();
+        return Math.toIntExact(valueBytes.byteSize());
     }
 
     @Override
-    public ByteBuffer getValueBuffer() {
-        return valueBuffer;
+    public MemorySegment getValueBytes() {
+        return valueBytes;
     }
 
     @Override
-    public ByteBuffer getFullByteBuffer() {
-        return valueBuffer;
+    public MemorySegment getFullBytes() {
+        return valueBytes;
     }
 
     @Override
-    public StagingValue copy(final Supplier<ByteBuffer> byteBufferSupplier) {
-        final ByteBuffer newByteBuffer = byteBufferSupplier.get();
-        ByteBufferUtils.copy(getFullByteBuffer(), newByteBuffer);
-        return new MigrationValue(typeId, newByteBuffer, valueStoreHashAlgorithm, valueHash);
+    public StagingValue copy() {
+        return new MigrationValue(
+                typeId, Segments.heapCopy(valueBytes), valueStoreHashAlgorithm, valueHash);
+    }
+
+    @Override
+    public String toString() {
+        return "MigrationValue{typeId=" + typeId + ", valueBytes=" + Segments.info(valueBytes) + "}";
     }
 }

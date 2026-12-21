@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.data.shard;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
@@ -57,8 +55,6 @@ public abstract class AbstractStoreShard implements Shard {
 
     private static final String COMPACTED_DIR_NAME = "compacted";
 
-    protected final ByteBuffers byteBuffers;
-    protected final ByteBufferFactory byteBufferFactory;
     protected final Provider<PlanBConfig> configProvider;
     protected final Path shardDir;
     protected final int shardIndex;
@@ -77,12 +73,10 @@ public abstract class AbstractStoreShard implements Shard {
      * Places the shard in {@code <shardDir>/<uuid>} and opens it. Used by subclasses whose local
      * directory is the doc's own, one per node.
      */
-    protected AbstractStoreShard(final ByteBuffers byteBuffers,
-                       final ByteBufferFactory byteBufferFactory,
-                       final Provider<PlanBConfig> configProvider,
+    protected AbstractStoreShard(final Provider<PlanBConfig> configProvider,
                        final PlanBPaths planBPaths,
                        final PlanBDocument doc) {
-        this(byteBuffers, byteBufferFactory, configProvider, doc, -1,
+        this(configProvider, doc, -1,
                 planBPaths.getShardDir().resolve(doc.getUuid()), true);
     }
 
@@ -99,15 +93,11 @@ public abstract class AbstractStoreShard implements Shard {
      * works under {@code mergingDir}, and {@code ArchiveStoreShard} adds a per-instance generation
      * subdir so an idle-evicted instance and its replacement never overlap.
      */
-    protected AbstractStoreShard(final ByteBuffers byteBuffers,
-                       final ByteBufferFactory byteBufferFactory,
-                       final Provider<PlanBConfig> configProvider,
+    protected AbstractStoreShard(final Provider<PlanBConfig> configProvider,
                        final PlanBDocument doc,
                        final int shardIndex,
                        final Path resolvedShardDir,
                        final boolean openNow) {
-        this.byteBuffers = byteBuffers;
-        this.byteBufferFactory = byteBufferFactory;
         this.configProvider = configProvider;
         this.doc = doc;
         this.shardIndex = shardIndex;
@@ -464,8 +454,7 @@ public abstract class AbstractStoreShard implements Shard {
         if (db == null) {
             if (Files.exists(shardDir)) {
                 LOGGER.debug(() -> "Opening local shard for '" + doc.asDocRef() + "' (shardIndex: " + shardIndex + ")");
-                db = PlanBDb.open(doc, shardDir, byteBuffers, byteBufferFactory,
-                        isReadOnly(), withSecondaryIndexes());
+                db = PlanBDb.open(doc, shardDir, isReadOnly(), withSecondaryIndexes());
             } else {
                 final String message = "Local Plan B shard directory not found for '" + doc.asDocRef() + "'";
                 LOGGER.error(() -> message);
@@ -476,14 +465,15 @@ public abstract class AbstractStoreShard implements Shard {
 
     /**
      * Must only be called while holding {@code exclusiveReadLock}.
+     * <p>
+     * The db is only forgotten once it has closed. lmdbjava refuses to close an env with a
+     * transaction open and leaves it open, so the shard keeps it: it stays usable, a later
+     * close can retry, and its files are not deleted while still mapped.
      */
     protected void closeDb() {
         if (db != null) {
-            try {
-                db.close();
-            } finally {
-                db = null;
-            }
+            db.close();
+            db = null;
         }
     }
 

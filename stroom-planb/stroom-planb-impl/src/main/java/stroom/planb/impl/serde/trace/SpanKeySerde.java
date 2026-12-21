@@ -16,13 +16,15 @@
 
 package stroom.planb.impl.serde.trace;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.serde.KeySerde;
 import stroom.util.shared.NullSafe;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -42,31 +44,19 @@ public class SpanKeySerde implements KeySerde<SpanKey> {
             TRACE_ID_LENGTH + PARENT_SPAN_ID_LENGTH + START_TIME_LENGTH + SPAN_ID_LENGTH;
     private static final byte[] NO_PARENT_SPAN_ID = new byte[PARENT_SPAN_ID_LENGTH];
 
-    private final ByteBuffers byteBuffers;
-
-    public SpanKeySerde(final ByteBuffers byteBuffers) {
-        this.byteBuffers = byteBuffers;
+    @Override
+    public <R> R toKeyForGet(final Txn txn,
+                             final SpanKey value,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return function.apply(Optional.of(write(value)));
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final SpanKey value,
-                                final Function<Optional<ByteBuffer>, R> function) {
-        return byteBuffers.use(LENGTH, byteBuffer -> {
-            write(value, byteBuffer);
-            return function.apply(Optional.of(byteBuffer));
-        });
+    public void write(final Txn txn, final SpanKey value, final Consumer<MemorySegment> consumer) {
+        consumer.accept(write(value));
     }
 
-    @Override
-    public void write(final Txn<ByteBuffer> txn, final SpanKey value, final Consumer<ByteBuffer> consumer) {
-        byteBuffers.use(LENGTH, byteBuffer -> {
-            write(value, byteBuffer);
-            consumer.accept(byteBuffer);
-        });
-    }
-
-    private void write(final SpanKey spanKey, final ByteBuffer byteBuffer) {
+    private MemorySegment write(final SpanKey spanKey) {
         final byte[] traceId = HexStringUtil.decode(spanKey.getTraceId());
         final byte[] parentSpanId = spanIdStringToBytes(spanKey.getParentSpanId());
         final byte[] spanId = HexStringUtil.decode(spanKey.getSpanId());
@@ -80,22 +70,21 @@ public class SpanKeySerde implements KeySerde<SpanKey> {
         if (spanId.length != SPAN_ID_LENGTH) {
             throw new IllegalArgumentException("Span id not " + SPAN_ID_LENGTH + " bytes long");
         }
-        byteBuffer.put(traceId);
-        byteBuffer.put(parentSpanId);
-        byteBuffer.putLong(parseStartTime(spanKey.getStartTimeUnixNano()));
-        byteBuffer.put(spanId);
-        byteBuffer.flip();
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, LENGTH);
+        writer.writeBytes(traceId);
+        writer.writeBytes(parentSpanId);
+        writer.writeLong(parseStartTime(spanKey.getStartTimeUnixNano()));
+        writer.writeBytes(spanId);
+        return writer.toSegment();
     }
 
     @Override
-    public SpanKey read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final byte[] traceId = new byte[TRACE_ID_LENGTH];
-        final byte[] parentSpanId = new byte[PARENT_SPAN_ID_LENGTH];
-        final byte[] spanId = new byte[SPAN_ID_LENGTH];
-        byteBuffer.get(traceId);
-        byteBuffer.get(parentSpanId);
-        final long startTime = byteBuffer.getLong();
-        byteBuffer.get(spanId);
+    public SpanKey read(final Txn txn, final MemorySegment segment) {
+        final SegmentReader reader = new SegmentReader(segment);
+        final byte[] traceId = reader.readBytes(TRACE_ID_LENGTH);
+        final byte[] parentSpanId = reader.readBytes(PARENT_SPAN_ID_LENGTH);
+        final long startTime = reader.readLong();
+        final byte[] spanId = reader.readBytes(SPAN_ID_LENGTH);
         return new SpanKey(HexStringUtil.encode(traceId),
                 HexStringUtil.encode(spanId),
                 spanIdBytesToString(parentSpanId),

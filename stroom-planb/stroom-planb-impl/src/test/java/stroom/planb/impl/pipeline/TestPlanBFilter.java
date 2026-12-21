@@ -16,7 +16,6 @@
 
 package stroom.planb.impl.pipeline;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.meta.shared.Meta;
 import stroom.pathways.shared.TraceWriter;
 import stroom.pathways.shared.otel.trace.AnyValue;
@@ -76,7 +75,6 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import javax.xml.transform.stream.StreamSource;
@@ -412,7 +410,6 @@ public class TestPlanBFilter {
                 new ErrorReceiverProxy(errorReceiver),
                 new LocationFactoryProxy(),
                 metaHolder,
-                new ByteBufferFactoryImpl(),
                 shardWriters,
                 planBDocCache);
         filter.setElementId(new ElementId("planBFilter"));
@@ -435,7 +432,6 @@ public class TestPlanBFilter {
                 new ErrorReceiverProxy(new FatalErrorReceiver()),
                 new LocationFactoryProxy(),
                 metaHolder,
-                new ByteBufferFactoryImpl(),
                 shardWriters,
                 planBDocCache);
 

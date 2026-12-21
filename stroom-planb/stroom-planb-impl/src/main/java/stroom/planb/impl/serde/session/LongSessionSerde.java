@@ -16,7 +16,8 @@
 
 package stroom.planb.impl.serde.session;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
@@ -24,22 +25,21 @@ import stroom.query.language.functions.ValLong;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 
 public class LongSessionSerde extends SimpleSessionSerde {
 
-    public LongSessionSerde(final ByteBuffers byteBuffers, final TimeSerde timeSerde) {
-        super(byteBuffers, timeSerde, Long.BYTES);
+    public LongSessionSerde(final TimeSerde timeSerde) {
+        super(timeSerde, Long.BYTES);
     }
 
     @Override
-    Val readPrefix(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final long l = byteBuffer.getLong();
+    Val readPrefix(final Txn txn, final SegmentReader reader) {
+        final long l = reader.readLong();
         return ValLong.create(l);
     }
 
     @Override
-    void writePrefix(final Val val, final ByteBuffer byteBuffer) {
-        ValSerdeUtil.writeLong(val, byteBuffer);
+    void writePrefix(final Val val, final SegmentWriter writer) {
+        ValSerdeUtil.writeLong(val, writer);
     }
 }

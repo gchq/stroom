@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
   **Review uses of `sum()` that count booleans**, e.g. change `sum(a = b)` to `sum(if(a = b, 1, 0))`.
 
+* The `DELETE /api/refData/v1/clearBufferPool` endpoint has been removed. Stroom's LMDB stores no longer use a
+  pool of byte buffers, so there is nothing for it to clear. Remove any scripts or tools that call it.
+
 ## [v7.14]
 
 * Wildcard values for Elasticsearch `keyword` fields are now matched **case-sensitively**, so `Admin*` no

@@ -184,6 +184,56 @@ class TestDuplicateCheckStorePool {
         assertThat(pool.destroyed).containsExactly(object);
     }
 
+    /**
+     * A failed destruction means the env may still be open (lmdbjava refuses to close an env with
+     * a txn open), so its files must not be deleted and no second env opened on them until a
+     * retried destruction succeeds.
+     */
+    @Test
+    void failedDestructionKeepsTheFilesUntilARetrySucceeds() {
+        final Pool pool = new Pool();
+        final AtomicBoolean destroyFails = new AtomicBoolean(true);
+        pool.onDestroy = object -> {
+            if (destroyFails.get()) {
+                throw new RuntimeException("Env still in use");
+            }
+        };
+
+        final String original = pool.pool.borrow(KEY);
+        pool.pool.release(KEY);
+
+        assertThat(pool.pool.doIfNotInUse(KEY, () -> {
+            throw new AssertionError("Must not run while the env may still be open");
+        })).isFalse();
+        assertThatThrownBy(() -> pool.pool.borrow(KEY))
+                .hasMessageContaining("could not be destroyed");
+        assertThat(pool.created).containsExactly(original);
+
+        destroyFails.set(false);
+        final AtomicBoolean ran = new AtomicBoolean();
+        assertThat(pool.pool.doIfNotInUse(KEY, () -> ran.set(true))).isTrue();
+        assertThat(ran).isTrue();
+        assertThat(pool.destroyed).containsExactly(original, original, original, original);
+    }
+
+    @Test
+    void borrowAfterAFailedDestructionRetriesItAndThenCreatesAFreshObject() {
+        final Pool pool = new Pool();
+        final AtomicInteger failuresLeft = new AtomicInteger(1);
+        pool.onDestroy = object -> {
+            if (failuresLeft.getAndDecrement() > 0) {
+                throw new RuntimeException("Env still in use");
+            }
+        };
+
+        final String original = pool.pool.borrow(KEY);
+        pool.pool.release(KEY);
+
+        final String fresh = pool.pool.borrow(KEY);
+        assertThat(fresh).isNotEqualTo(original);
+        assertThat(pool.destroyed).containsExactly(original, original);
+    }
+
     @Test
     void releasingSomethingNeverBorrowedThrows() {
         final Pool pool = new Pool();

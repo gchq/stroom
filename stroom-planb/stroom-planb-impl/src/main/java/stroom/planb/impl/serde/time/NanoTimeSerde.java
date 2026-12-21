@@ -16,9 +16,10 @@
 
 package stroom.planb.impl.serde.time;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.query.language.functions.ValDuration;
 
-import java.nio.ByteBuffer;
 import java.time.Instant;
 
 public class NanoTimeSerde implements TimeSerde {
@@ -29,15 +30,15 @@ public class NanoTimeSerde implements TimeSerde {
     private static final ValDuration TEMPORAL_RESOLUTION = ValDuration.create(0);
 
     @Override
-    public void write(final ByteBuffer byteBuffer, final Instant instant) {
+    public void write(final SegmentWriter writer, final Instant instant) {
         final long totalNanos = ((instant.getEpochSecond() - YEAR_2000_EPOCH_SECONDS) * NANOS_PER_SECOND) +
                                 instant.getNano();
-        byteBuffer.putLong(totalNanos);
+        writer.writeLong(totalNanos);
     }
 
     @Override
-    public Instant read(final ByteBuffer byteBuffer) {
-        final long nanos = byteBuffer.getLong();
+    public Instant read(final SegmentReader reader) {
+        final long nanos = reader.readLong();
         final long seconds = nanos / NANOS_PER_SECOND;
         final long remainingNanos = nanos % NANOS_PER_SECOND;
         return Instant.ofEpochSecond(seconds + YEAR_2000_EPOCH_SECONDS, remainingNanos);

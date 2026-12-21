@@ -16,7 +16,7 @@
 
 package stroom.planb.impl.serde.val;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.SegmentReader;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.KeyLength;
 import stroom.query.language.functions.Val;
@@ -24,34 +24,27 @@ import stroom.query.language.functions.ValString;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
 public class LimitedStringValSerde implements ValSerde {
 
-    private final ByteBuffer reusableWriteBuffer;
     private final int limit;
 
     public LimitedStringValSerde() {
         this.limit = Db.MAX_KEY_LENGTH;
-        reusableWriteBuffer = ByteBuffer.allocateDirect(limit);
     }
 
     @Override
-    public Val read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        return ValString.create(ByteBufferUtils.toString(byteBuffer));
+    public Val read(final Txn txn, final MemorySegment segment) {
+        return ValString.create(new SegmentReader(segment).readUtf8Rest());
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final Val value, final Consumer<ByteBuffer> consumer) {
+    public void write(final Txn txn, final Val value, final Consumer<MemorySegment> consumer) {
         final byte[] bytes = value.toString().getBytes(StandardCharsets.UTF_8);
         KeyLength.check(bytes.length, limit);
-
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        reusableWriteBuffer.put(bytes);
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+        consumer.accept(MemorySegment.ofArray(bytes));
     }
 }

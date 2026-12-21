@@ -16,12 +16,13 @@
 
 package stroom.planb.impl.serde.valtime;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.query.language.functions.ValDuration;
 
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -35,13 +36,15 @@ public class InsertTimeSerde implements TimeSerde {
     private static final ValDuration TEMPORAL_RESOLUTION = ValDuration.create(Duration.ofHours(24));
 
     @Override
-    public void write(final ByteBuffer byteBuffer, final Instant instant) {
-        UNSIGNED_BYTES.put(byteBuffer, (instant.getEpochSecond() - YEAR_2025_EPOCH_SECONDS) / SECONDS_IN_DAY);
+    public void write(final SegmentWriter writer, final Instant instant) {
+        final long days = (instant.getEpochSecond() - YEAR_2025_EPOCH_SECONDS) / SECONDS_IN_DAY;
+        writer.writeUnsigned(days, UNSIGNED_BYTES.length());
     }
 
     @Override
-    public Instant read(final ByteBuffer byteBuffer) {
-        return Instant.ofEpochSecond((UNSIGNED_BYTES.get(byteBuffer) * SECONDS_IN_DAY) + YEAR_2025_EPOCH_SECONDS);
+    public Instant read(final SegmentReader reader) {
+        final long days = reader.readUnsigned(UNSIGNED_BYTES.length());
+        return Instant.ofEpochSecond((days * SECONDS_IN_DAY) + YEAR_2025_EPOCH_SECONDS);
     }
 
     @Override

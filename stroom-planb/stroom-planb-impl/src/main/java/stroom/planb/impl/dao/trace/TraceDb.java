@@ -16,14 +16,11 @@
 
 package stroom.planb.impl.dao.trace;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
-import stroom.lmdb.stream.LmdbStream;
+import stroom.lmdb.LmdbIteration;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.KV;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.GetTraceRequest;
@@ -43,6 +40,7 @@ import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
+import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
 import stroom.planb.impl.dao.SchemaInfo;
 import stroom.planb.impl.dao.UsedLookupsRecorder;
@@ -72,22 +70,26 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PageResponse;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.LmdbNativeException;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -188,12 +190,8 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // Above this a trace's depth is walked iteratively rather than by recursing through descend().
     private static final long LARGE_TRACE_SPANS = 10_000L;
 
-    // A fresh instance each call: a shared buffer would share its position/limit across concurrent use.
-    private static ByteBuffer emptyValue() {
-        return ByteBuffer.allocateDirect(0);
-    }
+    private static final MemorySegment EMPTY_VALUE = MemorySegment.ofArray(new byte[0]).asReadOnly();
 
-    private final ByteBufferFactory byteBufferFactory;
     private final KeySerde<SpanKey> keySerde;
     private final Serde<SpanValue> valueSerde;
 
@@ -205,7 +203,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     private final SpanValueSerde spanValueSerde;
     private final UsedLookupsRecorder keyRecorder;
     private final UsedLookupsRecorder valueRecorder;
-    private final Dbi<ByteBuffer> traceRootsDbi;
+    private final Dbi traceRootsDbi;
     /**
      * Traces whose root span has been received, in the order this node received them.
      * Key: {@code mergeTimeMs[8] big-endian ∥ traceId[16]}, value empty.
@@ -215,17 +213,17 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
      * out-of-order delivery. Written by {@link #insert} and {@link #merge}; cleared by
      * {@link #runRetention} past the cut-off and when publishing retires the trace.
      */
-    private final Dbi<ByteBuffer> traceRootsMergeTimeDbi;
+    private final Dbi traceRootsMergeTimeDbi;
 
     // -----------------------------------------------------------------------
     // Secondary sort indexes  (key = sortField ∥ traceId[16], value = empty)
-    // Each enables an O(offset+length) sorted range scan via LmdbStream,
+    // Each enables an O(offset+length) sorted range scan via lmdbjava,
     // avoiding a full traceRootsDbi scan for every findTraces() call.
     // The set of indexes is defined once by TraceSecondaryIndex; this map opens
     // one DBI per index so the write/delete/update/query paths can iterate them
     // generically rather than naming each index individually.
     // -----------------------------------------------------------------------
-    private final Map<TraceSecondaryIndex, Dbi<ByteBuffer>> secondaryIndexDbis;
+    private final Map<TraceSecondaryIndex, Dbi> secondaryIndexDbis;
 
     private final TraceRootKeySerde traceRootKeySerde;
     private final TraceRootValueSerde traceRootValueSerde;
@@ -235,7 +233,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
      * new span is inserted so {@link #mergeComplete()} reads O(1) stats rather than re-scanning
      * every span. See {@link TraceStats}.
      */
-    private final Dbi<ByteBuffer> traceStatsDbi;
+    private final Dbi traceStatsDbi;
     /**
      * Distinct span-name set per trace: {@code traceId[16] ∥ internedName → ∅}. Lets a
      * genuinely-new name be detected (via {@link PutFlags#MDB_NOOVERWRITE}) so the cumulative
@@ -248,7 +246,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
      * {@code trace-service-names} DBI, {@code serviceCount} and the UI's "Services" column all
      * report a distinct-span-name count.
      */
-    private final Dbi<ByteBuffer> traceServiceNamesDbi;
+    private final Dbi traceServiceNamesDbi;
     private final TraceStatsSerde traceStatsSerde;
 
     /**
@@ -270,8 +268,6 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     private final BucketGranularity granularity;
 
     private TraceDb(final PlanBEnv env,
-                    final ByteBuffers byteBuffers,
-                    final ByteBufferFactory byteBufferFactory,
                     final PlanBDocument doc,
                     final TraceSettings settings,
                     final KeySerde<SpanKey> keySerde,
@@ -280,7 +276,6 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                     final HashClashCommitRunnable hashClashCommitRunnable,
                     final boolean hasSecondaryIndexes) {
         super(env,
-                byteBuffers,
                 doc,
                 true,
                 hashClashCommitRunnable,
@@ -288,7 +283,6 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                         CURRENT_SCHEMA_VERSION,
                         JsonUtil.writeValueAsString(new StateKeySchema.Builder().build()),
                         JsonUtil.writeValueAsString(new StateValueSchema.Builder().build())));
-        this.byteBufferFactory = byteBufferFactory;
         this.maxSpansPerTrace = settings.getEffectiveMaxSpansPerTrace();
         this.granularity = settings.getGranularity();
         this.keySerde = keySerde;
@@ -298,9 +292,9 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         this.keyRecorder = keySerde.getUsedLookupsRecorder(env);
         this.valueRecorder = valueSerde.getUsedLookupsRecorder(env);
 
-        traceRootKeySerde = new TraceRootKeySerde(byteBuffers);
-        traceRootValueSerde = new TraceRootValueSerde(byteBufferFactory);
-        traceStatsSerde = new TraceStatsSerde(byteBufferFactory);
+        traceRootKeySerde = new TraceRootKeySerde();
+        traceRootValueSerde = new TraceRootValueSerde();
+        traceStatsSerde = new TraceStatsSerde();
         traceRootsDbi = env.openDbi("trace-roots", DbiFlags.MDB_CREATE);
         traceRootsMergeTimeDbi = env.openDbi("trace-roots-merge-time", DbiFlags.MDB_CREATE);
         traceStatsDbi = env.openDbi("trace-stats", DbiFlags.MDB_CREATE);
@@ -311,7 +305,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         // only ever written and merged (a holding-area shard, a stream writer env) maintaining them is
         // pure write amplification. Left empty there, which makes the write helpers no-ops; see
         // hasSecondaryIndexes on TraceDb.create for why this must be consistent per env.
-        final Map<TraceSecondaryIndex, Dbi<ByteBuffer>> indexDbis =
+        final Map<TraceSecondaryIndex, Dbi> indexDbis =
                 new EnumMap<>(TraceSecondaryIndex.class);
         if (hasSecondaryIndexes) {
             for (final TraceSecondaryIndex index : TraceSecondaryIndex.values()) {
@@ -323,11 +317,9 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
     /** Opens a queryable store — i.e. with the secondary sort indexes. */
     public static TraceDb create(final Path path,
-                                 final ByteBuffers byteBuffers,
-                                 final ByteBufferFactory byteBufferFactory,
                                  final PlanBDocument doc,
                                  final boolean readOnly) {
-        return create(path, byteBuffers, byteBufferFactory, doc, readOnly, true);
+        return create(path, doc, readOnly, true);
     }
 
     /**
@@ -342,8 +334,6 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
      *                            written.
      */
     public static TraceDb create(final Path path,
-                                 final ByteBuffers byteBuffers,
-                                 final ByteBufferFactory byteBufferFactory,
                                  final PlanBDocument doc,
                                  final boolean readOnly,
                                  final boolean hasSecondaryIndexes) {
@@ -361,13 +351,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                 readOnly,
                 hashClashCommitRunnable);
         try {
-            final KeySerde<SpanKey> keySerde = new SpanKeySerde(byteBuffers);
-            final LookupSerdeImpl lookupSerde = new LookupSerdeImpl(env, hashClashCommitRunnable, byteBuffers);
-            final Serde<SpanValue> valueSerde = new SpanValueSerde(byteBufferFactory, lookupSerde);
+            final KeySerde<SpanKey> keySerde = new SpanKeySerde();
+            final LookupSerdeImpl lookupSerde = new LookupSerdeImpl(env, hashClashCommitRunnable);
+            final Serde<SpanValue> valueSerde = new SpanValueSerde(lookupSerde);
             return new TraceDb(
                     env,
-                    byteBuffers,
-                    byteBufferFactory,
                     doc,
                     settings,
                     keySerde,
@@ -397,39 +385,44 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // entry we would write, so ignoring it keeps the index free of duplicates.
     // Records when this store took on a trace, which is what PathwaysProcessor measures its grace
     // period from. MDB_NOOVERWRITE so a repeat within the same millisecond cannot double up.
-    private void stampMergeTime(final Txn<ByteBuffer> writeTxn, final byte[] traceIdBytes) {
-        final byte[] mergeKeyBytes = new byte[Long.BYTES + traceIdBytes.length];
-        ByteBuffer.wrap(mergeKeyBytes).putLong(System.currentTimeMillis()).put(traceIdBytes);
-        byteBuffers.useBytes(mergeKeyBytes, mergeTimeKey -> {
-            traceRootsMergeTimeDbi.put(writeTxn, mergeTimeKey, emptyValue(), PutFlags.MDB_NOOVERWRITE);
-        });
+    private void stampMergeTime(final Txn writeTxn, final byte[] traceIdBytes) {
+        traceRootsMergeTimeDbi.put(writeTxn, mergeTimeKey(System.currentTimeMillis(), traceIdBytes),
+                EMPTY_VALUE, PutFlags.MDB_NOOVERWRITE);
     }
 
-    private void writeSecondaryIndexes(final Txn<ByteBuffer> writeTxn,
+    // mergeTimeMs (big-endian) followed by the trace id.
+    private static MemorySegment mergeTimeKey(final long mergeTimeMs, final byte[] traceIdBytes) {
+        return new SegmentWriter(Segments.HEAP_ALLOCATOR, Long.BYTES + traceIdBytes.length)
+                .writeLong(mergeTimeMs)
+                .writeBytes(traceIdBytes)
+                .toSegment();
+    }
+
+    private void writeSecondaryIndexes(final Txn writeTxn,
                                        final byte[] traceIdBytes,
                                        final TraceRoot root) {
         if (secondaryIndexDbis.isEmpty()) {
             return;
         }
         for (final TraceSecondaryIndex index : TraceSecondaryIndex.values()) {
-            final Dbi<ByteBuffer> indexDbi = secondaryIndexDbis.get(index);
-            byteBuffers.useBytes(index.key(root, traceIdBytes), buf -> {
-                indexDbi.put(writeTxn, buf, emptyValue(), PutFlags.MDB_NOOVERWRITE);
+            final Dbi indexDbi = secondaryIndexDbis.get(index);
+            withSegment(index.key(root, traceIdBytes), buf -> {
+                indexDbi.put(writeTxn, buf, EMPTY_VALUE, PutFlags.MDB_NOOVERWRITE);
             });
         }
     }
 
     // Call before overwriting a root: index keys carry the sort value, so the old entries are
     // unreachable from the new root and would strand.
-    private void deleteSecondaryIndexes(final Txn<ByteBuffer> writeTxn,
+    private void deleteSecondaryIndexes(final Txn writeTxn,
                                         final byte[] traceIdBytes,
                                         final TraceRoot oldRoot) {
         if (secondaryIndexDbis.isEmpty()) {
             return;
         }
         for (final TraceSecondaryIndex index : TraceSecondaryIndex.values()) {
-            final Dbi<ByteBuffer> indexDbi = secondaryIndexDbis.get(index);
-            byteBuffers.useBytes(index.key(oldRoot, traceIdBytes), buf -> {
+            final Dbi indexDbi = secondaryIndexDbis.get(index);
+            withSegment(index.key(oldRoot, traceIdBytes), buf -> {
                 indexDbi.delete(writeTxn, buf);
             });
         }
@@ -447,7 +440,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // Flags the trace so the missing spans are visible rather than silent. Called on the first span
     // actually dropped, so the write happens once per trace rather than once per dropped span, and a
     // trace that merely reaches the limit without losing anything is never flagged.
-    private void recordTruncation(final Txn<ByteBuffer> writeTxn,
+    private void recordTruncation(final Txn writeTxn,
                                   final byte[] traceIdBytes,
                                   final TraceStats stats) {
         if (stats.truncated()) {
@@ -479,7 +472,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         private boolean overLimit;
         private boolean truncationRecorded;
 
-        private void onSpan(final Txn<ByteBuffer> writeTxn, final byte[] tid) {
+        private void onSpan(final Txn writeTxn, final byte[] tid) {
             if (traceId != null && Arrays.equals(traceId, tid)) {
                 return;
             }
@@ -502,7 +495,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
         // Latched, so the drop path does no LMDB reads for the remaining spans of a trace that may be
         // dropping millions.
-        private void onSpanDropped(final Txn<ByteBuffer> writeTxn) {
+        private void onSpanDropped(final Txn writeTxn) {
             if (truncationRecorded) {
                 return;
             }
@@ -523,7 +516,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
     @Override
     public void insert(final LmdbWriter writer, final KV<SpanKey, SpanValue> kv) {
-        final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
+        final Txn writeTxn = writer.getWriteTxn();
 
         final byte[] traceIdBytes = HexStringUtil.decode(kv.key().getTraceId());
 
@@ -537,9 +530,9 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         // Spans are immutable (first write wins) — MDB_NOOVERWRITE makes a genuinely-new span
         // detectable so the per-trace stats are counted exactly once (re-delivery is a no-op).
         final boolean[] isNew = {false};
-        keySerde.write(writeTxn, kv.key(), keyByteBuffer ->
-                valueSerde.write(writeTxn, kv.val(), valueByteBuffer ->
-                        isNew[0] = dbi.put(writeTxn, keyByteBuffer, valueByteBuffer,
+        keySerde.write(writeTxn, kv.key(), keySegment ->
+                valueSerde.write(writeTxn, kv.val(), valueSegment ->
+                        isNew[0] = dbi.put(writeTxn, keySegment, valueSegment,
                                 PutFlags.MDB_NOOVERWRITE)));
 
         if (isNew[0]) {
@@ -643,7 +636,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // Moves the sort-index entries from oldRoot to newRoot, touching only the indexes whose key
     // actually changed. That limits the work to what a child span affects — total-spans always,
     // start-time and duration when a bound moves — without naming any index individually.
-    private void updateChildSpanIndexes(final Txn<ByteBuffer> writeTxn,
+    private void updateChildSpanIndexes(final Txn writeTxn,
                                         final byte[] traceIdBytes,
                                         final TraceRoot oldRoot,
                                         final TraceRoot newRoot) {
@@ -656,22 +649,22 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             if (Arrays.equals(oldKey, newKey)) {
                 continue;
             }
-            final Dbi<ByteBuffer> indexDbi = secondaryIndexDbis.get(index);
-            byteBuffers.useBytes(oldKey, buf -> {
+            final Dbi indexDbi = secondaryIndexDbis.get(index);
+            withSegment(oldKey, buf -> {
                 indexDbi.delete(writeTxn, buf);
             });
-            byteBuffers.useBytes(newKey, buf -> {
-                indexDbi.put(writeTxn, buf, emptyValue(), PutFlags.MDB_NOOVERWRITE);
+            withSegment(newKey, buf -> {
+                indexDbi.put(writeTxn, buf, EMPTY_VALUE, PutFlags.MDB_NOOVERWRITE);
             });
         }
     }
 
     public void iterateTraces(final BiConsumer<byte[], Function<byte[], Trace>> consumer) {
         env.read(txn -> {
-            try (final Stream<LmdbEntry> stream = LmdbStream.stream(txn, traceRootsDbi)) {
+            try (final Stream<KeyVal> stream = LmdbIteration.stream(txn, traceRootsDbi, KeyRange.all())) {
                 stream.forEach(entry -> {
                     try {
-                        final byte[] traceId = ByteBufferUtils.toBytes(entry.getKey());
+                        final byte[] traceId = Segments.toBytes(entry.key());
                         consumer.accept(traceId, id -> getTrace(txn, id));
                     } catch (final RuntimeException e) {
                         LOGGER.debug(e::getMessage, e);
@@ -689,20 +682,18 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
      */
     public void iterateRootsMergedBefore(final long cutoffMs, final Consumer<byte[]> consumer) {
         env.read(txn -> {
-            try (final Stream<LmdbEntry> stream = LmdbStream.stream(txn, traceRootsMergeTimeDbi)) {
-                stream.takeWhile(entry -> entry.getKey().duplicate().getLong() <= cutoffMs)
+            try (final Stream<KeyVal> stream =
+                    LmdbIteration.stream(txn, traceRootsMergeTimeDbi, KeyRange.all())) {
+                stream.takeWhile(entry -> entry.key().get(Segments.BE_LONG, 0) <= cutoffMs)
                         .forEach(entry -> {
-                            final ByteBuffer keyBuf = entry.getKey().duplicate();
-                            keyBuf.getLong(); // skip the 8-byte mergeTimeMs prefix
-                            final int remaining = keyBuf.remaining();
+                            // Skip the 8-byte mergeTimeMs prefix.
+                            final long remaining = entry.key().byteSize() - Long.BYTES;
                             if (remaining != 16) {
                                 LOGGER.warn("Corrupt trace-roots-merge-time key: expected 16 " +
                                         "traceId bytes, got {}", remaining);
                                 return;
                             }
-                            final byte[] traceIdBytes = new byte[16];
-                            keyBuf.get(traceIdBytes);
-                            consumer.accept(traceIdBytes);
+                            consumer.accept(Segments.toBytes(entry.key().asSlice(Long.BYTES)));
                         });
             }
             return null;
@@ -716,19 +707,18 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             // DBIs, and reading that way works whether or not the source was written with indexes — which
             // matters because a read-only open cannot ask for a DBI the env lacks.
             try (final TraceDb sourceDb =
-                         TraceDb.create(source, byteBuffers, byteBufferFactory, doc, true, false)) {
+                         TraceDb.create(source, doc, true, false)) {
                 // Validate that the source DB has the same schema.
                 validateSchema(schemaInfo, sourceDb.getSchemaInfo());
 
                 final MergeTraceCursor cursor = new MergeTraceCursor();
                 sourceDb.env.read(readTxn -> {
-                    try (final Stream<LmdbEntry> stream = LmdbStream.stream(readTxn, sourceDb.dbi)) {
+                    try (final Stream<KeyVal> stream =
+                            LmdbIteration.stream(readTxn, sourceDb.dbi, KeyRange.all())) {
                         stream.forEach(entry -> {
-                            final ByteBuffer spanKeyBuf = entry.getKey().duplicate();
                             final byte[] tid;
-                            if (spanKeyBuf.remaining() >= TRACE_ID_BYTES) {
-                                tid = new byte[TRACE_ID_BYTES];
-                                spanKeyBuf.get(tid);
+                            if (entry.key().byteSize() >= TRACE_ID_BYTES) {
+                                tid = Segments.toBytes(entry.key().asSlice(0, TRACE_ID_BYTES));
                                 // Queue EVERY trace whose spans are merged this cycle for a full
                                 // root recompute at mergeComplete — not just traces whose root span
                                 // appears. Without this, a trace whose children arrive after its
@@ -744,20 +734,20 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                                 return;
                             }
 
-                            if (sourceDb.keySerde.usesLookup(entry.getKey()) ||
-                                sourceDb.valueSerde.usesLookup(entry.getVal())) {
+                            if (sourceDb.keySerde.usesLookup(entry.key()) ||
+                                sourceDb.valueSerde.usesLookup(entry.val())) {
                                 // We need to do a full read and merge (insert() records stats).
-                                final SpanKey spanKey = sourceDb.keySerde.read(readTxn, entry.getKey());
-                                final SpanValue spanValue = sourceDb.valueSerde.read(readTxn, entry.getVal());
+                                final SpanKey spanKey = sourceDb.keySerde.read(readTxn, entry.key());
+                                final SpanValue spanValue = sourceDb.valueSerde.read(readTxn, entry.val());
                                 insert(writer, new SpanKV(spanKey, spanValue));
                             } else {
                                 // Quick merge. MDB_NOOVERWRITE: only a genuinely-new span is
                                 // counted into the per-trace stats (re-delivery is a no-op).
-                                if (dbi.put(writer.getWriteTxn(), entry.getKey(), entry.getVal(),
+                                if (dbi.put(writer.getWriteTxn(), entry.key(), entry.val(),
                                         PutFlags.MDB_NOOVERWRITE)) {
                                     if (tid != null) {
                                         final SpanValueSerde.SpanSummary s =
-                                                spanValueSerde.readSummary(writer.getWriteTxn(), entry.getVal());
+                                                spanValueSerde.readSummary(writer.getWriteTxn(), entry.val());
                                         recordNewSpan(writer.getWriteTxn(), tid, s.name(),
                                                 s.insertTime(), s.endTime(), isErrorStatus(s.statusCode()));
                                         cursor.onSpanWritten();
@@ -771,9 +761,8 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                     // Merge trace roots.  For each entry successfully written (new traceId),
                     // also populate its secondary sort indexes so the target shard remains
                     // fully queryable without a subsequent full scan.
-                    LmdbIterable.iterate(readTxn, sourceDb.traceRootsDbi, (key, val) -> {
-                        final byte[] traceIdBytes = new byte[key.remaining()];
-                        key.duplicate().get(traceIdBytes);
+                    LmdbIteration.forEach(readTxn, sourceDb.traceRootsDbi, KeyRange.all(), (key, val) -> {
+                        final byte[] traceIdBytes = Segments.toBytes(key);
                         // Use MDB_NOOVERWRITE (NOT the shard's shared putFlags — which is
                         // overwrite mode for this store): only seed the root + its indexes when
                         // the traceId is genuinely new. Overwriting an existing root with this
@@ -783,7 +772,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                         // mergeComplete recomputes the authoritative root + indexes for every
                         // queued traceId at the end of the cycle.
                         if (traceRootsDbi.put(writer.getWriteTxn(), key, val, PutFlags.MDB_NOOVERWRITE)) {
-                            final TraceRoot root = traceRootValueSerde.read(val.duplicate());
+                            final TraceRoot root = traceRootValueSerde.read(val);
                             writeSecondaryIndexes(writer.getWriteTxn(), traceIdBytes, root);
                             writer.tryCommit();
                         }
@@ -799,15 +788,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                     // bypasses insert()) and the full-read path (MDB_NOOVERWRITE silently
                     // rejects duplicates already written by insert() at the same ms).
                     final long targetMergeTimeMs = System.currentTimeMillis();
-                    LmdbIterable.iterate(readTxn, sourceDb.traceRootsDbi, (key, val) -> {
-                        final byte[] traceIdBytes = new byte[key.remaining()];
-                        key.duplicate().get(traceIdBytes);
-                        final byte[] mergeKeyBytes = new byte[Long.BYTES + traceIdBytes.length];
-                        ByteBuffer.wrap(mergeKeyBytes).putLong(targetMergeTimeMs).put(traceIdBytes);
-                        byteBuffers.useBytes(mergeKeyBytes, mergeTimeKey -> {
-                            traceRootsMergeTimeDbi.put(writer.getWriteTxn(), mergeTimeKey,
-                                    emptyValue(), PutFlags.MDB_NOOVERWRITE);
-                        });
+                    LmdbIteration.forEach(readTxn, sourceDb.traceRootsDbi, KeyRange.all(), (key, val) -> {
+                        final byte[] traceIdBytes = Segments.toBytes(key);
+                        traceRootsMergeTimeDbi.put(writer.getWriteTxn(),
+                                mergeTimeKey(targetMergeTimeMs, traceIdBytes),
+                                EMPTY_VALUE, PutFlags.MDB_NOOVERWRITE);
                         writer.tryCommit();
                     });
 
@@ -838,7 +823,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         env.write(writer -> {
             for (final String hex : traceIds) {
                 try {
-                    final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
+                    final Txn writeTxn = writer.getWriteTxn();
                     final byte[] traceIdBytes = HexStringUtil.decode(hex);
                     // Bounded, streaming recompute over the fully-merged span set — exact
                     // totalSpans/services and (safety-valve aside) exact depth, plus the
@@ -888,18 +873,18 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // Earliest span start for a trace, read straight from the span keys
     // (traceId[16] ∥ parentSpanId[8] ∥ startTime[8] ∥ spanId[8]) so no value is decoded and no UID lookup
     // is touched. Empty when the trace has no spans.
-    private Optional<NanoTime> earliestSpanStart(final Txn<ByteBuffer> txn, final byte[] traceIdBytes) {
+    private Optional<NanoTime> earliestSpanStart(final Txn txn, final byte[] traceIdBytes) {
         final int startTimeOffset = TRACE_ID_BYTES + SPAN_ID_BYTES;
         final long[] min = {Long.MAX_VALUE};
-        byteBuffers.useBytes(traceIdBytes, prefixBuffer -> {
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefixBuffer).build();
-            try (final Stream<LmdbEntry> stream = LmdbStream.stream(txn, dbi, keyRange)) {
+        withSegment(traceIdBytes, prefixBuffer -> {
+            final KeyRange keyRange = KeyRange.prefix(prefixBuffer);
+            try (final Stream<KeyVal> stream = LmdbIteration.stream(txn, dbi, keyRange)) {
                 stream.forEach(entry -> {
-                    final ByteBuffer key = entry.getKey().duplicate().order(ByteOrder.BIG_ENDIAN);
-                    if (key.remaining() >= startTimeOffset + START_TIME_BYTES) {
+                    final MemorySegment key = entry.key();
+                    if (key.byteSize() >= startTimeOffset + START_TIME_BYTES) {
                         // Ignore zero: a key built without a start time would otherwise pull the
                         // minimum to the epoch and bucket the trace under 1970.
-                        final long start = key.getLong(key.position() + startTimeOffset);
+                        final long start = key.get(Segments.BE_LONG, startTimeOffset);
                         if (start > 0 && start < min[0]) {
                             min[0] = start;
                         }
@@ -912,13 +897,13 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
     @Override
     public SpanValue get(final SpanKey key) {
-        return env.read(readTxn -> keySerde.toBufferForGet(readTxn, key, optionalKeyByteBuffer ->
-                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                    final ByteBuffer valueByteBuffer = dbi.get(readTxn, keyByteBuffer);
-                    if (valueByteBuffer == null) {
+        return env.read(readTxn -> keySerde.toKeyForGet(readTxn, key, optionalKey ->
+                optionalKey.map(keySegment -> {
+                    final MemorySegment value = dbi.get(readTxn, keySegment);
+                    if (value == null) {
                         return null;
                     }
-                    return valueSerde.read(readTxn, valueByteBuffer);
+                    return valueSerde.read(readTxn, value);
                 }).orElse(null)));
     }
 
@@ -946,12 +931,12 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         });
     }
 
-    private Function<Context, SpanKey> getKeyExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> keySerde.read(readTxn, context.key().duplicate());
+    private Function<Context, SpanKey> getKeyExtractionFunction(final Txn readTxn) {
+        return context -> keySerde.read(readTxn, context.key());
     }
 
-    private Function<Context, SpanValue> getValExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> valueSerde.read(readTxn, context.val().duplicate());
+    private Function<Context, SpanValue> getValExtractionFunction(final Txn readTxn) {
+        return context -> valueSerde.read(readTxn, context.val());
     }
 
     public static ValuesExtractor createValuesExtractor(final FieldIndex fieldIndex,
@@ -973,11 +958,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         return (readTxn, key, value) -> {
             final Context context = new Context(readTxn, key, value);
             final LazyKV<SpanKey, SpanValue> lazyKV = new LazyKV<>(context, keyFunction, valFunction);
-            final Val[] values = new Val[fields.length];
-            for (int i = 0; i < fields.length; i++) {
-                values[i] = converters[i].convert(lazyKV);
-            }
-            return Values.of(values);
+            return new LazyValues<>(lazyKV, converters);
         };
     }
 
@@ -1030,14 +1011,13 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
         env.read(readTxn -> {
             final Set<String> tracesWithSpans = tracesWithSpans(readTxn);
-            LmdbIterable.iterate(readTxn, traceRootsDbi, (key, val) -> {
-                final TraceRoot root = traceRootValueSerde.read(val.duplicate());
+            LmdbIteration.forEach(readTxn, traceRootsDbi, KeyRange.all(), (key, val) -> {
+                final TraceRoot root = traceRootValueSerde.read(val);
                 final NanoTime startTime = root.getStartTime();
                 if (startTime == null) {
                     return;
                 }
-                final byte[] traceIdBytes = new byte[key.remaining()];
-                key.duplicate().get(traceIdBytes);
+                final byte[] traceIdBytes = Segments.toBytes(key);
                 final String hex = HexStringUtil.encode(traceIdBytes);
 
                 // Age on the root's own end (see getAgeFrom), so trailing spans cannot keep a never-ending
@@ -1072,11 +1052,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
     // The traces the span DBI still holds a span for. Span keys are trace-id prefixed so one sequential scan
     // yields them grouped, and TraceIdHexCursor encodes once per trace rather than once per span.
-    private Set<String> tracesWithSpans(final Txn<ByteBuffer> txn) {
+    private Set<String> tracesWithSpans(final Txn txn) {
         final Set<String> ids = new HashSet<>();
         final TraceIdHexCursor hex = new TraceIdHexCursor();
-        LmdbIterable.iterate(txn, dbi, (key, val) -> {
-            if (key.remaining() >= TRACE_ID_BYTES) {
+        LmdbIteration.forEach(txn, dbi, KeyRange.all(), (key, val) -> {
+            if (key.byteSize() >= TRACE_ID_BYTES) {
                 ids.add(hex.hexOf(key));
             }
         });
@@ -1106,7 +1086,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             // Indexed, unlike the holding shard this is written from: a delta's index cost is one write per
             // root, not per span, and it keeps a staged batch readable in isolation.
             try (final TraceDb deltaDb =
-                         TraceDb.create(deltaDir, byteBuffers, byteBufferFactory, doc, false)) {
+                         TraceDb.create(deltaDir, doc, false)) {
                 deltaDb.env.write(deltaWriter -> {
                     env.read(srcTxn -> {
                         for (final String traceIdHex : traceIdHexes) {
@@ -1127,16 +1107,13 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // it needs to decode it later.
     private void copySpansTo(final TraceDb deltaDb,
                              final LmdbWriter deltaWriter,
-                             final Txn<ByteBuffer> srcTxn,
+                             final Txn srcTxn,
                              final byte[] traceIdBytes) {
-        byteBuffers.useBytes(traceIdBytes, prefixBuffer -> {
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefixBuffer).build();
-            LmdbIterable.iterate(srcTxn, dbi, keyRange, (key, val) -> {
-                final byte[] rawKey = new byte[key.remaining()];
-                key.duplicate().get(rawKey);
-                final byte[] rawVal = new byte[val.remaining()];
-                val.duplicate().get(rawVal);
-                putDirect(deltaDb.dbi, deltaWriter.getWriteTxn(), rawKey, rawVal);
+        withSegment(traceIdBytes, prefixBuffer -> {
+            final KeyRange keyRange = KeyRange.prefix(prefixBuffer);
+            LmdbIteration.forEach(srcTxn, dbi, keyRange, (key, val) -> {
+                // The source is read in its own transaction, so its memory outlasts puts to the delta.
+                deltaDb.dbi.put(deltaWriter.getWriteTxn(), key, val);
                 deltaWriter.tryCommit();
             });
         });
@@ -1169,15 +1146,15 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     }
 
     private void deleteStagedSpans(final PublishSelection selection,
-                                   final Txn<ByteBuffer> readTxn,
+                                   final Txn readTxn,
                                    final LmdbWriter writer,
                                    final Count count) {
         final TraceIdHexCursor hex = new TraceIdHexCursor();
-        LmdbIterable.iterate(readTxn, dbi, (key, val) -> {
+        LmdbIteration.forEach(readTxn, dbi, KeyRange.all(), (key, val) -> {
             // Every staged span goes, the root span included — the bucket has its own copy and derives its
             // root from it, and the stored root here carries what the root span said. Keeping it back would
             // make "staged" and "removed" different sets, which is what stops either being a usable signal.
-            final boolean remove = key.remaining() >= TRACE_ID_BYTES
+            final boolean remove = key.byteSize() >= TRACE_ID_BYTES
                     && selection.isStaged(hex.hexOf(key));
             if (remove) {
                 dbi.delete(writer.getWriteTxn(), key);
@@ -1191,12 +1168,12 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     }
 
     private void retireRoots(final PublishSelection selection,
-                             final Txn<ByteBuffer> readTxn,
+                             final Txn readTxn,
                              final LmdbWriter writer,
                              final Count count) {
         for (final Map.Entry<String, TraceRoot> entry : selection.retiring().entrySet()) {
             final byte[] traceIdBytes = HexStringUtil.decode(entry.getKey());
-            byteBuffers.useBytes(traceIdBytes, keyBuf -> {
+            withSegment(traceIdBytes, keyBuf -> {
                 traceRootsDbi.delete(writer.getWriteTxn(), keyBuf);
             });
             deleteSecondaryIndexes(writer.getWriteTxn(), traceIdBytes, entry.getValue());
@@ -1207,14 +1184,12 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
         // Merge-time entries for retired roots.
         if (!selection.retiring().isEmpty()) {
-            LmdbIterable.iterate(readTxn, traceRootsMergeTimeDbi, (key, val) -> {
-                final ByteBuffer keyBuf = key.duplicate();
-                if (keyBuf.remaining() != Long.BYTES + TRACE_ID_BYTES) {
+            LmdbIteration.forEach(readTxn, traceRootsMergeTimeDbi, KeyRange.all(), (key, val) -> {
+                if (key.byteSize() != Long.BYTES + TRACE_ID_BYTES) {
                     return;
                 }
-                keyBuf.getLong(); // skip the mergeTimeMs prefix
-                final byte[] traceIdBytes = new byte[TRACE_ID_BYTES];
-                keyBuf.get(traceIdBytes);
+                // Skip the mergeTimeMs prefix.
+                final byte[] traceIdBytes = Segments.toBytes(key.asSlice(Long.BYTES));
                 if (selection.isRetiring(HexStringUtil.encode(traceIdBytes))) {
                     traceRootsMergeTimeDbi.delete(writer.getWriteTxn(), key);
                     writer.tryCommit();
@@ -1246,12 +1221,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         private final byte[] last = new byte[TRACE_ID_BYTES];
         private String lastHex;
 
-        private String hexOf(final ByteBuffer key) {
-            final ByteBuffer k = key.duplicate();
+        private String hexOf(final MemorySegment key) {
             if (lastHex != null) {
                 boolean same = true;
                 for (int i = 0; i < TRACE_ID_BYTES; i++) {
-                    if (k.get(k.position() + i) != last[i]) {
+                    if (key.get(ValueLayout.JAVA_BYTE, i) != last[i]) {
                         same = false;
                         break;
                     }
@@ -1260,20 +1234,20 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                     return lastHex;
                 }
             }
-            k.get(last);
+            MemorySegment.copy(key, ValueLayout.JAVA_BYTE, 0, last, 0, TRACE_ID_BYTES);
             lastHex = HexStringUtil.encode(last);
             return lastHex;
         }
     }
 
     // The root span rides with its root entry, so both go together when the root ages out.
-    private void deleteRootSpansOf(final Txn<ByteBuffer> readTxn,
+    private void deleteRootSpansOf(final Txn readTxn,
                                    final LmdbWriter writer,
                                    final byte[] traceIdBytes,
                                    final Count changeCount) {
-        byteBuffers.useBytes(childPrefix(traceIdBytes, NO_PARENT_SPAN_ID), prefixBuffer -> {
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefixBuffer).build();
-            LmdbIterable.iterate(readTxn, dbi, keyRange, (key, val) -> {
+        withSegment(childPrefix(traceIdBytes, NO_PARENT_SPAN_ID), prefixBuffer -> {
+            final KeyRange keyRange = KeyRange.prefix(prefixBuffer);
+            LmdbIteration.forEach(readTxn, dbi, keyRange, (key, val) -> {
                 dbi.delete(writer.getWriteTxn(), key);
                 changeCount.increment();
             });
@@ -1283,9 +1257,9 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // Removes a synthesized orphan root entirely: trace-roots entry, secondary indexes and per-trace
     // stats (an orphan has no root span and no merge-time entry). Called by retention and publishing
     // once an orphan trace's last live span has gone, so the root can't outlive its spans.
-    private void deleteOrphanRoot(final Txn<ByteBuffer> readTxn,
+    private void deleteOrphanRoot(final Txn readTxn,
                                   final LmdbWriter writer,
-                                  final ByteBuffer key,
+                                  final MemorySegment key,
                                   final byte[] traceIdBytes,
                                   final TraceRoot value,
                                   final Count count) {
@@ -1301,32 +1275,19 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // isOverSpanLimit's cumulative count exists to prevent. The retained row is reachable only by
     // runRetention's sweep, since every caller here is already iterating trace-roots and has just
     // removed this trace's entry. The bulky part, the distinct service-name set, always goes.
-    private void deleteStatsOf(final Txn<ByteBuffer> readTxn,
+    private void deleteStatsOf(final Txn readTxn,
                                final LmdbWriter writer,
                                final byte[] traceIdBytes) {
         if (!readStats(readTxn, traceIdBytes).truncated()) {
-            byteBuffers.useBytes(traceIdBytes, keyBuf -> {
+            withSegment(traceIdBytes, keyBuf -> {
                 traceStatsDbi.delete(writer.getWriteTxn(), keyBuf);
             });
         }
-        byteBuffers.useBytes(traceIdBytes, prefixBuf -> {
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefixBuf).build();
-            LmdbIterable.iterate(readTxn, traceServiceNamesDbi, keyRange,
+        withSegment(traceIdBytes, prefixBuf -> {
+            final KeyRange keyRange = KeyRange.prefix(prefixBuf);
+            LmdbIteration.forEach(readTxn, traceServiceNamesDbi, keyRange,
                     (key, val) -> traceServiceNamesDbi.delete(writer.getWriteTxn(), key));
         });
-    }
-
-    // lmdbjava will only accept direct (off-heap) buffers, so the raw bytes have to be copied into
-    // fresh ones.
-    private static void putDirect(final Dbi<ByteBuffer> targetDbi,
-                                  final Txn<ByteBuffer> writeTxn,
-                                  final byte[] rawKey,
-                                  final byte[] rawVal) {
-        final ByteBuffer directKey = ByteBuffer.allocateDirect(rawKey.length);
-        directKey.put(rawKey).flip();
-        final ByteBuffer directVal = ByteBuffer.allocateDirect(rawVal.length);
-        directVal.put(rawVal).flip();
-        targetDbi.put(writeTxn, directKey, directVal);
     }
 
     // Without these the UID / hash integers inside archived span values cannot be decoded. Only the
@@ -1342,11 +1303,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     private static void copyNamedDbi(final String name,
                                      final PlanBEnv srcEnv,
                                      final PlanBEnv dstEnv) {
-        final Dbi<ByteBuffer> srcDbi = srcEnv.openDbi(name, DbiFlags.MDB_CREATE);
-        final Dbi<ByteBuffer> dstDbi = dstEnv.openDbi(name, DbiFlags.MDB_CREATE);
+        final Dbi srcDbi = srcEnv.openDbi(name, DbiFlags.MDB_CREATE);
+        final Dbi dstDbi = dstEnv.openDbi(name, DbiFlags.MDB_CREATE);
         srcEnv.read(readTxn -> {
             dstEnv.write(writer -> {
-                LmdbIterable.iterate(readTxn, srcDbi, (key, val) ->
+                LmdbIteration.forEach(readTxn, srcDbi, KeyRange.all(), (key, val) ->
                         dstDbi.put(writer.getWriteTxn(), key, val));
                 return null;
             });
@@ -1381,7 +1342,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             // Use readInsertTime() rather than the full valueSerde.read() to
             // avoid "Unable to find value for UID" errors when the UID lookup
             // table is incomplete (e.g. after a cross-node shard sync).
-            LmdbIterable.iterate(readTxn, dbi, (key, val) -> {
+            LmdbIteration.forEach(readTxn, dbi, KeyRange.all(), (key, val) -> {
                 // Root spans are governed by the root entry's age decision (below), not by
                 // their own insert time — so the root span rides with its root: retained
                 // while the root is retained, and removed together with it once the root's
@@ -1393,7 +1354,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                     return;
                 }
 
-                final NanoTime insertTime = spanValueSerde.readInsertTime(val.duplicate());
+                final NanoTime insertTime = spanValueSerde.readInsertTime(val);
                 if (insertTime.isBefore(deleteBefore)) {
                     dbi.delete(writer.getWriteTxn(), key);
                     changeCount.increment();
@@ -1414,10 +1375,9 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             //  - Orphan root (synthesized, no root span): there is no root end to age by, so it is
             //    removed once the insert-time span sweep above has taken its last live span. That
             //    stops the root outliving its spans and clears the lingering trace-stats.
-            LmdbIterable.iterate(readTxn, traceRootsDbi, (key, val) -> {
-                final TraceRoot value = traceRootValueSerde.read(val.duplicate());
-                final byte[] traceIdBytes = new byte[key.remaining()];
-                key.duplicate().get(traceIdBytes);
+            LmdbIteration.forEach(readTxn, traceRootsDbi, KeyRange.all(), (key, val) -> {
+                final TraceRoot value = traceRootValueSerde.read(val);
+                final byte[] traceIdBytes = Segments.toBytes(key);
                 if (value.isOrphan()) {
                     // A synthesized orphan root should exist only while the trace still has a live
                     // span. Reap it once its last span has been swept (by the insert-time span loop
@@ -1441,8 +1401,8 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             });
 
             // Delete stale trace-roots-merge-time entries.
-            LmdbIterable.iterate(readTxn, traceRootsMergeTimeDbi, (key, val) -> {
-                final long mergeTimeMs = key.duplicate().getLong();
+            LmdbIteration.forEach(readTxn, traceRootsMergeTimeDbi, KeyRange.all(), (key, val) -> {
+                final long mergeTimeMs = key.get(Segments.BE_LONG, 0);
                 if (mergeTimeMs < deleteBeforeMs) {
                     traceRootsMergeTimeDbi.delete(writer.getWriteTxn(), key);
                 }
@@ -1453,12 +1413,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             // while iterating trace-roots, so once a trace's root has gone its retained row is reachable
             // only from here — without this sweep it would live for the lifetime of the shard, and be
             // copied to and from the shared store on every merge cycle.
-            LmdbIterable.iterate(readTxn, traceStatsDbi, (key, val) -> {
-                final byte[] traceIdBytes = new byte[key.remaining()];
-                key.duplicate().get(traceIdBytes);
-                final boolean rootGone = byteBuffers.useBytes(traceIdBytes, keyBuf ->
+            LmdbIteration.forEach(readTxn, traceStatsDbi, KeyRange.all(), (key, val) -> {
+                final byte[] traceIdBytes = Segments.toBytes(key);
+                final boolean rootGone = withSegment(traceIdBytes, keyBuf ->
                         traceRootsDbi.get(writer.getWriteTxn(), keyBuf) == null);
-                if (rootGone && traceStatsSerde.read(val.duplicate()).lastActivityMs() < deleteBeforeMs) {
+                if (rootGone && traceStatsSerde.read(val).lastActivityMs() < deleteBeforeMs) {
                     traceStatsDbi.delete(writer.getWriteTxn(), key);
                     changeCount.increment();
                 }
@@ -1506,12 +1465,12 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             // Pathway matching requires inspecting every span — no secondary-index shortcut.
             env.read(readTxn -> {
                 final Count count = new Count();
-                LmdbIterable.iterate(readTxn, traceRootsDbi, (key, val) -> {
+                LmdbIteration.forEach(readTxn, traceRootsDbi, KeyRange.all(), (key, val) -> {
                     try {
                         final TraceRootKey traceRootKey = traceRootKeySerde.read(key);
                         final TraceRoot root = traceRootValueSerde.read(val);
                         final TraceBuilder traceBuilder = new TraceBuilder(root.getTraceId());
-                        byteBuffers.useBytes(traceRootKey.getTraceId(), prefixBuffer -> {
+                        withSegment(traceRootKey.getTraceId(), prefixBuffer -> {
                             findSpans(readTxn, traceRootKey.getTraceId(), traceBuilder::addSpan);
                         });
                         final Trace trace = traceBuilder.build();
@@ -1545,7 +1504,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             // Default: newest first (descending start-time).
             final boolean desc = firstSort == null || firstSort.isDesc();
 
-            final Dbi<ByteBuffer> indexDbi;
+            final Dbi indexDbi;
             if (TraceRootField.TRACE_ID.equals(sortField)) {
                 // Primary DBI key IS the traceId — last 16 bytes == all bytes.
                 indexDbi = traceRootsDbi;
@@ -1595,7 +1554,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // the wrong end of the index (the newest 100 entries for a window two hours back); the stream still
     // stops as soon as the page is full.
     private TracesResultPage findTracesByIndex(final FindTraceCriteria criteria,
-                                               final Dbi<ByteBuffer> indexDbi,
+                                               final Dbi indexDbi,
                                                final boolean desc,
                                                final Predicate<TraceRoot> filterPredicate) {
         final List<TraceRoot> list = new ArrayList<>();
@@ -1616,7 +1575,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             final long count;
             if (timeFilter == null && !hasFilter) {
                 // O(1): LMDB stat gives exact entry count without scanning all entries.
-                count = traceRootsDbi.stat(readTxn).entries;
+                count = traceRootsDbi.stat(readTxn).entries();
             } else if (!hasFilter) {
                 // Time range only: exact count via a key-only walk of the chronologically
                 // ordered START_TIME index (no TraceRoot deserialisation) — see countTracesInTimeRange.
@@ -1624,8 +1583,8 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             } else {
                 // Quick filter active: no key-only shortcut — deserialise and test each candidate.
                 // (Worst case a full-index scan when a filter is set with no time range.)
-                try (final Stream<LmdbEntry> countStream =
-                             LmdbStream.stream(readTxn, indexDbi, LmdbKeyRange.all())) {
+                try (final Stream<KeyVal> countStream =
+                             LmdbIteration.stream(readTxn, indexDbi, KeyRange.all())) {
                     count = countStream
                             .map(entry -> safeLookupTraceRoot(readTxn, entry))
                             .filter(Objects::nonNull)
@@ -1635,8 +1594,8 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             }
 
             // ---- page ----
-            final LmdbKeyRange keyRange = desc ? LmdbKeyRange.allReverse() : LmdbKeyRange.all();
-            try (final Stream<LmdbEntry> stream = LmdbStream.stream(readTxn, indexDbi, keyRange)) {
+            final KeyRange keyRange = desc ? KeyRange.allBackward() : KeyRange.all();
+            try (final Stream<KeyVal> stream = LmdbIteration.stream(readTxn, indexDbi, keyRange)) {
                 if (timeFilter == null && !hasFilter) {
                     // Fast path: raw index skip/limit, deserialising only the page.
                     stream.skip(offset).limit(length).forEach(entry -> {
@@ -1673,13 +1632,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // The traceId is the last 16 bytes of every sort-index key, so a row resolves to its root without
     // reading the index value. Null when the root is missing or unreadable — one bad entry drops its
     // row rather than failing the query.
-    private TraceRoot safeLookupTraceRoot(final Txn<ByteBuffer> readTxn, final LmdbEntry entry) {
+    private TraceRoot safeLookupTraceRoot(final Txn readTxn, final KeyVal entry) {
         try {
-            final ByteBuffer keyBuf = entry.getKey().duplicate();
-            final byte[] keyBytes = new byte[keyBuf.remaining()];
-            keyBuf.get(keyBytes);
-            final byte[] traceIdBytes = Arrays.copyOfRange(
-                    keyBytes, keyBytes.length - TRACE_ID_BYTES, keyBytes.length);
+            final MemorySegment key = entry.key();
+            final byte[] traceIdBytes = Segments.toBytes(
+                    key.asSlice(key.byteSize() - TRACE_ID_BYTES, TRACE_ID_BYTES));
             return getTraceRoot(readTxn, traceIdBytes).orElse(null);
         } catch (final RuntimeException e) {
             LOGGER.debug("Error reading trace from sort index: {}", e.getMessage(), e);
@@ -1691,11 +1648,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // one contiguous range — no value read, no TraceRoot decode. That is what lets the pager report an
     // exact total under a time filter. Roots with a zero start time key at (0,0) and fall outside any
     // real window, so they are not counted even though matchesTimeRange would pass them.
-    private long countTracesInTimeRange(final Txn<ByteBuffer> readTxn, final TimeFilter timeFilter) {
+    private long countTracesInTimeRange(final Txn readTxn, final TimeFilter timeFilter) {
         requireSecondaryIndexes("count traces in a time range");
-        final Dbi<ByteBuffer> startTimeDbi = secondaryIndexDbis.get(TraceSecondaryIndex.START_TIME);
-        try (final Stream<LmdbEntry> stream =
-                LmdbStream.stream(readTxn, startTimeDbi, startTimeKeyRange(timeFilter))) {
+        final Dbi startTimeDbi = secondaryIndexDbis.get(TraceSecondaryIndex.START_TIME);
+        try (final Stream<KeyVal> stream =
+                LmdbIteration.stream(readTxn, startTimeDbi, startTimeKeyRange(timeFilter))) {
             // Not SIZED, so count() actually traverses the range (key-only, no value reads).
             return stream.count();
         }
@@ -1715,15 +1672,15 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         requireSecondaryIndexes("histogram traces");
         final long[] counts = new long[nBuckets];
         final long fromMs = timeFilter.getFrom();
-        final Dbi<ByteBuffer> startTimeDbi = secondaryIndexDbis.get(TraceSecondaryIndex.START_TIME);
+        final Dbi startTimeDbi = secondaryIndexDbis.get(TraceSecondaryIndex.START_TIME);
         env.read(readTxn -> {
-            try (final Stream<LmdbEntry> stream =
-                    LmdbStream.stream(readTxn, startTimeDbi, startTimeKeyRange(timeFilter))) {
+            try (final Stream<KeyVal> stream =
+                    LmdbIteration.stream(readTxn, startTimeDbi, startTimeKeyRange(timeFilter))) {
                 if (filterPredicate == null) {
                     stream.forEach(entry -> {
-                        final ByteBuffer keyBuf = entry.getKey().duplicate();
-                        final long secs = keyBuf.getLong();
-                        final int nanos = keyBuf.getInt();
+                        final SegmentReader keyReader = new SegmentReader(entry.key());
+                        final long secs = keyReader.readLong();
+                        final int nanos = keyReader.readInt();
                         addToBucket(counts, secs * 1_000L + nanos / 1_000_000L, fromMs, bucketWidthMs, nBuckets);
                     });
                 } else {
@@ -1757,28 +1714,25 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // Contiguous START_TIME index range covering exactly the [from, to] millisecond window. The filter
     // compares at millisecond granularity, so the bounds span the first nanosecond of the from-ms to the
     // last nanosecond of the to-ms, both inclusive.
-    private LmdbKeyRange startTimeKeyRange(final TimeFilter timeFilter) {
+    private KeyRange startTimeKeyRange(final TimeFilter timeFilter) {
         final long from = timeFilter.getFrom();
         final long to = timeFilter.getTo();
-        final ByteBuffer start = startTimeBound(
+        final MemorySegment start = startTimeBound(
                 from / 1_000L, (int) ((from % 1_000L) * 1_000_000L), (byte) 0x00);
-        final ByteBuffer stop = startTimeBound(
+        final MemorySegment stop = startTimeBound(
                 to / 1_000L, (int) ((to % 1_000L) * 1_000_000L + 999_999L), (byte) 0xFF);
-        return LmdbKeyRange.builder()
-                .start(start, true)
-                .stop(stop, true)
-                .build();
+        return KeyRange.builder().startInclusive(start).stopInclusive(stop).build();
     }
 
     // traceIdFill is 0x00 for an inclusive lower bound, 0xFF for an inclusive upper one.
-    private static ByteBuffer startTimeBound(final long secs, final int nanos, final byte traceIdFill) {
-        final ByteBuffer buf = ByteBuffer.allocateDirect(Long.BYTES + Integer.BYTES + TRACE_ID_BYTES);
-        buf.putLong(secs).putInt(nanos);
+    private static MemorySegment startTimeBound(final long secs, final int nanos, final byte traceIdFill) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                Long.BYTES + Integer.BYTES + TRACE_ID_BYTES);
+        writer.writeLong(secs).writeInt(nanos);
         for (int i = 0; i < TRACE_ID_BYTES; i++) {
-            buf.put(traceIdFill);
+            writer.writeByte(traceIdFill);
         }
-        buf.flip();
-        return buf;
+        return writer.toSegment();
     }
 
     public Trace getTrace(final GetTraceRequest request) {
@@ -1793,7 +1747,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     public Optional<Trace> findTrace(final byte[] traceId) {
         return env.read(readTxn -> {
             final TraceBuilder traceBuilder = new TraceBuilder(HexStringUtil.encode(traceId));
-            byteBuffers.useBytes(traceId, prefixBuffer -> {
+            withSegment(traceId, prefixBuffer -> {
                 findSpans(readTxn, traceId, traceBuilder::addSpan);
                 return null;
             });
@@ -1815,18 +1769,18 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         return env.read(readTxn -> getTrace(readTxn, traceId));
     }
 
-    public Trace getTrace(final Txn<ByteBuffer> txn, final byte[] traceId) {
+    public Trace getTrace(final Txn txn, final byte[] traceId) {
         final TraceBuilder traceBuilder = new TraceBuilder(HexStringUtil.encode(traceId));
-        byteBuffers.useBytes(traceId, prefixBuffer -> {
+        withSegment(traceId, prefixBuffer -> {
             findSpans(txn, traceId, traceBuilder::addSpan);
         });
         return traceBuilder.build();
     }
 
-    public Trace getTrace(final Txn<ByteBuffer> txn, final String traceIdString) {
+    public Trace getTrace(final Txn txn, final String traceIdString) {
         final byte[] traceId = HexStringUtil.decode(traceIdString);
         final TraceBuilder traceBuilder = new TraceBuilder(traceIdString);
-        byteBuffers.useBytes(traceId, prefixBuffer -> {
+        withSegment(traceId, prefixBuffer -> {
             findSpans(txn, traceId, traceBuilder::addSpan);
         });
         return traceBuilder.build();
@@ -1848,7 +1802,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
      * Returns the root span of a trace (the first span whose parentSpanId is
      * empty), or empty if the trace has no root span in this shard.
      */
-    public Optional<Span> rootSpan(final Txn<ByteBuffer> txn, final byte[] traceIdBytes) {
+    public Optional<Span> rootSpan(final Txn txn, final byte[] traceIdBytes) {
         final Span[] holder = new Span[1];
         forEachChild(txn, traceIdBytes, NO_PARENT_SPAN_ID, span -> {
             if (holder[0] == null) {
@@ -1882,20 +1836,20 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
      * {@code consumer}, reading each child span from the index on demand — holding
      * only one span at a time rather than the whole tree.
      */
-    public void streamChildren(final Txn<ByteBuffer> txn,
+    public void streamChildren(final Txn txn,
                                final byte[] traceIdBytes,
                                final byte[] parentSpanIdBytes,
                                final Consumer<Span> consumer) {
         forEachChild(txn, traceIdBytes, parentSpanIdBytes, consumer);
     }
 
-    private void forEachChild(final Txn<ByteBuffer> txn,
+    private void forEachChild(final Txn txn,
                               final byte[] traceIdBytes,
                               final byte[] parentSpanIdBytes,
                               final Consumer<Span> consumer) {
-        byteBuffers.useBytes(childPrefix(traceIdBytes, parentSpanIdBytes), prefixBuffer -> {
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefixBuffer).build();
-            LmdbIterable.iterate(txn, dbi, keyRange, (key, val) -> {
+        withSegment(childPrefix(traceIdBytes, parentSpanIdBytes), prefixBuffer -> {
+            final KeyRange keyRange = KeyRange.prefix(prefixBuffer);
+            LmdbIteration.forEach(txn, dbi, keyRange, (key, val) -> {
                 final SpanKey spanKey = keySerde.read(txn, key);
                 final SpanValue spanValue = valueSerde.read(txn, val);
                 consumer.accept(createSpan(spanKey, spanValue));
@@ -1904,13 +1858,13 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     }
 
     // Keys-only child walk for the depth DFS: yields each child's spanId, decoding no span values.
-    private void forEachChildSpanId(final Txn<ByteBuffer> txn,
+    private void forEachChildSpanId(final Txn txn,
                                     final byte[] traceIdBytes,
                                     final byte[] parentSpanIdBytes,
                                     final Consumer<byte[]> spanIdConsumer) {
-        byteBuffers.useBytes(childPrefix(traceIdBytes, parentSpanIdBytes), prefixBuffer -> {
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefixBuffer).build();
-            LmdbIterable.iterate(txn, dbi, keyRange, (key, val) ->
+        withSegment(childPrefix(traceIdBytes, parentSpanIdBytes), prefixBuffer -> {
+            final KeyRange keyRange = KeyRange.prefix(prefixBuffer);
+            LmdbIteration.forEach(txn, dbi, keyRange, (key, val) ->
                     spanIdConsumer.accept(readSpanId(key)));
         });
     }
@@ -1923,23 +1877,15 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     }
 
     // Trailing 8-byte spanId of a span key, read without disturbing the buffer.
-    private static byte[] readSpanId(final ByteBuffer key) {
-        final byte[] spanId = new byte[SPAN_ID_BYTES];
-        final ByteBuffer k = key.duplicate();
-        k.position(k.position() + TRACE_ID_BYTES + SPAN_ID_BYTES + START_TIME_BYTES);
-        k.get(spanId);
-        return spanId;
+    private static byte[] readSpanId(final MemorySegment key) {
+        return Segments.toBytes(key.asSlice(TRACE_ID_BYTES + SPAN_ID_BYTES + START_TIME_BYTES, SPAN_ID_BYTES));
     }
 
     // The child's 16-byte locator (startTime ∥ spanId) — the key bytes after traceId ∥ parentSpanId,
     // read without disturbing the buffer. This is the child's position within its parent's
     // start-time-ordered child range, and what the DFS cursor stores per level.
-    private static byte[] readLocator(final ByteBuffer key) {
-        final byte[] locator = new byte[LOCATOR_BYTES];
-        final ByteBuffer k = key.duplicate();
-        k.position(k.position() + TRACE_ID_BYTES + SPAN_ID_BYTES);
-        k.get(locator);
-        return locator;
+    private static byte[] readLocator(final MemorySegment key) {
+        return Segments.toBytes(key.asSlice(TRACE_ID_BYTES + SPAN_ID_BYTES, LOCATOR_BYTES));
     }
 
     // The spanId (last 8 bytes) of a 16-byte locator.
@@ -1985,7 +1931,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     }
 
     /** Runs {@code fn} in a read txn on this store's env — lets a caller hold a txn per store. */
-    public <R> R read(final Function<Txn<ByteBuffer>, R> fn) {
+    public <R> R read(final Function<Txn, R> fn) {
         return env.read(fn);
     }
 
@@ -2009,11 +1955,11 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     public static final class SingleStoreChildCursor implements ChildCursor {
 
         private final TraceDb db;
-        private final Txn<ByteBuffer> txn;
+        private final Txn txn;
         private final byte[] traceIdBytes;
 
         public SingleStoreChildCursor(final TraceDb db,
-                                      final Txn<ByteBuffer> txn,
+                                      final Txn txn,
                                       final byte[] traceIdBytes) {
             this.db = db;
             this.txn = txn;
@@ -2209,7 +2155,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
     // A start-bounded range scan — O(log n) seek — so a wide (flat) level resumes cheaply. See
     // ChildCursor#firstChildAfter for the contract.
-    public ChildSpan firstChildAfter(final Txn<ByteBuffer> txn,
+    public ChildSpan firstChildAfter(final Txn txn,
                                      final byte[] traceIdBytes,
                                      final byte[] parentSpanIdBytes,
                                      final byte[] afterLocator,
@@ -2219,23 +2165,24 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         final boolean startInclusive = afterLocator == null;
         final byte[] hi = childRangeKey(traceIdBytes, parentSpanIdBytes, LOCATOR_MAX);
         final ChildSpan[] holder = new ChildSpan[1];
-        byteBuffers.useBytes(lo, loBuf -> {
-            byteBuffers.useBytes(hi, hiBuf -> {
-                final LmdbKeyRange range = LmdbKeyRange.builder()
+        withSegment(lo, loBuf -> {
+            withSegment(hi, hiBuf -> {
+                final KeyRange range = KeyRange.builder()
                         .start(loBuf, startInclusive)
-                        .stop(hiBuf, true)
+                        .stopInclusive(hiBuf)
                         .build();
-                try (final Stream<LmdbEntry> stream = LmdbStream.stream(txn, dbi, range)) {
-                    stream.filter(entry ->
-                                    !excludeSpanIdHexes.contains(
-                                            HexStringUtil.encode(readSpanId(entry.getKey()))))
-                            .findFirst()
-                            .ifPresent(entry -> {
-                                final byte[] locator = readLocator(entry.getKey());
-                                final SpanKey spanKey = keySerde.read(txn, entry.getKey());
-                                final SpanValue spanValue = valueSerde.read(txn, entry.getVal());
-                                holder[0] = new ChildSpan(createSpan(spanKey, spanValue), locator);
-                            });
+                // Decode the entry before the cursor moves on, then stop.
+                try (final CursorIterable iterable = dbi.iterate(txn, range)) {
+                    for (final KeyVal entry : iterable) {
+                        ThreadUtil.checkInterrupt();
+                        if (!excludeSpanIdHexes.contains(HexStringUtil.encode(readSpanId(entry.key())))) {
+                            final byte[] locator = readLocator(entry.key());
+                            final SpanKey spanKey = keySerde.read(txn, entry.key());
+                            final SpanValue spanValue = valueSerde.read(txn, entry.val());
+                            holder[0] = new ChildSpan(createSpan(spanKey, spanValue), locator);
+                            break;
+                        }
+                    }
                 }
             });
         });
@@ -2267,9 +2214,9 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
             final long spanMs = Math.max(1L, toMs - fromMs);
             final Span[] best = new Span[bars];
             final long[] bestDur = new long[bars];
-            byteBuffers.useBytes(traceIdBytes, prefixBuf -> {
-                final LmdbKeyRange range = LmdbKeyRange.builder().prefix(prefixBuf).build();
-                LmdbIterable.iterate(txn, dbi, range, (key, val) -> {
+            withSegment(traceIdBytes, prefixBuf -> {
+                final KeyRange range = KeyRange.prefix(prefixBuf);
+                LmdbIteration.forEach(txn, dbi, range, (key, val) -> {
                     final SpanKey spanKey = keySerde.read(txn, key);
                     final SpanValue spanValue = valueSerde.read(txn, val);
                     final Span span = createSpan(spanKey, spanValue);
@@ -2304,7 +2251,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // Depth by iterative pre-order walk. Chosen over descend() once a trace passes LARGE_TRACE_SPANS,
     // since span count is all we know up front and a trace that large could be deep enough for
     // descend()'s recursion to overflow the stack.
-    private int walkDepth(final Txn<ByteBuffer> txn, final byte[] traceIdBytes) {
+    private int walkDepth(final Txn txn, final byte[] traceIdBytes) {
         final ChildCursor cursor = new SingleStoreChildCursor(this, txn, traceIdBytes);
         final List<byte[]> path = new ArrayList<>();
         int maxDepth = 0;
@@ -2339,7 +2286,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // Folds one span into the per-trace stats in the caller's write txn — O(1), no rescan. Counts are
     // cumulative and are not decremented when spans later age out under retention. Both merge paths
     // call this only for a genuinely-new span, so re-delivery never double-counts.
-    private void recordNewSpan(final Txn<ByteBuffer> writeTxn,
+    private void recordNewSpan(final Txn writeTxn,
                                final byte[] traceIdBytes,
                                final String name,
                                final NanoTime insertTime,
@@ -2353,23 +2300,21 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         final byte[] nameBytes = name == null
                 ? new byte[0]
                 : name.getBytes(StandardCharsets.UTF_8);
-        final boolean newName = byteBuffers.use(
-                TRACE_ID_BYTES + lookupSerde.getStorageLength(nameBytes), nameKeyBuf -> {
-                    nameKeyBuf.put(traceIdBytes);
-                    lookupSerde.write(writeTxn, nameBytes, nameKeyBuf);
-                    nameKeyBuf.flip();
-                    return traceServiceNamesDbi.put(
-                            writeTxn, nameKeyBuf, emptyValue(), PutFlags.MDB_NOOVERWRITE);
-                });
+        final SegmentWriter nameKeyWriter = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                TRACE_ID_BYTES + lookupSerde.getStorageLength(nameBytes));
+        nameKeyWriter.writeBytes(traceIdBytes);
+        lookupSerde.write(writeTxn, nameBytes, nameKeyWriter);
+        final boolean newName = traceServiceNamesDbi.put(
+                writeTxn, nameKeyWriter.toSegment(), EMPTY_VALUE, PutFlags.MDB_NOOVERWRITE);
 
         final long insertMs = insertTime == null
                 ? 0L
                 : NanoTimeUtil.toInstant(insertTime).toEpochMilli();
 
-        byteBuffers.useBytes(traceIdBytes, keyBuf -> {
-            final ByteBuffer existing = traceStatsDbi.get(writeTxn, keyBuf);
+        withSegment(traceIdBytes, keyBuf -> {
+            final MemorySegment existing = traceStatsDbi.get(writeTxn, keyBuf);
             final TraceStats prev = existing != null
-                    ? traceStatsSerde.read(existing.duplicate())
+                    ? traceStatsSerde.read(existing)
                     : TraceStats.EMPTY;
             final NanoTime newMaxEnd = (endTime != null
                     && (prev.maxEnd() == null || endTime.compareTo(prev.maxEnd()) > 0))
@@ -2397,11 +2342,8 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     }
 
     // True when the span key's 8-byte parentSpanId is all-zero, i.e. it is a root span.
-    private static boolean isRootKey(final ByteBuffer key) {
-        final byte[] parentSpanId = new byte[SPAN_ID_BYTES];
-        final ByteBuffer k = key.duplicate();
-        k.position(k.position() + TRACE_ID_BYTES);
-        k.get(parentSpanId);
+    private static boolean isRootKey(final MemorySegment key) {
+        final byte[] parentSpanId = Segments.toBytes(key.asSlice(TRACE_ID_BYTES, SPAN_ID_BYTES));
         return Arrays.equals(parentSpanId, NO_PARENT_SPAN_ID);
     }
 
@@ -2410,7 +2352,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // counters, endTime and lastActivityMs from the ratcheted maxima. Depth is carried from the stats and
     // only re-walked when never computed or when the span count has doubled. Empty only when the trace
     // has no live span at all — spans without a root span get a flagged orphan root instead.
-    private Optional<TraceRoot> buildRootFromStats(final Txn<ByteBuffer> txn,
+    private Optional<TraceRoot> buildRootFromStats(final Txn txn,
                                                    final byte[] traceIdBytes) {
         final Optional<Span> optRoot = rootSpan(txn, traceIdBytes);
         if (optRoot.isEmpty()) {
@@ -2497,12 +2439,12 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
                 .build());
     }
 
-    private Optional<TraceRoot> getTraceRoot(final Txn<ByteBuffer> txn, final byte[] traceIdBytes) {
+    private Optional<TraceRoot> getTraceRoot(final Txn txn, final byte[] traceIdBytes) {
         final TraceRoot[] out = {null};
         traceRootKeySerde.write(new TraceRootKey(traceIdBytes), keyBuf -> {
-            final ByteBuffer existing = traceRootsDbi.get(txn, keyBuf);
+            final MemorySegment existing = traceRootsDbi.get(txn, keyBuf);
             if (existing != null) {
-                out[0] = traceRootValueSerde.read(existing.duplicate());
+                out[0] = traceRootValueSerde.read(existing);
             }
         });
         return Optional.ofNullable(out[0]);
@@ -2510,7 +2452,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
     // Moves the stored root's stats-backed fields on, leaving the fields fixed by the root span itself — its
     // name, start, own end, and the depth walked while its spans were still here — as they were stored.
-    private TraceRoot refreshFromStats(final Txn<ByteBuffer> txn,
+    private TraceRoot refreshFromStats(final Txn txn,
                                        final byte[] traceIdBytes,
                                        final TraceRoot stored) {
         final TraceStats stats = readStats(txn, traceIdBytes);
@@ -2532,28 +2474,28 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
 
     // Cheap prefix existence check: does the span DBI hold >=1 span for this traceId? Gates orphan-root
     // synthesis/cleanup on a genuinely-live span, not the cumulative stats count (which counts aged-out spans).
-    private boolean hasAnySpan(final Txn<ByteBuffer> txn, final byte[] traceIdBytes) {
-        return byteBuffers.useBytes(traceIdBytes, prefixBuffer -> {
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefixBuffer).build();
-            try (final Stream<LmdbEntry> stream = LmdbStream.stream(txn, dbi, keyRange)) {
+    private boolean hasAnySpan(final Txn txn, final byte[] traceIdBytes) {
+        return withSegment(traceIdBytes, prefixBuffer -> {
+            final KeyRange keyRange = KeyRange.prefix(prefixBuffer);
+            try (final Stream<KeyVal> stream = LmdbIteration.stream(txn, dbi, keyRange)) {
                 return stream.findFirst().isPresent();
             }
         });
     }
 
-    private TraceStats readStats(final Txn<ByteBuffer> txn, final byte[] traceIdBytes) {
-        return byteBuffers.useBytes(traceIdBytes, keyBuf -> {
-            final ByteBuffer existing = traceStatsDbi.get(txn, keyBuf);
+    private TraceStats readStats(final Txn txn, final byte[] traceIdBytes) {
+        return withSegment(traceIdBytes, keyBuf -> {
+            final MemorySegment existing = traceStatsDbi.get(txn, keyBuf);
             return existing != null
-                    ? traceStatsSerde.read(existing.duplicate())
+                    ? traceStatsSerde.read(existing)
                     : TraceStats.EMPTY;
         });
     }
 
-    private void writeStats(final Txn<ByteBuffer> writeTxn,
+    private void writeStats(final Txn writeTxn,
                             final byte[] traceIdBytes,
                             final TraceStats stats) {
-        byteBuffers.useBytes(traceIdBytes, keyBuf -> {
+        withSegment(traceIdBytes, keyBuf -> {
             traceStatsSerde.write(stats, valBuf -> traceStatsDbi.put(writeTxn, keyBuf, valBuf));
         });
     }
@@ -2561,7 +2503,7 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
     // DFS step recording the deepest level reached (root = level 1). path holds the spanIds on the
     // current root-to-node chain, so a child already on it is a back-edge from a malformed cyclic
     // trace and is skipped — which is what makes the walk terminate. path is O(current depth).
-    private void descend(final Txn<ByteBuffer> txn,
+    private void descend(final Txn txn,
                          final byte[] traceIdBytes,
                          final byte[] spanId,
                          final int level,
@@ -2579,18 +2521,27 @@ public class TraceDb extends AbstractDb<SpanKey, SpanValue> {
         path.remove(HexStringUtil.encode(spanId));
     }
 
-    private void findSpans(final Txn<ByteBuffer> txn,
+    private void findSpans(final Txn txn,
                            final byte[] traceId,
                            final Consumer<Span> consumer) {
-        byteBuffers.useBytes(traceId, prefixBuffer -> {
-            final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefixBuffer).build();
-            LmdbIterable.iterate(txn, dbi, keyRange, (key, val) -> {
+        withSegment(traceId, prefixBuffer -> {
+            final KeyRange keyRange = KeyRange.prefix(prefixBuffer);
+            LmdbIteration.forEach(txn, dbi, keyRange, (key, val) -> {
                 final SpanKey spanKey = keySerde.read(txn, key);
                 final SpanValue spanValue = valueSerde.read(txn, val);
                 final Span span = createSpan(spanKey, spanValue);
                 consumer.accept(span);
             });
         });
+    }
+
+    // A trace id or key prefix as a heap segment, which lmdbjava copies for each put, get or range.
+    private static void withSegment(final byte[] bytes, final Consumer<MemorySegment> consumer) {
+        consumer.accept(MemorySegment.ofArray(bytes));
+    }
+
+    private static <R> R withSegment(final byte[] bytes, final Function<MemorySegment, R> function) {
+        return function.apply(MemorySegment.ofArray(bytes));
     }
 
     private static class TraceBuilder {

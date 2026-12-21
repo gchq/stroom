@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.planb.impl.dao.histogram.HistogramDb;
 import stroom.planb.impl.dao.metric.MetricDb;
@@ -60,7 +58,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestAdditiveMergeStatus {
 
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
 
     private static final HistogramSettings HISTOGRAM_SETTINGS = new HistogramSettings
             .Builder()
@@ -89,7 +86,7 @@ class TestAdditiveMergeStatus {
         // Create a source part holding a value of 10 against each of three keys.
         final Path sourceDir = tempDir.resolve("source");
         Files.createDirectories(sourceDir);
-        try (final HistogramDb source = HistogramDb.create(sourceDir, BYTE_BUFFERS, doc, false)) {
+        try (final HistogramDb source = HistogramDb.create(sourceDir, doc, false)) {
             source.write(writer -> {
                 for (int i = 0; i < 3; i++) {
                     source.insert(writer, new TemporalValue(key(i), 10L));
@@ -105,7 +102,7 @@ class TestAdditiveMergeStatus {
 
         final Path targetDir = tempDir.resolve("target");
         Files.createDirectories(targetDir);
-        try (final HistogramDb target = HistogramDb.create(targetDir, BYTE_BUFFERS, doc, false)) {
+        try (final HistogramDb target = HistogramDb.create(targetDir, doc, false)) {
             target.merge(copy1);
             assertThat(copy1).doesNotExist();
             for (int i = 0; i < 3; i++) {
@@ -137,7 +134,7 @@ class TestAdditiveMergeStatus {
         // Create a source part holding three values against one key, so count = 3 and sum = 30.
         final Path sourceDir = tempDir.resolve("source");
         Files.createDirectories(sourceDir);
-        try (final MetricDb source = MetricDb.create(sourceDir, BYTE_BUFFERS, doc, false)) {
+        try (final MetricDb source = MetricDb.create(sourceDir, doc, false)) {
             source.write(writer -> {
                 source.insert(writer, new TemporalValue(key(0), 5L));
                 source.insert(writer, new TemporalValue(key(0), 10L));
@@ -150,7 +147,7 @@ class TestAdditiveMergeStatus {
 
         final Path targetDir = tempDir.resolve("target");
         Files.createDirectories(targetDir);
-        try (final MetricDb target = MetricDb.create(targetDir, BYTE_BUFFERS, doc, false)) {
+        try (final MetricDb target = MetricDb.create(targetDir, doc, false)) {
             target.merge(copy1);
             checkCountAndSum(target, 3L, 30L);
 

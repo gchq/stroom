@@ -20,7 +20,7 @@ import stroom.query.common.v2.StoredWindowExtent.Snapshot;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -158,7 +158,7 @@ class TestStoredWindowExtent {
         return new LmdbKV(null, buffer(), buffer(), windowKey);
     }
 
-    private static ByteBuffer buffer() {
-        return ByteBuffer.allocate(1);
+    private static MemorySegment buffer() {
+        return MemorySegment.ofArray(new byte[1]);
     }
 }

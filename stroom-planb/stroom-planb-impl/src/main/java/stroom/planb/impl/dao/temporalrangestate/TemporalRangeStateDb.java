@@ -16,11 +16,7 @@
 
 package stroom.planb.impl.dao.temporalrangestate;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
@@ -31,6 +27,7 @@ import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
+import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
 import stroom.planb.impl.dao.SchemaInfo;
 import stroom.planb.impl.dao.UsedLookupsRecorder;
@@ -65,14 +62,18 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Objects;
@@ -88,14 +89,12 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
     private final UsedLookupsRecorder valueRecorder;
 
     private TemporalRangeStateDb(final PlanBEnv env,
-                                 final ByteBuffers byteBuffers,
                                  final PlanBDocument doc,
                                  final TemporalRangeStateSettings settings,
                                  final TemporalRangeKeySerde keySerde,
                                  final ValTimeSerde valueSerde,
                                  final HashClashCommitRunnable hashClashCommitRunnable) {
         super(env,
-                byteBuffers,
                 doc,
                 settings.overwrite(),
                 hashClashCommitRunnable,
@@ -110,7 +109,6 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
     }
 
     public static TemporalRangeStateDb create(final Path path,
-                                              final ByteBuffers byteBuffers,
                                               final PlanBDocument doc,
                                               final boolean readOnly) {
         // Ensure all settings are non null.
@@ -131,17 +129,14 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
             final TimeSerde timeSerde = createTimeSerde(settings.getKeySchema().getTemporalPrecision());
             final TemporalRangeKeySerde keySerde = createKeySerde(
                     settings.getKeySchema().getRangeType(),
-                    byteBuffers,
                     timeSerde);
             final ValTimeSerde valueSerde = ValTimeSerdeFactory.createValueSerde(
                     settings.getValueSchema().getStateValueType(),
                     settings.getValueSchema().getHashLength(),
                     env,
-                    byteBuffers,
                     hashClashCommitRunnable);
             return new TemporalRangeStateDb(
                     env,
-                    byteBuffers,
                     doc,
                     settings,
                     keySerde,
@@ -170,22 +165,21 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
     }
 
     private static TemporalRangeKeySerde createKeySerde(final RangeType rangeType,
-                                                        final ByteBuffers byteBuffers,
                                                         final TimeSerde timeSerde) {
         return switch (rangeType) {
-            case BYTE -> new ByteRangeKeySerde(byteBuffers, timeSerde);
-            case SHORT -> new ShortRangeKeySerde(byteBuffers, timeSerde);
-            case INT -> new IntegerRangeKeySerde(byteBuffers, timeSerde);
-            case LONG -> new LongRangeKeySerde(byteBuffers, timeSerde);
+            case BYTE -> new ByteRangeKeySerde(timeSerde);
+            case SHORT -> new ShortRangeKeySerde(timeSerde);
+            case INT -> new IntegerRangeKeySerde(timeSerde);
+            case LONG -> new LongRangeKeySerde(timeSerde);
         };
     }
 
     @Override
     public void insert(final LmdbWriter writer, final KV<Key, Val> kv) {
-        final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
-        keySerde.write(writeTxn, kv.key(), keyByteBuffer ->
-                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueByteBuffer ->
-                        dbi.put(writeTxn, keyByteBuffer, valueByteBuffer, putFlags)));
+        final Txn writeTxn = writer.getWriteTxn();
+        keySerde.write(writeTxn, kv.key(), keySegment ->
+                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueSegment ->
+                        dbi.put(writeTxn, keySegment, valueSegment, putFlags)));
         writer.tryCommit();
     }
 
@@ -193,7 +187,6 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
     public void merge(final Path source) {
         env.write(writer -> {
             try (final TemporalRangeStateDb sourceDb = TemporalRangeStateDb.create(source,
-                    byteBuffers,
                     doc,
                     true)) {
                 // Validate that the source DB has the same schema.
@@ -225,13 +218,13 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
 
     @Override
     public Val get(final Key key) {
-        return env.read(readTxn -> keySerde.toBufferForGet(readTxn, key, optionalKeyByteBuffer ->
-                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                    final ByteBuffer valueByteBuffer = dbi.get(readTxn, keyByteBuffer);
-                    if (valueByteBuffer == null) {
+        return env.read(readTxn -> keySerde.toKeyForGet(readTxn, key, optionalKeySegment ->
+                optionalKeySegment.map(keySegment -> {
+                    final MemorySegment valueSegment = dbi.get(readTxn, keySegment);
+                    if (valueSegment == null) {
                         return null;
                     }
-                    return NullSafe.get(valueSerde.read(readTxn, valueByteBuffer), ValTime::val);
+                    return NullSafe.get(valueSerde.read(readTxn, valueSegment), ValTime::val);
                 }).orElse(null)));
     }
 
@@ -259,29 +252,30 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
         });
     }
 
-    private Function<Context, Key> getKeyExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> keySerde.read(readTxn, context.key().duplicate());
+    private Function<Context, Key> getKeyExtractionFunction(final Txn readTxn) {
+        return context -> keySerde.read(readTxn, context.key());
     }
 
-    private Function<Context, Val> getValExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> NullSafe.get(valueSerde.read(readTxn, context.val().duplicate()), ValTime::val);
+    private Function<Context, Val> getValExtractionFunction(final Txn readTxn) {
+        return context -> NullSafe.get(valueSerde.read(readTxn, context.val()), ValTime::val);
     }
 
     public TemporalRangeState getState(final TemporalRangeStateRequest request) {
         return env.read(readTxn ->
                 keySerde.toKeyStart(request.key(), start -> {
                     TemporalRangeState result = null;
-                    final LmdbKeyRange keyRange =
-                            LmdbKeyRange.builder().start(start).reverse().build();
-                    try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-                        for (final LmdbEntry entry : iterable) {
-                            final Key k = keySerde.read(readTxn, entry.getKey());
+                    final KeyRange keyRange =
+                            KeyRange.builder().reverse().startInclusive(start).build();
+                    try (final CursorIterable iterable = dbi.iterate(readTxn, keyRange)) {
+                        for (final KeyVal entry : iterable) {
+                            ThreadUtil.checkInterrupt();
+                            final Key k = keySerde.read(readTxn, entry.key());
                             if (k.getKeyEnd() < request.key()) {
                                 return result;
                             } else if ((k.getTime().isBefore(request.effectiveTime()) ||
                                         k.getTime().equals(request.effectiveTime())) &&
                                        k.getKeyStart() <= request.key()) {
-                                final Val value = valueSerde.read(readTxn, entry.getVal()).val();
+                                final Val value = valueSerde.read(readTxn, entry.val()).val();
                                 result = new TemporalRangeState(k, value);
                             }
                         }
@@ -314,12 +308,12 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
         return env.read(readTxn -> {
             final Count changeCount = new Count();
             iterate(readTxn, (key, val) -> {
-                final Key k = keySerde.read(readTxn, key.duplicate());
+                final Key k = keySerde.read(readTxn, key);
                 final Instant time;
                 if (useStateTime) {
                     time = k.getTime();
                 } else {
-                    final ValTime valTime = valueSerde.read(readTxn, val.duplicate());
+                    final ValTime valTime = valueSerde.read(readTxn, val);
                     time = valTime.insertTime();
                 }
 
@@ -345,10 +339,11 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
             long changeCount = 0;
             TemporalRangeState lastState = null;
             TemporalRangeState newState = null;
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi)) {
-                for (final LmdbEntry entry : iterable) {
-                    final Key key = keySerde.read(readTxn, entry.getKey().duplicate());
-                    final ValTime valTime = valueSerde.read(readTxn, entry.getVal().duplicate());
+            try (final CursorIterable iterable = dbi.iterate(readTxn)) {
+                for (final KeyVal entry : iterable) {
+                    ThreadUtil.checkInterrupt();
+                    final Key key = keySerde.read(readTxn, entry.key());
+                    final ValTime valTime = valueSerde.read(readTxn, entry.val());
                     TemporalRangeState state = new TemporalRangeState(key, valTime.val());
                     final Instant time = key.getTime();
 
@@ -407,8 +402,8 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
     }
 
     private void deleteState(final LmdbWriter writer, final TemporalRangeState state) {
-        keySerde.write(writer.getWriteTxn(), state.key(), keyByteBuffer -> {
-            dbi.delete(writer.getWriteTxn(), keyByteBuffer);
+        keySerde.write(writer.getWriteTxn(), state.key(), keySegment -> {
+            dbi.delete(writer.getWriteTxn(), keySegment);
             writer.incrementChangeCount();
         });
     }
@@ -432,11 +427,7 @@ public class TemporalRangeStateDb extends AbstractDb<Key, Val> {
         return (readTxn, key, val) -> {
             final Context context = new Context(readTxn, key, val);
             final LazyKV<Key, Val> lazyKV = new LazyKV<>(context, keyFunction, valFunction);
-            final Val[] values = new Val[fields.length];
-            for (int i = 0; i < fields.length; i++) {
-                values[i] = converters[i].convert(lazyKV);
-            }
-            return Values.of(values);
+            return new LazyValues<>(lazyKV, converters);
         };
     }
 

@@ -16,7 +16,9 @@
 
 package stroom.planb.impl.serde.temporalkey;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.KeyLength;
 import stroom.planb.impl.dao.PlanBEnv;
@@ -27,12 +29,11 @@ import stroom.planb.impl.dao.UsedLookupsRecorderProxy;
 import stroom.planb.impl.serde.keyprefix.KeyPrefix;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
-import stroom.planb.impl.serde.val.ValSerdeUtil.Addition;
 import stroom.query.language.functions.Val;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -41,85 +42,68 @@ import java.util.function.Function;
 public class UidLookupKeySerde implements TemporalKeySerde {
 
     private final UidLookupDb uidLookupDb;
-    private final ByteBuffers byteBuffers;
     private final TimeSerde timeSerde;
 
-    public UidLookupKeySerde(final UidLookupDb uidLookupDb, final ByteBuffers byteBuffers, final TimeSerde timeSerde) {
+    public UidLookupKeySerde(final UidLookupDb uidLookupDb, final TimeSerde timeSerde) {
         this.uidLookupDb = uidLookupDb;
-        this.byteBuffers = byteBuffers;
         this.timeSerde = timeSerde;
     }
 
     @Override
-    public TemporalKey read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        // Slice off the end to get the effective time.
-        final ByteBuffer timeSlice = byteBuffer.slice(byteBuffer.remaining() - timeSerde.getSize(),
-                timeSerde.getSize());
-        final Instant time = timeSerde.read(timeSlice);
+    public TemporalKey read(final Txn txn, final MemorySegment segment) {
+        // The time is at the end.
+        final Instant time = timeSerde.read(new SegmentReader(segment).offset(prefixLength(segment)));
 
-        // Slice off the name.
-        final ByteBuffer nameSlice = getPrefix(byteBuffer);
-
-        // Read via lookup.
-        final ByteBuffer valueByteBuffer = uidLookupDb.getValue(txn, nameSlice);
-        final Val val = ValSerdeUtil.read(valueByteBuffer);
+        // Read the name via the lookup.
+        final MemorySegment value = uidLookupDb.getValue(txn, getPrefix(segment));
+        final Val val = ValSerdeUtil.read(value);
         return new TemporalKey(KeyPrefix.create(val), time);
     }
 
-    private ByteBuffer getPrefix(final ByteBuffer byteBuffer) {
-        // Slice off the name.
-        return byteBuffer.slice(0, byteBuffer.remaining() - timeSerde.getSize());
+    private long prefixLength(final MemorySegment segment) {
+        return segment.byteSize() - timeSerde.getSize();
+    }
+
+    private MemorySegment getPrefix(final MemorySegment segment) {
+        return segment.asSlice(0, prefixLength(segment));
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final TemporalKey key, final Consumer<ByteBuffer> consumer) {
-        final Addition prefix = Addition.NONE;
-        final Addition suffix = new Addition(timeSerde.getSize(), bb -> timeSerde.write(bb, key.getTime()));
+    public void write(final Txn txn, final TemporalKey key, final Consumer<MemorySegment> consumer) {
+        ValSerdeUtil.write(key.getPrefix().getVal(), value -> {
+            KeyLength.check(value, Db.MAX_KEY_LENGTH);
 
-        ValSerdeUtil.write(key.getPrefix().getVal(), byteBuffers, valueByteBuffer -> {
-            final ByteBuffer slice = valueByteBuffer.slice(0, valueByteBuffer.remaining() - timeSerde.getSize());
-            KeyLength.check(slice, Db.MAX_KEY_LENGTH);
-
-            uidLookupDb.put(txn, slice, idByteBuffer -> {
-                byteBuffers.use(idByteBuffer.remaining() + timeSerde.getSize(), prefixedBuffer -> {
-                    prefixedBuffer.put(idByteBuffer);
-                    timeSerde.write(prefixedBuffer, key.getTime());
-                    prefixedBuffer.flip();
-                    consumer.accept(prefixedBuffer);
-                });
+            uidLookupDb.put(txn, value, id -> {
+                consumer.accept(withTime(id, key));
                 return null;
             });
             return null;
-        }, prefix, suffix);
+        });
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final TemporalKey key,
-                                final Function<Optional<ByteBuffer>, R> function) {
-        final Addition prefix = Addition.NONE;
-        final Addition suffix = new Addition(timeSerde.getSize(), bb -> timeSerde.write(bb, key.getTime()));
+    public <R> R toKeyForGet(final Txn txn,
+                             final TemporalKey key,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return ValSerdeUtil.write(key.getPrefix().getVal(), value -> {
+            KeyLength.check(value, Db.MAX_KEY_LENGTH);
 
-        return ValSerdeUtil.write(key.getPrefix().getVal(), byteBuffers, valueByteBuffer -> {
-            // We are going to store as a lookup so take off the variable type prefix.
-            final ByteBuffer slice = valueByteBuffer.slice(0, valueByteBuffer.remaining() - timeSerde.getSize());
-            KeyLength.check(slice, Db.MAX_KEY_LENGTH);
-
-            return uidLookupDb.get(txn, slice, optionalIdByteBuffer ->
-                    optionalIdByteBuffer
-                            .map(idByteBuffer ->
-                                    byteBuffers.use(idByteBuffer.remaining() + timeSerde.getSize(), prefixedBuffer -> {
-                                        prefixedBuffer.put(idByteBuffer);
-                                        timeSerde.write(prefixedBuffer, key.getTime());
-                                        prefixedBuffer.flip();
-                                        return function.apply(Optional.of(prefixedBuffer));
-                                    }))
+            return uidLookupDb.get(txn, value, optionalId ->
+                    optionalId
+                            .map(id -> function.apply(Optional.of(withTime(id, key))))
                             .orElse(null));
-        }, prefix, suffix);
+        });
+    }
+
+    private MemorySegment withTime(final MemorySegment id, final TemporalKey key) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, id.byteSize() + timeSerde.getSize());
+        writer.writeBytes(id);
+        timeSerde.write(writer, key.getTime());
+        return writer.toSegment();
     }
 
     @Override
-    public boolean usesLookup(final ByteBuffer byteBuffer) {
+    public boolean usesLookup(final MemorySegment segment) {
         return true;
     }
 

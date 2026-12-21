@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.otel.trace.Span;
 import stroom.pathways.shared.otel.trace.TraceRoot;
@@ -58,8 +56,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestTraceRootIndexConsistency {
 
-    private static final ByteBufferFactoryImpl BBF = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BB = new ByteBuffers(BBF);
 
     private static final String TRACE = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static final String ROOT = "1111111111111111";
@@ -72,7 +68,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             // Cycle 1: batch = root + child (subtree depth 2).
             db.merge(buildBatch(dir, "b1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", t)));
@@ -119,7 +115,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             // Cycle 1: root + child → depth 2, services 2, totalSpans 2.
             db.merge(buildBatch(dir, "c1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", t)));
@@ -149,7 +145,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             // Root + a straight chain of 5 descendants → depth 6.
             db.merge(buildBatch(dir, "deep", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", t)));
@@ -181,7 +177,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "cyclic", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", t)));
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("c", t)));
@@ -207,7 +203,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             for (final String batch : List.of("d1", "d2")) {
                 db.merge(buildBatch(dir, batch, (d, w) -> {
                     d.insert(w, new SpanKV(key(ROOT, ""), span("run", t)));
@@ -227,7 +223,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "s1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", t)));
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("child", t)));
@@ -252,7 +248,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "r1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", t)));
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("child", t)));
@@ -281,7 +277,7 @@ class TestTraceRootIndexConsistency {
         final Instant childT = Instant.parse("2026-07-10T11:00:00.000Z");  // later activity
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "r1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", rootT)));
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("child", rootT)));
@@ -312,7 +308,7 @@ class TestTraceRootIndexConsistency {
         final Instant t2 = Instant.parse("2026-07-10T10:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "a1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", t1)));
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("child", t1)));
@@ -339,7 +335,7 @@ class TestTraceRootIndexConsistency {
         final Instant childTime = Instant.parse("2026-07-10T09:05:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "e1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", rootTime)));    // root ends early
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("child", childTime))); // child ends later
@@ -367,7 +363,7 @@ class TestTraceRootIndexConsistency {
         final Instant childTime = Instant.parse("2026-07-10T09:05:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "re1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", rootTime)));       // root ends early
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("child", childTime))); // span 5 min later
@@ -397,7 +393,7 @@ class TestTraceRootIndexConsistency {
         final Instant recentT = Instant.parse("2026-07-10T10:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "c1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("run", recentT)));       // root recent → active
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("oldChild", oldT)));  // old child
@@ -427,7 +423,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.write(w -> {
                 db.insert(w, new SpanKV(key(ROOT, ""), span("run", t)));
                 db.insert(w, new SpanKV(key(CHILD, ROOT), span("child", t)));
@@ -449,7 +445,7 @@ class TestTraceRootIndexConsistency {
         final Instant t = Instant.parse("2026-07-10T09:00:00.000Z");
         final Path target = Files.createDirectory(dir.resolve("target"));
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "s1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span("a", t)));
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span("b", t)));
@@ -481,7 +477,7 @@ class TestTraceRootIndexConsistency {
         // Multi-byte chars so truncation has a character boundary to respect, not just a byte one.
         final String longName = "é".repeat(2_000);
 
-        try (final TraceDb db = TraceDb.create(target, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(target, doc, false)) {
             db.merge(buildBatch(dir, "n1", (d, w) -> {
                 d.insert(w, new SpanKV(key(ROOT, ""), span(longName, t)));
                 d.insert(w, new SpanKV(key(CHILD, ROOT), span(longName + "-child", t)));
@@ -526,7 +522,7 @@ class TestTraceRootIndexConsistency {
                             final BiConsumer<TraceDb, LmdbWriter> load,
                             final PlanBDoc doc) throws IOException {
         final Path p = Files.createDirectory(base.resolve(name));
-        try (final TraceDb db = TraceDb.create(p, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(p, doc, false)) {
             db.write(w -> load.accept(db, w));
         }
         return p;

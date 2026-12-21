@@ -19,33 +19,55 @@ package stroom.planb.impl.serde.count;
 import stroom.planb.impl.serde.temporalkey.TemporalKey;
 import stroom.query.language.functions.Values;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.Consumer;
 
+/// Writes and reads values that hold a count for each time entry in a period, followed by the insert time.
+///
+/// @param <T> The type of a count.
 public interface CountValuesSerde<T> {
 
+    /// @param instant  The time of the value.
+    /// @param value    The value.
+    /// @param consumer Receives the new stored value, a heap segment.
     void newSingleValue(Instant instant,
                         long value,
-                        Consumer<ByteBuffer> consumer);
+                        Consumer<MemorySegment> consumer);
 
-    void addSingleValue(ByteBuffer byteBuffer,
+    /// @param existing The stored value to add to, which is not changed.
+    /// @param instant  The time of the value.
+    /// @param value    The value.
+    /// @param consumer Receives the new stored value, a heap segment.
+    void addSingleValue(MemorySegment existing,
                         Instant instant,
                         long value,
-                        Consumer<ByteBuffer> consumer);
+                        Consumer<MemorySegment> consumer);
 
-    void merge(ByteBuffer source,
-               ByteBuffer destination,
-               Consumer<ByteBuffer> consumer);
+    /// @param source      One stored value.
+    /// @param destination Another stored value.
+    /// @param consumer    Receives the merged value, a heap segment.
+    void merge(MemorySegment source,
+               MemorySegment destination,
+               Consumer<MemorySegment> consumer);
 
-    Instant readInsertTime(ByteBuffer byteBuffer);
+    /// @param segment A stored value.
+    /// @return The time it was last written.
+    Instant readInsertTime(MemorySegment segment);
 
+    /// @param instant A time.
+    /// @param segment A stored value.
+    /// @return The value for the entry holding the time.
     Long getVal(Instant instant,
-                ByteBuffer byteBuffer);
+                MemorySegment segment);
 
+    /// @param key           The key of the stored value.
+    /// @param segment       The stored value.
+    /// @param valConverters Convert each entry to output values.
+    /// @param consumer      Receives the values of each entry.
     void getValues(TemporalKey key,
-                   ByteBuffer byteBuffer,
+                   MemorySegment segment,
                    List<ValConverter<T>> valConverters,
                    Consumer<Values> consumer);
 }

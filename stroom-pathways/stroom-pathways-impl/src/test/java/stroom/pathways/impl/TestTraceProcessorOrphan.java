@@ -16,9 +16,6 @@
 
 package stroom.pathways.impl;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.PathwaysDoc;
 import stroom.pathways.shared.otel.trace.Span;
 import stroom.pathways.shared.otel.trace.Trace;
@@ -29,7 +26,7 @@ import stroom.util.shared.Severity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -50,8 +47,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class TestTraceProcessorOrphan {
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     private static final byte[] TRACE_ID = new byte[]{
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
@@ -60,7 +55,7 @@ class TestTraceProcessorOrphan {
     void orphanTraceIsDeclinedRatherThanFailedOn(@TempDir final Path pathwaysDir) {
         final List<String> warnings = new ArrayList<>();
 
-        try (final PathwaysDb pathwaysDb = PathwaysDb.create(pathwaysDir, BYTE_BUFFERS, false)) {
+        try (final PathwaysDb pathwaysDb = PathwaysDb.create(pathwaysDir, false)) {
             try (final LmdbWriter writer = pathwaysDb.createWriter()) {
                 processOrphan(pathwaysDb, writer, warnings);
                 writer.commit();
@@ -98,7 +93,7 @@ class TestTraceProcessorOrphan {
     private static void processOrphan(final PathwaysDb pathwaysDb,
                                       final LmdbWriter writer,
                                       final List<String> warnings) {
-        new TraceProcessor(BYTE_BUFFERS, new PathwaySerde(BYTE_BUFFER_FACTORY))
+        new TraceProcessor(new PathwaySerde())
                 .processTrace(writer,
                         pathwaysDb,
                         TRACE_ID,
@@ -112,9 +107,7 @@ class TestTraceProcessorOrphan {
     }
 
     private static boolean isMarkedProcessed(final PathwaysDb pathwaysDb) {
-        final ByteBuffer key = ByteBuffer.allocateDirect(TRACE_ID.length);
-        key.put(TRACE_ID).flip();
-        return pathwaysDb.getProcessingStatus().get(key, Objects::nonNull);
+        return pathwaysDb.getProcessingStatus().get(MemorySegment.ofArray(TRACE_ID), Objects::nonNull);
     }
 
     // Spans whose parent is not itself in the trace, so nothing sits under the empty-parent key that

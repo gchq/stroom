@@ -17,6 +17,7 @@
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
 
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.offheapstore.RangeStoreKey;
 import stroom.pipeline.refdata.store.offheapstore.UID;
 import stroom.util.shared.Range;
@@ -24,7 +25,7 @@ import stroom.util.shared.Range;
 import com.google.inject.TypeLiteral;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,7 +33,7 @@ class TestRangeStoreKeySerde extends AbstractSerdeTest<RangeStoreKey, RangeStore
 
     @Test
     void testSerialiseDeserialise() {
-        final UID uid = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 1, 2, 3);
+        final UID uid = UID.ofBytes(0, 1, 2, 3);
         final Range<Long> range = new Range<>(23L, 52L);
 
         final RangeStoreKey rangeStoreKey = new RangeStoreKey(uid, range);
@@ -42,19 +43,21 @@ class TestRangeStoreKeySerde extends AbstractSerdeTest<RangeStoreKey, RangeStore
 
     @Test
     void testCopyWithNewUid() {
-        final UID uid1 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 1, 2, 3);
+        final UID uid1 = UID.ofBytes(0, 1, 2, 3);
         final Range<Long> range = new Range<>(23L, 52L);
 
         final RangeStoreKey rangeStoreKey = new RangeStoreKey(uid1, range);
-        final UID uid2 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 4, 5, 6, 7);
+        final UID uid2 = UID.ofBytes(4, 5, 6, 7);
 
-        final ByteBuffer sourceBuffer = ByteBuffer.allocateDirect(200);
-        getSerde().serialize(sourceBuffer, rangeStoreKey);
-        final ByteBuffer destBuffer = ByteBuffer.allocateDirect(200);
+        final MemorySegment sourceBuffer = serialize(rangeStoreKey);
 
-        RangeStoreKeySerde.copyWithNewUid(sourceBuffer, destBuffer, uid2);
+        final MemorySegment destBuffer = RangeStoreKeySerde.copyWithNewUid(
+                sourceBuffer, Segments.HEAP_ALLOCATOR, uid2);
 
-        final RangeStoreKey rangeStoreKey2 = getSerde().deserialize(destBuffer);
+        final RangeStoreKey rangeStoreKey2 = deserialize(destBuffer);
+        // The source is unchanged
+        assertThat(deserialize(sourceBuffer))
+                .isEqualTo(rangeStoreKey);
 
         assertThat(rangeStoreKey2.getKeyRange())
                 .isEqualTo(rangeStoreKey.getKeyRange());

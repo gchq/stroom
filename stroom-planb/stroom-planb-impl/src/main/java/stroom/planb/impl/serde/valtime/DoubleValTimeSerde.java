@@ -16,12 +16,13 @@
 
 package stroom.planb.impl.serde.valtime;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDouble;
 
-import java.nio.ByteBuffer;
 
 public class DoubleValTimeSerde extends SimpleValTimeSerde {
 
@@ -30,14 +31,14 @@ public class DoubleValTimeSerde extends SimpleValTimeSerde {
     }
 
     @Override
-    Val readVal(final ByteBuffer byteBuffer) {
-        final double d = byteBuffer.getDouble();
+    Val readVal(final SegmentReader reader) {
+        final double d = reader.readDouble();
         return ValDouble.create(d);
     }
 
     @Override
-    void writeVal(final ByteBuffer byteBuffer, final Val val) {
-        ValSerdeUtil.writeDouble(val, byteBuffer);
+    void writeVal(final SegmentWriter writer, final Val val) {
+        ValSerdeUtil.writeDouble(val, writer);
     }
 
     @Override

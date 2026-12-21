@@ -16,7 +16,6 @@
 
 package stroom.planb.impl.serde.val;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.KeyLength;
 import stroom.planb.impl.dao.PlanBEnv;
@@ -27,32 +26,29 @@ import stroom.query.language.functions.Val;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 
 public class UidLookupValSerde implements ValSerde {
 
     private final UidLookupDb uidLookupDb;
-    private final ByteBuffers byteBuffers;
 
-    public UidLookupValSerde(final UidLookupDb uidLookupDb, final ByteBuffers byteBuffers) {
+    public UidLookupValSerde(final UidLookupDb uidLookupDb) {
         this.uidLookupDb = uidLookupDb;
-        this.byteBuffers = byteBuffers;
     }
 
     @Override
-    public Val read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final ByteBuffer valueByteBuffer = uidLookupDb.getValue(txn, byteBuffer);
-        return ValSerdeUtil.read(valueByteBuffer);
+    public Val read(final Txn txn, final MemorySegment segment) {
+        return ValSerdeUtil.read(uidLookupDb.getValue(txn, segment));
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final Val value, final Consumer<ByteBuffer> consumer) {
-        ValSerdeUtil.write(value, byteBuffers, valueByteBuffer -> {
-            KeyLength.check(valueByteBuffer, Db.MAX_KEY_LENGTH);
+    public void write(final Txn txn, final Val value, final Consumer<MemorySegment> consumer) {
+        ValSerdeUtil.write(value, valueSegment -> {
+            KeyLength.check(valueSegment, Db.MAX_KEY_LENGTH);
 
-            uidLookupDb.put(txn, valueByteBuffer, idByteBuffer -> {
-                consumer.accept(idByteBuffer);
+            uidLookupDb.put(txn, valueSegment, id -> {
+                consumer.accept(id);
                 return null;
             });
             return null;
@@ -60,7 +56,7 @@ public class UidLookupValSerde implements ValSerde {
     }
 
     @Override
-    public boolean usesLookup(final ByteBuffer byteBuffer) {
+    public boolean usesLookup(final MemorySegment segment) {
         return true;
     }
 

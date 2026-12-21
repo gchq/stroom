@@ -16,7 +16,6 @@
 
 package stroom.planb.impl.serde.val;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.dao.HashLookupDb;
 import stroom.planb.impl.dao.HashLookupRecorder;
 import stroom.planb.impl.dao.PlanBEnv;
@@ -25,30 +24,27 @@ import stroom.query.language.functions.Val;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 
 public class HashLookupValSerde implements ValSerde {
 
     private final HashLookupDb hashLookupDb;
-    private final ByteBuffers byteBuffers;
 
-    public HashLookupValSerde(final HashLookupDb hashLookupDb, final ByteBuffers byteBuffers) {
+    public HashLookupValSerde(final HashLookupDb hashLookupDb) {
         this.hashLookupDb = hashLookupDb;
-        this.byteBuffers = byteBuffers;
     }
 
     @Override
-    public Val read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final ByteBuffer valueByteBuffer = hashLookupDb.getValue(txn, byteBuffer);
-        return ValSerdeUtil.read(valueByteBuffer);
+    public Val read(final Txn txn, final MemorySegment segment) {
+        return ValSerdeUtil.read(hashLookupDb.getValue(txn, segment));
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final Val value, final Consumer<ByteBuffer> consumer) {
-        ValSerdeUtil.write(value, byteBuffers, valueByteBuffer -> {
-            hashLookupDb.put(txn, valueByteBuffer, idByteBuffer -> {
-                consumer.accept(idByteBuffer);
+    public void write(final Txn txn, final Val value, final Consumer<MemorySegment> consumer) {
+        ValSerdeUtil.write(value, valueSegment -> {
+            hashLookupDb.put(txn, valueSegment, id -> {
+                consumer.accept(id);
                 return null;
             });
             return null;
@@ -56,7 +52,7 @@ public class HashLookupValSerde implements ValSerde {
     }
 
     @Override
-    public boolean usesLookup(final ByteBuffer byteBuffer) {
+    public boolean usesLookup(final MemorySegment segment) {
         return true;
     }
 

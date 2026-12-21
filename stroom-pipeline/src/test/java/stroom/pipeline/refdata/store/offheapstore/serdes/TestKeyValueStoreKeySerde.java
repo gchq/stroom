@@ -17,6 +17,7 @@
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
 import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.offheapstore.KeyValueStoreKey;
 import stroom.pipeline.refdata.store.offheapstore.UID;
 
@@ -25,11 +26,11 @@ import com.esotericsoftware.kryo.io.ByteBufferOutputStream;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import com.google.inject.TypeLiteral;
-import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,7 +41,7 @@ class TestKeyValueStoreKeySerde extends AbstractSerdeTest<KeyValueStoreKey, KeyV
 
     @Test
     void serializeDeserialize() {
-        final UID uid = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 1, 2, 3);
+        final UID uid = UID.ofBytes(0, 1, 2, 3);
         final KeyValueStoreKey keyValueStoreKey = new KeyValueStoreKey(
                 uid,
                 "myKey");
@@ -50,7 +51,7 @@ class TestKeyValueStoreKeySerde extends AbstractSerdeTest<KeyValueStoreKey, KeyV
 
     @Test
     void serializeDeserialize_emptyString() {
-        final UID uid = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 1, 2, 3);
+        final UID uid = UID.ofBytes(0, 1, 2, 3);
         final KeyValueStoreKey keyValueStoreKey = new KeyValueStoreKey(
                 uid,
                 "");
@@ -85,50 +86,54 @@ class TestKeyValueStoreKeySerde extends AbstractSerdeTest<KeyValueStoreKey, KeyV
 
     @Test
     void testSerialiseWithoutKeyPart() {
-        final ByteBuffer keyValueStoreKeyBuffer1 = ByteBuffer.allocate(20);
-        final ByteBuffer keyValueStoreKeyBuffer2 = ByteBuffer.allocate(20);
-        final ByteBuffer keyValueStoreKeyBuffer3 = ByteBuffer.allocate(20);
-
-        final UID uid = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 1, 2, 3);
+        final UID uid = UID.ofBytes(0, 1, 2, 3);
         final KeyValueStoreKey keyValueStoreKey1 = new KeyValueStoreKey(uid, "key1");
         final KeyValueStoreKey keyValueStoreKey2 = new KeyValueStoreKey(uid, "key2");
 
 
         final KeyValueStoreKeySerde keyValueStoreKeySerde = new KeyValueStoreKeySerde();
 
-        keyValueStoreKeySerde.serializeWithoutKeyPart(keyValueStoreKeyBuffer1, keyValueStoreKey1);
-        keyValueStoreKeySerde.serializeWithoutKeyPart(keyValueStoreKeyBuffer2, keyValueStoreKey2);
+        final MemorySegment keyValueStoreKeyBuffer1 = keyValueStoreKeySerde.serializeWithoutKeyPart(
+                Segments.HEAP_ALLOCATOR, keyValueStoreKey1);
+        final MemorySegment keyValueStoreKeyBuffer2 = keyValueStoreKeySerde.serializeWithoutKeyPart(
+                Segments.HEAP_ALLOCATOR, keyValueStoreKey2);
 
-        LOGGER.info("keyValueStoreKeyBuffer1 {}", ByteBufferUtils.byteBufferInfo(keyValueStoreKeyBuffer1));
-        LOGGER.info("keyValueStoreKeyBuffer2 {}", ByteBufferUtils.byteBufferInfo(keyValueStoreKeyBuffer2));
+        LOGGER.info("keyValueStoreKeyBuffer1 {}", Segments.info(keyValueStoreKeyBuffer1));
+        LOGGER.info("keyValueStoreKeyBuffer2 {}", Segments.info(keyValueStoreKeyBuffer2));
 
-        Assertions.assertThat(keyValueStoreKeyBuffer2)
-                .isEqualByComparingTo(keyValueStoreKeyBuffer1);
+        assertThat(Segments.contentEquals(keyValueStoreKeyBuffer2, keyValueStoreKeyBuffer1))
+                .isTrue();
 
-        keyValueStoreKeySerde.serialize(keyValueStoreKeyBuffer3, keyValueStoreKey1);
+        final MemorySegment keyValueStoreKeyBuffer3 = keyValueStoreKeySerde.write(
+                Segments.HEAP_ALLOCATOR, keyValueStoreKey1);
 
-        LOGGER.info("keyValueStoreKeyBuffer3 {}", ByteBufferUtils.byteBufferInfo(keyValueStoreKeyBuffer3));
+        LOGGER.info("keyValueStoreKeyBuffer3 {}", Segments.info(keyValueStoreKeyBuffer3));
 
-        Assertions.assertThat(keyValueStoreKeyBuffer3)
-                .isNotEqualByComparingTo(keyValueStoreKeyBuffer1);
+        assertThat(Segments.contentEquals(keyValueStoreKeyBuffer3, keyValueStoreKeyBuffer1))
+                .isFalse();
+        // Without the key part it is the start of the full key, so it can be a prefix in a range
+        assertThat(Segments.startsWith(keyValueStoreKeyBuffer3, keyValueStoreKeyBuffer1))
+                .isTrue();
     }
 
     @Test
     void testCopyWithNewUid() {
-        final UID uid1 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 1, 2, 3);
+        final UID uid1 = UID.ofBytes(0, 1, 2, 3);
         final KeyValueStoreKey keyValueStoreKey = new KeyValueStoreKey(
                 uid1,
                 "myKey");
 
-        final UID uid2 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 4, 5, 6, 7);
+        final UID uid2 = UID.ofBytes(4, 5, 6, 7);
 
-        final ByteBuffer sourceBuffer = ByteBuffer.allocateDirect(200);
-        getSerde().serialize(sourceBuffer, keyValueStoreKey);
-        final ByteBuffer destBuffer = ByteBuffer.allocateDirect(200);
+        final MemorySegment sourceBuffer = serialize(keyValueStoreKey);
 
-        KeyValueStoreKeySerde.copyWithNewUid(sourceBuffer, destBuffer, uid2);
+        final MemorySegment destBuffer = KeyValueStoreKeySerde.copyWithNewUid(
+                sourceBuffer, Segments.HEAP_ALLOCATOR, uid2);
 
-        final KeyValueStoreKey keyValueStoreKey2 = getSerde().deserialize(destBuffer);
+        final KeyValueStoreKey keyValueStoreKey2 = deserialize(destBuffer);
+        // The source is unchanged
+        assertThat(deserialize(sourceBuffer))
+                .isEqualTo(keyValueStoreKey);
 
         assertThat(keyValueStoreKey2.getKey())
                 .isEqualTo(keyValueStoreKey.getKey());

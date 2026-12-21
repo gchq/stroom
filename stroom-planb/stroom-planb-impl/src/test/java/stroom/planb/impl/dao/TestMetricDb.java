@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.planb.impl.dao.metric.MetricDb;
 import stroom.planb.impl.dao.metric.MetricFields;
@@ -61,7 +59,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestMetricDb {
 
     private static final int ITERATIONS = 100;
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final MetricSettings BASIC_SETTINGS = new MetricSettings
             .Builder()
             .maxStoreSize(ByteSize.ofGibibytes(100).getBytes())
@@ -97,7 +94,7 @@ class TestMetricDb {
     @Test
     void test(@TempDir final Path tempDir) {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final MetricDb db = MetricDb.create(tempDir, BYTE_BUFFERS, DOC, false)) {
+        try (final MetricDb db = MetricDb.create(tempDir, DOC, false)) {
             for (int i = 0; i < 100; i++) {
                 insertData(db, refTime, i + 10, 10, 1);
             }
@@ -105,7 +102,6 @@ class TestMetricDb {
 
         try (final MetricDb db = MetricDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(1);
@@ -160,7 +156,7 @@ class TestMetricDb {
     void testGetMetric(@TempDir final Path tempDir) {
         final KeyPrefix tags = getTags();
         final Instant time = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final MetricDb db = MetricDb.create(tempDir, BYTE_BUFFERS, DOC, false)) {
+        try (final MetricDb db = MetricDb.create(tempDir, DOC, false)) {
             db.write(writer -> {
                 final TemporalKey k = getKey(time);
                 db.insert(writer, new TemporalValue(k, 1L));
@@ -169,7 +165,6 @@ class TestMetricDb {
 
         try (final MetricDb db = MetricDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(1);
@@ -258,7 +253,7 @@ class TestMetricDb {
         testWrite(dbPath1);
         testWrite(dbPath2);
 
-        try (final MetricDb db = MetricDb.create(dbPath1, BYTE_BUFFERS, DOC, false)) {
+        try (final MetricDb db = MetricDb.create(dbPath1, DOC, false)) {
             db.merge(dbPath2);
         }
     }
@@ -270,7 +265,7 @@ class TestMetricDb {
 
         testWrite(dbPath);
 
-        try (final MetricDb db = MetricDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+        try (final MetricDb db = MetricDb.create(dbPath, DOC, false)) {
             assertThat(db.count()).isEqualTo(1);
             db.runRetention(Instant.MIN, true);
             assertThat(db.count()).isEqualTo(1);
@@ -285,7 +280,7 @@ class TestMetricDb {
         Files.createDirectory(dbPath);
 
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final MetricDb db = MetricDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+        try (final MetricDb db = MetricDb.create(dbPath, DOC, false)) {
             insertData(db, refTime, 1L, 100, 60 * 60 * 24);
             insertData(db, refTime, 1L, 100, 60 * 60 * 24);
             insertData(db, refTime, 1L, 10, -60 * 60 * 24);
@@ -303,7 +298,7 @@ class TestMetricDb {
 
     private void testWrite(final Path dbDir) {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final MetricDb db = MetricDb.create(dbDir, BYTE_BUFFERS, DOC, false)) {
+        try (final MetricDb db = MetricDb.create(dbDir, DOC, false)) {
             insertData(db, refTime, 1, 100, 10);
         }
     }
@@ -313,7 +308,7 @@ class TestMetricDb {
                            final int insertRows,
                            final Function<Integer, TemporalKey> keyFunction,
                            final Function<Integer, Long> valueFunction) {
-        try (final MetricDb db = MetricDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), false)) {
+        try (final MetricDb db = MetricDb.create(dbDir, getDoc(settings), false)) {
             insertData(db, insertRows, keyFunction, valueFunction);
         }
     }
@@ -336,7 +331,7 @@ class TestMetricDb {
                                 final int rows,
                                 final Function<Integer, TemporalKey> keyFunction,
                                 final Function<Integer, Long> valueFunction) {
-        try (final MetricDb db = MetricDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), true)) {
+        try (final MetricDb db = MetricDb.create(dbDir, getDoc(settings), true)) {
             for (int i = 0; i < rows; i++) {
                 final TemporalKey key = keyFunction.apply(i);
                 final Long value = db.get(key);

@@ -20,13 +20,9 @@ import stroom.analytics.shared.DeleteDuplicateCheckRequest;
 import stroom.analytics.shared.DuplicateCheckRow;
 import stroom.analytics.shared.DuplicateCheckRows;
 import stroom.analytics.shared.FindDuplicateCheckCriteria;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferPoolOutput;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.lmdb.LmdbConfig;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
+import stroom.lmdb.segment.SegmentKryo;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.AbstractTxn;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
@@ -37,6 +33,7 @@ import stroom.lmdb2.ReadTxn;
 import stroom.lmdb2.WriteTxn;
 import stroom.query.common.v2.DuplicateCheckStoreConfig;
 import stroom.query.common.v2.LmdbKV;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -46,13 +43,15 @@ import stroom.util.shared.PageRequest;
 import stroom.util.shared.ResultPage;
 
 import com.esotericsoftware.kryo.io.Input;
-import com.esotericsoftware.kryo.unsafe.UnsafeByteBufferInput;
+import com.esotericsoftware.kryo.io.Output;
 import jakarta.inject.Provider;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.PutFlags;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -72,8 +71,6 @@ class DuplicateCheckStore {
     static final int MAX_READERS = 1;
     static final EnvFlags ENV_FLAGS = EnvFlags.MDB_NOTLS;
 
-    private final ByteBufferFactory byteBufferFactory;
-    private final ByteBuffers byteBuffers;
     private final DuplicateCheckRowSerde duplicateCheckRowSerde;
     private final LmdbEnv lmdbEnv;
     private final LmdbDb db;
@@ -84,16 +81,12 @@ class DuplicateCheckStore {
     private long uncommittedCount = 0;
 
     DuplicateCheckStore(final DuplicateCheckDirs duplicateCheckDirs,
-                        final ByteBufferFactory byteBufferFactory,
-                        final ByteBuffers byteBuffers,
                         final DuplicateCheckStoreConfig duplicateCheckStoreConfig,
                         final DuplicateCheckRowSerde duplicateCheckRowSerde,
                         final Provider<Executor> executorProvider,
                         final String analyticRuleUUID) {
-        this.byteBufferFactory = byteBufferFactory;
-        this.byteBuffers = byteBuffers;
         this.duplicateCheckRowSerde = duplicateCheckRowSerde;
-        lmdbKeySequence = new LmdbKeySequence(byteBuffers);
+        lmdbKeySequence = new LmdbKeySequence();
         final LmdbEnvDir lmdbEnvDir = duplicateCheckDirs.getDir(analyticRuleUUID);
         final LmdbConfig lmdbConfig = duplicateCheckStoreConfig.getLmdbConfig();
 
@@ -186,9 +179,9 @@ class DuplicateCheckStore {
             if (lmdbEnv.hasDb(INFO_DB_NAME)) {
                 final LmdbDb info = lmdbEnv.openDb(INFO_DB_NAME);
                 try (final ReadTxn readTxn = lmdbEnv.readTxn()) {
-                    final ByteBuffer valueBuffer = info.get(readTxn, InfoKey.SCHEMA_VERSION.getByteBuffer());
-                    if (valueBuffer != null) {
-                        final int version = valueBuffer.getInt();
+                    final MemorySegment value = info.get(readTxn, InfoKey.SCHEMA_VERSION.getSegment());
+                    if (value != null) {
+                        final int version = value.get(Segments.BE_INT, 0);
                         isValid = version == CURRENT_SCHEMA_VERSION;
                         LOGGER.debug("LmdbEnv {} has version {}, isValid: {}", lmdbEnvDir, version, isValid);
                     } else {
@@ -213,9 +206,9 @@ class DuplicateCheckStore {
 
     private synchronized void writeSchemaVersion() {
         writer.write(writeTxn -> {
-            byteBuffers.useInt(CURRENT_SCHEMA_VERSION, byteBuffer -> {
-                infoDb.put(writeTxn, InfoKey.SCHEMA_VERSION.getByteBuffer(), byteBuffer);
-            });
+            final MemorySegment value = Segments.HEAP_ALLOCATOR.allocate(Integer.BYTES);
+            value.set(Segments.BE_INT, 0, CURRENT_SCHEMA_VERSION);
+            infoDb.put(writeTxn, InfoKey.SCHEMA_VERSION.getSegment(), value);
         }, true);
     }
 
@@ -308,12 +301,8 @@ class DuplicateCheckStore {
 
         writer.write(writeTxn -> {
             try {
-                try {
-                    final boolean didInsert = tryInsert(duplicateCheckRow, writeTxn, lmdbKV);
-                    res.set(didInsert);
-                } finally {
-                    releaseLmdbKv(lmdbKV);
-                }
+                final boolean didInsert = tryInsert(duplicateCheckRow, writeTxn, lmdbKV);
+                res.set(didInsert);
 
                 if (uncommittedCount > 0) {
                     final long count = uncommittedCount;
@@ -341,7 +330,7 @@ class DuplicateCheckStore {
                 writeTxn.get(),
                 lmdbKV.key(),
                 lmdbKV.val(),
-                val -> val.equals(lmdbKV.val()),
+                val -> Segments.contentEquals(val, lmdbKV.val()),
                 match -> {
                     if (match.foundKey() == null) {
                         // If there is 0 sequence number then just put.
@@ -353,25 +342,25 @@ class DuplicateCheckStore {
                             if (!success) {
                                 throw new RuntimeException("Expected to put value but failed");
                             }
+                            uncommittedCount++;
                             return true;
                         }
 
                         LOGGER.debug("Didn't find row {}", duplicateCheckRow);
-                        return lmdbKeySequence.addSequenceNumber(
+                        final MemorySegment sequenceKey = lmdbKeySequence.addSequenceNumber(
                                 lmdbKV.key(),
                                 duplicateCheckRowSerde.getKeyLength(),
                                 match.nextSequenceNumber(),
-                                sequenceKeyBuffer -> {
-                                    final boolean success = db.put(writeTxn,
-                                            sequenceKeyBuffer,
-                                            lmdbKV.val(),
-                                            PutFlags.MDB_NOOVERWRITE);
-                                    if (!success) {
-                                        throw new RuntimeException("Expected to put value but failed");
-                                    }
-                                    uncommittedCount++;
-                                    return true;
-                                });
+                                Segments.HEAP_ALLOCATOR);
+                        final boolean success = db.put(writeTxn,
+                                sequenceKey,
+                                lmdbKV.val(),
+                                PutFlags.MDB_NOOVERWRITE);
+                        if (!success) {
+                            throw new RuntimeException("Expected to put value but failed");
+                        }
+                        uncommittedCount++;
+                        return true;
                     }
 
                     return false;
@@ -413,7 +402,10 @@ class DuplicateCheckStore {
             // below. The env must always be closed; callers delete the dir after closing.
             LOGGER.error(e::getMessage, e);
         }
-        closeEnvQuietly();
+        // Not quiet: if the env refuses to close (a txn is still open) it stays open, and the
+        // caller must know so it keeps the files and can retry. Retrying is safe, as closing
+        // the writer again returns at once.
+        lmdbEnv.close();
     }
 
     public synchronized DuplicateCheckRows fetchData(final FindDuplicateCheckCriteria criteria) {
@@ -426,11 +418,11 @@ class DuplicateCheckStore {
             readColumnNames(txn, columnNames);
 
             long count = 0;
-            try (final LmdbIterable iterable = LmdbIterable.create(txn.get(), db.getDbi())) {
-                for (final LmdbEntry entry : iterable) {
+            try (final CursorIterable iterable = db.getDbi().iterate(txn.get())) {
+                for (final KeyVal entry : iterable) {
+                    ThreadUtil.checkInterrupt();
                     if (count >= pageRequest.getOffset()) {
-                        final ByteBuffer valBuffer = entry.getVal();
-                        results.add(duplicateCheckRowSerde.createDuplicateCheckRow(valBuffer));
+                        results.add(duplicateCheckRowSerde.createDuplicateCheckRow(entry.val()));
                     }
                     count++;
 
@@ -449,24 +441,17 @@ class DuplicateCheckStore {
     }
 
     private void writeColumnNames(final WriteTxn txn, final List<String> columnNames) {
-        try (final ByteBufferPoolOutput output =
-                new ByteBufferPoolOutput(byteBufferFactory, 128, -1)) {
+        try (final Output output = new Output(128, -1)) {
             columnNames.forEach(output::writeString);
-            output.flush();
-            final ByteBuffer byteBuffer = output.getByteBuffer();
-            byteBuffer.flip();
-            try {
-                infoDb.put(txn, InfoKey.COLUMN_NAMES.getByteBuffer(), byteBuffer);
-            } finally {
-                byteBufferFactory.release(byteBuffer);
-            }
+            final MemorySegment value = MemorySegment.ofArray(output.getBuffer()).asSlice(0, output.position());
+            infoDb.put(txn, InfoKey.COLUMN_NAMES.getSegment(), value);
         }
     }
 
     private void readColumnNames(final AbstractTxn txn, final List<String> columnNames) {
-        final ByteBuffer state = infoDb.get(txn, InfoKey.COLUMN_NAMES.getByteBuffer());
+        final MemorySegment state = infoDb.get(txn, InfoKey.COLUMN_NAMES.getSegment());
         if (state != null) {
-            try (final Input input = new UnsafeByteBufferInput(state)) {
+            try (final Input input = SegmentKryo.input(state)) {
                 while (!input.end()) {
                     columnNames.add(input.readString());
                 }
@@ -479,11 +464,11 @@ class DuplicateCheckStore {
      * a rule with no columns.
      */
     private Optional<List<String>> fetchColumnNames(final AbstractTxn txn) {
-        final ByteBuffer state = infoDb.get(txn, InfoKey.COLUMN_NAMES.getByteBuffer());
+        final MemorySegment state = infoDb.get(txn, InfoKey.COLUMN_NAMES.getSegment());
         final Optional<List<String>> result;
         if (state != null) {
             final ArrayList<String> columnNames = new ArrayList<>();
-            try (final Input input = new UnsafeByteBufferInput(state)) {
+            try (final Input input = SegmentKryo.input(state)) {
                 while (!input.end()) {
                     columnNames.add(input.readString());
                 }
@@ -502,7 +487,7 @@ class DuplicateCheckStore {
 
     private boolean haveColumnNamesBeenSet(final AbstractTxn txn) {
         // Don't care about the val
-        final ByteBuffer val = infoDb.get(txn, InfoKey.COLUMN_NAMES.getByteBuffer());
+        final MemorySegment val = infoDb.get(txn, InfoKey.COLUMN_NAMES.getSegment());
         return val != null;
     }
 
@@ -515,12 +500,7 @@ class DuplicateCheckStore {
 
     public boolean delete(final DeleteDuplicateCheckRequest request) {
         request.getRows().forEach(row -> {
-            final LmdbKV lmdbKV = duplicateCheckRowSerde.createLmdbKV(row);
-            try {
-                delete(lmdbKV);
-            } finally {
-                releaseLmdbKv(lmdbKV);
-            }
+            delete(duplicateCheckRowSerde.createLmdbKV(row));
         });
         LOGGER.debug("Committing delete");
         commit();
@@ -543,20 +523,13 @@ class DuplicateCheckStore {
                         db.getDbi(),
                         writeTxn.get(),
                         lmdbKV.key(),
-                        cursorValue -> cursorValue.equals(lmdbKV.val()));
+                        cursorValue -> Segments.contentEquals(cursorValue, lmdbKV.val()));
                 LOGGER.debug("Finished delete iterator");
             } catch (final Exception e) {
                 LOGGER.error("Error deleting lmdbKV {}", lmdbKV, e);
                 throw e;
             }
         });
-    }
-
-    private void releaseLmdbKv(final LmdbKV lmdbKV) {
-        if (lmdbKV != null) {
-            byteBufferFactory.release(lmdbKV.key());
-            byteBufferFactory.release(lmdbKV.val());
-        }
     }
 
     private synchronized void commit() {
@@ -572,9 +545,9 @@ class DuplicateCheckStore {
             return "null";
         } else {
             return "Key: {"
-                   + NullSafe.get(lmdbKV.key(), ByteBufferUtils::byteBufferInfoAsLong)
+                   + Segments.info(lmdbKV.key())
                    + "}, Value: {"
-                   + NullSafe.get(lmdbKV.val(), ByteBufferUtils::byteBufferInfo)
+                   + Segments.info(lmdbKV.val())
                    + "}";
         }
     }
@@ -591,14 +564,11 @@ class DuplicateCheckStore {
         COLUMN_NAMES(1);
 
         private final byte primitiveValue;
-        private final ByteBuffer byteBuffer;
+        private final MemorySegment segment;
 
         InfoKey(final int primitiveValue) {
             this.primitiveValue = (byte) primitiveValue;
-            final ByteBuffer aByteBuffer = ByteBuffer.allocateDirect(1);
-            aByteBuffer.put((byte) primitiveValue);
-            aByteBuffer.flip();
-            this.byteBuffer = aByteBuffer.asReadOnlyBuffer();
+            this.segment = MemorySegment.ofArray(new byte[]{(byte) primitiveValue}).asReadOnly();
         }
 
         @Override
@@ -606,8 +576,9 @@ class DuplicateCheckStore {
             return primitiveValue;
         }
 
-        public ByteBuffer getByteBuffer() {
-            return byteBuffer.duplicate();
+        /// @return The key, a read-only heap segment.
+        public MemorySegment getSegment() {
+            return segment;
         }
     }
 }

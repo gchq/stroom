@@ -16,8 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
-import stroom.lmdb.serde.Serde;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.NullValue;
 import stroom.pipeline.refdata.store.RefDataValue;
@@ -26,134 +28,63 @@ import stroom.pipeline.refdata.store.StagingValueImpl;
 import stroom.pipeline.refdata.store.StringValue;
 import stroom.pipeline.refdata.store.ValueStoreHashAlgorithm;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.Objects;
-import java.util.function.Function;
-import java.util.function.Supplier;
 
 /**
  * <pre>{@code
- * <type ID int><hash code long><value bytes................>
+ * <typeId><valueHash><value bytes...>
+ * <1 byte><8 bytes  ><variable     >
  * }</pre>
  */
-public class StagingValueSerde implements Serde<StagingValue> {
+public class StagingValueSerde implements SegmentSerde<StagingValue> {
 
     private static final int TYPE_ID_OFFSET = 0;
-    //    private static final int VALUE_HASH_OFFSET = TYPE_ID_OFFSET + Integer.BYTES;
-//    private static final int VALUE_OFFSET = VALUE_HASH_OFFSET + Long.BYTES;
-    private static final int META_LENGTH = Integer.BYTES + Long.BYTES;
 
+    /// Reads the rest of the reader, keeping the bytes rather than copying them.
     @Override
-    public StagingValue deserialize(final ByteBuffer byteBuffer) {
-        // Just wraps the buffer with no copy, simples
-        return new StagingValueImpl(byteBuffer);
+    public StagingValue read(final SegmentReader reader) {
+        return new StagingValueImpl(reader.readRest());
     }
 
     @Override
-    public ByteBuffer serialize(final Supplier<ByteBuffer> byteBufferSupplier, final StagingValue stagingValue) {
+    public void write(final SegmentWriter writer, final StagingValue stagingValue) {
         Objects.requireNonNull(stagingValue);
-        // Don't want to do a buffer copy into the supplied buffer, just use the one we already have
-        return stagingValue.getFullByteBuffer();
+        writer.writeBytes(stagingValue.getFullBytes());
     }
 
-    @Override
-    public void serialize(final ByteBuffer byteBuffer, final StagingValue stagingValue) {
-        // No need for supplier as it just wraps a buffer.
-        final ByteBuffer valueByteBuffer = serialize((Supplier<ByteBuffer>) null, stagingValue);
-        // Need to copy into supplied buffer
-        byteBuffer.put(valueByteBuffer);
-        byteBuffer.flip();
-        valueByteBuffer.rewind();
+    /// @param bytes A serialised [StagingValue].
+    /// @return Its type id.
+    public static byte extractTypeId(final MemorySegment bytes) {
+        return bytes.get(ValueLayout.JAVA_BYTE, TYPE_ID_OFFSET);
     }
 
-    @Override
-    public ByteBuffer serialize(final PooledByteBufferOutputStream pooledByteBufferOutputStream,
-                                final StagingValue stagingValue) {
-        throw new UnsupportedOperationException();
+    /// @param bytes A serialised [StagingValue].
+    /// @return Its value hash.
+    public static long extractValueHash(final MemorySegment bytes) {
+        return bytes.get(Segments.BE_LONG, StagingValue.VALUE_HASH_OFFSET);
     }
 
-    public static byte extractTypeId(final ByteBuffer byteBuffer) {
-        return byteBuffer.get(TYPE_ID_OFFSET);
-    }
-
-    public static long extractValueHash(final ByteBuffer byteBuffer) {
-        return byteBuffer.getLong(StagingValue.VALUE_HASH_OFFSET);
-    }
-
-    /**
-     * For testing really
-     */
-    public static StagingValue convert(final Function<Integer, ByteBuffer> byteBufferSupplier,
-                                       final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
-                                       final StringValue stringValue) {
-        final byte[] valueBytes = StringValueSerde.toBytes(stringValue);
-        final int capacity = META_LENGTH + valueBytes.length;
-        final ByteBuffer byteBuffer = byteBufferSupplier.apply(capacity);
-        putMetaData(byteBuffer, stringValue, valueStoreHashAlgorithm);
-        byteBuffer.put(valueBytes);
-        byteBuffer.flip();
-        return new StagingValueImpl(byteBuffer);
-    }
-
-    /**
-     * For testing really
-     */
-    public static StagingValue convert(final Function<Integer, ByteBuffer> byteBufferSupplier,
-                                       final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
-                                       final FastInfosetValue fastInfosetValue) {
-        final ByteBuffer valueBuffer = fastInfosetValue.getByteBuffer();
-
-        final int capacity = META_LENGTH + valueBuffer.remaining();
-        final ByteBuffer byteBuffer = byteBufferSupplier.apply(capacity);
-        putMetaData(byteBuffer, fastInfosetValue, valueStoreHashAlgorithm);
-        byteBuffer.put(valueBuffer);
-        byteBuffer.flip();
-        return new StagingValueImpl(byteBuffer);
-    }
-
-    /**
-     * For testing really
-     */
-    public static StagingValue convert(final Function<Integer, ByteBuffer> byteBufferSupplier,
-                                       final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
-                                       final NullValue nullValue) {
-        final int capacity = META_LENGTH;
-        final ByteBuffer byteBuffer = byteBufferSupplier.apply(capacity);
-        putMetaData(byteBuffer, nullValue, valueStoreHashAlgorithm);
-        byteBuffer.flip();
-        return new StagingValueImpl(byteBuffer);
-    }
-
-    /**
-     * For testing really
-     */
-    public static StagingValue convert(final Function<Integer, ByteBuffer> byteBufferSupplier,
-                                       final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
+    /// @param valueStoreHashAlgorithm Hashes the value.
+    /// @param refDataValue            A string, FastInfoset or null value.
+    /// @return The value as a staging value on the heap.
+    public static StagingValue convert(final ValueStoreHashAlgorithm valueStoreHashAlgorithm,
                                        final RefDataValue refDataValue) {
-        if (refDataValue instanceof StringValue) {
-            return StagingValueSerde.convert(
-                    byteBufferSupplier,
-                    valueStoreHashAlgorithm,
-                    (StringValue) refDataValue);
-        } else if (refDataValue instanceof FastInfosetValue) {
-            return StagingValueSerde.convert(
-                    byteBufferSupplier,
-                    valueStoreHashAlgorithm,
-                    (FastInfosetValue) refDataValue);
-        } else if (refDataValue instanceof NullValue) {
-            return StagingValueSerde.convert(
-                    byteBufferSupplier,
-                    valueStoreHashAlgorithm,
-                    (NullValue) refDataValue);
-        } else {
-            throw new IllegalArgumentException("Unexpected type " + refDataValue.getClass().getSimpleName());
-        }
-    }
-
-    private static void putMetaData(final ByteBuffer byteBuffer,
-                                    final RefDataValue refDataValue,
-                                    final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
-        byteBuffer.put(refDataValue.getTypeId());
-        byteBuffer.putLong(refDataValue.getValueHashCode(valueStoreHashAlgorithm));
+        final MemorySegment valueBytes = switch (refDataValue) {
+            case final StringValue stringValue -> MemorySegment.ofArray(StringValueSerde.toBytes(stringValue));
+            case final FastInfosetValue fastInfosetValue -> fastInfosetValue.getBytes();
+            case final NullValue ignored -> MemorySegment.ofArray(new byte[0]);
+            default -> throw new IllegalArgumentException(
+                    "Unexpected type " + refDataValue.getClass().getSimpleName());
+        };
+        final MemorySegment fullBytes = MemorySegment.ofArray(
+                new byte[Math.toIntExact(StagingValue.META_LENGTH + valueBytes.byteSize())]);
+        fullBytes.set(ValueLayout.JAVA_BYTE, StagingValue.TYPE_ID_OFFSET, refDataValue.getTypeId());
+        fullBytes.set(Segments.BE_LONG,
+                StagingValue.VALUE_HASH_OFFSET,
+                refDataValue.getValueHashCode(valueStoreHashAlgorithm));
+        MemorySegment.copy(valueBytes, 0, fullBytes, StagingValue.VALUE_OFFSET, valueBytes.byteSize());
+        return new StagingValueImpl(fullBytes);
     }
 }

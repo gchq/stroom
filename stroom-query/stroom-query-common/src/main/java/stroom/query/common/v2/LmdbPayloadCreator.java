@@ -16,7 +16,6 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.WriteTxn;
 import stroom.query.api.QueryKey;
@@ -29,10 +28,12 @@ import stroom.util.logging.SimpleMetrics;
 import com.esotericsoftware.kryo.KryoException;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
-import org.lmdbjava.Cursor;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 
 import java.io.ByteArrayInputStream;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.util.Iterator;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class LmdbPayloadCreator {
@@ -44,19 +45,16 @@ public class LmdbPayloadCreator {
     private final LmdbDataStore lmdbDataStore;
     private final LmdbPayloadQueue currentPayload = new LmdbPayloadQueue(1);
     private final LmdbRowKeyFactory lmdbRowKeyFactory;
-    private final ByteBufferFactory bufferFactory;
     private final int minPayloadSize;
 
     LmdbPayloadCreator(final QueryKey queryKey,
                        final LmdbDataStore lmdbDataStore,
                        final AbstractResultStoreConfig resultStoreConfig,
-                       final LmdbRowKeyFactory lmdbRowKeyFactory,
-                       final ByteBufferFactory bufferFactory) {
+                       final LmdbRowKeyFactory lmdbRowKeyFactory) {
         this.queryKey = queryKey;
         this.lmdbDataStore = lmdbDataStore;
         maxPayloadSize = (int) resultStoreConfig.getMaxPayloadSize().getBytes();
         this.lmdbRowKeyFactory = lmdbRowKeyFactory;
-        this.bufferFactory = bufferFactory;
         this.minPayloadSize = (int) resultStoreConfig.getMinPayloadSize().getBytes();
     }
 
@@ -81,20 +79,14 @@ public class LmdbPayloadCreator {
                             in.readLong()));
                     while (!in.end()) {
                         final int rowKeyLength = in.readInt();
-                        final byte[] key = in.readBytes(rowKeyLength);
-                        final ByteBuffer keyBuffer = bufferFactory.acquire(key.length);
-                        keyBuffer.put(key, 0, key.length);
-                        keyBuffer.flip();
+                        final MemorySegment key = MemorySegment.ofArray(in.readBytes(rowKeyLength));
 
                         final int valueLength = in.readInt();
-                        final byte[] value = in.readBytes(valueLength);
-                        final ByteBuffer valueBuffer = bufferFactory.acquire(value.length);
-                        valueBuffer.put(value, 0, value.length);
-                        valueBuffer.flip();
+                        final MemorySegment value = MemorySegment.ofArray(in.readBytes(valueLength));
 
                         // Create a new unique key if this isn't a group key. Its windows are noted
                         // by the span at the start of the payload.
-                        LmdbKV lmdbKV = new LmdbKV(null, keyBuffer, valueBuffer, null);
+                        LmdbKV lmdbKV = new LmdbKV(null, key, value, null);
                         lmdbKV = lmdbRowKeyFactory.makeUnique(lmdbKV);
 
                         lmdbDataStore.put(lmdbKV);
@@ -198,26 +190,28 @@ public class LmdbPayloadCreator {
                 long size = 0;
                 long count = 0;
 
-                try (final Cursor<ByteBuffer> cursor = db.getDbi().openCursor(writeTxn.get())) {
-                    boolean isFound = cursor.first();
-                    while (isFound) {
-                        final ByteBuffer keyBuffer = cursor.key();
-                        final ByteBuffer valBuffer = cursor.val();
+                try (final CursorIterable entries = db.getDbi().iterate(writeTxn.get())) {
+                    final Iterator<KeyVal> iterator = entries.iterator();
+                    while (iterator.hasNext()) {
+                        final KeyVal entry = iterator.next();
+                        final MemorySegment key = entry.key();
+                        final MemorySegment val = entry.val();
 
                         // Add to the size of the current payload.
                         size += 4;
-                        size += keyBuffer.remaining();
+                        size += key.byteSize();
                         size += 4;
-                        size += valBuffer.remaining();
+                        size += val.byteSize();
                         count++;
 
                         if (size < maxPayloadSize || count == 1) {
-                            payloadOutput.writeInt(keyBuffer.remaining());
-                            payloadOutput.writeByteBuffer(keyBuffer);
-                            payloadOutput.writeInt(valBuffer.remaining());
-                            payloadOutput.writeByteBuffer(valBuffer);
+                            payloadOutput.writeInt(Math.toIntExact(key.byteSize()));
+                            payloadOutput.writeSegment(key);
+                            payloadOutput.writeInt(Math.toIntExact(val.byteSize()));
+                            payloadOutput.writeSegment(val);
 
-                            db.delete(writeTxn, keyBuffer.flip());
+                            // Deletes the entry under the iterator's cursor
+                            iterator.remove();
 
                         } else {
                             // We have reached the maximum payload size so stop adding.
@@ -225,8 +219,6 @@ public class LmdbPayloadCreator {
                             finalPayload.set(false);
                             break;
                         }
-
-                        isFound = cursor.next();
                     }
                 }
 
@@ -238,19 +230,16 @@ public class LmdbPayloadCreator {
                 final PayloadOutput payloadOutput = new PayloadOutput(minPayloadSize);
                 writeSpan(payloadOutput, span);
                 long count = 0;
-                try (final Cursor<ByteBuffer> cursor = db.getDbi().openCursor(writeTxn.get())) {
-                    boolean isFound = cursor.first();
-                    while (isFound) {
-                        final ByteBuffer keyBuffer = cursor.key();
-                        final ByteBuffer valBuffer = cursor.val();
+                try (final CursorIterable entries = db.getDbi().iterate(writeTxn.get())) {
+                    for (final KeyVal entry : entries) {
+                        final MemorySegment key = entry.key();
+                        final MemorySegment val = entry.val();
                         count++;
 
-                        payloadOutput.writeInt(keyBuffer.remaining());
-                        payloadOutput.writeByteBuffer(keyBuffer);
-                        payloadOutput.writeInt(valBuffer.remaining());
-                        payloadOutput.writeByteBuffer(valBuffer);
-
-                        isFound = cursor.next();
+                        payloadOutput.writeInt(Math.toIntExact(key.byteSize()));
+                        payloadOutput.writeSegment(key);
+                        payloadOutput.writeInt(Math.toIntExact(val.byteSize()));
+                        payloadOutput.writeSegment(val);
                     }
                 }
 

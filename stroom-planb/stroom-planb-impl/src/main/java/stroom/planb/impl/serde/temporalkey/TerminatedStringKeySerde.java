@@ -16,8 +16,9 @@
 
 package stroom.planb.impl.serde.temporalkey;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.KeyLength;
 import stroom.planb.impl.serde.keyprefix.KeyPrefix;
@@ -28,7 +29,7 @@ import stroom.query.language.functions.ValString;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -58,60 +59,48 @@ public class TerminatedStringKeySerde implements TemporalKeySerde {
     /// Sorts below every other byte, so appending it preserves the raw byte ordering.
     private static final byte TERMINATOR = 0x00;
 
-    private final ByteBuffer reusableWriteBuffer;
-    private final ByteBuffers byteBuffers;
     private final TimeSerde timeSerde;
     private final int limit;
 
-    public TerminatedStringKeySerde(final ByteBuffers byteBuffers,
-                                    final TimeSerde timeSerde) {
-        this.byteBuffers = byteBuffers;
+    public TerminatedStringKeySerde(final TimeSerde timeSerde) {
         this.timeSerde = timeSerde;
         // One byte of the key budget goes to the terminator.
         this.limit = Db.MAX_KEY_LENGTH - timeSerde.getSize() - 1;
-        reusableWriteBuffer = ByteBuffer.allocateDirect(Db.MAX_KEY_LENGTH);
     }
 
     @Override
-    public TemporalKey read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        // Slice off the end to get the effective time.
-        final ByteBuffer timeSlice = byteBuffer.slice(byteBuffer.remaining() - timeSerde.getSize(),
-                timeSerde.getSize());
-        final Instant time = timeSerde.read(timeSlice);
+    public TemporalKey read(final Txn txn, final MemorySegment segment) {
+        // The time is at the end.
+        final long timeOffset = segment.byteSize() - timeSerde.getSize();
+        final Instant time = timeSerde.read(new SegmentReader(segment).offset(timeOffset));
 
         // Slice off the name, dropping the terminator that separates it from the time.
-        final ByteBuffer nameSlice = byteBuffer.slice(0,
-                byteBuffer.remaining() - timeSerde.getSize() - 1);
+        final MemorySegment nameSlice = segment.asSlice(0, timeOffset - 1);
 
-        final Val val = ValString.create(ByteBufferUtils.toString(nameSlice));
+        final Val val = ValString.create(new SegmentReader(nameSlice).readUtf8Rest());
         return new TemporalKey(KeyPrefix.create(val), time);
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final TemporalKey key, final Consumer<ByteBuffer> consumer) {
-        final byte[] bytes = keyBytes(key);
-
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        reusableWriteBuffer.put(bytes);
-        reusableWriteBuffer.put(TERMINATOR);
-        timeSerde.write(reusableWriteBuffer, key.getTime());
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+    public void write(final Txn txn, final TemporalKey key, final Consumer<MemorySegment> consumer) {
+        consumer.accept(toSegment(key));
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final TemporalKey key,
-                                final Function<Optional<ByteBuffer>, R> function) {
+    public <R> R toKeyForGet(final Txn txn,
+                             final TemporalKey key,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return function.apply(Optional.of(toSegment(key)));
+    }
+
+    private MemorySegment toSegment(final TemporalKey key) {
         final byte[] bytes = keyBytes(key);
-        return byteBuffers.use(bytes.length + 1 + timeSerde.getSize(), byteBuffer -> {
-            byteBuffer.put(bytes);
-            byteBuffer.put(TERMINATOR);
-            timeSerde.write(byteBuffer, key.getTime());
-            byteBuffer.flip();
-            return function.apply(Optional.of(byteBuffer));
-        });
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                bytes.length + 1 + timeSerde.getSize());
+        writer.writeBytes(bytes);
+        writer.writeByte(TERMINATOR);
+        timeSerde.write(writer, key.getTime());
+        return writer.toSegment();
     }
 
     /// The key's bytes, checked for length and for the one thing the encoding cannot represent.

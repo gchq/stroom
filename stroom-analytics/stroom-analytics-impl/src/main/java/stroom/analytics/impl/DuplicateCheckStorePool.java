@@ -33,6 +33,10 @@ class DuplicateCheckStorePool<K, V> {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DuplicateCheckStorePool.class);
 
     private final ConcurrentMap<K, References<V>> map = new ConcurrentHashMap<>();
+    // Objects whose destruction failed, e.g. an LMDB env that refused to close because a txn
+    // was still open. The env is still open on the key's files, so nothing may delete them or
+    // open another env on them until a retried destruction succeeds.
+    private final ConcurrentMap<K, V> undestroyed = new ConcurrentHashMap<>();
     // Serialises the borrow/release protocol per key without holding a map bin lock while
     // opening or closing an env.
     private final StripedLock locks = new StripedLock();
@@ -79,6 +83,10 @@ class DuplicateCheckStorePool<K, V> {
                 if (!createIfNotExists) {
                     return null;
                 }
+                if (!destroyUndestroyed(key)) {
+                    throw new RuntimeException(LogUtil.message(
+                            "The previous object for key {} could not be destroyed", key));
+                }
                 try {
                     references = new References<>(objectFactory.apply(key));
                 } catch (final RuntimeException e) {
@@ -115,7 +123,7 @@ class DuplicateCheckStorePool<K, V> {
         final Lock lock = locks.getLockForKey(key);
         lock.lock();
         try {
-            if (map.containsKey(key)) {
+            if (map.containsKey(key) || !destroyUndestroyed(key)) {
                 return false;
             }
             action.run();
@@ -151,19 +159,44 @@ class DuplicateCheckStorePool<K, V> {
                 // Removed before destruction so nothing can borrow an object we are closing.
                 // A borrow racing us waits on the lock above and then creates a fresh one.
                 map.remove(key);
-                if (destructionHandler != null) {
-                    try {
-                        destructionHandler.accept(references.object);
-                    } catch (final UncheckedInterruptedException e) {
-                        LOGGER.debug(e::getMessage, e);
-                    } catch (final RuntimeException e) {
-                        LOGGER.error(e::getMessage, e);
-                    }
+                if (!destroy(references.object)) {
+                    undestroyed.put(key, references.object);
                 }
             }
         } finally {
             lock.unlock();
         }
+    }
+
+    /// Retries destroying the object for the key whose destruction failed, if there is one.
+    /// Must be called holding the key's lock.
+    ///
+    /// @return true if there is now no undestroyed object for the key.
+    private boolean destroyUndestroyed(final K key) {
+        final V object = undestroyed.get(key);
+        if (object == null) {
+            return true;
+        }
+        if (destroy(object)) {
+            undestroyed.remove(key);
+            return true;
+        }
+        return false;
+    }
+
+    /// @return false if the destruction handler failed, so the object may still hold resources.
+    private boolean destroy(final V object) {
+        if (destructionHandler != null) {
+            try {
+                destructionHandler.accept(object);
+            } catch (final UncheckedInterruptedException e) {
+                LOGGER.debug(e::getMessage, e);
+            } catch (final RuntimeException e) {
+                LOGGER.error(e::getMessage, e);
+                return false;
+            }
+        }
+        return true;
     }
 
 

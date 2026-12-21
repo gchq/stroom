@@ -16,7 +16,6 @@
 
 package stroom.pipeline.refdata;
 
-import stroom.bytebuffer.ByteBufferPool;
 import stroom.data.shared.StreamTypeNames;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
@@ -79,7 +78,6 @@ import com.google.common.base.Strings;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.ws.rs.NotFoundException;
-import jakarta.ws.rs.client.SyncInvoker;
 import net.sf.saxon.Configuration;
 import net.sf.saxon.event.PipelineConfiguration;
 import net.sf.saxon.event.Receiver;
@@ -145,7 +143,6 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
     private final PipelineScopeRunnable pipelineScopeRunnable;
     private final TaskContextFactory taskContextFactory;
     private final RefDataValueProxyConsumerFactory.Factory refDataValueProxyConsumerFactoryFactory;
-    private final ByteBufferPool byteBufferPool;
     private final NodeService nodeService;
     private final WordListProvider wordListProvider;
     private final FieldInfoResultPageFactory fieldInfoResultPageFactory;
@@ -160,7 +157,6 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
                                     final PipelineScopeRunnable pipelineScopeRunnable,
                                     final TaskContextFactory taskContextFactory,
                                     final Factory refDataValueProxyConsumerFactoryFactory,
-                                    final ByteBufferPool byteBufferPool,
                                     final NodeService nodeService,
                                     final WordListProvider wordListProvider,
                                     final FieldInfoResultPageFactory fieldInfoResultPageFactory,
@@ -174,7 +170,6 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
         this.pipelineScopeRunnable = pipelineScopeRunnable;
         this.taskContextFactory = taskContextFactory;
         this.refDataValueProxyConsumerFactoryFactory = refDataValueProxyConsumerFactoryFactory;
-        this.byteBufferPool = byteBufferPool;
         this.nodeService = nodeService;
         this.wordListProvider = wordListProvider;
         this.fieldInfoResultPageFactory = fieldInfoResultPageFactory;
@@ -510,69 +505,6 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
                 LogUtil.message("Performing Purge for ref stream {}", refStreamId));
     }
 
-    @Override
-    public void clearBufferPool(final String nodeName) {
-        securityContext.secure(AppPermission.MANAGE_CACHE_PERMISSION, () -> {
-            final List<String> nodeNames = getNodeList(nodeName);
-
-            final Set<String> failedNodes = new ConcurrentSkipListSet<>();
-            final AtomicReference<Throwable> exception = new AtomicReference<>();
-
-            final String nodeNameStr = nodeNames.size() == 1
-                    ? "node " + nodeName
-                    : "all nodes";
-            final String taskName = "Clearing Byte Buffer Pool on "
-                                    + nodeNameStr;
-
-            taskContextFactory.context(
-                    nodeNameStr,
-                    parentTaskContext -> {
-                        @SuppressWarnings("unchecked") final CompletableFuture<Void>[] futures = nodeNames.stream()
-                                .map(nodeName2 -> {
-
-                                    final Runnable runnable = taskContextFactory.childContext(
-                                            parentTaskContext,
-                                            "Clearing Byte Buffer Pool on node " + nodeName2,
-                                            taskContext -> {
-                                                nodeService.remoteRestCall(
-                                                        nodeName2,
-                                                        () -> ResourcePaths.buildAuthenticatedApiPath(
-                                                                ReferenceDataResource.BASE_PATH,
-                                                                ReferenceDataResource.CLEAR_BUFFER_POOL_PATH),
-                                                        byteBufferPool::clear,
-                                                        SyncInvoker::delete,
-                                                        Collections.singletonMap(
-                                                                ReferenceDataResource.QUERY_PARAM_NODE_NAME,
-                                                                nodeName2));
-                                            });
-
-                                    return CompletableFuture
-                                            .runAsync(runnable, executor)
-                                            .exceptionally(throwable -> {
-                                                failedNodes.add(nodeName2);
-                                                exception.set(throwable);
-                                                LOGGER.error(
-                                                        "Error clearing byte buffer pool on node [{}]: {}. " +
-                                                        "Enable DEBUG for stacktrace",
-                                                        nodeName2,
-                                                        throwable.getMessage());
-                                                LOGGER.debug("Error clearing byte buffer pool on node [{}]",
-                                                        nodeName2, throwable);
-                                                return null;
-                                            });
-                                })
-                                .toArray(CompletableFuture[]::new);
-
-                        CompletableFuture.allOf(futures).join();
-
-                        if (!failedNodes.isEmpty()) {
-                            throw new RuntimeException(LogUtil.message(
-                                    "Error clearing byte buffer pool on node(s) [{}]. See logs for details",
-                                    String.join(",", failedNodes)), exception.get());
-                        }
-                    }).run();
-        });
-    }
 
     private List<String> getNodeList(final String nodeName) {
         return nodeName == null

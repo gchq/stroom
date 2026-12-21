@@ -16,24 +16,47 @@
 
 package stroom.planb.impl.serde.count;
 
-import java.nio.ByteBuffer;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 
+import java.lang.foreign.MemorySegment;
+
+/// Writes and reads the counts held for one time entry of a count value.
+///
+/// @param <T> The type of a count.
 public interface CountSerde<T> {
 
-    void put(ByteBuffer byteBuffer, int position, long value);
+    /// Writes a first value at an offset.
+    ///
+    /// @param segment The value being built, writable.
+    /// @param offset  Where the entry starts.
+    /// @param value   The value.
+    void put(MemorySegment segment, long offset, long value);
 
-    void add(ByteBuffer byteBuffer, int position, long value);
+    /// Adds a value to the entry at an offset.
+    ///
+    /// @param segment The value being built, writable.
+    /// @param offset  Where the entry starts.
+    /// @param value   The value to add.
+    void add(MemorySegment segment, long offset, long value);
 
-    T get(ByteBuffer byteBuffer);
+    /// @param reader Where to read the entry from, at its offset.
+    /// @return The entry.
+    T get(SegmentReader reader);
 
-    long getVal(ByteBuffer byteBuffer);
+    /// @param reader Where to read the entry from, at its offset.
+    /// @return The entry's single value.
+    long getVal(SegmentReader reader);
 
-    void merge(ByteBuffer buffer1,
-               ByteBuffer buffer2,
-               ByteBuffer output);
+    /// Merges the next entry of two values into the next entry of an output.
+    ///
+    /// @param reader1 The first value, at the entry's offset.
+    /// @param reader2 The second value, at the entry's offset.
+    /// @param output  Where to write the merged entry, at its offset.
+    void merge(SegmentReader reader1,
+               SegmentReader reader2,
+               SegmentWriter output);
 
-    /**
-     * @return The number of bytes that the count serde occupies
-     */
+    /// @return The number of bytes that the count serde occupies
     int length();
 }

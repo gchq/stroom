@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.otel.trace.TraceRoot;
 import stroom.planb.impl.dao.trace.NanoTimeUtil;
@@ -55,8 +53,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestSyntheticRootStartTime {
 
-    private static final ByteBufferFactoryImpl BBF = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BB = new ByteBuffers(BBF);
 
     private static final String TRACE_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static final String ABSENT_ROOT_SPAN = "1111111111111111";
@@ -102,7 +98,7 @@ class TestSyntheticRootStartTime {
         mergeBatch(dbDir, doc, tempDir, "b1", child("2222222222222222", EARLY), EARLY, EARLY_END);
         mergeBatch(dbDir, doc, tempDir, "b2", child("3333333333333333", LATE), LATE, LATE_END);
 
-        try (final TraceDb db = TraceDb.create(dbDir, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.publish(Instant.parse("2024-06-01T00:00:00.000Z"), archiveBaseDir);
         }
 
@@ -124,17 +120,17 @@ class TestSyntheticRootStartTime {
                                    final Instant start,
                                    final Instant end) throws IOException {
         final Path batch = Files.createDirectory(tempDir.resolve(batchName));
-        try (final TraceDb db = TraceDb.create(batch, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(batch, doc, false)) {
             db.write(writer -> db.insert(writer, new SpanKV(key, span(start, end))));
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BB, BBF, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.merge(batch);
             db.mergeComplete();
         }
     }
 
     private static Object rootStart(final Path dbDir, final PlanBDoc doc) {
-        try (final TraceDb db = TraceDb.create(dbDir, BB, BBF, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             final List<TraceRoot> roots = db.findTraces(new FindTraceCriteria(
                     new PageRequest(0, 100), null, null, SimpleDuration.ZERO)).getValues();
             assertThat(roots).hasSize(1);

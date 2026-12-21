@@ -16,24 +16,25 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
+import stroom.lmdb.LmdbIteration;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EntryConsumer;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 
 /**
  * Tracks the merge status of sources merged into an additive store (histogram and metric stores), keyed by
@@ -51,13 +52,10 @@ public class MergeStatusDb {
     private static final byte STATE_COMPLETE = 1;
     private static final int STATE_LENGTH = Byte.BYTES + Long.BYTES;
 
-    private final Dbi<ByteBuffer> dbi;
-    private final ByteBuffers byteBuffers;
+    private final Dbi dbi;
 
-    public MergeStatusDb(final PlanBEnv env,
-                         final ByteBuffers byteBuffers) {
+    public MergeStatusDb(final PlanBEnv env) {
         this.dbi = env.openDbi(NAME, DbiFlags.MDB_CREATE);
-        this.byteBuffers = byteBuffers;
     }
 
     /**
@@ -70,20 +68,18 @@ public class MergeStatusDb {
         if (sourceUuid == null) {
             return new MergeTracker(writer, null, false, null);
         }
-        final ByteBuffer value = useKey(sourceUuid, keyByteBuffer ->
-                dbi.get(writer.getWriteTxn(), keyByteBuffer));
+        final MemorySegment value = dbi.get(writer.getWriteTxn(), key(sourceUuid));
         if (value == null) {
             return new MergeTracker(writer, sourceUuid, false, null);
         }
-        final ByteBuffer duplicate = value.duplicate();
-        final byte state = duplicate.get();
+        final SegmentReader reader = new SegmentReader(value);
+        final byte state = reader.readByte();
         // Skip the timestamp.
-        duplicate.getLong();
+        reader.readLong();
         if (state == STATE_COMPLETE) {
             return new MergeTracker(writer, sourceUuid, true, null);
         }
-        final byte[] resumeKey = new byte[duplicate.remaining()];
-        duplicate.get(resumeKey);
+        final byte[] resumeKey = Segments.toBytes(reader.readRest());
         LOGGER.info(() -> LogUtil.message("Resuming interrupted merge of source {}", sourceUuid));
         return new MergeTracker(writer, sourceUuid, false, resumeKey);
     }
@@ -97,59 +93,49 @@ public class MergeStatusDb {
      */
     public long deleteOldStatus(final LmdbWriter writer, final Instant deleteBefore) {
         final List<byte[]> toDelete = new ArrayList<>();
-        LmdbIterable.iterate(writer.getWriteTxn(), dbi, (key, val) -> {
-            final ByteBuffer duplicate = val.duplicate();
+        LmdbIteration.forEach(writer.getWriteTxn(), dbi, KeyRange.all(), (key, val) -> {
             // Skip the state.
-            duplicate.get();
-            final Instant time = Instant.ofEpochMilli(duplicate.getLong());
+            final Instant time = Instant.ofEpochMilli(val.get(Segments.BE_LONG, Byte.BYTES));
             if (time.isBefore(deleteBefore)) {
-                toDelete.add(ByteBufferUtils.toBytes(key));
+                toDelete.add(Segments.toBytes(key));
             }
         });
         for (final byte[] key : toDelete) {
-            byteBuffers.useBytes(key, keyByteBuffer -> {
-                dbi.delete(writer.getWriteTxn(), keyByteBuffer);
-            });
+            dbi.delete(writer.getWriteTxn(), MemorySegment.ofArray(key));
         }
         return toDelete.size();
     }
 
-    private void putProgress(final Txn<ByteBuffer> txn, final String sourceUuid, final byte[] lastMergedKey) {
+    private void putProgress(final Txn txn, final String sourceUuid, final byte[] lastMergedKey) {
         put(txn, sourceUuid, STATE_IN_PROGRESS, lastMergedKey);
     }
 
-    private void putComplete(final Txn<ByteBuffer> txn, final String sourceUuid) {
+    private void putComplete(final Txn txn, final String sourceUuid) {
         put(txn, sourceUuid, STATE_COMPLETE, null);
     }
 
-    private void put(final Txn<ByteBuffer> txn,
+    private void put(final Txn txn,
                      final String sourceUuid,
                      final byte state,
                      final byte[] cursor) {
         final int length = STATE_LENGTH + (cursor == null
                 ? 0
                 : cursor.length);
-        useKey(sourceUuid, keyByteBuffer -> {
-            byteBuffers.use(length, valueByteBuffer -> {
-                valueByteBuffer.put(state);
-                valueByteBuffer.putLong(Instant.now().toEpochMilli());
-                if (cursor != null) {
-                    valueByteBuffer.put(cursor);
-                }
-                valueByteBuffer.flip();
-                dbi.put(txn, keyByteBuffer, valueByteBuffer);
-            });
-            return null;
-        });
+        final SegmentWriter valueWriter = new SegmentWriter(Segments.HEAP_ALLOCATOR, length);
+        valueWriter.writeByte(state);
+        valueWriter.writeLong(Instant.now().toEpochMilli());
+        if (cursor != null) {
+            valueWriter.writeBytes(cursor);
+        }
+        dbi.put(txn, key(sourceUuid), valueWriter.toSegment());
     }
 
-    private <R> R useKey(final String sourceUuid, final Function<ByteBuffer, R> function) {
-        return byteBuffers.useBytes(sourceUuid.getBytes(StandardCharsets.UTF_8), function);
+    private static MemorySegment key(final String sourceUuid) {
+        return MemorySegment.ofArray(sourceUuid.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static boolean bytesEqual(final ByteBuffer byteBuffer, final byte[] bytes) {
-        return byteBuffer.remaining() == bytes.length &&
-               ByteBufferUtils.equals(byteBuffer, byteBuffer.position(), ByteBuffer.wrap(bytes), 0, bytes.length);
+    private static boolean bytesEqual(final MemorySegment segment, final byte[] bytes) {
+        return Segments.contentEquals(segment, MemorySegment.ofArray(bytes));
     }
 
     /**
@@ -205,7 +191,7 @@ public class MergeStatusDb {
                     return;
                 }
                 // Copy the key before the delegate potentially consumes the buffer.
-                final byte[] keyCopy = ByteBufferUtils.toBytes(key);
+                final byte[] keyCopy = Segments.toBytes(key);
                 delegate.accept(key, val);
                 lastMergedKey = keyCopy;
                 writer.incrementChangeCount();

@@ -22,31 +22,50 @@ import stroom.planb.impl.dao.UsedLookupsRecorder;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 
+/// Writes values to, and reads them from, the bytes of LMDB keys or values.
+///
+/// Serdes write to heap segments, which lmdbjava copies into its own memory for each put or get, so
+/// what they write stays valid for as long as anything holds it. What they read may be LMDB's own
+/// memory, valid only until the transaction ends or, in a write transaction, the next put or delete.
+///
+/// @param <T> The type of the values.
 public interface Serde<T> {
 
     UsedLookupsRecorder USED_LOOKUPS_RECORDER = new UsedLookupsRecorder() {
         @Override
-        public void recordUsed(final LmdbWriter writer, final ByteBuffer byteBuffer) {
-
+        public void recordUsed(final LmdbWriter writer, final MemorySegment segment) {
         }
 
         @Override
-        public void deleteUnused(final Txn<ByteBuffer> readTxn, final LmdbWriter writer) {
-
+        public void deleteUnused(final Txn readTxn, final LmdbWriter writer) {
         }
     };
 
-    void write(Txn<ByteBuffer> txn, T value, Consumer<ByteBuffer> consumer);
+    /// Serialises a value, writing to any lookup tables it uses.
+    ///
+    /// @param txn      The transaction, a write transaction if the serde uses lookups.
+    /// @param value    The value.
+    /// @param consumer Receives the bytes, a heap segment.
+    void write(Txn txn, T value, Consumer<MemorySegment> consumer);
 
-    T read(Txn<ByteBuffer> txn, ByteBuffer byteBuffer);
+    /// Deserialises a value.
+    ///
+    /// @param txn     The transaction, to read any lookup tables with.
+    /// @param segment The bytes, all of which belong to the value.
+    /// @return The value.
+    T read(Txn txn, MemorySegment segment);
 
-    default boolean usesLookup(final ByteBuffer byteBuffer) {
+    /// @param segment The bytes of a value.
+    /// @return Whether the value refers to a lookup table.
+    default boolean usesLookup(final MemorySegment segment) {
         return false;
     }
 
+    /// @param env The env of the store.
+    /// @return The recorder of which lookups are in use, for deleting the rest.
     default UsedLookupsRecorder getUsedLookupsRecorder(final PlanBEnv env) {
         return USED_LOOKUPS_RECORDER;
     }

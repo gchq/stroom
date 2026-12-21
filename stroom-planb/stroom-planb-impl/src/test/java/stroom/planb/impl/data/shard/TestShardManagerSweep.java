@@ -75,8 +75,6 @@ class TestShardManagerSweep {
                 null,
                 null,
                 null,
-                null,
-                null,
                 () -> PlanBConfig.builder().build(),
                 new PlanBPaths(planbRoot),
                 null,

@@ -16,12 +16,7 @@
 
 package stroom.planb.impl.dao.session;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
@@ -34,6 +29,7 @@ import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
+import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
 import stroom.planb.impl.dao.SchemaInfo;
 import stroom.planb.impl.dao.UidLookupDb;
@@ -79,16 +75,19 @@ import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -106,7 +105,6 @@ public class SessionDb extends AbstractDb<Session, Session> {
     private final UsedLookupsRecorder valueRecorder;
 
     private SessionDb(final PlanBEnv env,
-                      final ByteBuffers byteBuffers,
                       final PlanBDocument doc,
                       final SessionSettings settings,
                       final TimeSerde timeSerde,
@@ -114,7 +112,6 @@ public class SessionDb extends AbstractDb<Session, Session> {
                       final InstantSerde valueSerde,
                       final HashClashCommitRunnable hashClashCommitRunnable) {
         super(env,
-                byteBuffers,
                 doc,
                 settings.overwrite(),
                 hashClashCommitRunnable,
@@ -130,7 +127,6 @@ public class SessionDb extends AbstractDb<Session, Session> {
     }
 
     public static SessionDb create(final Path path,
-                                   final ByteBuffers byteBuffers,
                                    final PlanBDocument doc,
                                    final boolean readOnly) {
         // Ensure all settings are non null.
@@ -153,13 +149,11 @@ public class SessionDb extends AbstractDb<Session, Session> {
                     settings.getKeySchema().getKeyType(),
                     settings.getKeySchema().getHashLength(),
                     env,
-                    byteBuffers,
                     timeSerde,
                     hashClashCommitRunnable);
             final InstantSerde valueSerde = new InstantSerde(new InsertTimeSerde());
             return new SessionDb(
                     env,
-                    byteBuffers,
                     doc,
                     settings,
                     timeSerde,
@@ -191,59 +185,52 @@ public class SessionDb extends AbstractDb<Session, Session> {
     private static SessionSerde createKeySerde(final KeyType keyType,
                                                final HashLength hashLength,
                                                final PlanBEnv env,
-                                               final ByteBuffers byteBuffers,
                                                final TimeSerde timeSerde,
                                                final HashClashCommitRunnable hashClashCommitRunnable) {
         return switch (keyType) {
-            case BOOLEAN -> new BooleanSessionSerde(byteBuffers, timeSerde);
-            case BYTE -> new ByteSessionSerde(byteBuffers, timeSerde);
-            case SHORT -> new ShortSessionSerde(byteBuffers, timeSerde);
-            case INT -> new IntegerSessionSerde(byteBuffers, timeSerde);
-            case LONG -> new LongSessionSerde(byteBuffers, timeSerde);
-            case FLOAT -> new FloatSessionSerde(byteBuffers, timeSerde);
-            case DOUBLE -> new DoubleSessionSerde(byteBuffers, timeSerde);
-            case STRING -> new LimitedStringSessionSerde(byteBuffers,
-                    Db.MAX_KEY_LENGTH - timeSerde.getSize(), timeSerde);
+            case BOOLEAN -> new BooleanSessionSerde(timeSerde);
+            case BYTE -> new ByteSessionSerde(timeSerde);
+            case SHORT -> new ShortSessionSerde(timeSerde);
+            case INT -> new IntegerSessionSerde(timeSerde);
+            case LONG -> new LongSessionSerde(timeSerde);
+            case FLOAT -> new FloatSessionSerde(timeSerde);
+            case DOUBLE -> new DoubleSessionSerde(timeSerde);
+            case STRING -> new LimitedStringSessionSerde(Db.MAX_KEY_LENGTH - timeSerde.getSize(), timeSerde);
             // See KeyPrefixSerdeFactory: prefix-freeness only buys anything where the read seeks.
             case TERMINATED_STRING -> throw new IllegalArgumentException(
                     "TERMINATED_STRING keys are only supported by temporal state stores");
             case UID_LOOKUP -> {
                 final UidLookupDb uidLookupDb = new UidLookupDb(
                         env,
-                        byteBuffers,
                         KEY_LOOKUP_DB_NAME);
-                yield new UidLookupSessionSerde(uidLookupDb, byteBuffers, timeSerde);
+                yield new UidLookupSessionSerde(uidLookupDb, timeSerde);
             }
             case HASH_LOOKUP -> {
                 final HashFactory valueHashFactory = HashFactoryFactory.create(hashLength);
                 final HashLookupDb hashLookupDb = new HashLookupDb(
                         env,
-                        byteBuffers,
                         valueHashFactory,
                         hashClashCommitRunnable,
                         KEY_LOOKUP_DB_NAME);
-                yield new HashLookupSessionSerde(hashLookupDb, byteBuffers, timeSerde);
+                yield new HashLookupSessionSerde(hashLookupDb, timeSerde);
             }
             case VARIABLE -> {
                 final HashFactory valueHashFactory = HashFactoryFactory.create(hashLength);
                 final UidLookupDb uidLookupDb = new UidLookupDb(
                         env,
-                        byteBuffers,
                         KEY_LOOKUP_DB_NAME);
                 final HashLookupDb hashLookupDb = new HashLookupDb(
                         env,
-                        byteBuffers,
                         valueHashFactory,
                         hashClashCommitRunnable,
                         KEY_LOOKUP_DB_NAME);
-                yield new VariableSessionSerde(uidLookupDb, hashLookupDb, byteBuffers, timeSerde);
+                yield new VariableSessionSerde(uidLookupDb, hashLookupDb, timeSerde);
             }
             case TAGS -> {
                 final UidLookupDb uidLookupDb = new UidLookupDb(
                         env,
-                        byteBuffers,
                         KEY_LOOKUP_DB_NAME);
-                yield new TagsKeySerde(uidLookupDb, byteBuffers, timeSerde);
+                yield new TagsKeySerde(uidLookupDb, timeSerde);
             }
         };
     }
@@ -254,17 +241,17 @@ public class SessionDb extends AbstractDb<Session, Session> {
     }
 
     public void insert(final LmdbWriter writer, final Session session) {
-        final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
-        keySerde.write(writeTxn, session, keyByteBuffer ->
-                valueSerde.write(writeTxn, Instant.now(), valueByteBuffer ->
-                        dbi.put(writeTxn, keyByteBuffer, valueByteBuffer, putFlags)));
+        final Txn writeTxn = writer.getWriteTxn();
+        keySerde.write(writeTxn, session, keySegment ->
+                valueSerde.write(writeTxn, Instant.now(), valueSegment ->
+                        dbi.put(writeTxn, keySegment, valueSegment, putFlags)));
         writer.tryCommit();
     }
 
     @Override
     public void merge(final Path source) {
         env.write(writer -> {
-            try (final SessionDb sourceDb = SessionDb.create(source, byteBuffers, doc, true)) {
+            try (final SessionDb sourceDb = SessionDb.create(source, doc, true)) {
                 // Validate that the source DB has the same schema.
                 validateSchema(schemaInfo, sourceDb.getSchemaInfo());
 
@@ -293,10 +280,10 @@ public class SessionDb extends AbstractDb<Session, Session> {
 
     @Override
     public Session get(final Session session) {
-        return env.read(readTxn -> keySerde.toBufferForGet(readTxn, session, optionalKeyByteBuffer ->
-                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                    final ByteBuffer valueByteBuffer = dbi.get(readTxn, keyByteBuffer);
-                    if (valueByteBuffer == null) {
+        return env.read(readTxn -> keySerde.toKeyForGet(readTxn, session, optionalKeySegment ->
+                optionalKeySegment.map(keySegment -> {
+                    final MemorySegment valueSegment = dbi.get(readTxn, keySegment);
+                    if (valueSegment == null) {
                         return null;
                     }
                     return session;
@@ -329,11 +316,12 @@ public class SessionDb extends AbstractDb<Session, Session> {
             CurrentSession lastSession = null;
 
             // TODO : It would be faster if we limit the iteration to keys based on the criteria.
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi)) {
-                for (final LmdbEntry entry : iterable) {
-                    final Values vals = valuesExtractor.apply(readTxn, entry.getKey(), entry.getVal());
+            try (final CursorIterable iterable = dbi.iterate(readTxn)) {
+                for (final KeyVal entry : iterable) {
+                    ThreadUtil.checkInterrupt();
+                    final Values vals = valuesExtractor.apply(readTxn, entry.key(), entry.val());
                     if (predicate.test(vals)) {
-                        final Session session = keySerde.read(readTxn, entry.getKey());
+                        final Session session = keySerde.read(readTxn, entry.key());
 
                         if (lastSession != null &&
                             lastSession.prefix.equals(session.getPrefix()) &&
@@ -345,7 +333,9 @@ public class SessionDb extends AbstractDb<Session, Session> {
                                     lastSession.prefix,
                                     lastSession.sessionStart,
                                     session.getEnd(),
-                                    vals);
+                                    // Convert now: the values read LMDB's memory, which is only
+                                    // valid until the cursor moves on.
+                                    Values.of(vals.toArray()));
 
                         } else {
                             // Provide new session.
@@ -362,7 +352,9 @@ public class SessionDb extends AbstractDb<Session, Session> {
                                     session.getPrefix(),
                                     session.getStart(),
                                     session.getEnd(),
-                                    vals);
+                                    // Convert now: the values read LMDB's memory, which is only
+                                    // valid until the cursor moves on.
+                                    Values.of(vals.toArray()));
                         }
                     }
                 }
@@ -395,58 +387,46 @@ public class SessionDb extends AbstractDb<Session, Session> {
         return vals;
     }
 
-    private Function<Context, Session> getKeyExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> keySerde.read(readTxn, context.key().duplicate());
+    private Function<Context, Session> getKeyExtractionFunction(final Txn readTxn) {
+        return context -> keySerde.read(readTxn, context.key());
     }
 
     public Session getState(final SessionRequest request) {
         return env.read(readTxn ->
-                keySerde.toBufferForGet(readTxn,
+                keySerde.toKeyForGet(readTxn,
                         new Session(request.prefix(), request.time(), request.time()),
-                        optionalKeyByteBuffer ->
-                                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                                    // Pad out the end time in the buffer.
-                                    ByteBufferUtils.padMax(keyByteBuffer,
-                                            keyByteBuffer.remaining() - timeSerde.getSize(),
-                                            timeSerde.getSize());
+                        optionalKeySegment ->
+                                optionalKeySegment.map(keySegment -> {
+                                    // Pad out the end time in the key, a heap segment of our own.
+                                    keySegment.asSlice(keySegment.byteSize() - timeSerde.getSize(),
+                                            timeSerde.getSize()).fill((byte) 0xFF);
 
-                                    final ByteBuffer keyPrefix = keyByteBuffer.slice(0,
-                                            keyByteBuffer.remaining()
+                                    final MemorySegment keyPrefix = keySegment.asSlice(0,
+                                            keySegment.byteSize()
                                             - timeSerde.getSize()
                                             - timeSerde.getSize());
 
                                     Session result = null;
 
-                                    final LmdbKeyRange keyRange =
-                                            LmdbKeyRange.builder().start(keyByteBuffer).reverse().build();
-                                    try (final LmdbIterable iterable =
-                                            LmdbIterable.create(readTxn, dbi, keyRange)) {
-                                        final Iterator<LmdbEntry> iterator = iterable.iterator();
-
-                                        // Move to or beyond the key.
-                                        boolean isFound = iterator.hasNext();
-
-                                        // Move previous if not in prefix range.
-                                        if (isFound) {
-                                            final LmdbEntry entry = iterator.next();
-                                            if (!ByteBufferUtils.containsPrefix(entry.getKey(), keyPrefix)) {
-                                                isFound = iterator.hasNext();
-                                            }
-                                        }
-
-                                        while (isFound) {
-                                            final LmdbEntry entry = iterator.next();
-                                            if (!ByteBufferUtils.containsPrefix(entry.getKey(), keyPrefix)) {
-                                                return result;
-                                            }
-                                            final Session session = keySerde.read(readTxn, entry.getKey());
+                                    // Newest first, from the requested time down to the start of
+                                    // the key's prefix. The key starts with the prefix, so every key
+                                    // in the range does too.
+                                    final KeyRange keyRange = KeyRange.builder()
+                                            .reverse()
+                                            .startInclusive(keySegment)
+                                            .stopInclusive(keyPrefix)
+                                            .build();
+                                    try (final CursorIterable iterable =
+                                            dbi.iterate(readTxn, keyRange)) {
+                                        for (final KeyVal entry : iterable) {
+                                            ThreadUtil.checkInterrupt();
+                                            final Session session = keySerde.read(readTxn, entry.key());
                                             if (session.getEnd().isBefore(request.time())) {
                                                 return result;
                                             } else if ((session.getStart().isBefore(request.time()) ||
                                                         session.getStart().equals(request.time()))) {
                                                 result = session;
                                             }
-                                            isFound = iterator.hasNext();
                                         }
                                     }
                                     return result;
@@ -479,7 +459,7 @@ public class SessionDb extends AbstractDb<Session, Session> {
             iterate(readTxn, (key, val) -> {
                 final Instant time;
                 if (useStateTime) {
-                    final Session session = keySerde.read(writer.getWriteTxn(), key.duplicate());
+                    final Session session = keySerde.read(writer.getWriteTxn(), key);
                     time = session.getEnd();
                 } else {
                     time = valueSerde.read(writer.getWriteTxn(), val);
@@ -508,9 +488,10 @@ public class SessionDb extends AbstractDb<Session, Session> {
             Session lastSession = null;
             Session newSession = null;
 
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi)) {
-                for (final LmdbEntry entry : iterable) {
-                    Session session = keySerde.read(writer.getWriteTxn(), entry.getKey().duplicate());
+            try (final CursorIterable iterable = dbi.iterate(readTxn)) {
+                for (final KeyVal entry : iterable) {
+                    ThreadUtil.checkInterrupt();
+                    Session session = keySerde.read(writer.getWriteTxn(), entry.key());
                     // The session so far: the one being built, or else the last one read. Compared with
                     // it rather than the last one read, so a session inside it but after a shorter one
                     // nested in it still joins it
@@ -575,8 +556,8 @@ public class SessionDb extends AbstractDb<Session, Session> {
     }
 
     private void deleteSession(final LmdbWriter writer, final Session session) {
-        keySerde.write(writer.getWriteTxn(), session, keyByteBuffer -> {
-            dbi.delete(writer.getWriteTxn(), keyByteBuffer);
+        keySerde.write(writer.getWriteTxn(), session, keySegment -> {
+            dbi.delete(writer.getWriteTxn(), keySegment);
             writer.incrementChangeCount();
         });
     }
@@ -603,11 +584,7 @@ public class SessionDb extends AbstractDb<Session, Session> {
         return (readTxn, key, val) -> {
             final Context context = new Context(readTxn, key, val);
             final LazyKV<Session, Session> lazyKV = new LazyKV<>(context, keyFunction, keyFunction);
-            final Val[] values = new Val[fields.length];
-            for (int i = 0; i < fields.length; i++) {
-                values[i] = converters[i].convert(lazyKV);
-            }
-            return Values.of(values);
+            return new LazyValues<>(lazyKV, converters);
         };
     }
 

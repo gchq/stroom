@@ -16,12 +16,11 @@
 
 package stroom.pipeline.refdata.store;
 
-import java.nio.ByteBuffer;
-import java.util.function.Supplier;
+import java.lang.foreign.MemorySegment;
 
 /**
  * <pre>{@code
- * <type ID int><hash code long><value bytes................>
+ * <type ID byte><hash code long><value bytes................>
  * }</pre>
  */
 public interface StagingValue extends RefDataValue {
@@ -32,33 +31,26 @@ public interface StagingValue extends RefDataValue {
     int META_LENGTH = Byte.BYTES + Long.BYTES;
 
     /**
-     * @return The hash of the value
+     * @return The hash of the value part, as held in the staging value.
      */
     long getValueHashCode();
 
     /**
-     * @return The type of the value
+     * @return The type of the value.
      */
     byte getTypeId();
 
     /**
-     * @return The size in bytes
+     * @return The size of the whole staging value, in bytes.
      */
     int size();
 
-    /**
-     * @return A buffer containing just the value part
-     */
-    ByteBuffer getValueBuffer();
+    /// @return The value part, without the type and hash, sharing this staging value's memory.
+    MemorySegment getValueBytes();
 
-    /**
-     * @return The whole buffer containing type ID, value hash and value
-     */
-    ByteBuffer getFullByteBuffer();
+    /// @return The whole staging value: type, hash and value.
+    MemorySegment getFullBytes();
 
-    /**
-     * Copies the contents of this into a new {@link StagingValue} backed by the supplied buffer.
-     * Only call this after you have finished writing to the output stream.
-     */
-    StagingValue copy(final Supplier<ByteBuffer> byteBufferSupplier);
+    /// @return A copy on the heap, independent of this value's memory and lifetime.
+    StagingValue copy();
 }

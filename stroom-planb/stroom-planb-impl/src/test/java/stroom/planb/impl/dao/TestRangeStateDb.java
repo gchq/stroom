@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.planb.impl.dao.StateValueTestUtil.ValueFunction;
 import stroom.planb.impl.dao.rangestate.RangeStateDb;
@@ -59,7 +57,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestRangeStateDb {
 
     private static final int ITERATIONS = 100;
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final RangeStateSettings BASIC_SETTINGS = new RangeStateSettings
             .Builder()
             .maxStoreSize(ByteSize.ofGibibytes(100).getBytes())
@@ -72,7 +69,6 @@ class TestRangeStateDb {
 
         try (final RangeStateDb db = RangeStateDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(1);
@@ -194,7 +190,7 @@ class TestRangeStateDb {
                            final int insertRows,
                            final Function<Integer, Key> keyFunction,
                            final Function<Integer, Val> valueFunction) {
-        try (final RangeStateDb db = RangeStateDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), false)) {
+        try (final RangeStateDb db = RangeStateDb.create(dbDir, getDoc(settings), false)) {
             insertData(db, insertRows, keyFunction, valueFunction);
         }
     }
@@ -217,7 +213,7 @@ class TestRangeStateDb {
                                 final int rows,
                                 final Function<Integer, Key> keyFunction,
                                 final Function<Integer, Val> valueFunction) {
-        try (final RangeStateDb db = RangeStateDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), true)) {
+        try (final RangeStateDb db = RangeStateDb.create(dbDir, getDoc(settings), true)) {
             for (int i = 0; i < rows; i++) {
                 final Key key = keyFunction.apply(i);
                 final RangeState state = db.getState(new RangeStateRequest(key.getKeyStart()));
@@ -239,13 +235,13 @@ class TestRangeStateDb {
         testWrite(dbPath1);
         testWrite(dbPath2);
 
-        try (final RangeStateDb db = RangeStateDb.create(dbPath1, BYTE_BUFFERS, DOC, false)) {
+        try (final RangeStateDb db = RangeStateDb.create(dbPath1, DOC, false)) {
             db.merge(dbPath2);
         }
     }
 
     private void testWrite(final Path dbDir) {
-        try (final RangeStateDb db = RangeStateDb.create(dbDir, BYTE_BUFFERS, DOC, false)) {
+        try (final RangeStateDb db = RangeStateDb.create(dbDir, DOC, false)) {
             insertData(db, 100);
         }
     }

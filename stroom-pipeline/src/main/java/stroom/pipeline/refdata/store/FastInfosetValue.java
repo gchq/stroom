@@ -16,49 +16,53 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.util.logging.LogUtil;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.Objects;
-import java.util.function.Supplier;
 
+/// A value held as FastInfoset bytes. The bytes are kept, not copied: when they come from LMDB they
+/// are valid only in the transaction that read them, so use [#copy()] to keep the value longer.
 public class FastInfosetValue implements RefDataValue {
 
-    /**
-     * MUST not change this else it is stored in the ref store. MUST be unique over all
-     * {@link RefDataValue} impls.
-     */
     public static final byte TYPE_ID = 1;
 
-    private final ByteBuffer fastInfosetByteBuffer;
+    private final MemorySegment fastInfosetBytes;
     private volatile Long fastInfosetValueHash = null;
-    // Hold this so we know what was used to compute the hash
     private volatile ValueStoreHashAlgorithm valueStoreHashAlgorithm = null;
 
-    public FastInfosetValue(final ByteBuffer fastInfosetByteBuffer) {
-        this.fastInfosetByteBuffer = fastInfosetByteBuffer;
+    /// @param fastInfosetBytes The FastInfoset bytes.
+    public FastInfosetValue(final MemorySegment fastInfosetBytes) {
+        this.fastInfosetBytes = Objects.requireNonNull(fastInfosetBytes);
     }
 
-    public FastInfosetValue(final ByteBuffer fastInfosetByteBuffer,
+    /// @param fastInfosetBytes        The FastInfoset bytes.
+    /// @param valueHash               Their hash, already known.
+    /// @param valueStoreHashAlgorithm The algorithm the hash came from.
+    public FastInfosetValue(final MemorySegment fastInfosetBytes,
                             final long valueHash,
                             final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
-        this.fastInfosetByteBuffer = Objects.requireNonNull(fastInfosetByteBuffer);
+        this.fastInfosetBytes = Objects.requireNonNull(fastInfosetBytes);
         this.fastInfosetValueHash = valueHash;
         this.valueStoreHashAlgorithm = Objects.requireNonNull(valueStoreHashAlgorithm);
     }
 
+    /// @param stagingValue A staging value of this type, whose value bytes are kept.
     public FastInfosetValue(final StagingValue stagingValue) {
         final int typeId = stagingValue.getTypeId();
         if (TYPE_ID != typeId) {
             throw new RuntimeException(LogUtil.message("Expecting type {}, got {}", FastInfosetValue.TYPE_ID, typeId));
         }
-        this.fastInfosetByteBuffer = stagingValue.getValueBuffer();
+        this.fastInfosetBytes = stagingValue.getValueBytes();
         this.fastInfosetValueHash = stagingValue.getValueHashCode();
     }
 
-    public static FastInfosetValue wrap(final ByteBuffer fastInfosetByteBuffer) {
-        return new FastInfosetValue(fastInfosetByteBuffer);
+    /// @param fastInfosetBytes The FastInfoset bytes, kept not copied.
+    /// @return The value.
+    public static FastInfosetValue wrap(final MemorySegment fastInfosetBytes) {
+        return new FastInfosetValue(fastInfosetBytes);
     }
 
     @Override
@@ -68,23 +72,18 @@ public class FastInfosetValue implements RefDataValue {
 
     @Override
     public boolean isNullValue() {
-        return fastInfosetByteBuffer.remaining() == 0;
+        return fastInfosetBytes.byteSize() == 0;
     }
 
     @Override
     public long getValueHashCode(final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
-        // Lazily compute the hash and hold for future use these values can be quite big.
-        // This will mostly be used during a load which is single threaded so no need to
-        // avoid a synchronize block at the risk of getting the same hash value twice.
-
         if (fastInfosetValueHash == null) {
-            fastInfosetValueHash = valueStoreHashAlgorithm.hash(fastInfosetByteBuffer);
+            fastInfosetValueHash = valueStoreHashAlgorithm.hash(fastInfosetBytes);
             this.valueStoreHashAlgorithm = valueStoreHashAlgorithm;
             return fastInfosetValueHash;
         } else if (valueStoreHashAlgorithm != null
                    && !Objects.equals(this.valueStoreHashAlgorithm, valueStoreHashAlgorithm)) {
-            // If hash algo doesn't match then compute with the provided one
-            return valueStoreHashAlgorithm.hash(fastInfosetByteBuffer);
+            return valueStoreHashAlgorithm.hash(fastInfosetBytes);
         } else {
             return fastInfosetValueHash;
         }
@@ -99,36 +98,41 @@ public class FastInfosetValue implements RefDataValue {
             return false;
         }
         final FastInfosetValue that = (FastInfosetValue) o;
-        return Objects.equals(fastInfosetByteBuffer, that.fastInfosetByteBuffer);
+        return Segments.contentEquals(fastInfosetBytes, that.fastInfosetBytes);
     }
 
     @Override
     public int hashCode() {
-        return ByteBufferUtils.basicHashCode(fastInfosetByteBuffer);
+        int hash = 1;
+        final long size = fastInfosetBytes.byteSize();
+        for (long i = 0; i < size; i++) {
+            hash = 31 * hash + fastInfosetBytes.get(ValueLayout.JAVA_BYTE, i);
+        }
+        return hash;
     }
 
-    public ByteBuffer getByteBuffer() {
-        return fastInfosetByteBuffer;
+    /// @return The FastInfoset bytes.
+    public MemorySegment getBytes() {
+        return fastInfosetBytes;
     }
 
-    public RefDataValue copy(final Supplier<ByteBuffer> byteBufferSupplier) {
-        final ByteBuffer newByteBuffer = byteBufferSupplier.get();
-        ByteBufferUtils.copy(this.fastInfosetByteBuffer, newByteBuffer);
-        return new FastInfosetValue(newByteBuffer, fastInfosetValueHash, valueStoreHashAlgorithm);
+    /// @return A copy on the heap, independent of this value's memory and lifetime.
+    public FastInfosetValue copy() {
+        final MemorySegment heapBytes = MemorySegment.ofArray(Segments.toBytes(fastInfosetBytes));
+        return fastInfosetValueHash == null || valueStoreHashAlgorithm == null
+                ? new FastInfosetValue(heapBytes)
+                : new FastInfosetValue(heapBytes, fastInfosetValueHash, valueStoreHashAlgorithm);
     }
 
+    /// @return The number of bytes.
     public int size() {
-        return fastInfosetByteBuffer.limit() - fastInfosetByteBuffer.position();
-    }
-
-    public boolean isDirect() {
-        return fastInfosetByteBuffer.isDirect();
+        return Math.toIntExact(fastInfosetBytes.byteSize());
     }
 
     @Override
     public String toString() {
         return "FastInfosetValue{" +
-               "fastInfosetByteBuffer=" + fastInfosetByteBuffer +
+               "fastInfosetBytes=" + Segments.info(fastInfosetBytes) +
                '}';
     }
 }

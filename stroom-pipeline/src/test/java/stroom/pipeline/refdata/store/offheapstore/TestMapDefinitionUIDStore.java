@@ -16,11 +16,9 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
+import stroom.lmdb.LmdbTxn;
 import stroom.lmdb.LmdbUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.RefStreamDefinition;
 import stroom.pipeline.refdata.store.offheapstore.databases.AbstractStoreDbTest;
@@ -33,11 +31,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
-import org.lmdbjava.Txn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -56,7 +54,6 @@ import static org.assertj.core.api.Assertions.fail;
 class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TestMapDefinitionUIDStore.class);
-    private final ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
     private MapDefinitionUIDStore mapDefinitionUIDStore = null;
     private MapUidForwardDb mapUidForwardDb;
     private MapUidReverseDb mapUidReverseDb;
@@ -65,9 +62,8 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
     void setup() {
         final MapDefinitionSerde mapDefinitionSerde = new MapDefinitionSerde();
         final UIDSerde uidSerde = new UIDSerde();
-        final ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
-        mapUidForwardDb = new MapUidForwardDb(refDataLmdbEnv, byteBufferPool, mapDefinitionSerde, uidSerde);
-        mapUidReverseDb = new MapUidReverseDb(refDataLmdbEnv, byteBufferPool, uidSerde, mapDefinitionSerde);
+        mapUidForwardDb = new MapUidForwardDb(refDataLmdbEnv, mapDefinitionSerde, uidSerde);
+        mapUidReverseDb = new MapUidReverseDb(refDataLmdbEnv, uidSerde, mapDefinitionSerde);
 
         mapDefinitionUIDStore = new MapDefinitionUIDStore(
                 refDataLmdbEnv,
@@ -76,24 +72,22 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
     }
 
     /**
-     * Noddy test to verify how LMDB copes with different buffer capacities
+     * Noddy test to verify how LMDB copes with keys in memory bigger than the key
      */
     @Test
     void testSmallDbKey() {
-        final Dbi<ByteBuffer> dbi = lmdbEnv.openDbi("testDb", DbiFlags.MDB_CREATE);
+        final Dbi dbi = lmdbEnv.openDbi("testDb", DbiFlags.MDB_CREATE);
         final String keyStr = "greeting";
-        final ByteBuffer key = ByteBuffer.allocateDirect(keyStr.length());
-        final ByteBuffer value = ByteBuffer.allocateDirect(20);
-        key.put(keyStr.getBytes(StandardCharsets.UTF_8)).flip();
-        value.put("Hello world".getBytes(StandardCharsets.UTF_8)).flip();
+        final MemorySegment key = nativeBytes(keyStr.length(), keyStr);
+        final MemorySegment value = nativeBytes(20, "Hello world");
 
-        LOGGER.debug("key {}", ByteBufferUtils.byteBufferInfo(key));
-        LOGGER.debug("value {}", ByteBufferUtils.byteBufferInfo(value));
+        LOGGER.debug("key {}", Segments.info(key));
+        LOGGER.debug("value {}", Segments.info(value));
 
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             long entryCount = LmdbUtils.getEntryCount(lmdbEnv, writeTxn, dbi);
             assertThat(entryCount).isEqualTo(0);
-            dbi.put(writeTxn, key, value);
+            dbi.put(writeTxn.txn(), key, value);
             entryCount = LmdbUtils.getEntryCount(lmdbEnv, writeTxn, dbi);
             assertThat(entryCount).isEqualTo(1);
         });
@@ -103,17 +97,29 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
         LmdbUtils.logRawDatabaseContents(lmdbEnv, dbi, LOGGER::info);
 
         final Long entries = lmdbEnv.getWithReadTxn(txn ->
-                dbi.stat(txn).entries);
+                dbi.stat(txn.txn()).entries());
 
         assertThat(entries).isEqualTo(1);
 
-        final ByteBuffer searchKey = ByteBuffer.allocateDirect(30);
-        searchKey.put("greeting".getBytes(StandardCharsets.UTF_8)).flip();
-        LOGGER.debug("searchKey {}", ByteBufferUtils.byteBufferInfo(searchKey));
+        final MemorySegment searchKey = nativeBytes(30, "greeting");
+        LOGGER.debug("searchKey {}", Segments.info(searchKey));
 
-        final ByteBuffer foundValue = lmdbEnv.getWithReadTxn(txn ->
-                dbi.get(txn, searchKey));
-        LOGGER.debug("foundValue {}", ByteBufferUtils.byteBufferInfo(foundValue));
+        // The found value is LMDB's memory so is only valid in the txn
+        final String foundValue = lmdbEnv.getWithReadTxn(txn -> {
+            final MemorySegment foundBytes = dbi.get(txn.txn(), searchKey);
+            LOGGER.debug("foundValue {}", Segments.info(foundBytes));
+            return new String(Segments.toBytes(foundBytes), StandardCharsets.UTF_8);
+        });
+        assertThat(foundValue)
+                .isEqualTo("Hello world");
+    }
+
+    // The value's bytes at the start of a bigger piece of native memory
+    private static MemorySegment nativeBytes(final int capacity, final String value) {
+        final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        final MemorySegment segment = Arena.ofAuto().allocate(capacity).asSlice(0, bytes.length);
+        segment.copyFrom(MemorySegment.ofArray(bytes));
+        return segment;
     }
 
     @Test
@@ -126,25 +132,18 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
         final MapDefinition mapDefinition = new MapDefinition(refStreamDefinition,
                 "MyMapName");
 
-        final UID uid1;
-        try (final PooledByteBuffer uidPooledBuffer = mapDefinitionUIDStore.getUidPooledByteBuffer()) {
-            uid1 = lmdbEnv.getWithWriteTxn(writeTxn -> {
-                final UID uid = mapDefinitionUIDStore.getOrCreateUid(
-                        writeTxn,
-                        mapDefinition,
-                        uidPooledBuffer);
+        // UIDs are values, so can be used outside the txn
+        final UID uid1 = lmdbEnv.getWithWriteTxn(writeTxn -> {
+            final UID uid = mapDefinitionUIDStore.getOrCreateUid(
+                    writeTxn,
+                    mapDefinition);
 
-                assertThat(uid).isNotNull();
+            assertThat(uid).isNotNull();
 
-                final long id = UID.UNSIGNED_BYTES.get(uid.getBackingBuffer());
-
-                // empty store so should get back the first id value of 0
-                assertThat(id).isEqualTo(0);
-                // The returned UID may wrap a buffer owned by LMDB (or by the pool), so it can
-                // only be used outside the txn/pool scope if we clone it first.
-                return uid.cloneToNewBuffer();
-            });
-        }
+            // empty store so should get back the first id value of 0
+            assertThat(uid.getValue()).isEqualTo(0);
+            return uid;
+        });
 
         assertThat(mapDefinitionUIDStore.getEntryCount()).isEqualTo(1);
 
@@ -152,28 +151,21 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
         mapUidReverseDb.logRawDatabaseContents();
 
         // now try again with the same mapDefinition, which should give the same UID
-        final UID uid2;
-        try (final PooledByteBuffer uidPooledBuffer = mapDefinitionUIDStore.getUidPooledByteBuffer()) {
-            uid2 = lmdbEnv.getWithWriteTxn(writeTxn -> {
-                final UID uid = mapDefinitionUIDStore.getOrCreateUid(
-                        writeTxn,
-                        mapDefinition,
-                        uidPooledBuffer);
+        // This call hits the existing-UID branch, which reads the UID from LMDB's memory
+        final UID uid2 = lmdbEnv.getWithWriteTxn(writeTxn -> {
+            final UID uid = mapDefinitionUIDStore.getOrCreateUid(
+                    writeTxn,
+                    mapDefinition);
 
-                assertThat(uid).isNotNull();
+            assertThat(uid).isNotNull();
 
-                final long id = UID.UNSIGNED_BYTES.get(uid.getBackingBuffer());
+            // same mapDefinition so should get back the same id value of 0
+            assertThat(uid.getValue()).isEqualTo(0);
+            return uid;
+        });
 
-                // empty store so should get back the first id value of 0
-                assertThat(id).isEqualTo(0);
-                // This call hits the existing-UID branch which returns a UID wrapping an LMDB
-                // owned buffer, only valid inside the txn — clone before leaving it.
-                return uid.cloneToNewBuffer();
-            });
-        }
-
-        assertThat(uid1.getBackingBuffer())
-                .isEqualByComparingTo(uid2.getBackingBuffer());
+        assertThat(uid1)
+                .isEqualTo(uid2);
     }
 
     @Test
@@ -214,19 +206,16 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
 
         // now try and call get() for each mapDefinition and check it gives us the right UID
 
-        try (final PooledByteBuffer uidPooledBuffer = mapDefinitionUIDStore.getUidPooledByteBuffer()) {
-            loadedEntries.entrySet().forEach(entry -> {
-                final UID uidLoaded = entry.getKey();
-                final MapDefinition mapDefinitionLoaded = entry.getValue();
-                final UID uidFromGet = mapDefinitionUIDStore.getUid(
-                                mapDefinitionLoaded, uidPooledBuffer.getByteBuffer())
-                        .orElseGet(() -> {
-                            fail("Expecting to get a value back but didn't");
-                            return null;
-                        });
-                assertThat(uidFromGet).isEqualTo(uidLoaded);
-            });
-        }
+        loadedEntries.entrySet().forEach(entry -> {
+            final UID uidLoaded = entry.getKey();
+            final MapDefinition mapDefinitionLoaded = entry.getValue();
+            final UID uidFromGet = mapDefinitionUIDStore.getUid(mapDefinitionLoaded)
+                    .orElseGet(() -> {
+                        fail("Expecting to get a value back but didn't");
+                        return null;
+                    });
+            assertThat(uidFromGet).isEqualTo(uidLoaded);
+        });
     }
 
     @Test
@@ -242,13 +231,10 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
 
         loadEntries(Collections.singletonList(new MapDefinition(refStreamDefinition, "MyMapName")));
 
-        try (final PooledByteBuffer uidPooledBuffer = mapDefinitionUIDStore.getUidPooledByteBuffer()) {
-            final Optional<UID> optUid = mapDefinitionUIDStore.getUid(
-                    new MapDefinition(refStreamDefinition, "DifferentMapName"),
-                    uidPooledBuffer.getByteBuffer());
+        final Optional<UID> optUid = mapDefinitionUIDStore.getUid(
+                new MapDefinition(refStreamDefinition, "DifferentMapName"));
 
-            assertThat(optUid).isEmpty();
-        }
+        assertThat(optUid).isEmpty();
     }
 
     @Test
@@ -265,14 +251,10 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
 
         loadEntries(Collections.singletonList(mapDefinition));
 
-        try (final PooledByteBuffer uidPooledBuffer = mapDefinitionUIDStore.getUidPooledByteBuffer()) {
-            final Optional<UID> optUid = mapDefinitionUIDStore.getUid(
-                    mapDefinition,
-                    uidPooledBuffer.getByteBuffer());
+        final Optional<UID> optUid = mapDefinitionUIDStore.getUid(mapDefinition);
 
-            assertThat(optUid).isNotEmpty();
-            assertThat(optUid.get()).isNotNull();
-        }
+        assertThat(optUid).isNotEmpty();
+        assertThat(optUid.get()).isNotNull();
     }
 
     @Test
@@ -371,13 +353,47 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
         });
     }
 
-    private void doGetNextMapDefinitionTest(final Txn<ByteBuffer> writeTxn,
+    // Every map of the stream, in key order, and none of another stream's.
+    @Test
+    void testGetMapDefinitions() {
+        final String pipelineUuid = UUID.randomUUID().toString();
+        final String pipelineVersion = UUID.randomUUID().toString();
+        final RefStreamDefinition refStreamDefinition1 = new RefStreamDefinition(
+                pipelineUuid, pipelineVersion, 1);
+        final RefStreamDefinition refStreamDefinition2 = new RefStreamDefinition(
+                pipelineUuid, pipelineVersion, 2);
+        final RefStreamDefinition refStreamDefinition3 = new RefStreamDefinition(
+                pipelineUuid, pipelineVersion, 3);
+
+        final MapDefinition mapDefinition11 = new MapDefinition(refStreamDefinition1, "map1");
+        final MapDefinition mapDefinition21 = new MapDefinition(refStreamDefinition2, "map1");
+        final MapDefinition mapDefinition22 = new MapDefinition(refStreamDefinition2, "map2");
+        final MapDefinition mapDefinition31 = new MapDefinition(refStreamDefinition3, "map1");
+
+        loadEntries(Arrays.asList(
+                mapDefinition22,
+                mapDefinition11,
+                mapDefinition31,
+                mapDefinition21));
+
+        lmdbEnv.doWithReadTxn(readTxn -> {
+            assertThat(mapDefinitionUIDStore.getMapDefinitions(readTxn, refStreamDefinition2))
+                    .containsExactly(mapDefinition21, mapDefinition22);
+            assertThat(mapDefinitionUIDStore.getMapDefinitions(readTxn, refStreamDefinition1))
+                    .containsExactly(mapDefinition11);
+            assertThat(mapDefinitionUIDStore.getMapDefinitions(
+                    readTxn, new RefStreamDefinition(pipelineUuid, pipelineVersion, 4)))
+                    .isEmpty();
+        });
+    }
+
+    private void doGetNextMapDefinitionTest(final LmdbTxn writeTxn,
                                             final RefStreamDefinition inputRefStreamDefinition,
                                             final Optional<MapDefinition> optExpectedMapDefinition,
                                             final boolean deletePairAfterwards) {
 
         final Optional<UID> optMapUid = mapDefinitionUIDStore.getNextMapDefinition(
-                writeTxn, inputRefStreamDefinition, () -> ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH));
+                writeTxn, inputRefStreamDefinition);
 
         assertThat(optMapUid.isPresent()).isEqualTo(optExpectedMapDefinition.isPresent());
 
@@ -404,17 +420,13 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             mapDefinitions.stream()
                     .forEach(mapDefinition -> {
-                        try (final PooledByteBuffer uidPooledBuffer =
-                                mapDefinitionUIDStore.getUidPooledByteBuffer()) {
-                            final UID uid = mapDefinitionUIDStore.getOrCreateUid(
-                                    writeTxn,
-                                    mapDefinition,
-                                    uidPooledBuffer);
-                            assertThat(uid).isNotNull();
+                        final UID uid = mapDefinitionUIDStore.getOrCreateUid(
+                                writeTxn,
+                                mapDefinition);
+                        assertThat(uid).isNotNull();
 
-                            // we are going to leave the txn so need to clone the UIDs
-                            loadedEntries.put(uid.cloneToNewBuffer(), mapDefinition);
-                        }
+                        // UIDs are values, so can be used outside the txn
+                        loadedEntries.put(uid, mapDefinition);
                     });
         });
 
@@ -433,7 +445,7 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
             loadedEntries.forEach(((uid, mapDefinition) -> {
                 final UID uid2 = mapUidForwardDb.get(readTxn, mapDefinition).get();
 
-                assertThat(uid.getBackingBuffer()).isEqualTo(uid2.getBackingBuffer());
+                assertThat(uid).isEqualTo(uid2);
 
                 final MapDefinition mapDefinition2 = mapUidReverseDb.get(readTxn, uid).get();
 

@@ -16,7 +16,7 @@
 
 package stroom.planb.impl.serde.keyprefix;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.KeyLength;
 import stroom.planb.impl.dao.PlanBEnv;
@@ -28,7 +28,7 @@ import stroom.query.language.functions.Val;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -36,33 +36,26 @@ import java.util.function.Function;
 public class UidLookupKeySerde implements KeyPrefixSerde {
 
     private final UidLookupDb uidLookupDb;
-    private final ByteBuffers byteBuffers;
 
-    public UidLookupKeySerde(final UidLookupDb uidLookupDb, final ByteBuffers byteBuffers) {
+    public UidLookupKeySerde(final UidLookupDb uidLookupDb) {
         this.uidLookupDb = uidLookupDb;
-        this.byteBuffers = byteBuffers;
     }
 
     @Override
-    public KeyPrefix read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
+    public KeyPrefix read(final Txn txn, final MemorySegment segment) {
         // Read via lookup.
-        final ByteBuffer valueByteBuffer = uidLookupDb.getValue(txn, byteBuffer);
-        final Val val = ValSerdeUtil.read(valueByteBuffer);
+        final MemorySegment value = uidLookupDb.getValue(txn, segment);
+        final Val val = ValSerdeUtil.read(value);
         return KeyPrefix.create(val);
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final KeyPrefix key, final Consumer<ByteBuffer> consumer) {
-        ValSerdeUtil.write(key.getVal(), byteBuffers, valueByteBuffer -> {
-            final ByteBuffer slice = valueByteBuffer.slice(0, valueByteBuffer.remaining());
-            KeyLength.check(slice,  Db.MAX_KEY_LENGTH);
+    public void write(final Txn txn, final KeyPrefix key, final Consumer<MemorySegment> consumer) {
+        ValSerdeUtil.write(key.getVal(), value -> {
+            KeyLength.check(value, Db.MAX_KEY_LENGTH);
 
-            uidLookupDb.put(txn, slice, idByteBuffer -> {
-                byteBuffers.use(idByteBuffer.remaining(), prefixedBuffer -> {
-                    prefixedBuffer.put(idByteBuffer);
-                    prefixedBuffer.flip();
-                    consumer.accept(prefixedBuffer);
-                });
+            uidLookupDb.put(txn, value, id -> {
+                consumer.accept(id);
                 return null;
             });
             return null;
@@ -70,28 +63,22 @@ public class UidLookupKeySerde implements KeyPrefixSerde {
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final KeyPrefix key,
-                                final Function<Optional<ByteBuffer>, R> function) {
-        return ValSerdeUtil.write(key.getVal(), byteBuffers, valueByteBuffer -> {
-            // We are going to store as a lookup so take off the variable type prefix.
-            final ByteBuffer slice = valueByteBuffer.slice(0, valueByteBuffer.remaining());
-            KeyLength.check(slice,  Db.MAX_KEY_LENGTH);
+    public <R> R toKeyForGet(final Txn txn,
+                             final KeyPrefix key,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return ValSerdeUtil.write(key.getVal(), value -> {
+            KeyLength.check(value, Db.MAX_KEY_LENGTH);
 
-            return uidLookupDb.get(txn, slice, optionalIdByteBuffer ->
-                    optionalIdByteBuffer
-                            .map(idByteBuffer ->
-                                    byteBuffers.use(idByteBuffer.remaining(), prefixedBuffer -> {
-                                        prefixedBuffer.put(idByteBuffer);
-                                        prefixedBuffer.flip();
-                                        return function.apply(Optional.of(prefixedBuffer));
-                                    }))
+            // A value with no UID gives null, without calling the function.
+            return uidLookupDb.get(txn, value, optionalId ->
+                    optionalId
+                            .map(id -> function.apply(Optional.of(Segments.heapCopy(id))))
                             .orElse(null));
         });
     }
 
     @Override
-    public boolean usesLookup(final ByteBuffer byteBuffer) {
+    public boolean usesLookup(final MemorySegment segment) {
         return true;
     }
 

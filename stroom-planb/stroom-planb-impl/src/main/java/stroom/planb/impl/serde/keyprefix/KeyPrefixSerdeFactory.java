@@ -16,7 +16,6 @@
 
 package stroom.planb.impl.serde.keyprefix;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
 import stroom.planb.impl.dao.HashLookupDb;
 import stroom.planb.impl.dao.PlanBEnv;
@@ -32,17 +31,16 @@ public class KeyPrefixSerdeFactory {
     public static KeyPrefixSerde createKeySerde(final KeyType keyType,
                                                 final HashLength hashLength,
                                                 final PlanBEnv env,
-                                                final ByteBuffers byteBuffers,
                                                 final HashClashCommitRunnable hashClashCommitRunnable) {
         return switch (keyType) {
-            case BOOLEAN -> new BooleanKeySerde(byteBuffers);
-            case BYTE -> new ByteKeySerde(byteBuffers);
-            case SHORT -> new ShortKeySerde(byteBuffers);
-            case INT -> new IntegerKeySerde(byteBuffers);
-            case LONG -> new LongKeySerde(byteBuffers);
-            case FLOAT -> new FloatKeySerde(byteBuffers);
-            case DOUBLE -> new DoubleKeySerde(byteBuffers);
-            case STRING -> new LimitedStringKeySerde(byteBuffers);
+            case BOOLEAN -> new BooleanKeySerde();
+            case BYTE -> new ByteKeySerde();
+            case SHORT -> new ShortKeySerde();
+            case INT -> new IntegerKeySerde();
+            case LONG -> new LongKeySerde();
+            case FLOAT -> new FloatKeySerde();
+            case DOUBLE -> new DoubleKeySerde();
+            case STRING -> new LimitedStringKeySerde();
             // Only temporal state stores read by seeking per key, so only they need a prefix-free
             // encoding. Implementing it here would offer a key type with no reader that benefits.
             case TERMINATED_STRING -> throw new IllegalArgumentException(
@@ -50,40 +48,35 @@ public class KeyPrefixSerdeFactory {
             case UID_LOOKUP -> {
                 final UidLookupDb uidLookupDb = new UidLookupDb(
                         env,
-                        byteBuffers,
                         KEY_LOOKUP_DB_NAME);
-                yield new UidLookupKeySerde(uidLookupDb, byteBuffers);
+                yield new UidLookupKeySerde(uidLookupDb);
             }
             case HASH_LOOKUP -> {
                 final HashFactory valueHashFactory = HashFactoryFactory.create(hashLength);
                 final HashLookupDb hashLookupDb = new HashLookupDb(
                         env,
-                        byteBuffers,
                         valueHashFactory,
                         hashClashCommitRunnable,
                         KEY_LOOKUP_DB_NAME);
-                yield new HashLookupKeySerde(hashLookupDb, byteBuffers);
+                yield new HashLookupKeySerde(hashLookupDb);
             }
             case VARIABLE -> {
                 final HashFactory valueHashFactory = HashFactoryFactory.create(hashLength);
                 final UidLookupDb uidLookupDb = new UidLookupDb(
                         env,
-                        byteBuffers,
                         KEY_LOOKUP_DB_NAME);
                 final HashLookupDb hashLookupDb = new HashLookupDb(
                         env,
-                        byteBuffers,
                         valueHashFactory,
                         hashClashCommitRunnable,
                         KEY_LOOKUP_DB_NAME);
-                yield new VariableKeySerde(uidLookupDb, hashLookupDb, byteBuffers);
+                yield new VariableKeySerde(uidLookupDb, hashLookupDb);
             }
             case TAGS -> {
                 final UidLookupDb uidLookupDb = new UidLookupDb(
                         env,
-                        byteBuffers,
                         KEY_LOOKUP_DB_NAME);
-                yield new TagsKeySerde(uidLookupDb, byteBuffers);
+                yield new TagsKeySerde(uidLookupDb);
             }
         };
     }

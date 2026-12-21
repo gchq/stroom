@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.serde;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.SimpleByteBufferFactory;
 import stroom.pathways.shared.otel.trace.NanoTime;
 import stroom.planb.impl.dao.trace.NanoTimeUtil;
 import stroom.planb.impl.serde.trace.MockLookupSerde;
@@ -32,8 +30,7 @@ public class TestSpanValueSerde {
 
     @Test
     void test() {
-        final ByteBufferFactory byteBufferFactory = new SimpleByteBufferFactory();
-        final SpanValueSerde serde = new SpanValueSerde(byteBufferFactory, new MockLookupSerde());
+        final SpanValueSerde serde = new SpanValueSerde(new MockLookupSerde());
         SpanDataLoaderTestUtil.load(span -> {
 
             final NanoTime insertTime = NanoTimeUtil.now();
@@ -58,9 +55,9 @@ public class TestSpanValueSerde {
                     .build();
 //                                    final String js = JsonUtil.writeValueAsString(in);
 //                                    final byte[] bytes = js.getBytes(StandardCharsets.UTF_8);
-            serde.write(null, in, byteBuffer -> {
-                assertThat(serde.usesLookup(byteBuffer.duplicate())).isFalse();
-                final SpanValue out = serde.read(null, byteBuffer.duplicate());
+            serde.write(null, in, segment -> {
+                assertThat(serde.usesLookup(segment)).isFalse();
+                final SpanValue out = serde.read(null, segment);
                 assertThat(out).isEqualTo(in);
             });
         });

@@ -20,7 +20,9 @@ import stroom.planb.impl.serde.val.VariableValType;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+
 
 public class VariableUsedLookupsRecorder implements UsedLookupsRecorder {
 
@@ -35,13 +37,13 @@ public class VariableUsedLookupsRecorder implements UsedLookupsRecorder {
     }
 
     @Override
-    public void recordUsed(final LmdbWriter writer, final ByteBuffer byteBuffer) {
-        // Read the variable type.
+    public void recordUsed(final LmdbWriter writer, final MemorySegment segment) {
+        // Read the variable type, which the lookup id follows.
         final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER
-                .fromPrimitiveValue(byteBuffer.get());
+                .fromPrimitiveValue(segment.get(ValueLayout.JAVA_BYTE, 0));
         switch (valType) {
-            case UID_LOOKUP -> uidLookupRecorder.recordUsed(writer, byteBuffer);
-            case HASH_LOOKUP -> hashLookupRecorder.recordUsed(writer, byteBuffer);
+            case UID_LOOKUP -> uidLookupRecorder.recordUsed(writer, segment.asSlice(1));
+            case HASH_LOOKUP -> hashLookupRecorder.recordUsed(writer, segment.asSlice(1));
             default -> {
                 // Do nothing.
             }
@@ -49,7 +51,7 @@ public class VariableUsedLookupsRecorder implements UsedLookupsRecorder {
     }
 
     @Override
-    public void deleteUnused(final Txn<ByteBuffer> readTxn, final LmdbWriter writer) {
+    public void deleteUnused(final Txn readTxn, final LmdbWriter writer) {
         uidLookupRecorder.deleteUnused(readTxn, writer);
         hashLookupRecorder.deleteUnused(readTxn, writer);
     }

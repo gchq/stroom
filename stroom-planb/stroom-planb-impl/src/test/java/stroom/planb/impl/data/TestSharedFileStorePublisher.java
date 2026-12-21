@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.data;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.node.api.NodeInfo;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
@@ -40,15 +37,12 @@ import java.nio.file.Path;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class TestSharedFileStorePublisher {
 
     private static final int SHARD_INDEX = 0;
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     @TempDir
     Path tempDir;
@@ -68,7 +62,7 @@ class TestSharedFileStorePublisher {
         mocks = MockitoAnnotations.openMocks(this);
         when(nodeInfo.getThisNodeName()).thenReturn("test-node");
         planBPaths = new PlanBPaths(tempDir.resolve("local_state"));
-        publisher = new SharedFileStorePublisher(nodeInfo, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, planBPaths);
+        publisher = new SharedFileStorePublisher(nodeInfo, planBPaths);
 
         sharedRoot = tempDir.resolve("shared");
         Files.createDirectories(sharedRoot);

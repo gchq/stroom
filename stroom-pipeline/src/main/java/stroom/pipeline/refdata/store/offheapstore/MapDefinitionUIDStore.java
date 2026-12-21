@@ -16,8 +16,9 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Scratch;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.RefStreamDefinition;
 import stroom.pipeline.refdata.store.offheapstore.databases.MapUidForwardDb;
@@ -30,28 +31,19 @@ import com.google.common.base.Preconditions;
 import com.google.inject.assistedinject.Assisted;
 import jakarta.inject.Inject;
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/**
- * This class provides a front door for all interactions with the {@link MapUidForwardDb} and
- * {@link MapUidReverseDb} databases. This is to ensure the entries in both DBs are kept in sync
- * as each entry in one should have a corresponding entry in the other.
- * <p>
- * It manages the creation and retrieval of {@link MapDefinition} <==> to UID mappings. These
- * mappings are used to reduce the storage space required for all the entries in the keyvalue
- * and rangevalue stores by just having a 4 byte UID in the key instead of a many byte {@link MapDefinition}
- */
+/// A facade over [MapUidForwardDb] and [MapUidReverseDb], which must be changed together: each
+/// [MapDefinition] has a [UID], and each UID its definition.
 public class MapDefinitionUIDStore {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(MapDefinitionUIDStore.class);
@@ -59,19 +51,6 @@ public class MapDefinitionUIDStore {
     private final MapUidForwardDb mapUidForwardDb;
     private final MapUidReverseDb mapUidReverseDb;
     private final RefDataLmdbEnv lmdbEnv;
-
-    // TODO may want some way of reusing UIDs after they have been purged. Simplest solution would be to
-    //  have a new table to hold a pool of UIDs for reuse.  This would be populated during the purge of the
-    //  map def. Any neq requests for a UID would look in this table first (under write lock), if found use it,
-    //  if not create a new as we do now. If we don't
-    //  we could end up running out of UIDs in the LONG term. If that happened you could just delete
-    //  the files off the DB and start again. With a 4 byte UID we have approx 4 billion UIDs available
-    //  and we use a new one for each strm/map combo.  Even at 1000 new strm/maps per day that is still 4million
-    //  days!
-    //  However if we had UID reuse we could reduce the size of the UID to 3 or even 2 bytes, with the limiting
-    //  factor being the retention period of the data.
-    //  NOTE: Reusing purged UIDs would prevent us using MDB_APPEND on the puts to the key/range DBs, see
-    //  stroom.pipeline.refdata.store.offheapstore.OffHeapRefDataLoader#isAppendableData
 
     @Inject
     MapDefinitionUIDStore(@Assisted final RefDataLmdbEnv lmdbEnv,
@@ -82,22 +61,17 @@ public class MapDefinitionUIDStore {
         this.mapUidReverseDb = mapUidReverseDb;
     }
 
-    Optional<UID> getUid(final MapDefinition mapDefinition, final ByteBuffer uidByteBuffer) {
-        // The returned UID is outside the txn so must be a clone of the found one
+    /// @param mapDefinition A map.
+    /// @return Its UID, if it has one, read in a new read transaction.
+    Optional<UID> getUid(final MapDefinition mapDefinition) {
         return lmdbEnv.getWithReadTxn(txn ->
-                getUid(txn, mapDefinition, uidByteBuffer));
+                getUid(txn, mapDefinition));
     }
 
-    Optional<UID> getUid(final Txn<ByteBuffer> txn,
-                         final MapDefinition mapDefinition,
-                         final ByteBuffer uidByteBuffer) {
-        // The returned UID is outside the txn so must be a clone of the found one
-        return getUid(txn, mapDefinition)
-                .flatMap(uid ->
-                        Optional.of(uid.cloneToBuffer(uidByteBuffer)));
-    }
-
-    Optional<UID> getUid(final Txn<ByteBuffer> txn, final MapDefinition mapDefinition) {
+    /// @param txn           The transaction.
+    /// @param mapDefinition A map.
+    /// @return Its UID, if it has one.
+    Optional<UID> getUid(final LmdbTxn txn, final MapDefinition mapDefinition) {
         return mapUidForwardDb.get(txn, mapDefinition);
     }
 
@@ -105,79 +79,42 @@ public class MapDefinitionUIDStore {
         return mapUidForwardDb.exists(mapDefinition);
     }
 
-    /**
-     * Returns the UID corresponding to the passed mapDefinition if it exists in the two mapping DBs. If it doesn't
-     * exist, a forward and reverse mapping will be created and the new UID returned. The returned UID wraps a
-     * direct allocation {@link ByteBuffer} owned by LMDB so it may ONLY be used whilst still inside the passed
-     * {@link Txn}.
-     */
-    UID getOrCreateUid(final Txn<ByteBuffer> writeTxn,
-                       final MapDefinition mapDefinition,
-                       final PooledByteBuffer uidPooledBuffer) {
+    /// @param writeTxn      The write transaction.
+    /// @param mapDefinition A map.
+    /// @return Its UID, created if it has none.
+    UID getOrCreateUid(final LmdbTxn writeTxn,
+                       final MapDefinition mapDefinition) {
         Preconditions.checkArgument(!writeTxn.isReadOnly(), "Must be a write transaction");
 
-        try (final PooledByteBuffer mapDefinitionPooledBuffer = mapUidForwardDb.getPooledKeyBuffer()) {
-
-            final ByteBuffer mapDefinitionBuffer = mapDefinitionPooledBuffer.getByteBuffer();
-
-            mapUidForwardDb.serializeKey(mapDefinitionBuffer, mapDefinition);
-
-            // if we already have a UID for this mapDefinition return it
-            // if not, create the pair of entries and return the created UID
-            return mapUidForwardDb.getAsBytes(writeTxn, mapDefinitionBuffer)
-                    .map(uidBuffer -> {
+        try (final Scratch.Frame frame = writeTxn.frame()) {
+            final MemorySegment mapDefinitionBytes = mapUidForwardDb.serializeKey(frame, mapDefinition);
+            return mapUidForwardDb.getAsBytes(writeTxn, mapDefinitionBytes)
+                    .map(uidBytes -> {
                         LOGGER.trace(() ->
-                                LogUtil.message("Found existing UID {}", ByteBufferUtils.byteBufferInfo(uidBuffer)));
-                        return mapUidForwardDb.deserializeValue(uidBuffer);
+                                LogUtil.message("Found existing UID {}", Segments.info(uidBytes)));
+                        return UID.read(uidBytes, 0);
                     })
                     .orElseGet(() ->
-                            createForwardReversePair(writeTxn, mapDefinitionBuffer, uidPooledBuffer));
+                            createForwardReversePair(writeTxn, mapDefinitionBytes));
         }
     }
 
-    /**
-     * Returns the UID corresponding to the passed mapDefinition if it exists in the two mapping DBs. If it doesn't
-     * exist, a forward and reverse mapping will be created and the new UID returned. The returned UID wraps a
-     * direct allocation {@link ByteBuffer} owned by LMDB, so it may ONLY be used whilst still inside the passed
-     * {@link Txn}.
-     */
-    UID getOrCreateUid(final MapDefinition mapDefinition,
-                       final PooledByteBuffer uidPooledBuffer) {
-        return lmdbEnv.getWithWriteTxn(writeTxn -> {
-            try (final PooledByteBuffer mapDefinitionPooledBuffer = mapUidForwardDb.getPooledKeyBuffer()) {
-
-                final ByteBuffer mapDefinitionBuffer = mapDefinitionPooledBuffer.getByteBuffer();
-
-                mapUidForwardDb.serializeKey(mapDefinitionBuffer, mapDefinition);
-
-                // if we already have a UID for this mapDefinition return it
-                // if not, create the pair of entries and return the created UID
-                return mapUidForwardDb.getAsBytes(writeTxn, mapDefinitionBuffer)
-                        .map(uidBuffer -> {
-                            LOGGER.trace(() ->
-                                    LogUtil.message("Found existing UID {}",
-                                            ByteBufferUtils.byteBufferInfo(uidBuffer)));
-                            // uidBuffer belongs to LMDB so we must copy it before leaving the txn
-                            final ByteBuffer uidBufferCopy = uidPooledBuffer.getByteBuffer();
-                            ByteBufferUtils.copy(uidBuffer, uidBufferCopy);
-                            return mapUidForwardDb.deserializeValue(uidBufferCopy);
-                        })
-                        .orElseGet(() -> {
-                            // The returned UID wraps uidPooledBuffer so no copy needed
-                            return createForwardReversePair(writeTxn, mapDefinitionBuffer, uidPooledBuffer);
-                        });
-            }
-        });
+    /// @param mapDefinition A map.
+    /// @return Its UID, created if it has none, in a new write transaction.
+    UID getOrCreateUid(final MapDefinition mapDefinition) {
+        return lmdbEnv.getWithWriteTxn(writeTxn ->
+                getOrCreateUid(writeTxn, mapDefinition));
     }
 
-    Optional<UID> get(final Txn<ByteBuffer> txn, final MapDefinition mapDefinition) {
+    Optional<UID> get(final LmdbTxn txn, final MapDefinition mapDefinition) {
         return mapUidForwardDb.get(txn, mapDefinition);
     }
 
-    Optional<MapDefinition> get(final Txn<ByteBuffer> txn, final UID mapUid) {
+    Optional<MapDefinition> get(final LmdbTxn txn, final UID mapUid) {
         return mapUidReverseDb.get(txn, mapUid);
     }
 
+    /// @return How many maps there are.
     public long getEntryCount() {
         final long entryCountForward = mapUidForwardDb.getEntryCount();
         final long entryCountReverse = mapUidReverseDb.getEntryCount();
@@ -189,92 +126,70 @@ public class MapDefinitionUIDStore {
         return entryCountForward;
     }
 
-    Optional<UID> getNextMapDefinition(final Txn<ByteBuffer> readTxn,
-                                       final RefStreamDefinition refStreamDefinition,
-                                       final Supplier<ByteBuffer> uidBufferSupplier) {
-
-        return mapUidForwardDb.getNextMapDefinition(readTxn, refStreamDefinition, uidBufferSupplier);
+    /// @param readTxn             The transaction.
+    /// @param refStreamDefinition A stream.
+    /// @return The UID of the stream's first map, if it has any.
+    Optional<UID> getNextMapDefinition(final LmdbTxn readTxn,
+                                       final RefStreamDefinition refStreamDefinition) {
+        return mapUidForwardDb.getNextMapDefinition(readTxn, refStreamDefinition);
     }
 
-    void deletePair(final Txn<ByteBuffer> writeTxn,
+    /// Deletes the map's forward and reverse entries.
+    ///
+    /// @param writeTxn The write transaction.
+    /// @param mapUid   The map, which must exist.
+    void deletePair(final LmdbTxn writeTxn,
                     final UID mapUid) {
         LOGGER.trace("deletePair({})", mapUid);
+        try (final Scratch.Frame frame = writeTxn.frame()) {
+            final MemorySegment uidBytes = mapUidReverseDb.serializeKey(frame, mapUid);
+            final MemorySegment lmdbMapDefinitionBytes = mapUidReverseDb.getAsBytes(writeTxn, uidBytes)
+                    .orElseThrow(() -> new RuntimeException(LogUtil.message(
+                            "No entry exists for mapUid {}", mapUid)));
+            // Copy it as a delete may change the page it is on
+            final MemorySegment mapDefinitionBytes = frame.allocate(lmdbMapDefinitionBytes.byteSize());
+            MemorySegment.copy(lmdbMapDefinitionBytes, 0, mapDefinitionBytes, 0, mapDefinitionBytes.byteSize());
 
-        final ByteBuffer mapDefinitionBuffer = mapUidReverseDb.getAsBytes(
-                        writeTxn,
-                        mapUid.getBackingBuffer())
-                .orElseThrow(() -> new RuntimeException(LogUtil.message(
-                        "No entry exists for mapUid {}",
-                        ByteBufferUtils.byteBufferInfo(mapUid.getBackingBuffer()))));
-
-        // these two MUST be done in the same txn to ensure data consistency
-        mapUidForwardDb.delete(writeTxn, mapDefinitionBuffer);
-        mapUidReverseDb.delete(writeTxn, mapUid.getBackingBuffer());
+            mapUidForwardDb.delete(writeTxn, mapDefinitionBytes);
+            mapUidReverseDb.delete(writeTxn, uidBytes);
+        }
     }
 
-    void forEach(final Txn<ByteBuffer> txn,
+    void forEach(final LmdbTxn txn,
                  final Consumer<Entry<MapDefinition, UID>> entryConsumer) {
-
         mapUidForwardDb.forEachEntry(txn, KeyRange.all(), entryConsumer);
     }
 
-    private UID createForwardReversePair(final Txn<ByteBuffer> writeTxn,
-                                         final ByteBuffer mapDefinitionBuffer,
-                                         final PooledByteBuffer newUidPooledBuffer) {
+    private UID createForwardReversePair(final LmdbTxn writeTxn,
+                                         final MemorySegment mapDefinitionBytes) {
+        LOGGER.trace(() -> LogUtil.message("Creating UID mappings for mapDefinition {}",
+                Segments.info(mapDefinitionBytes)));
 
-        // this is all done in a write txn so we can be sure of consistency
-        // between the forward and reverse DBs
-
-        LOGGER.trace(() ->
-                LogUtil.message("Creating UID mappings for mapDefinition {}",
-                        ByteBufferUtils.byteBufferInfo(mapDefinitionBuffer)));
-
-        // get the next UID into our pooled buffer
-        final ByteBuffer nextUidKeyBuffer = mapUidReverseDb.getNextUid(writeTxn, newUidPooledBuffer);
-
-        LOGGER.trace(() -> "nextUidKeyBuffer " + ByteBufferUtils.byteBufferToHexAll(nextUidKeyBuffer));
-
-        mapUidReverseDb.putReverseEntry(writeTxn, nextUidKeyBuffer, mapDefinitionBuffer);
-
-        // We are not changing the buffers so can just reuse them
-
-        LOGGER.trace(() -> "nextUidKeyBuffer " + ByteBufferUtils.byteBufferToHexAll(nextUidKeyBuffer));
-
-        mapUidForwardDb.putForwardEntry(writeTxn, mapDefinitionBuffer, nextUidKeyBuffer);
-
-        // this buffer is 'owned' by LMDB now but we are still in a txn so can pass it back
-
-        LOGGER.trace(() -> "nextUidKeyBuffer " + ByteBufferUtils.byteBufferToHexAll(nextUidKeyBuffer));
-
-        // ensure it is ready for reading again as we are returning it
-        final UID mapUid = UID.wrap(nextUidKeyBuffer);
-
-        if (LOGGER.isTraceEnabled()) {
-            LOGGER.trace("nextUidKeyBuffer {}", ByteBufferUtils.byteBufferInfo(nextUidKeyBuffer));
-            LOGGER.trace("mapDefinitionBuffer {}", ByteBufferUtils.byteBufferInfo(mapDefinitionBuffer));
-            LOGGER.trace("mapDefinitionKeyBuffer {}", ByteBufferUtils.byteBufferInfo(mapDefinitionBuffer));
-            LOGGER.trace("nextUidValueBuffer {}", ByteBufferUtils.byteBufferInfo(nextUidKeyBuffer));
-            LOGGER.trace("nextUidValueBuffer {}", ByteBufferUtils.byteBufferInfo(nextUidKeyBuffer));
-            LOGGER.trace("Creating UID mapping for {}", mapUid);
+        final UID mapUid = mapUidReverseDb.getNextUid(writeTxn);
+        try (final Scratch.Frame frame = writeTxn.frame()) {
+            final MemorySegment uidBytes = mapUidReverseDb.serializeKey(frame, mapUid);
+            mapUidReverseDb.putReverseEntry(writeTxn, uidBytes, mapDefinitionBytes);
+            mapUidForwardDb.putForwardEntry(writeTxn, mapDefinitionBytes, uidBytes);
         }
+        LOGGER.trace("Created UID mapping for {}", mapUid);
         return mapUid;
     }
 
-    public PooledByteBuffer getUidPooledByteBuffer() {
-        return mapUidReverseDb.getPooledKeyBuffer();
-    }
-
-    public PooledByteBuffer getMapDefinitionPooledByteBuffer() {
-        return mapUidForwardDb.getPooledKeyBuffer();
-    }
-
-    public <T> T streamEntries(final Txn<ByteBuffer> txn,
-                               final KeyRange<MapDefinition> keyRange,
+    /// @param txn            The transaction.
+    /// @param keyRange       The keys to visit.
+    /// @param streamFunction Maps the stream of maps and UIDs to a result.
+    /// @param <T>            The type of the result.
+    /// @return The result.
+    public <T> T streamEntries(final LmdbTxn txn,
+                               final KeyRange keyRange,
                                final Function<Stream<Entry<MapDefinition, UID>>, T> streamFunction) {
         return mapUidForwardDb.streamEntries(txn, keyRange, streamFunction);
     }
 
-    public Set<String> getMapNames(final Txn<ByteBuffer> readTxn,
+    /// @param readTxn             The transaction.
+    /// @param refStreamDefinition A stream.
+    /// @return The names of the stream's maps.
+    public Set<String> getMapNames(final LmdbTxn readTxn,
                                    final RefStreamDefinition refStreamDefinition) {
         return mapUidForwardDb.getMapDefinitions(readTxn, refStreamDefinition)
                 .stream()
@@ -282,14 +197,13 @@ public class MapDefinitionUIDStore {
                 .collect(Collectors.toSet());
     }
 
-    public List<MapDefinition> getMapDefinitions(final Txn<ByteBuffer> readTxn,
+    /// @param readTxn             The transaction.
+    /// @param refStreamDefinition A stream.
+    /// @return The stream's maps.
+    public List<MapDefinition> getMapDefinitions(final LmdbTxn readTxn,
                                                  final RefStreamDefinition refStreamDefinition) {
         return mapUidForwardDb.getMapDefinitions(readTxn, refStreamDefinition);
     }
-
-
-    // --------------------------------------------------------------------------------
-
 
     public interface Factory {
 

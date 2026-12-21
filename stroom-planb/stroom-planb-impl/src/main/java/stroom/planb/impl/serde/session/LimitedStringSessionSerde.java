@@ -16,8 +16,9 @@
 
 package stroom.planb.impl.serde.session;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.KeyLength;
 import stroom.planb.impl.data.value.Session;
@@ -28,7 +29,7 @@ import stroom.query.language.functions.ValString;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Optional;
@@ -37,66 +38,52 @@ import java.util.function.Function;
 
 public class LimitedStringSessionSerde implements SessionSerde {
 
-    private final ByteBuffer reusableWriteBuffer;
-    private final ByteBuffers byteBuffers;
     private final TimeSerde timeSerde;
     private final int timeLength;
     private final int limit;
 
-    public LimitedStringSessionSerde(final ByteBuffers byteBuffers,
-                                     final int limit,
+    public LimitedStringSessionSerde(final int limit,
                                      final TimeSerde timeSerde) {
-        this.byteBuffers = byteBuffers;
         this.timeSerde = timeSerde;
         this.timeLength = timeSerde.getSize() + timeSerde.getSize();
         this.limit = Db.MAX_KEY_LENGTH - timeLength;
-        reusableWriteBuffer = ByteBuffer.allocateDirect(limit);
     }
 
     @Override
-    public Session read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final ByteBuffer startSlice = byteBuffer.slice(byteBuffer.remaining() - timeLength,
-                timeSerde.getSize());
-        final ByteBuffer endSlice = byteBuffer.slice(byteBuffer.remaining() - timeSerde.getSize(),
-                timeSerde.getSize());
-        final Instant start = timeSerde.read(startSlice);
-        final Instant end = timeSerde.read(endSlice);
+    public Session read(final Txn txn, final MemorySegment segment) {
+        final SegmentReader timeReader = new SegmentReader(segment).offset(segment.byteSize() - timeLength);
+        final Instant start = timeSerde.read(timeReader);
+        final Instant end = timeSerde.read(timeReader);
 
         // Slice off the key.
-        final ByteBuffer keySlice = byteBuffer.slice(0,
-                byteBuffer.remaining() - timeLength);
-
-        // Read via lookup.
-        final Val key = ValString.create(ByteBufferUtils.toString(keySlice));
+        final MemorySegment keySlice = segment.asSlice(0, segment.byteSize() - timeLength);
+        final Val key = ValString.create(new SegmentReader(keySlice).readUtf8Rest());
         return new Session(KeyPrefix.create(key), start, end);
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final Session session, final Consumer<ByteBuffer> consumer) {
-        final byte[] bytes = session.getPrefix().toString().getBytes(StandardCharsets.UTF_8);
-        KeyLength.check(bytes.length, limit);
-
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        reusableWriteBuffer.put(bytes);
-        timeSerde.write(reusableWriteBuffer, session.getStart());
-        timeSerde.write(reusableWriteBuffer, session.getEnd());
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+    public void write(final Txn txn, final Session session, final Consumer<MemorySegment> consumer) {
+        consumer.accept(toSegment(session));
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final Session session,
-                                final Function<Optional<ByteBuffer>, R> function) {
+    public <R> R toKeyForGet(final Txn txn,
+                             final Session session,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return function.apply(Optional.of(toSegment(session)));
+    }
+
+    private MemorySegment toSegment(final Session session) {
         final byte[] bytes = session.getPrefix().toString().getBytes(StandardCharsets.UTF_8);
         KeyLength.check(bytes.length, limit);
-        return byteBuffers.use(bytes.length + timeLength, byteBuffer -> {
-            byteBuffer.put(bytes);
-            timeSerde.write(byteBuffer, session.getStart());
-            timeSerde.write(byteBuffer, session.getEnd());
-            byteBuffer.flip();
-            return function.apply(Optional.of(byteBuffer));
-        });
+        return withTimes(MemorySegment.ofArray(bytes), session);
+    }
+
+    private MemorySegment withTimes(final MemorySegment prefix, final Session session) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, prefix.byteSize() + timeLength);
+        writer.writeBytes(prefix);
+        timeSerde.write(writer, session.getStart());
+        timeSerde.write(writer, session.getEnd());
+        return writer.toSegment();
     }
 }

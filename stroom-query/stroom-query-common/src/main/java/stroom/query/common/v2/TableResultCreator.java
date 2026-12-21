@@ -37,6 +37,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class TableResultCreator implements ResultCreator {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TableResultCreator.class);
+    // The page cache key for a mapper that only picks columns: the columns are part of the key anyway.
+    private static final Object COLUMNS_ONLY_MAPPER = "columns only";
 
     private final FormatterFactory formatterFactory;
     private final ExpressionPredicateFactory expressionPredicateFactory;
@@ -93,7 +95,8 @@ public class TableResultCreator implements ResultCreator {
 
             if (RowValueFilter.matches(columns)) {
                 ItemMapper mapper;
-                mapper = SimpleMapper.create(dataStore.getColumns(), columns);
+                final ItemMapper columnMapper = SimpleMapper.create(dataStore.getColumns(), columns);
+                mapper = columnMapper;
                 mapper = FilteredMapper.create(
                         columns,
                         tableSettings.getAggregateFilter(),
@@ -126,7 +129,13 @@ public class TableResultCreator implements ResultCreator {
                             resultBuilder.addRow(rowCreator.create(item));
                             pageLength.incrementAndGet();
                         },
-                        resultBuilder::totalResults);
+                        resultBuilder::totalResults,
+                        // With no filter or formatting rules the mapper only picks columns, so the
+                        // sorted rows can be kept for later pages. A filter or rule may report errors
+                        // for any row, which a cached page would no longer do.
+                        mapper == columnMapper
+                                ? COLUMNS_ONLY_MAPPER
+                                : null);
             }
         } catch (final RuntimeException e) {
             LOGGER.debug(e.getMessage(), e);

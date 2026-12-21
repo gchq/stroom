@@ -16,9 +16,8 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
+import stroom.lmdb.LmdbEnv.WriteTxn;
 import stroom.lmdb.serde.StringSerde;
 import stroom.util.concurrent.HighWaterMarkTracker;
 import stroom.util.io.ByteSize;
@@ -31,7 +30,10 @@ import stroom.util.shared.ModelStringUtil;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.lmdbjava.Env.AlreadyClosedException;
+import org.lmdbjava.Env.EnvInUseException;
 import org.lmdbjava.Env.MapFullException;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,7 +42,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
@@ -80,12 +81,10 @@ public class TestLmdbEnv {
     private static final long LATCH_TIMEOUT_SECONDS = 60;
 
     private static final ExecutorService executor = Executors.newCachedThreadPool();
-    private static final ByteBufferPool BYTE_BUFFER_POOL = new ByteBufferPoolFactory().getByteBufferPool();
 
     @AfterAll
     static void afterAll() {
         executor.shutdown();
-        BYTE_BUFFER_POOL.clear();
     }
 
     @Test
@@ -267,7 +266,6 @@ public class TestLmdbEnv {
 
                 final BasicLmdbDb<String, String> db = new BasicLmdbDb<>(
                         lmdbEnv,
-                        BYTE_BUFFER_POOL,
                         new StringSerde(),
                         new StringSerde(),
                         "MyBasicLmdb");
@@ -359,7 +357,6 @@ public class TestLmdbEnv {
 
             final BasicLmdbDb<String, String> db = new BasicLmdbDb<>(
                     lmdbEnv,
-                    BYTE_BUFFER_POOL,
                     new StringSerde(),
                     new StringSerde(),
                     "testMaxEnvSizeReached");
@@ -387,6 +384,47 @@ public class TestLmdbEnv {
         }
     }
 
+    /// lmdbjava refuses to close an env with a transaction open, and leaves it open and usable.
+    @Test
+    void testCloseWithOpenReadTxn() throws IOException {
+        doWithEnvAndDb(true, (lmdbEnv, db) -> {
+            db.put("foo", "bar", false);
+
+            lmdbEnv.doWithReadTxn(readTxn ->
+                    Assertions.assertThatThrownBy(lmdbEnv::close)
+                            .isInstanceOf(EnvInUseException.class));
+
+            Assertions.assertThat(lmdbEnv.isClosed())
+                    .isFalse();
+            Assertions.assertThat(db.get("foo"))
+                    .hasValue("bar");
+
+            lmdbEnv.close();
+            Assertions.assertThat(lmdbEnv.isClosed())
+                    .isTrue();
+            // A read after the close fails cleanly rather than touching unmapped memory
+            Assertions.assertThatThrownBy(() -> db.get("foo"))
+                    .hasRootCauseInstanceOf(AlreadyClosedException.class);
+        });
+    }
+
+    @Test
+    void testCloseWithOpenWriteTxn() throws IOException {
+        doWithEnvAndDb(false, (lmdbEnv, db) -> {
+            try (final WriteTxn writeTxn = lmdbEnv.openWriteTxn()) {
+                db.put(writeTxn.getTxn(), "foo", "bar", false);
+                Assertions.assertThatThrownBy(lmdbEnv::close)
+                        .isInstanceOf(EnvInUseException.class);
+                writeTxn.commit();
+            }
+
+            Assertions.assertThat(lmdbEnv.isClosed())
+                    .isFalse();
+            Assertions.assertThat(db.get("foo"))
+                    .hasValue("bar");
+        });
+    }
+
     private void doWithEnvAndDb(final boolean isReaderBlockedByWriter,
                                 final BiConsumer<LmdbEnv, AbstractLmdbDb<String, String>> work)
             throws IOException {
@@ -394,12 +432,12 @@ public class TestLmdbEnv {
 
         final Path dbDir = Files.createTempDirectory("stroom");
 
-        final EnvFlags[] envFlags = new EnvFlags[]{EnvFlags.MDB_NOTLS};
+        final EnvFlagSet envFlags = EnvFlagSet.of(EnvFlags.MDB_NOTLS);
 
         LOGGER.info("Creating LMDB environment with maxSize: {}, dbDir {}, envFlags {}",
                 DB_MAX_SIZE,
                 dbDir.toAbsolutePath(),
-                Arrays.toString(envFlags));
+                envFlags);
 
         final PathCreator pathCreator = new SimplePathCreator(() -> dbDir, () -> dbDir);
         final TempDirProvider tempDirProvider = () -> dbDir;
@@ -417,7 +455,6 @@ public class TestLmdbEnv {
         try (lmdbEnv) {
             final BasicLmdbDb<String, String> db = new BasicLmdbDb<>(
                     lmdbEnv,
-                    BYTE_BUFFER_POOL,
                     new StringSerde(),
                     new StringSerde(),
                     "MyBasicLmdb");
@@ -437,13 +474,13 @@ public class TestLmdbEnv {
         final HighWaterMarkTracker readersHighWaterMarkTracker = new HighWaterMarkTracker();
         final HighWaterMarkTracker writersHighWaterMarkTracker = new HighWaterMarkTracker();
 
-        Assertions.assertThat(lmdbEnv.info().numReaders)
+        Assertions.assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(0);
 
 
         database.logDatabaseContents(LOGGER::info);
 
-        Assertions.assertThat(lmdbEnv.info().numReaders)
+        Assertions.assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(1);
 
         final int threadCount = 50;
@@ -505,7 +542,7 @@ public class TestLmdbEnv {
 
 //            do {
 //                LOGGER.info("numReaders: {}, threadsFinishedLatch: {}, threads: {}",
-//                        lmdbEnv.info().numReaders,
+//                        lmdbEnv.info().numReaders(),
 //                        threadsFinishedLatch.getCount(),
 //                        String.join(", ", threads));
 //
@@ -526,9 +563,9 @@ public class TestLmdbEnv {
             // are working concurrently as this will be run by github actions
             // which only has one core. Useful for manually checking locally though
 
-            LOGGER.info("numReaders: {}", lmdbEnv.info().numReaders);
+            LOGGER.info("numReaders: {}", lmdbEnv.info().numReaders());
             // numreaders is a high water mark of max concurrent readers
-            Assertions.assertThat(lmdbEnv.info().numReaders)
+            Assertions.assertThat(lmdbEnv.info().numReaders())
                     .isLessThanOrEqualTo(expectedNumReadersHighWaterMark);
 
             LOGGER.info("readersHighWaterMarkTracker: {}", readersHighWaterMarkTracker);

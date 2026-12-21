@@ -17,7 +17,7 @@
 package stroom.analytics.impl;
 
 import stroom.analytics.shared.AnalyticRuleDoc;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
+import stroom.lmdb.segment.Segments;
 import stroom.query.api.Row;
 import stroom.query.common.v2.CompiledColumns;
 import stroom.query.common.v2.LmdbKV;
@@ -25,22 +25,18 @@ import stroom.query.common.v2.LmdbKV;
 import com.esotericsoftware.kryo.io.Output;
 import net.openhft.hashing.LongHashFunction;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
 
 public class DuplicateKeyFactory {
 
-    private final ByteBufferFactory byteBufferFactory;
-
     private final long ruleUUIDHash;
     private final boolean grouped;
     private final List<Integer> groupIndexes;
 
-    public DuplicateKeyFactory(final ByteBufferFactory byteBufferFactory,
-                               final AnalyticRuleDoc analyticRuleDoc,
+    public DuplicateKeyFactory(final AnalyticRuleDoc analyticRuleDoc,
                                final CompiledColumns compiledColumns) {
-        this.byteBufferFactory = byteBufferFactory;
         ruleUUIDHash = hashRule(analyticRuleDoc);
 
         groupIndexes = new ArrayList<>(compiledColumns.getCompiledColumns().length);
@@ -71,17 +67,12 @@ public class DuplicateKeyFactory {
         // Hash the value.
         final long rowHash = LongHashFunction.xx3().hashBytes(bytes);
 
-        final ByteBuffer keyByteBuffer = byteBufferFactory.acquire(Long.BYTES + Long.BYTES);
-        keyByteBuffer.putLong(ruleUUIDHash);
-        keyByteBuffer.putLong(rowHash);
-        keyByteBuffer.flip();
+        final MemorySegment key = Segments.HEAP_ALLOCATOR.allocate(Long.BYTES + Long.BYTES);
+        key.set(Segments.BE_LONG, 0, ruleUUIDHash);
+        key.set(Segments.BE_LONG, Long.BYTES, rowHash);
 
         // TODO : Possibly trim bytes, although should have already happened.
-        final ByteBuffer valueByteBuffer = byteBufferFactory.acquire(bytes.length);
-        valueByteBuffer.put(bytes);
-        valueByteBuffer.flip();
-
-        return new LmdbKV(null, keyByteBuffer, valueByteBuffer);
+        return new LmdbKV(null, key, MemorySegment.ofArray(bytes));
     }
 
     private byte[] rowToBytes(final Row row) {

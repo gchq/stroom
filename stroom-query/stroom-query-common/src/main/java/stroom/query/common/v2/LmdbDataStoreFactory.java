@@ -16,7 +16,6 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.dictionary.api.WordListProvider;
 import stroom.lmdb.LmdbConfig;
 import stroom.lmdb2.LmdbEnv;
@@ -61,7 +60,6 @@ public class LmdbDataStoreFactory implements DataStoreFactory {
     private final Provider<Executor> executorProvider;
     private final Path searchResultStoreDir;
     private final MapDataStoreFactory mapDataStoreFactory;
-    private final ByteBufferFactory bufferFactory;
     private final ExpressionPredicateFactory expressionPredicateFactory;
     private final AnnotationMapperFactory annotationMapperFactory;
     private final WordListProvider wordListProvider;
@@ -72,7 +70,6 @@ public class LmdbDataStoreFactory implements DataStoreFactory {
                                 final PathCreator pathCreator,
                                 final Provider<Executor> executorProvider,
                                 final MapDataStoreFactory mapDataStoreFactory,
-                                final ByteBufferFactory bufferFactory,
                                 final ExpressionPredicateFactory expressionPredicateFactory,
                                 final AnnotationMapperFactory annotationMapperFactory,
                                 final WordListProvider wordListProvider) {
@@ -80,7 +77,6 @@ public class LmdbDataStoreFactory implements DataStoreFactory {
         this.resultStoreConfigProvider = resultStoreConfigProvider;
         this.executorProvider = executorProvider;
         this.mapDataStoreFactory = mapDataStoreFactory;
-        this.bufferFactory = bufferFactory;
         this.expressionPredicateFactory = expressionPredicateFactory;
         this.annotationMapperFactory = annotationMapperFactory;
         this.wordListProvider = wordListProvider;
@@ -148,7 +144,6 @@ public class LmdbDataStoreFactory implements DataStoreFactory {
                     dataStoreSettings,
                     executorProvider,
                     errorConsumer,
-                    bufferFactory,
                     expressionPredicateFactory,
                     annotationMapperFactory,
                     wordListProvider);

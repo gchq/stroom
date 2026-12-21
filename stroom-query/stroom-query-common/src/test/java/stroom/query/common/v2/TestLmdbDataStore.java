@@ -16,13 +16,12 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.lmdb.LmdbLibrary;
 import stroom.lmdb.LmdbLibraryConfig;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.LmdbEnvDir;
 import stroom.lmdb2.LmdbEnvDirFactory;
+import stroom.lmdb2.ReadTxn;
 import stroom.query.api.Column;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -36,6 +35,8 @@ import stroom.query.api.ResultRequest;
 import stroom.query.api.Row;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.SearchRequestSource.SourceType;
+import stroom.query.api.Sort;
+import stroom.query.api.Sort.SortDirection;
 import stroom.query.api.TableResult;
 import stroom.query.api.TableSettings;
 import stroom.query.common.v2.format.FormatterFactory;
@@ -63,18 +64,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.lmdbjava.Env.EnvInUseException;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.IdentityHashMap;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -93,7 +96,6 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestLmdbDataStore.class);
 
-    private ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
 
     private Path tempDir;
     private ExecutorService executorService;
@@ -155,11 +157,239 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
                 dataStoreSettings,
                 () -> executorService,
                 errorConsumer,
-                byteBufferFactory,
                 new ExpressionPredicateFactory(),
                 AnnotationMapperFactory.NO_OP,
                 //TODO: DS
                 null);
+    }
+
+    // Grouped rows are merged in memory until a commit, then with the row already stored. A small
+    // put limit commits often, so most groups are merged with a stored row; the default merges them
+    // all in memory. The results must be the same.
+    @ParameterizedTest
+    @CsvSource({"1", "3", "10000"})
+    void groupedRowsMergeTheSameWhateverTheCommitInterval(final int maxPutsBeforeCommit) {
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Group")
+                        .name("Group")
+                        .expression(ParamUtil.create("Group"))
+                        .group(0)
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Count")
+                        .name("Count")
+                        .expression("count()")
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Sum")
+                        .name("Sum")
+                        .expression("sum(" + ParamUtil.create("Value") + ")")
+                        .build())
+                .build();
+        final SearchResultStoreConfig config = new SearchResultStoreConfig(
+                maxPutsBeforeCommit,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                createResultStoreConfig().getLmdbConfig(),
+                null,
+                null,
+                null);
+        final DataStore dataStore = record(create(
+                SearchRequestSource.createBasic(),
+                new QueryKey(UUID.randomUUID().toString()),
+                "0",
+                tableSettings,
+                config,
+                DataStoreSettings.createBasicSearchResultStoreSettings()
+                        .copy()
+                        .maxResults(Sizes.unlimited())
+                        .build(),
+                UUID.randomUUID().toString()));
+
+        final int groups = 37;
+        final int rows = 5_000;
+        final long[] counts = new long[groups];
+        final long[] sums = new long[groups];
+        for (int i = 0; i < rows; i++) {
+            final int group = (i * 7) % groups;
+            counts[group]++;
+            sums[group] += i;
+            dataStore.accept(Val.of(ValString.create("group-" + group), ValLong.create(i)));
+        }
+
+        final List<List<String>> expected = new ArrayList<>();
+        for (int group = 0; group < groups; group++) {
+            expected.add(List.of("group-" + group, Long.toString(counts[group]), Long.toString(sums[group])));
+        }
+        assertThat(windowRows(dataStore, tableSettings, 3))
+                .containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    // A page is made by sorting rows into a buffer that is trimmed to the rows that can reach it, and
+    // rows that sort past the trimmed buffer are left out as they come. Paging through every row, with
+    // many rows tied on the sort value, must still give each row once and in order.
+    @ParameterizedTest
+    @CsvSource({"ASCENDING", "DESCENDING"})
+    void sortedPagesGiveEveryRowOnceInOrder(final SortDirection direction) {
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Value")
+                        .name("Value")
+                        .expression(ParamUtil.create("Value"))
+                        .sort(new Sort(0, direction))
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Id")
+                        .name("Id")
+                        .expression(ParamUtil.create("Id"))
+                        .build())
+                .build();
+        final DataStore dataStore = createUnlimitedDataStore(tableSettings);
+
+        final int rows = 5_000;
+        final int values = 97;
+        for (int i = 0; i < rows; i++) {
+            dataStore.accept(Val.of(ValLong.create((i * 31L) % values), ValLong.create(i)));
+        }
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+
+        // Pages that start in the middle of a run of tied rows, and a deep one.
+        final List<Long> pagedValues = new ArrayList<>();
+        final Set<String> pagedIds = new HashSet<>();
+        final int pageLength = 333;
+        for (int offset = 0; offset < rows; offset += pageLength) {
+            final ResultRequest request = ResultRequest.builder()
+                    .componentId("componentX")
+                    .addMappings(tableSettings)
+                    .requestedRange(new OffsetRange(offset, pageLength))
+                    .build();
+            final TableResult page = (TableResult) new TableResultCreator().create(dataStore, request);
+            for (final Row row : page.getRows()) {
+                final long value = Long.parseLong(row.getValues().get(0));
+                final long id = Long.parseLong(row.getValues().get(1));
+                assertThat((id * 31L) % values).isEqualTo(value);
+                pagedValues.add(value);
+                assertThat(pagedIds.add(row.getValues().get(1)))
+                        .as("row %s given twice", id)
+                        .isTrue();
+            }
+        }
+
+        assertThat(pagedIds).hasSize(rows);
+        final List<Long> expected = new ArrayList<>(pagedValues);
+        expected.sort(direction == SortDirection.ASCENDING
+                ? Comparator.naturalOrder()
+                : Comparator.reverseOrder());
+        assertThat(pagedValues).isEqualTo(expected);
+    }
+
+    // Later pages come from the sorted rows of the page before. Rows added since, or a different
+    // sort, must not be served from them.
+    @Test
+    void cachedPagesFollowNewRowsAndSortChanges() {
+        final TableSettings descending = sortedValueTable(SortDirection.DESCENDING);
+        final TableSettings ascending = sortedValueTable(SortDirection.ASCENDING);
+        final LmdbDataStore dataStore = (LmdbDataStore) createUnlimitedDataStore(descending);
+
+        for (int i = 0; i < 3_000; i++) {
+            dataStore.accept(Val.of(ValLong.create(i), ValLong.create(i)));
+        }
+        dataStore.sync();
+        assertThat(pageValues(dataStore, descending, 0, 3)).containsExactly(2999L, 2998L, 2997L);
+        assertThat(pageValues(dataStore, descending, 10, 3)).containsExactly(2989L, 2988L, 2987L);
+
+        // Rows added after the first pages sort first.
+        dataStore.accept(Val.of(ValLong.create(5_000L), ValLong.create(5_000L)));
+        dataStore.accept(Val.of(ValLong.create(4_000L), ValLong.create(4_000L)));
+        dataStore.sync();
+        assertThat(pageValues(dataStore, descending, 0, 3)).containsExactly(5000L, 4000L, 2999L);
+        assertThat(pageValues(dataStore, descending, 10, 3)).containsExactly(2991L, 2990L, 2989L);
+
+        // The other way round.
+        assertThat(pageValues(dataStore, ascending, 0, 3)).containsExactly(0L, 1L, 2L);
+        assertThat(pageValues(dataStore, descending, 0, 3)).containsExactly(5000L, 4000L, 2999L);
+
+        // Beyond the rows cached for the pages so far.
+        assertThat(pageValues(dataStore, descending, 2_990, 20)).containsExactly(
+                11L, 10L, 9L, 8L, 7L, 6L, 5L, 4L, 3L, 2L, 1L, 0L);
+    }
+
+    private TableSettings sortedValueTable(final SortDirection direction) {
+        return TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Value")
+                        .name("Value")
+                        .expression(ParamUtil.create("Value"))
+                        .sort(new Sort(0, direction))
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Id")
+                        .name("Id")
+                        .expression(ParamUtil.create("Id"))
+                        .build())
+                .build();
+    }
+
+    private List<Long> pageValues(final DataStore dataStore,
+                                  final TableSettings tableSettings,
+                                  final int offset,
+                                  final int length) {
+        final ResultRequest request = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(tableSettings)
+                .requestedRange(new OffsetRange(offset, length))
+                .build();
+        final TableResult page = (TableResult) new TableResultCreator().create(dataStore, request);
+        return page.getRows()
+                .stream()
+                .map(row -> Long.parseLong(row.getValues().getFirst()))
+                .toList();
+    }
+
+    // Sorted items leave out items that can't be kept once trimmed. What they keep must be what a
+    // stable sort of every item would keep, ties included, whichever end is kept.
+    @ParameterizedTest
+    @CsvSource({
+            "false, 1", "false, 10", "false, 499", "false, 2500",
+            "true, 1", "true, 10", "true, 499", "true, 2500"})
+    void sortedItemsKeepWhatAStableSortOfEveryItemKeeps(final boolean trimTop, final int trimmedSize) {
+        final CompiledSorter<Item> sorter = new CompiledSorter<>() {
+            @Override
+            public int compare(final Item o1, final Item o2) {
+                return Long.compare(o1.getValue(0).toLong(), o2.getValue(0).toLong());
+            }
+        };
+        final int maxSize = Math.max(trimmedSize * 2, 1_000);
+        final LmdbDataStore.SortedItems sortedItems = new LmdbDataStore.SortedItems(
+                64, maxSize, trimmedSize, trimTop, sorter);
+
+        final List<Item> all = new ArrayList<>();
+        final Random random = new Random(42);
+        for (int i = 0; i < 20_000; i++) {
+            // Few values, so most items tie with others.
+            final Item item = new TestItem(ValLong.create(random.nextInt(50)), ValLong.create(i));
+            all.add(item);
+            sortedItems.add(item);
+        }
+
+        final List<Item> sorted = new ArrayList<>(all);
+        sorted.sort(sorter);
+        final List<Item> expected = trimTop
+                ? sorted.subList(sorted.size() - trimmedSize, sorted.size())
+                : sorted.subList(0, trimmedSize);
+        final List<Item> kept = new ArrayList<>();
+        sortedItems.getIterable().forEach(kept::add);
+        assertThat(kept).containsExactlyElementsOf(expected);
     }
 
     @Test
@@ -1161,27 +1391,27 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
                         List.of("b", "1", "1", "200"));
     }
 
-    // The row that can't be stored must not keep its buffer.
+    // lmdbjava refuses to close an env while a txn is open and leaves it open, so a later close must retry.
     @Test
-    void rowBufferIsReleasedWhenTheStoreIsFull() throws InterruptedException {
-        final Set<ByteBuffer> large = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
-        byteBufferFactory = new ByteBufferFactoryImpl() {
-            @Override
-            public ByteBuffer acquire(final int size) {
-                final ByteBuffer byteBuffer = super.acquire(size);
-                // Only merged rows are as large as this.
-                if (size > 10_000) {
-                    large.add(byteBuffer);
-                }
-                return byteBuffer;
-            }
+    void closeIsRetriedAfterTheEnvRefusesToClose() {
+        final TableSettings tableSettings = ruleTable(countDistinctTable());
+        final LmdbDataStore store = createRuleStore(new QueryKey("closeRetry"), tableSettings);
+        final LmdbEnv env = store.getEnvForTesting();
 
-            @Override
-            public void release(final ByteBuffer byteBuffer) {
-                large.remove(byteBuffer);
-                super.release(byteBuffer);
-            }
-        };
+        try (final ReadTxn readTxn = env.readTxn()) {
+            readTxn.get();
+            assertThatThrownBy(store::close)
+                    .isInstanceOf(EnvInUseException.class);
+        }
+        assertThat(env.isClosed()).isFalse();
+
+        store.close();
+        assertThat(env.isClosed()).isTrue();
+    }
+
+    // A row that can't be stored is reported, and the store still completes.
+    @Test
+    void fullStoreIsReported() throws InterruptedException {
         final SearchResultStoreConfig config = new SearchResultStoreConfig(
                 null,
                 null,
@@ -1212,7 +1442,6 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
         dataStore.getCompletionState().awaitCompletion();
 
         assertThat(lastErrorConsumer.getErrorMessages().toString()).contains("max capacity");
-        assertThat(large).isEmpty();
     }
 
     @Test
@@ -1406,5 +1635,44 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     @Test
     void firstLastSelectorTest() {
         super.firstLastSelectorTest();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An item of fixed values, compared by identity.
+    private static final class TestItem implements Item {
+
+        private final Val[] values;
+
+        private TestItem(final Val... values) {
+            this.values = values;
+        }
+
+        @Override
+        public Key getKey() {
+            return null;
+        }
+
+        @Override
+        public Val getValue(final int index) {
+            return values[index];
+        }
+
+        @Override
+        public int size() {
+            return values.length;
+        }
+
+        @Override
+        public Val[] toArray() {
+            return values;
+        }
+
+        @Override
+        public String toString() {
+            return Arrays.toString(values);
+        }
     }
 }

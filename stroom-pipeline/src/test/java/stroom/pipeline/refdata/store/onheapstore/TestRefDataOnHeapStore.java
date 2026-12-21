@@ -16,7 +16,6 @@
 
 package stroom.pipeline.refdata.store.onheapstore;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.PutOutcome;
 import stroom.pipeline.refdata.ReferenceDataConfig;
 import stroom.pipeline.refdata.store.FastInfosetValue;
@@ -100,8 +99,6 @@ class TestRefDataOnHeapStore {
 
     @Inject
     private RefDataStoreFactory refDataStoreFactory;
-    @Inject
-    private PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory;
     @Inject
     private ValueStoreHashAlgorithm valueStoreHashAlgorithm;
     @Inject
@@ -1157,7 +1154,7 @@ class TestRefDataOnHeapStore {
                 stagingValueOutputStream.write(stringValue.getValue());
                 stagingValueOutputStream.setTypeId(StringValue.TYPE_ID);
             } else if (refDataValue instanceof FastInfosetValue) {
-                stagingValueOutputStream.write(((FastInfosetValue) refDataValue).getByteBuffer());
+                stagingValueOutputStream.write(((FastInfosetValue) refDataValue).getBytes());
                 stagingValueOutputStream.setTypeId(FastInfosetValue.TYPE_ID);
             } else if (refDataValue instanceof NullValue) {
                 stagingValueOutputStream.setTypeId(NullValue.TYPE_ID);

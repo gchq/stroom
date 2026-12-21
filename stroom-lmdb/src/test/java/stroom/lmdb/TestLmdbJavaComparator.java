@@ -16,9 +16,11 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.serde.Serde;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.StringSerde;
 import stroom.test.common.PerformanceTest;
 import stroom.test.common.TestUtil;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.lmdbjava.KeyRange;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
@@ -56,7 +59,6 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
             final PaddedLongSerde keySerde = new PaddedLongSerde(i);
             final BasicLmdbDb<PaddedLong, String> db = new BasicLmdbDb<>(
                     lmdbEnv,
-                    new ByteBufferPoolFactory().getByteBufferPool(),
                     keySerde,
                     new StringSerde(),
                     "padding-" + i);
@@ -69,12 +71,12 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
                             false);
                 }
 //                db.logDatabaseContents(writeTxn, LOGGER::debug);
-                db.forEachEntryAsBytes(writeTxn, keyVal -> {
-                    final PaddedLong paddedLong = db.deserializeKey(keyVal.key());
+                db.forEachEntryAsBytes(writeTxn, (key, val) -> {
+                    final PaddedLong paddedLong = db.deserializeKey(key);
                     LOGGER.debug("paddedLong: {}, key: {}, val: {}",
                             paddedLong,
-                            ByteBufferUtils.byteBufferToHex(keyVal.key()),
-                            ByteBufferUtils.byteBufferInfo(keyVal.val()));
+                            Segments.info(key),
+                            Segments.info(val));
                 });
             });
         }
@@ -82,10 +84,9 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
 
     @Test
     void testSigned() {
-        final BasicLmdbDb<ByteBuffer, String> db = new BasicLmdbDb<>(
+        final BasicLmdbDb<MemorySegment, String> db = new BasicLmdbDb<>(
                 lmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
-                new ByteBufferSerde(),
+                new BytesSerde(),
                 new StringSerde(),
                 "testSigned");
 
@@ -102,15 +103,15 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
         byteBuffer2.flip();
 
         lmdbEnv.doWithWriteTxn(writeTxn -> {
-            db.put(writeTxn, byteBuffer1, "A", false);
-            db.put(writeTxn, byteBuffer2, "B", false);
+            db.put(writeTxn, MemorySegment.ofBuffer(byteBuffer1), "A", false);
+            db.put(writeTxn, MemorySegment.ofBuffer(byteBuffer2), "B", false);
 
-            db.forEachEntryAsBytes(writeTxn, keyVal -> {
+            db.forEachEntryAsBytes(writeTxn, (key, val) -> {
                 LOGGER.debug("key: {}, val: {}",
-                        ByteBufferUtils.byteBufferInfo(keyVal.key()),
-                        ByteBufferUtils.byteBufferInfo(keyVal.val()));
+                        Segments.info(key),
+                        Segments.info(val));
             });
-            final SequencedMap<ByteBuffer, String> data = db.asSequencedMap(writeTxn, KeyRange.all());
+            final SequencedMap<MemorySegment, String> data = db.asSequencedMap(writeTxn, KeyRange.all());
             assertThat(data.firstEntry().getValue())
                     .isEqualTo("A");
             assertThat(data.lastEntry().getValue())
@@ -266,7 +267,7 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
     // --------------------------------------------------------------------------------
 
 
-    private static class PaddedLongSerde implements Serde<PaddedLong> {
+    private static class PaddedLongSerde implements SegmentSerde<PaddedLong> {
 
         private final int padding;
 
@@ -275,30 +276,24 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
         }
 
         @Override
-        public PaddedLong deserialize(final ByteBuffer byteBuffer) {
-
+        public PaddedLong read(final SegmentReader reader) {
             // Consume padding
-            for (int i = 0; i < padding; i++) {
-                byteBuffer.get();
-            }
-            final long val = byteBuffer.getLong();
-
-            byteBuffer.flip();
+            reader.skip(padding);
+            final long val = reader.readLong();
             return new PaddedLong(padding, val);
         }
 
         @Override
-        public void serialize(final ByteBuffer byteBuffer, final PaddedLong paddedLong) {
+        public void write(final SegmentWriter writer, final PaddedLong paddedLong) {
             if (paddedLong.padding != padding) {
                 throw new IllegalArgumentException(LogUtil.message("Padding mismatch, {} vs {}",
                         padding, paddedLong.padding));
             }
             // Add padding
             for (int i = 0; i < padding; i++) {
-                byteBuffer.put((byte) 0);
+                writer.writeByte((byte) 0);
             }
-            byteBuffer.putLong(paddedLong.val);
-            byteBuffer.flip();
+            writer.writeLong(paddedLong.val);
         }
     }
 
@@ -306,18 +301,17 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
     // --------------------------------------------------------------------------------
 
 
-    public static class ByteBufferSerde implements Serde<ByteBuffer> {
+    /// Keeps the bytes as they are, reading them as a copy on the heap.
+    public static class BytesSerde implements SegmentSerde<MemorySegment> {
 
         @Override
-        public ByteBuffer deserialize(final ByteBuffer byteBuffer) {
-            final ByteBuffer copy = ByteBuffer.allocate(byteBuffer.remaining());
-            ByteBufferUtils.copy(byteBuffer, copy);
-            return copy;
+        public MemorySegment read(final SegmentReader reader) {
+            return Segments.heapCopy(reader.readRest());
         }
 
         @Override
-        public void serialize(final ByteBuffer byteBuffer, final ByteBuffer copy) {
-            ByteBufferUtils.copy(copy, byteBuffer);
+        public void write(final SegmentWriter writer, final MemorySegment bytes) {
+            writer.writeBytes(bytes);
         }
     }
 }

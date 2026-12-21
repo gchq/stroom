@@ -16,18 +16,20 @@
 
 package stroom.pipeline.refdata.store;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 public interface ValueStoreHashAlgorithm {
 
-    long hash(final ByteBuffer byteBuffer);
+    /// @param bytes The bytes to hash, which are not changed.
+    /// @return Their hash.
+    long hash(final MemorySegment bytes);
 
+    /// @param value The text to hash, as UTF-8.
+    /// @return Its hash.
     default long hash(final String value) {
         Objects.requireNonNull(value);
-        // Hash strings in their byte form, so we can compare hashes that were done
-        // on strings and on byte buffers
-        return hash(StandardCharsets.UTF_8.encode(value));
+        return hash(MemorySegment.ofArray(value.getBytes(StandardCharsets.UTF_8)));
     }
 }

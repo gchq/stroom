@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.data.shard;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.lmdb2.KV;
 import stroom.node.api.NodeCallException;
@@ -53,6 +51,7 @@ import org.lmdbjava.Env.AlreadyClosedException;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -82,8 +81,6 @@ class TestSnapshotShard {
     private static final DbFactory DB_FACTORY = (
             doc,
             dbDir,
-            byteBuffers,
-            byteBufferFactory,
             readOnly) ->
             new TestDb();
     private static ExecutorService executorService;
@@ -91,10 +88,6 @@ class TestSnapshotShard {
     @TempDir
     Path tempDir;
 
-    @Mock
-    private ByteBuffers byteBuffers;
-    @Mock
-    private ByteBufferFactory byteBufferFactory;
     @Mock
     private FileTransferClient fileTransferClient;
 
@@ -148,8 +141,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -202,8 +193,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -250,8 +239,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -307,8 +294,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -414,8 +399,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -440,8 +423,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -473,8 +454,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -489,6 +468,30 @@ class TestSnapshotShard {
         assertThat(deleted).isTrue();
     }
 
+    // A DB that fails to close may still have its env open on the files, so they must not be deleted.
+    @Test
+    void testDeleteKeepsTheDirOfADbThatFailsToClose() throws IOException {
+        when(fileTransferClient.fetchSnapshot(any(), any(), any()))
+                .thenReturn(Instant.now());
+
+        final SnapshotShard shard = new SnapshotShard(
+                () -> config,
+                planBPaths,
+                fileTransferClient,
+                doc,
+                (planBDoc, dbDir, readOnly) -> new TestDb(true),
+                executorService);
+        // Waits for the first fetch.
+        shard.get(db -> "read");
+
+        assertThat(shard.delete()).isTrue();
+
+        final Path snapshotUuidDir = planBPaths.getSnapshotDir().resolve(doc.getUuid());
+        try (final Stream<Path> dirs = Files.list(snapshotUuidDir).filter(Files::isDirectory)) {
+            assertThat(dirs.count()).isOne();
+        }
+    }
+
     @Test
     void testUnsupportedOperations() {
         // Given: A snapshot shard
@@ -496,8 +499,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -524,8 +525,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -554,8 +553,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -651,8 +648,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -698,8 +693,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -728,6 +721,16 @@ class TestSnapshotShard {
     private static final class TestDb implements Db<String, String> {
 
         private final AtomicBoolean closed = new AtomicBoolean();
+        private final boolean closeFails;
+
+        private TestDb() {
+            this(false);
+        }
+
+        // A DB whose close fails, as an LMDB env with a txn open does, and stays open.
+        private TestDb(final boolean closeFails) {
+            this.closeFails = closeFails;
+        }
 
         @Override
         public void insert(final LmdbWriter writer, final KV<String, String> kv) {
@@ -819,6 +822,9 @@ class TestSnapshotShard {
 
         @Override
         public void close() {
+            if (closeFails) {
+                throw new RuntimeException("Env still in use");
+            }
             if (!closed.compareAndSet(false, true)) {
                 throw new AlreadyClosedException();
             }
@@ -867,8 +873,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -912,8 +916,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -954,8 +956,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -985,8 +985,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1066,8 +1064,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1104,8 +1100,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1142,8 +1136,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1183,8 +1175,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1213,8 +1203,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1241,8 +1229,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1274,8 +1260,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1310,8 +1294,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1354,8 +1336,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1398,8 +1378,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1442,8 +1420,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1480,8 +1456,6 @@ class TestSnapshotShard {
                 .thenThrow(new RuntimeException("404 Not Found - No snapshot has been created yet"));
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1514,8 +1488,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,

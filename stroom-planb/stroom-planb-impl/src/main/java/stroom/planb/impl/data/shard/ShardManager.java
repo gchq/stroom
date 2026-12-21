@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.data.shard;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
 import stroom.docstore.api.DocumentNotFoundException;
@@ -91,8 +89,6 @@ public class ShardManager {
     private static final DbFactory DB_FACTORY = PlanBDb::open;
     private static final String CLOSED_MESSAGE = "Plan B shard manager is closed";
 
-    private final ByteBuffers byteBuffers;
-    private final ByteBufferFactory byteBufferFactory;
     private final PlanBDocCache planBDocCache;
     private final PlanBDocStore planBDocStore;
     private final Provider<Map<DocumentTypeName, DocumentActionHandler>> documentActionHandlersProvider;
@@ -114,9 +110,7 @@ public class ShardManager {
     private final Executor executor;
 
     @Inject
-    public ShardManager(final ByteBuffers byteBuffers,
-                        final ByteBufferFactory byteBufferFactory,
-                        final PlanBDocCache planBDocCache,
+    public ShardManager(final PlanBDocCache planBDocCache,
                         final PlanBDocStore planBDocStore,
                         final NodeInfo nodeInfo,
                         final Provider<PlanBConfig> configProvider,
@@ -125,8 +119,6 @@ public class ShardManager {
                         final TaskContextFactory taskContextFactory,
                         final ExecutorProvider executorProvider,
                         final Provider<Map<DocumentTypeName, DocumentActionHandler>> documentActionHandlersProvider) {
-        this.byteBuffers = byteBuffers;
-        this.byteBufferFactory = byteBufferFactory;
         this.planBDocCache = planBDocCache;
         this.planBDocStore = planBDocStore;
         this.documentActionHandlersProvider = documentActionHandlersProvider;
@@ -657,7 +649,7 @@ public class ShardManager {
         }
 
         return archiveShardMap.computeIfAbsent(cacheKey, k ->
-                new ArchiveStoreShard(byteBuffers, byteBufferFactory, configProvider, planBPaths,
+                new ArchiveStoreShard(configProvider, planBPaths,
                         doc, shardIndex, ref));
     }
 
@@ -812,8 +804,6 @@ public class ShardManager {
 
         if (isSnapshotNode()) {
             return new SnapshotShard(
-                    byteBuffers,
-                    byteBufferFactory,
                     configProvider,
                     planBPaths,
                     fileTransferClient,
@@ -823,8 +813,6 @@ public class ShardManager {
         }
 
         return new RestStoreShard(
-                byteBuffers,
-                byteBufferFactory,
                 configProvider,
                 planBPaths,
                 doc);

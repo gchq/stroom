@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.planb.impl.dao.temporalstate.TemporalStateDb;
 import stroom.planb.impl.dao.temporalstate.TemporalStateFields;
@@ -63,7 +61,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class TestTemporalStateDbSnapshot {
 
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final Instant T0 = Instant.parse("2026-01-01T00:00:00.000Z");
 
     private static PlanBDoc doc() {
@@ -151,7 +148,7 @@ class TestTemporalStateDbSnapshot {
      */
     @Test
     void keysWhoseBytesExtendAnotherAreNotSkipped(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             for (final String name : List.of("door1", "door10", "door11", "door2", "door")) {
                 insert(db, name, 1);
             }
@@ -177,7 +174,7 @@ class TestTemporalStateDbSnapshot {
                                 .build())
                         .build())
                 .build();
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, stringKeyed, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, stringKeyed, false)) {
             assertThatThrownBy(() -> snapshot(db, T0, null))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining(KeyType.TERMINATED_STRING.getDisplayValue());
@@ -190,7 +187,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void returnsTheNewestEntryPerKey(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insertFixture(db);
 
             // As at 02:30 - after the third entry of each key.
@@ -203,7 +200,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void picksTheEntryInForceNotTheNewest(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insertFixture(db);
 
             // As at 00:30 - only the first entry of each key is in force.
@@ -215,7 +212,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void includesAnEntryExactlyOnTheBoundary(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insertFixture(db);
 
             final List<Val[]> results = snapshot(db, T0.plusSeconds(3600L), null);
@@ -226,7 +223,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void omitsKeysWithNoEntryYet(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insert(db, "alpha", 0);
             // beta only comes into existence an hour later.
             insert(db, "beta", 1);
@@ -239,7 +236,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void returnsNothingForAnEmptyStore(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             assertThat(snapshot(db, T0, null)).isEmpty();
         }
     }
@@ -250,7 +247,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void omitsAKeyWhoseNewestEntryPredatesTheFloor(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insert(db, "stale", 0);
             insert(db, "fresh", 2);
 
@@ -268,7 +265,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void floorEqualToTheEntryTimeStillIncludesIt(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insert(db, "alpha", 1);
 
             final List<Val[]> results = snapshot(
@@ -282,7 +279,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void noFloorMeansAKeyIsInScopeHoweverOldItIs(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insert(db, "ancient", 0);
 
             final List<Val[]> results = snapshot(db, T0.plusSeconds(100 * 3600L), null);
@@ -309,7 +306,7 @@ class TestTemporalStateDbSnapshot {
      */
     @Test
     void condenseMovesAStationaryEntityBehindTheFloor(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             // One entity, same value at 00:00, 01:00 and 02:00 - a stationary entity still emitting.
             db.write(writer -> {
                 for (int hour = 0; hour < 3; hour++) {
@@ -341,7 +338,7 @@ class TestTemporalStateDbSnapshot {
     /** Without a floor, condense changes which row is returned but not whether the entity is. */
     @Test
     void condenseWithoutAFloorStillReturnsTheEntity(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             db.write(writer -> {
                 for (int hour = 0; hour < 3; hour++) {
                     db.insert(writer, new TemporalState(
@@ -368,7 +365,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void honoursANonTimeTerm(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insertFixture(db);
 
             final List<Val[]> results = snapshot(
@@ -393,7 +390,7 @@ class TestTemporalStateDbSnapshot {
      */
     @Test
     void honoursATimeTermWrittenByTheCaller(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insertFixture(db);
 
             final List<Val[]> results = snapshot(
@@ -418,7 +415,7 @@ class TestTemporalStateDbSnapshot {
 
     @Test
     void theOrdinarySearchStillReturnsAllHistory(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insertFixture(db);
 
             final List<Val[]> results = new ArrayList<>();
@@ -444,7 +441,7 @@ class TestTemporalStateDbSnapshot {
      */
     @Test
     void zeroWidthRangeIsNoLongerReadAsASnapshot(@TempDir final Path tempDir) {
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc(), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc(), false)) {
             insertFixture(db);
 
             final String millis = String.valueOf(T0.plusSeconds(2 * 3600L).toEpochMilli());

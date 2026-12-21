@@ -16,10 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBufferPair;
 import stroom.lmdb.AbstractLmdbDb;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Scratch;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.ProcessingState;
 import stroom.pipeline.refdata.store.RefDataProcessingInfo;
 import stroom.pipeline.refdata.store.RefStreamDefinition;
@@ -35,159 +35,173 @@ import io.vavr.Tuple;
 import io.vavr.Tuple2;
 import jakarta.inject.Inject;
 import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SegmentAllocator;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.atomic.LongAccumulator;
 import java.util.function.Predicate;
 
+/// Holds the [RefDataProcessingInfo] of each loaded stream.
 public class ProcessingInfoDb extends AbstractLmdbDb<RefStreamDefinition, RefDataProcessingInfo> {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ProcessingInfoDb.class);
 
     public static final String DB_NAME = "ProcessingInfo";
-    private final RefStreamDefinitionSerde keySerde;
+
     private final RefDataProcessingInfoSerde valueSerde;
 
     @Inject
     public ProcessingInfoDb(@Assisted final RefDataLmdbEnv lmdbEnvironment,
-                            final ByteBufferPool byteBufferPool,
                             final RefStreamDefinitionSerde keySerde,
                             final RefDataProcessingInfoSerde valueSerde) {
-
-        super(lmdbEnvironment.getEnvironment(), byteBufferPool, keySerde, valueSerde, DB_NAME);
-        this.keySerde = keySerde;
+        super(lmdbEnvironment.getEnvironment(), keySerde, valueSerde, DB_NAME);
         this.valueSerde = valueSerde;
         lmdbEnvironment.registerDatabases(this);
     }
 
+    /// Sets the stream's last accessed time to now, in a new write transaction.
+    ///
+    /// @param refStreamDefinition The stream, which must have an entry.
     public void updateLastAccessedTime(final RefStreamDefinition refStreamDefinition) {
         updateLastAccessedTime(refStreamDefinition, System.currentTimeMillis());
     }
 
+    /// Sets the stream's last accessed time, in a new write transaction.
+    ///
+    /// @param refStreamDefinition   The stream, which must have an entry.
+    /// @param newLastAccessedTimeMs The time.
     public void updateLastAccessedTime(final RefStreamDefinition refStreamDefinition,
                                        final long newLastAccessedTimeMs) {
         getLmdbEnvironment().doWithWriteTxn(writeTxn ->
                 updateValue(writeTxn,
                         refStreamDefinition,
-                        valueBuffer ->
-                                valueSerde.updateLastAccessedTime(valueBuffer, newLastAccessedTimeMs)));
+                        valueBytes ->
+                                valueSerde.updateLastAccessedTime(valueBytes, newLastAccessedTimeMs)));
     }
 
-    public void updateProcessingState(final Txn<ByteBuffer> writeTxn,
+    /// @param writeTxn              The write transaction.
+    /// @param refStreamDefinition   The stream, which must have an entry.
+    /// @param newProcessingState    The state to give it.
+    /// @param touchLastAccessedTime Whether to set its last accessed time to now too.
+    public void updateProcessingState(final LmdbTxn writeTxn,
                                       final RefStreamDefinition refStreamDefinition,
                                       final ProcessingState newProcessingState,
                                       final boolean touchLastAccessedTime) {
-
         updateValue(writeTxn,
-                refStreamDefinition, newValueBuf -> {
-                    valueSerde.updateState(newValueBuf, newProcessingState);
+                refStreamDefinition, valueBytes -> {
+                    valueSerde.updateState(valueBytes, newProcessingState);
                     if (touchLastAccessedTime) {
-                        valueSerde.updateLastAccessedTime(newValueBuf);
+                        valueSerde.updateLastAccessedTime(valueBytes);
                     }
                 });
     }
 
-    public void updateProcessingState(final Txn<ByteBuffer> writeTxn,
-                                      final ByteBuffer refStreamDefinitionBuffer,
+    /// @param writeTxn                 The write transaction.
+    /// @param refStreamDefinitionBytes A serialised stream, which must have an entry.
+    /// @param newProcessingState       The state to give it.
+    /// @param touchLastAccessedTime    Whether to set its last accessed time to now too.
+    public void updateProcessingState(final LmdbTxn writeTxn,
+                                      final MemorySegment refStreamDefinitionBytes,
                                       final ProcessingState newProcessingState,
                                       final boolean touchLastAccessedTime) {
-
         updateValue(writeTxn,
-                refStreamDefinitionBuffer, newValueBuf -> {
-                    valueSerde.updateState(newValueBuf, newProcessingState);
+                refStreamDefinitionBytes, valueBytes -> {
+                    valueSerde.updateState(valueBytes, newProcessingState);
                     if (touchLastAccessedTime) {
-                        valueSerde.updateLastAccessedTime(newValueBuf);
+                        valueSerde.updateLastAccessedTime(valueBytes);
                     }
                 });
     }
 
-    public void updateProcessingState(final Txn<ByteBuffer> writeTxn,
-                                      final ByteBuffer refStreamDefinitionBuffer,
+    /// @param writeTxn                 The write transaction.
+    /// @param refStreamDefinitionBytes A serialised stream, which must have an entry.
+    /// @param expectedProcessingState  The state it must be in.
+    /// @param newProcessingState       The state to give it.
+    /// @param touchLastAccessedTime    Whether to set its last accessed time to now too.
+    public void updateProcessingState(final LmdbTxn writeTxn,
+                                      final MemorySegment refStreamDefinitionBytes,
                                       final ProcessingState expectedProcessingState,
                                       final ProcessingState newProcessingState,
                                       final boolean touchLastAccessedTime) {
-
         updateValue(writeTxn,
-                refStreamDefinitionBuffer, newValueBuf -> {
+                refStreamDefinitionBytes, valueBytes -> {
                     final ProcessingState currentProcessingState =
-                            RefDataProcessingInfoSerde.extractProcessingState(newValueBuf);
+                            RefDataProcessingInfoSerde.extractProcessingState(valueBytes);
                     if (!currentProcessingState.equals(expectedProcessingState)) {
-                        throw new RuntimeException("currentProcessingState {} does not match expected. " +
-                                "Another thread may have changed it.");
+                        throw new RuntimeException(LogUtil.message(
+                                "currentProcessingState {} does not match expected {}. "
+                                + "Another thread may have changed it.",
+                                currentProcessingState, expectedProcessingState));
                     }
-
-                    valueSerde.updateState(newValueBuf, newProcessingState);
+                    valueSerde.updateState(valueBytes, newProcessingState);
                     if (touchLastAccessedTime) {
-                        valueSerde.updateLastAccessedTime(newValueBuf);
+                        valueSerde.updateLastAccessedTime(valueBytes);
                     }
                 });
     }
 
+    /// @param refStreamDefinition The stream, which must have an entry.
+    /// @return Its processing state, read in a new read transaction.
     public ProcessingState getProcessingState(final RefStreamDefinition refStreamDefinition) {
         return getLmdbEnvironment().getWithReadTxn(readTxn ->
-                getByteBufferPool().getWithBuffer(keySerde.getBufferCapacity(), keyBuffer -> {
-                    keySerde.serialize(keyBuffer, refStreamDefinition);
-                    final ByteBuffer valueBuffer = getLmdbDbi().get(readTxn, keyBuffer);
-                    return RefDataProcessingInfoSerde.extractProcessingState(valueBuffer);
-                }));
+                getAsBytes(readTxn, refStreamDefinition)
+                        .map(RefDataProcessingInfoSerde::extractProcessingState)
+                        .orElseThrow(() -> new RuntimeException(LogUtil.message(
+                                "No processing info found for {}", refStreamDefinition))));
     }
 
-    public Optional<PooledByteBufferPair> getNextEntryAsBytes(final Txn<ByteBuffer> txn,
-                                                              final ByteBuffer startKeyBuffer,
-                                                              final Predicate<ByteBuffer> valueBufferPredicate,
-                                                              final PooledByteBufferPair pooledByteBufferPair) {
-
-        Optional<PooledByteBufferPair> optMatchedEntry = Optional.empty();
-
-        final KeyRange<ByteBuffer> keyRange;
-
-        if (startKeyBuffer == null) {
+    /// Finds the first entry, from a key on, whose value matches.
+    ///
+    /// @param txn            The transaction.
+    /// @param startKeyBytes  The key to start at, inclusive, or null to start at the first entry.
+    /// @param valuePredicate Tests each value.
+    /// @param allocator      Where the copies of the matching key and value go.
+    /// @return Copies of the matching key and value, if one matches.
+    public Optional<Entry> getNextEntryAsBytes(final LmdbTxn txn,
+                                               final MemorySegment startKeyBytes,
+                                               final Predicate<MemorySegment> valuePredicate,
+                                               final SegmentAllocator allocator) {
+        final KeyRange keyRange;
+        if (startKeyBytes == null) {
             LOGGER.debug("Scanning from start of DB");
             keyRange = KeyRange.all();
         } else {
-            LOGGER.debug(() -> LogUtil.message(
-                    "Scanning from {}", ByteBufferUtils.byteBufferInfo(startKeyBuffer)));
-            keyRange = KeyRange.atLeast(startKeyBuffer);
+            LOGGER.debug(() -> LogUtil.message("Scanning from {}", Segments.info(startKeyBytes)));
+            keyRange = KeyRange.builder().startInclusive(startKeyBytes).build();
         }
+        Optional<Entry> optMatchedEntry = Optional.empty();
         int i = 0;
-
-        try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(txn, keyRange)) {
-            for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
+        try (final CursorIterable cursorIterable = iterate(txn, keyRange)) {
+            for (final KeyVal keyVal : cursorIterable) {
                 i++;
-
-                if (valueBufferPredicate.test(keyVal.val())) {
-                    // got a match but was we are returning it out of the cursor scope we must copy
-                    // the key/value buffers, else the buffers will/may be mutated and strange things will happen
-                    ByteBufferUtils.copy(keyVal.key(), pooledByteBufferPair.getKeyBuffer());
-                    ByteBufferUtils.copy(keyVal.val(), pooledByteBufferPair.getValueBuffer());
-
-                    optMatchedEntry = Optional.of(pooledByteBufferPair);
+                if (valuePredicate.test(keyVal.val())) {
+                    // The entry is used outside the cursor so we must copy it
+                    optMatchedEntry = Optional.of(new Entry(
+                            copy(allocator, keyVal.key()),
+                            copy(allocator, keyVal.val())));
                     break;
                 }
             }
         }
-
         LOGGER.debug("getNextEntryAsBytes returning {} after {} iterations", optMatchedEntry, i);
         return optMatchedEntry;
     }
 
+    /// @return The earliest and latest last accessed times of all streams, read in a new read
+    /// transaction.
     public Tuple2<Optional<Instant>, Optional<Instant>> getLastAccessedTimeRange() {
-
         final long earliestInitialValue = Long.MAX_VALUE;
         final long latestInitialValue = 0;
         final LongAccumulator earliestLastAccessedTime = new LongAccumulator(Long::min, earliestInitialValue);
         final LongAccumulator latestLastAccessedTime = new LongAccumulator(Long::max, latestInitialValue);
 
         getLmdbEnvironment().doWithReadTxn(txn ->
-                forEachEntryAsBytes(txn, KeyRange.all(), keyVal -> {
-                    // It would be quicker to keep a copy of the earliest/latest times in there byte
-                    // form and do the comparison on that but as this is only intended for use
-                    // in a sys info check it is probably ok as is.
-                    final long lastAccessedTime = valueSerde.extractLastAccessedTimeMs(keyVal.val());
+                forEachEntryAsBytes(txn, (key, val) -> {
+                    final long lastAccessedTime = RefDataProcessingInfoSerde.extractLastAccessedTimeMs(val);
                     earliestLastAccessedTime.accumulate(lastAccessedTime);
                     latestLastAccessedTime.accumulate(lastAccessedTime);
                 }));
@@ -201,13 +215,26 @@ public class ProcessingInfoDb extends AbstractLmdbDb<RefStreamDefinition, RefDat
                         : Optional.of(Instant.ofEpochMilli(latestLastAccessedTime.get())));
     }
 
-
-    // --------------------------------------------------------------------------------
-
+    private static MemorySegment copy(final SegmentAllocator allocator, final MemorySegment source) {
+        final MemorySegment copy = allocator.allocate(source.byteSize());
+        MemorySegment.copy(source, 0, copy, 0, source.byteSize());
+        return copy;
+    }
 
     public interface Factory {
 
         ProcessingInfoDb create(final RefDataLmdbEnv lmdbEnvironment);
     }
 
+    /// The bytes of an entry, copied out of LMDB.
+    ///
+    /// @param key   The key's bytes.
+    /// @param value The value's bytes.
+    public record Entry(MemorySegment key, MemorySegment value) {
+
+        @Override
+        public String toString() {
+            return "Entry{key=" + Segments.info(key) + ", value=" + Segments.info(value) + "}";
+        }
+    }
 }

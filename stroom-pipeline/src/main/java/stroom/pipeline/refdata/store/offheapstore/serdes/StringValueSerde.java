@@ -16,17 +16,19 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.StringSerde;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.StringValue;
 import stroom.util.logging.LogUtil;
 
-import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
+/// A [StringValue]'s bytes are its text as UTF-8.
 public class StringValueSerde implements RefDataValueSerde {
 
     private final StringSerde stringSerde;
@@ -36,45 +38,28 @@ public class StringValueSerde implements RefDataValueSerde {
     }
 
     @Override
-    public RefDataValue deserialize(final ByteBuffer byteBuffer) {
-        final String str = stringSerde.deserialize(byteBuffer);
-        return new StringValue(str);
+    public RefDataValue read(final SegmentReader reader) {
+        return new StringValue(stringSerde.read(reader));
     }
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final RefDataValue refDataValue) {
-        try {
-            final StringValue stringValue = (StringValue) refDataValue;
-            stringSerde.serialize(byteBuffer, stringValue.getValue());
-        } catch (final ClassCastException e) {
+    public void write(final SegmentWriter writer, final RefDataValue refDataValue) {
+        if (refDataValue instanceof final StringValue stringValue) {
+            stringSerde.write(writer, stringValue.getValue());
+        } else {
             throw new RuntimeException(LogUtil.message("Unable to cast {} to {}",
-                    refDataValue.getClass().getCanonicalName(), StringValue.class.getCanonicalName()), e);
+                    refDataValue.getClass().getCanonicalName(), StringValue.class.getCanonicalName()));
         }
     }
 
-    @Override
-    public ByteBuffer serialize(final PooledByteBufferOutputStream pooledByteBufferOutputStream,
-                                final RefDataValue refDataValue) {
-        try {
-            final StringValue stringValue = (StringValue) refDataValue;
-            pooledByteBufferOutputStream.write(toBytes(stringValue));
-            return pooledByteBufferOutputStream.getByteBuffer();
-        } catch (final ClassCastException e) {
-            throw new RuntimeException(LogUtil.message("Unable to cast {} to {}",
-                    refDataValue.getClass().getCanonicalName(), StringValue.class.getCanonicalName()), e);
-        } catch (final IOException e) {
-            throw new RuntimeException(LogUtil.message("Unable to write value {} to output stream: {}",
-                    refDataValue, e.getMessage()), e);
-        }
+    /// @param bytes A string value's bytes.
+    /// @return The text.
+    public static String extractValue(final MemorySegment bytes) {
+        return new String(Segments.toBytes(bytes), StandardCharsets.UTF_8);
     }
 
-    /**
-     * Extracts the string value from the buffer.
-     */
-    public static String extractValue(final ByteBuffer byteBuffer) {
-        return StringSerde.extractValue(byteBuffer);
-    }
-
+    /// @param stringValue A string value.
+    /// @return Its bytes.
     public static byte[] toBytes(final StringValue stringValue) {
         Objects.requireNonNull(stringValue);
         return stringValue.getValue().getBytes(StandardCharsets.UTF_8);

@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.cluster.api.ClusterConfig;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
@@ -448,13 +445,9 @@ class TestPlanBRoundTrip {
             // delivers the part to itself rather than over HTTP.
             final NodeInfo nodeInfo = () -> "node1";
             final PlanBConfig config = new PlanBConfig(rootDir.toAbsolutePath().toString());
-            final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
-            final ByteBuffers byteBuffers = new ByteBuffers(byteBufferFactory);
 
             planBPaths = new PlanBPaths(rootDir);
             shardManager = new ShardManager(
-                    byteBuffers,
-                    byteBufferFactory,
                     docCache,
                     docStore,
                     nodeInfo,
@@ -489,8 +482,6 @@ class TestPlanBRoundTrip {
             // The docs here configure no shared file store, so every part takes the REST
             // destination and the shared store one is never asked to transfer anything.
             streamWriterFactory = new PlanBStreamWriterFactory(
-                    byteBuffers,
-                    byteBufferFactory,
                     planBPaths,
                     new DefaultBatchDestination(),
                     new SharedFileStorePartDestination(),

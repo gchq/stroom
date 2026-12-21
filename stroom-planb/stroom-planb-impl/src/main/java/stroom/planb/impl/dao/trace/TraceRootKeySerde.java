@@ -16,28 +16,20 @@
 
 package stroom.planb.impl.dao.trace;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 
-import java.nio.ByteBuffer;
+import stroom.lmdb.segment.SegmentReader;
+
+import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 
 public class TraceRootKeySerde {
 
-    protected final ByteBuffers byteBuffers;
-
-    public TraceRootKeySerde(final ByteBuffers byteBuffers) {
-        this.byteBuffers = byteBuffers;
-    }
-
     public void write(final TraceRootKey key,
-                      final Consumer<ByteBuffer> consumer) {
-        final byte[] bytes = key.getTraceId();
-        byteBuffers.useBytes(bytes, consumer);
+                      final Consumer<MemorySegment> consumer) {
+        consumer.accept(MemorySegment.ofArray(key.getTraceId()));
     }
 
-    public TraceRootKey read(final ByteBuffer byteBuffer) {
-        final byte[] bytes = new byte[16];
-        byteBuffer.get(bytes);
-        return new TraceRootKey(bytes);
+    public TraceRootKey read(final MemorySegment segment) {
+        return new TraceRootKey(new SegmentReader(segment).readBytes(16));
     }
 }

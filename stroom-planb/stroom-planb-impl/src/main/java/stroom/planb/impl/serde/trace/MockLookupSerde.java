@@ -16,18 +16,17 @@
 
 package stroom.planb.impl.serde.trace;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.planb.impl.dao.Db;
+import stroom.planb.impl.dao.LmdbWriter;
 import stroom.planb.impl.dao.PlanBEnv;
-import stroom.planb.impl.dao.UsedLookupsRecorder;
-import stroom.planb.impl.serde.Serde;
 import stroom.planb.impl.serde.val.VariableValType;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,38 +58,36 @@ public class MockLookupSerde implements LookupSerde {
     }
 
     @Override
-    public byte[] read(final Txn<ByteBuffer> txn,
-                       final ByteBuffer byteBuffer) {
+    public byte[] read(final Txn txn,
+                       final SegmentReader reader) {
         // Read the variable type.
-        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(byteBuffer.get());
+        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(reader.readByte());
         return switch (valType) {
             case DIRECT -> {
                 // Read direct.
-                final int len = (int) lengthWriter.get(byteBuffer);
-                final byte[] bytes = new byte[len];
-                byteBuffer.get(bytes);
-                yield bytes;
+                final int len = (int) reader.readUnsigned(lengthWriter.length());
+                yield reader.readBytes(len);
             }
             case UID_LOOKUP -> {
                 // Read via UID lookup. Never reached: write() tags both lookup sizes HASH_LOOKUP.
-                yield intToBytesMap.get(byteBuffer.getInt());
+                yield intToBytesMap.get(reader.readInt());
             }
             case HASH_LOOKUP -> {
                 // Read via hash lookup.
-                yield intToBytesMap.get(byteBuffer.getInt());
+                yield intToBytesMap.get(reader.readInt());
             }
         };
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final byte[] key, final ByteBuffer byteBuffer) {
+    public void write(final Txn txn, final byte[] key, final SegmentWriter writer) {
         final int len = getStorageLength(key);
 
         if (len <= uidLookupThreshold) {
             // Add the variable type prefix to the lookup id.
-            byteBuffer.put(VariableValType.DIRECT.getPrimitiveValue());
-            lengthWriter.put(byteBuffer, key.length);
-            byteBuffer.put(key);
+            writer.writeByte(VariableValType.DIRECT.getPrimitiveValue());
+            writer.writeUnsigned(key.length, lengthWriter.length());
+            writer.writeBytes(key);
 
         } else {
             if (key.length > USE_HASH_LOOKUP_THRESHOLD) {
@@ -101,8 +98,8 @@ public class MockLookupSerde implements LookupSerde {
                 });
 
                 // Add the variable type prefix to the lookup id.
-                byteBuffer.put(VariableValType.HASH_LOOKUP.getPrimitiveValue());
-                byteBuffer.putInt(i);
+                writer.writeByte(VariableValType.HASH_LOOKUP.getPrimitiveValue());
+                writer.writeInt(i);
             } else {
                 final int i = bytesToIntMap.computeIfAbsent(key, k -> {
                     final int id = counter.incrementAndGet();
@@ -111,38 +108,47 @@ public class MockLookupSerde implements LookupSerde {
                 });
 
                 // Add the variable type prefix to the lookup id.
-                byteBuffer.put(VariableValType.HASH_LOOKUP.getPrimitiveValue());
-                byteBuffer.putInt(i);
+                writer.writeByte(VariableValType.HASH_LOOKUP.getPrimitiveValue());
+                writer.writeInt(i);
             }
         }
     }
 
     @Override
-    public boolean usesLookup(final ByteBuffer byteBuffer) {
+    public boolean usesLookup(final SegmentReader reader) {
         // Read the variable type.
-        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(byteBuffer.get());
+        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(reader.readByte());
         return switch (valType) {
             case DIRECT -> {
                 // Read direct.
-                final int len = (int) lengthWriter.get(byteBuffer);
-                ByteBufferUtils.skip(byteBuffer, len);
+                final int len = (int) reader.readUnsigned(lengthWriter.length());
+                reader.skip(len);
                 yield false;
             }
             case UID_LOOKUP -> {
                 // Read via UID lookup. Never reached: write() tags both lookup sizes HASH_LOOKUP.
-                ByteBufferUtils.skip(byteBuffer, Integer.BYTES);
+                reader.skip(Integer.BYTES);
                 yield true;
             }
             case HASH_LOOKUP -> {
                 // Read via hash lookup.
-                ByteBufferUtils.skip(byteBuffer, Integer.BYTES);
+                reader.skip(Integer.BYTES);
                 yield true;
             }
         };
     }
 
     @Override
-    public UsedLookupsRecorder getUsedLookupsRecorder(final PlanBEnv env) {
-        return Serde.USED_LOOKUPS_RECORDER;
+    public LookupsRecorder getLookupsRecorder(final PlanBEnv env) {
+        return new LookupsRecorder() {
+            @Override
+            public void recordUsed(final LmdbWriter writer, final SegmentReader reader) {
+                usesLookup(reader);
+            }
+
+            @Override
+            public void deleteUnused(final Txn readTxn, final LmdbWriter writer) {
+            }
+        };
     }
 }

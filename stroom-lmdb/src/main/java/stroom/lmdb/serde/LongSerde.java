@@ -16,39 +16,25 @@
 
 package stroom.lmdb.serde;
 
-import java.nio.ByteBuffer;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
 
-public class LongSerde implements Serde<Long> {
 
-    @Override
-    public Long deserialize(final ByteBuffer byteBuffer) {
-        final Long val = byteBuffer.getLong();
-        byteBuffer.flip();
-        return val;
-    }
+public class LongSerde implements SegmentSerde<Long> {
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final Long val) {
-        byteBuffer.putLong(val);
-        byteBuffer.flip();
-    }
-
-    public void increment(final ByteBuffer byteBuffer) {
-        final int val = byteBuffer.getInt();
-        byteBuffer.flip();
-        byteBuffer.putLong(val + 1);
-        byteBuffer.flip();
-    }
-
-    public void decrement(final ByteBuffer byteBuffer) {
-        final int val = byteBuffer.getInt();
-        byteBuffer.flip();
-        byteBuffer.putLong(val - 1);
-        byteBuffer.flip();
+    public void write(final SegmentWriter writer, final Long val) {
+        writer.writeLong(val);
     }
 
     @Override
-    public int getBufferCapacity() {
+    public Long read(final SegmentReader reader) {
+        return reader.readLong();
+    }
+
+    @Override
+    public long initialCapacity() {
         return Long.BYTES;
     }
 }

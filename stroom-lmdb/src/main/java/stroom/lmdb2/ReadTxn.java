@@ -19,18 +19,17 @@ package stroom.lmdb2;
 import org.lmdbjava.Env;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 
 public class ReadTxn extends AbstractTxn {
 
-    private Txn<ByteBuffer> txn;
+    private Txn txn;
 
-    ReadTxn(final Env<ByteBuffer> env, final LmdbErrorHandler lmdbErrorHandler) {
+    ReadTxn(final Env env, final LmdbErrorHandler lmdbErrorHandler) {
         super(env, lmdbErrorHandler);
     }
 
     @Override
-    public synchronized Txn<ByteBuffer> get() {
+    public synchronized Txn get() {
         check();
         try {
             if (txn == null) {
@@ -45,16 +44,20 @@ public class ReadTxn extends AbstractTxn {
 
     @Override
     public synchronized void close() {
-        if (txn != null) {
-            check();
-            try {
-                txn.close();
-            } catch (final RuntimeException e) {
-                lmdbErrorHandler.error(e);
-                throw e;
-            } finally {
-                txn = null;
+        try {
+            if (txn != null) {
+                check();
+                try {
+                    txn.close();
+                } catch (final RuntimeException e) {
+                    lmdbErrorHandler.error(e);
+                    throw e;
+                } finally {
+                    txn = null;
+                }
             }
+        } finally {
+            closeScratch();
         }
     }
 }

@@ -20,20 +20,19 @@ import stroom.planb.impl.serde.hash.HashClashCount;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 import java.util.function.Consumer;
 
-public class HashClashCommitRunnable implements Consumer<Txn<ByteBuffer>>, HashClashCount {
+public class HashClashCommitRunnable implements Consumer<Txn>, HashClashCount {
 
     private int hashClashes;
-    private Consumer<Txn<ByteBuffer>> runnable = txn -> {
+    private Consumer<Txn> runnable = txn -> {
     };
 
     public void setHashClashes(final int hashClashes) {
         this.hashClashes = hashClashes;
     }
 
-    public void setRunnable(final Consumer<Txn<ByteBuffer>> runnable) {
+    public void setRunnable(final Consumer<Txn> runnable) {
         this.runnable = runnable;
     }
 
@@ -49,7 +48,7 @@ public class HashClashCommitRunnable implements Consumer<Txn<ByteBuffer>>, HashC
     }
 
     @Override
-    public void accept(final Txn<ByteBuffer> txn) {
+    public void accept(final Txn txn) {
         runnable.accept(txn);
     }
 }

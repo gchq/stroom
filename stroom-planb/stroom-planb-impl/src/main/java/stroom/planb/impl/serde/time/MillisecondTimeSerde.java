@@ -16,11 +16,12 @@
 
 package stroom.planb.impl.serde.time;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.query.language.functions.ValDuration;
 
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -31,13 +32,13 @@ public class MillisecondTimeSerde implements TimeSerde {
     private static final ValDuration TEMPORAL_RESOLUTION = ValDuration.create(Duration.ofMillis(1));
 
     @Override
-    public void write(final ByteBuffer byteBuffer, final Instant instant) {
-        UNSIGNED_BYTES.put(byteBuffer, instant.toEpochMilli());
+    public void write(final SegmentWriter writer, final Instant instant) {
+        writer.writeUnsigned(instant.toEpochMilli(), UNSIGNED_BYTES.length());
     }
 
     @Override
-    public Instant read(final ByteBuffer byteBuffer) {
-        return Instant.ofEpochMilli(UNSIGNED_BYTES.get(byteBuffer));
+    public Instant read(final SegmentReader reader) {
+        return Instant.ofEpochMilli(reader.readUnsigned(UNSIGNED_BYTES.length()));
     }
 
     @Override

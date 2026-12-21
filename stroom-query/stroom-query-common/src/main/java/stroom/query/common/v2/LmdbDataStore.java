@@ -16,10 +16,9 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.dictionary.api.WordListProvider;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbKeyRange;
+import stroom.lmdb.segment.SegmentKryo;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.ReadTxn;
@@ -58,19 +57,22 @@ import stroom.util.logging.SimpleMetrics;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
 
-import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import jakarta.inject.Provider;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Env.MapFullException;
 import org.lmdbjava.EnvFlags;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.LmdbException;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -93,6 +95,14 @@ public class LmdbDataStore implements DataStore {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbDataStore.class);
 
     private static final long COMMIT_FREQUENCY_MS = 10000;
+    // Grouped rows wait in memory to be merged, so commit them at least this often for searches
+    // that never reach the put limit to show them.
+    private static final long PENDING_COMMIT_FREQUENCY_MS = 1000;
+    // Sorted top level rows are cached this many past the page asked for, so the pages after it are
+    // served from the cache, growing to twice as many as last time when paging runs past them, and
+    // never more than the maximum, to bound the memory held.
+    private static final int PAGE_CACHE_MIN_ROWS = 1_000;
+    private static final int PAGE_CACHE_MAX_ROWS = 100_000;
     private static final long WAIT_WARN_FREQUENCY_MS = 30_000;
     private static final long SYNC_CHECK_FREQUENCY_MS = 100;
     private static final int MAX_LIST_SIZE = 10_000;
@@ -154,14 +164,19 @@ public class LmdbDataStore implements DataStore {
     private final StoredValueMapper storedValueMapper;
 
     private final int maxPutsBeforeCommit;
+    // Grouped rows merged in memory, by row key, until the next commit writes each once. Only the
+    // transfer thread uses it.
+    private final Map<RowKey, PendingRow> pendingRows = new HashMap<>();
+    // Goes up after every commit that may change the stored rows, so a cached page order can tell
+    // whether it still holds. Readers take it before opening their read transaction.
+    private final AtomicLong dataVersion = new AtomicLong();
+    // The sorted top level rows of the last cacheable fetch. Only used while holding this monitor.
+    private SortedRowCache sortedRowCache;
     private final CurrentDbStateFactory currentDbStateFactory;
 
     private final StoredValueKeyFactory storedValueKeyFactory;
     private final int maxSortedItems;
     private final DateTimeSettings dateTimeSettings;
-    private final ByteBufferFactory bufferFactory;
-    private final ByteBuffer dbStateValue = ByteBuffer
-            .allocateDirect(Long.BYTES + Long.BYTES + Long.BYTES);
 
     public LmdbDataStore(final SearchRequestSource searchRequestSource,
                          final LmdbEnv.Builder lmdbEnvBuilder,
@@ -175,11 +190,9 @@ public class LmdbDataStore implements DataStore {
                          final DataStoreSettings dataStoreSettings,
                          final Provider<Executor> executorProvider,
                          final ErrorConsumer errorConsumer,
-                         final ByteBufferFactory bufferFactory,
                          final ExpressionPredicateFactory expressionPredicateFactory,
                          final AnnotationMapperFactory annotationMapperFactory,
                          final WordListProvider wordListProvider) {
-        this.bufferFactory = bufferFactory;
         this.queryKey = queryKey;
         this.componentId = componentId;
         this.fieldIndex = fieldIndex;
@@ -207,7 +220,7 @@ public class LmdbDataStore implements DataStore {
         }
         final List<Column> columns = Objects
                 .requireNonNullElse(tableSettings.getColumns(), Collections.emptyList());
-        queue = new LmdbWriteQueue(resultStoreConfig.getValueQueueSize(), bufferFactory);
+        queue = new LmdbWriteQueue(resultStoreConfig.getValueQueueSize());
         maxSortedItems = resultStoreConfig.getMaxSortedItems();
         this.dateTimeSettings = expressionContext == null
                 ? null
@@ -241,17 +254,15 @@ public class LmdbDataStore implements DataStore {
                 keyFactoryConfig,
                 valHasher);
         lmdbRowKeyFactory = LmdbRowKeyFactoryFactory
-                .create(bufferFactory, keyFactory, keyFactoryConfig, compiledDepths, storedValueKeyFactory);
+                .create(keyFactory, keyFactoryConfig, compiledDepths, storedValueKeyFactory);
         lmdbRowValueFactory = new LmdbRowValueFactory(
-                bufferFactory,
                 valueReferenceIndex,
                 writerFactory);
         payloadCreator = new LmdbPayloadCreator(
                 queryKey,
                 this,
                 resultStoreConfig,
-                lmdbRowKeyFactory,
-                bufferFactory);
+                lmdbRowKeyFactory);
         maxPutsBeforeCommit = resultStoreConfig.getMaxPutsBeforeCommit();
 
         this.env = lmdbEnvBuilder
@@ -379,15 +390,15 @@ public class LmdbDataStore implements DataStore {
         lmdbRowKeyFactory.createChildKeyRange(Key.ROOT_KEY, keyRange ->
                 readContext.read(keyRange, iterator -> {
                     while (iterator.hasNext() && !Thread.currentThread().isInterrupted()) {
-                        final ByteBuffer valueBuffer = iterator.next().getVal();
+                        final Input valueInput = SegmentKryo.input(iterator.next().val());
                         do {
-                            final StoredValues storedValues = readValues(valueBuffer);
+                            final StoredValues storedValues = readValues(valueInput);
                             final Long windowKey = windowKeyGenerator.getWindowKey(storedValues);
                             if (windowKey != null && windowKeyGenerator.hasRealRows(storedValues)) {
                                 range[0] = Math.min(range[0], windowKey);
                                 range[1] = Math.max(range[1], windowKey);
                             }
-                        } while (valueBuffer.hasRemaining());
+                        } while (!valueInput.end());
                     }
                 }));
         return Thread.currentThread().isInterrupted()
@@ -397,8 +408,8 @@ public class LmdbDataStore implements DataStore {
 
     // Reads the rows held in a value, leaving out any that exist only because a row was copied to a
     // window before the first with data or after the last.
-    private Stream<StoredValues> readRows(final ByteBuffer valueBuffer) {
-        final StoredValues storedValues = readValues(valueBuffer);
+    private Stream<StoredValues> readRows(final Input valueInput) {
+        final StoredValues storedValues = readValues(valueInput);
         if (windowKeyGenerator != null) {
             final Long windowKey = windowKeyGenerator.getWindowKey(storedValues);
             if (windowKey != null && !valueReferenceIndex.getWindowRange().contains(windowKey)) {
@@ -551,7 +562,7 @@ public class LmdbDataStore implements DataStore {
                 ? groupIndicesByDepth.length
                 : Math.min(groupIndicesByDepth.length, compiledDepths.getMaxGroupDepth() + 1);
 
-        ByteBuffer parentRowKey = null;
+        MemorySegment parentRowKey = null;
         final LmdbKV[] rows = new LmdbKV[depths];
         for (int depth = 0; depth < depths; depth++) {
             final StoredValues storedValues = valueReferenceIndex.createStoredValues();
@@ -577,8 +588,8 @@ public class LmdbDataStore implements DataStore {
                 }
             }
 
-            final ByteBuffer rowKey = lmdbRowKeyFactory.create(depth, parentRowKey, storedValues);
-            final ByteBuffer rowValue = lmdbRowValueFactory.create(storedValues);
+            final MemorySegment rowKey = lmdbRowKeyFactory.create(depth, parentRowKey, storedValues);
+            final MemorySegment rowValue = lmdbRowValueFactory.create(storedValues);
             parentRowKey = rowKey;
             // Note the window of a top level row of an event in the window, so that the first and
             // last windows with such rows are known without reading through the store.
@@ -588,8 +599,7 @@ public class LmdbDataStore implements DataStore {
             rows[depth] = new LmdbKV(currentDbState, rowKey, rowValue, realWindowKey);
         }
 
-        // We build rows first before putting to ensure that the byte buffers used for the parent row key are
-        // not released and reused before we have read the values from them.
+        // Build every row before putting any, so that rows are queued in depth order.
         for (final LmdbKV row : rows) {
             put(row);
         }
@@ -650,9 +660,10 @@ public class LmdbDataStore implements DataStore {
                                 switch (queueItem) {
                                     case final LmdbKV lmdbKV -> {
                                         currentDbState = lmdbKV.getCurrentDbState();
-                                        insert(writeTxn, db, lmdbKV);
+                                        if (insert(writeTxn, db, lmdbKV)) {
+                                            uncommittedCount++;
+                                        }
                                         storedWindowExtent.add(lmdbKV);
-                                        uncommittedCount++;
                                     }
                                     case final CurrentDbStateLmdbQueueItem currentDbStateLmdbQueueItem -> {
                                         currentDbState = currentDbStateLmdbQueueItem.getCurrentDbState()
@@ -684,13 +695,16 @@ public class LmdbDataStore implements DataStore {
                                         db,
                                         false,
                                         storedWindowExtent.getWrittenSpan());
+                                dataVersion.incrementAndGet();
                                 // The payload takes the rows out of the store.
                                 storedWindowExtent.committed(true);
 
                             } else if (uncommittedCount > 0) {
                                 final long count = uncommittedCount;
+                                final long sinceCommitMs = System.currentTimeMillis() - lastCommitMs;
                                 if (count >= maxPutsBeforeCommit ||
-                                    lastCommitMs < System.currentTimeMillis() - COMMIT_FREQUENCY_MS) {
+                                    sinceCommitMs > COMMIT_FREQUENCY_MS ||
+                                    (!pendingRows.isEmpty() && sinceCommitMs > PENDING_COMMIT_FREQUENCY_MS)) {
 
                                     // Commit
                                     LOGGER.trace(() -> {
@@ -734,6 +748,7 @@ public class LmdbDataStore implements DataStore {
                                     db,
                                     true,
                                     storedWindowExtent.getWrittenSpan());
+                            dataVersion.incrementAndGet();
                         }
                         // Make sure we end with an empty payload to indicate completion.
                         // Adding a final empty payload to the queue ensures that a consuming node will have to request
@@ -760,128 +775,80 @@ public class LmdbDataStore implements DataStore {
 
     private void delete(final WriteTxn writeTxn,
                         final DeleteCommand deleteCommand) {
+        // The rows to delete may be waiting in memory.
+        writePendingRows(writeTxn);
         lmdbRowKeyFactory.createChildKeyRange(
                 deleteCommand.getParentKey(), deleteCommand.getTimeFilter(), keyRange -> {
                     final boolean[] rowsDeleted = new boolean[1];
                     storedWindowExtent.beginCommit();
-                    try (final Stream<LmdbEntry> stream = db.stream(writeTxn, keyRange)) {
+                    try (final Stream<KeyVal> stream = db.stream(writeTxn, keyRange)) {
                         stream.forEach(entry -> {
-                            final ByteBuffer keyBuffer = entry.getKey();
-                            if (keyBuffer.limit() > 1) {
-                                db.delete(writeTxn, keyBuffer);
+                            final MemorySegment rowKey = entry.key();
+                            if (rowKey.byteSize() > 1) {
+                                // The key is LMDB's own memory, which the delete may change.
+                                db.delete(writeTxn, Segments.heapCopy(rowKey));
                                 rowsDeleted[0] = true;
                             }
                         });
                     }
                     writeTxn.commit();
+                    dataVersion.incrementAndGet();
                     storedWindowExtent.committed(rowsDeleted[0]);
                 });
     }
 
     private void commit(final WriteTxn writeTxn,
                         final CurrentDbState currentDbState) {
+        writePendingRows(writeTxn);
         putCurrentDbState(writeTxn, currentDbState);
         storedWindowExtent.beginCommit();
         writeTxn.commit();
+        dataVersion.incrementAndGet();
         storedWindowExtent.committed(false);
     }
 
 
-    private void insert(final WriteTxn writeTxn,
-                        final LmdbDb db,
-                        final LmdbKV lmdbKV) {
+    /// Adds a row. A grouped row is merged in memory with any rows of its key since the last commit,
+    /// and written by [#writePendingRows], so a group that many rows add to is read and written
+    /// once a commit rather than once a row.
+    ///
+    /// @return True if the row adds a put to the transaction: a row put now, or the first row of
+    /// its key since the last commit.
+    private boolean insert(final WriteTxn writeTxn,
+                           final LmdbDb db,
+                           final LmdbKV lmdbKV) {
         SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_INSERT);
-        SimpleMetrics.measure("Insert", () -> {
+        return SimpleMetrics.measure("Insert", () -> {
             try {
                 LOGGER.trace(() -> "insert");
 
-                // Just try to put first.
+                final int depth = lmdbRowKeyFactory.getDepth(lmdbKV);
+                if (lmdbRowKeyFactory.isGroup(depth)) {
+                    return addPendingRow(lmdbKV, depth);
+                }
+
                 final boolean success = put(
                         writeTxn,
                         db,
                         lmdbKV.key(),
                         lmdbKV.val(),
                         PutFlags.MDB_NOOVERWRITE);
-                if (success) {
-                    resultCount.incrementAndGet();
-
-                } else {
-                    final int depth = lmdbRowKeyFactory.getDepth(lmdbKV);
-                    if (lmdbRowKeyFactory.isGroup(depth)) {
-                        final StoredValues newStoredValues = readValues(lmdbKV.val().duplicate());
-                        final Val[] newGroupValues
-                                = storedValueKeyFactory.getGroupValues(depth, newStoredValues);
-
-                        // Get the existing entry for this key.
-                        final ByteBuffer existingValueBuffer = db.get(writeTxn, lmdbKV.key());
-                        final int expectedSize = LmdbRowValueFactory.getMergedSize(
-                                existingValueBuffer.remaining(),
-                                lmdbKV.val().remaining());
-                        final ByteBuffer newValueBuffer = lmdbRowValueFactory.useOutput(expectedSize, output -> {
-                            boolean merged = false;
-                            while (existingValueBuffer.remaining() > 0) {
-                                final int startPos = existingValueBuffer.position();
-                                final StoredValues existingStoredValues = readValues(existingValueBuffer);
-                                final int endPos = existingValueBuffer.position();
-                                final Val[] existingGroupValues
-                                        = storedValueKeyFactory.getGroupValues(depth, existingStoredValues);
-
-                                // If this is the same value then update it and reinsert.
-                                if (Arrays.equals(existingGroupValues, newGroupValues)) {
-                                    for (final CompiledColumn compiledColumn : compiledColumnArray) {
-                                        compiledColumn.getGenerator().merge(existingStoredValues, newStoredValues);
-                                    }
-
-                                    LOGGER.trace(() -> "Merging combined value to output");
-                                    try (final DataWriter writer = writerFactory.create(output)) {
-                                        valueReferenceIndex.write(existingStoredValues, writer);
-                                    }
-
-                                    // Copy any remaining values.
-                                    output.writeByteBuffer(existingValueBuffer);
-                                    merged = true;
-                                } else {
-                                    LOGGER.debug(() -> "Copying value to output");
-                                    output.writeByteBuffer(existingValueBuffer.slice(startPos, endPos - startPos));
-                                }
-                            }
-
-                            // Append if we didn't merge.
-                            if (!merged) {
-                                LOGGER.debug(() -> "Appending value to output");
-                                output.writeByteBuffer(lmdbKV.val());
-                                resultCount.incrementAndGet();
-                            }
-                        });
-
-                        final boolean ok;
-                        try {
-                            ok = put(writeTxn, db, lmdbKV.key(), newValueBuffer);
-                        } finally {
-                            bufferFactory.release(newValueBuffer);
-                        }
-
-                        if (!ok) {
-                            LOGGER.debug(() -> "Unable to update");
-                            throw new RuntimeException("Unable to update");
-                        }
-
-                    } else {
-                        // We do not expect a key collision here.
-                        final String message = "Unexpected collision (" +
-                                               "key factory=" +
-                                               keyFactory.getClass().getSimpleName() +
-                                               ", " +
-                                               "lmdbRowKeyFactory=" +
-                                               lmdbRowKeyFactory.getClass().getSimpleName() +
-                                               ")";
-                        LOGGER.debug(message);
-                        throw new RuntimeException(message);
-                    }
+                if (!success) {
+                    // We do not expect a key collision here.
+                    final String message = "Unexpected collision (" +
+                                           "key factory=" +
+                                           keyFactory.getClass().getSimpleName() +
+                                           ", " +
+                                           "lmdbRowKeyFactory=" +
+                                           lmdbRowKeyFactory.getClass().getSimpleName() +
+                                           ")";
+                    LOGGER.debug(message);
+                    throw new RuntimeException(message);
                 }
+                resultCount.incrementAndGet();
+                return true;
 
             } catch (final RuntimeException e) {
-                error(e);
                 if (LOGGER.isTraceEnabled()) {
                     // Only evaluate queue item value in trace as it can be expensive.
                     LOGGER.trace(() -> "Error putting " + lmdbKV + " (" + e.getMessage() + ")", e);
@@ -891,20 +858,136 @@ public class LmdbDataStore implements DataStore {
 
                 error(new RuntimeException("Error adding data into search result store", e));
                 throw e;
-
-            } finally {
-                // Release buffers back to the pool.
-                bufferFactory.release(lmdbKV.key());
-                bufferFactory.release(lmdbKV.val());
             }
         });
     }
 
+    /// Merges each group of a row into the groups waiting for its key, or adds it to them.
+    ///
+    /// @return True if this is the first row of its key since the last commit.
+    private boolean addPendingRow(final LmdbKV lmdbKV, final int depth) {
+        final byte[] keyBytes = Segments.toBytes(lmdbKV.key());
+        final RowKey rowKey = new RowKey(keyBytes);
+        PendingRow pendingRow = pendingRows.get(rowKey);
+        final boolean first = pendingRow == null;
+        if (first) {
+            pendingRow = new PendingRow(MemorySegment.ofArray(keyBytes), depth, new ArrayList<>(1));
+            pendingRows.put(rowKey, pendingRow);
+        }
+
+        // A row from another node holds every group whose key collided there.
+        final Input input = SegmentKryo.input(lmdbKV.val());
+        while (!input.end()) {
+            final StoredValues storedValues = readValues(input);
+            final Val[] groupValues = storedValueKeyFactory.getGroupValues(depth, storedValues);
+            final int index = indexOfGroup(pendingRow.groups(), groupValues);
+            if (index >= 0) {
+                merge(pendingRow.groups().get(index).storedValues(), storedValues);
+            } else {
+                pendingRow.groups().add(new PendingGroup(groupValues, storedValues));
+            }
+        }
+        return first;
+    }
+
+    private void merge(final StoredValues existing, final StoredValues added) {
+        for (final CompiledColumn compiledColumn : compiledColumnArray) {
+            compiledColumn.getGenerator().merge(existing, added);
+        }
+    }
+
+    /// Writes the grouped rows waiting in memory, in key order, each merged with the stored row of its
+    /// key. The stored row's groups keep their order, merged where they match, and new groups follow
+    /// them in the order they came, as when rows were merged one at a time.
+    private void writePendingRows(final WriteTxn writeTxn) {
+        if (pendingRows.isEmpty()) {
+            return;
+        }
+        final List<PendingRow> rows = new ArrayList<>(pendingRows.values());
+        pendingRows.clear();
+        rows.sort((a, b) -> Segments.compare(a.key(), b.key()));
+
+        try {
+            for (final PendingRow row : rows) {
+                SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_INSERT);
+                final MemorySegment newValue = mergeWithStored(writeTxn, row);
+                if (!put(writeTxn, db, row.key(), newValue, PutFlagSet.empty())) {
+                    LOGGER.debug(() -> "Unable to update");
+                    throw new RuntimeException("Unable to update");
+                }
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Error writing grouped rows (" + e.getMessage() + ")", e);
+            error(new RuntimeException("Error adding data into search result store", e));
+            throw e;
+        }
+    }
+
+    private MemorySegment mergeWithStored(final WriteTxn writeTxn, final PendingRow row) {
+        final List<PendingGroup> groups = row.groups();
+        // LMDB's own memory, valid until the put of this row.
+        final MemorySegment existingValue = db.get(writeTxn, row.key());
+        if (existingValue == null) {
+            resultCount.addAndGet(groups.size());
+            return lmdbRowValueFactory.useOutput(0, output -> {
+                for (final PendingGroup group : groups) {
+                    writeValues(group.storedValues(), output);
+                }
+            });
+        }
+
+        final boolean[] merged = new boolean[groups.size()];
+        return lmdbRowValueFactory.useOutput(
+                Math.multiplyExact(Math.toIntExact(existingValue.byteSize()), 2),
+                output -> {
+                    final Input existingInput = SegmentKryo.input(existingValue);
+                    while (!existingInput.end()) {
+                        final int startPos = existingInput.position();
+                        final StoredValues existingStoredValues = readValues(existingInput);
+                        final int endPos = existingInput.position();
+                        final Val[] existingGroupValues = storedValueKeyFactory.getGroupValues(
+                                row.depth(), existingStoredValues);
+
+                        final int index = indexOfGroup(groups, existingGroupValues);
+                        if (index >= 0 && !merged[index]) {
+                            merge(existingStoredValues, groups.get(index).storedValues());
+                            merged[index] = true;
+                            writeValues(existingStoredValues, output);
+                        } else {
+                            output.writeSegment(existingValue.asSlice(startPos, endPos - startPos));
+                        }
+                    }
+
+                    // Append the groups that are new to the store.
+                    for (int i = 0; i < groups.size(); i++) {
+                        if (!merged[i]) {
+                            writeValues(groups.get(i).storedValues(), output);
+                            resultCount.incrementAndGet();
+                        }
+                    }
+                });
+    }
+
+    private void writeValues(final StoredValues storedValues, final PayloadOutput output) {
+        try (final DataWriter writer = writerFactory.create(output)) {
+            valueReferenceIndex.write(storedValues, writer);
+        }
+    }
+
+    private static int indexOfGroup(final List<PendingGroup> groups, final Val[] groupValues) {
+        for (int i = 0; i < groups.size(); i++) {
+            if (Arrays.equals(groups.get(i).groupValues(), groupValues)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private boolean put(final WriteTxn writeTxn,
                         final LmdbDb db,
-                        final ByteBuffer key,
-                        final ByteBuffer val,
-                        final PutFlags... flags) {
+                        final MemorySegment key,
+                        final MemorySegment val,
+                        final PutFlagSet flags) {
         SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_DBI_PUT);
         return db.put(writeTxn, key, val, flags);
     }
@@ -942,6 +1025,7 @@ public class LmdbDataStore implements DataStore {
         LOGGER.trace(() -> "close()", new RuntimeException("close"));
         if (shutdown.compareAndSet(false, true)) {
             SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_CLEAR);
+            sortedRowCache = null;
 
             // Let the transfer loop know it should stop ASAP.
             transferState.terminate();
@@ -979,8 +1063,6 @@ public class LmdbDataStore implements DataStore {
                         interrupted = true;
                     }
                 }
-
-                env.close();
             } finally {
                 if (interrupted) {
                     // Keep interrupting this thread.
@@ -988,6 +1070,9 @@ public class LmdbDataStore implements DataStore {
                 }
             }
         }
+        // Outside the shutdown latch so a failed close can be retried: lmdbjava refuses to close
+        // an env while a txn is open and leaves it open. Closing a closed env does nothing.
+        env.close();
     }
 
     /**
@@ -1002,8 +1087,7 @@ public class LmdbDataStore implements DataStore {
             } catch (final RuntimeException e) {
                 // Log rather than propagate so the delete below is still attempted: if the
                 // env did close before the failure then bailing out here would leak the
-                // store dir on disk forever, and shutdown is already latched so a retried
-                // clear() would not close it either.
+                // store dir on disk forever. If it did not, a retried clear() closes it.
                 LOGGER.error(e::getMessage, e);
             }
             // Refuses to delete an env that is still open, so this can never delete under a
@@ -1080,18 +1164,17 @@ public class LmdbDataStore implements DataStore {
 
     private void putCurrentDbState(final WriteTxn writeTxn, final CurrentDbState currentDbState) {
         if (currentDbState != null) {
-            ByteBuffer valueBuffer = dbStateValue;
-            valueBuffer.clear();
-            putLong(valueBuffer, currentDbState.getStreamId());
-            putLong(valueBuffer, currentDbState.getEventId());
-            putLong(valueBuffer, currentDbState.getLastEventTime());
-            valueBuffer = valueBuffer.flip();
+            final MemorySegment value = Segments.HEAP_ALLOCATOR.allocate(Long.BYTES + Long.BYTES + Long.BYTES);
+            putLong(value, 0, currentDbState.getStreamId());
+            putLong(value, Long.BYTES, currentDbState.getEventId());
+            putLong(value, Long.BYTES + Long.BYTES, currentDbState.getLastEventTime());
 
             final boolean success = put(
                     writeTxn,
                     stateDb,
                     LmdbRowKeyFactoryFactory.DB_STATE_KEY,
-                    valueBuffer);
+                    value,
+                    PutFlagSet.empty());
             if (!success) {
                 LOGGER.error("Unable to store event ref");
             }
@@ -1129,7 +1212,7 @@ public class LmdbDataStore implements DataStore {
 
     private CurrentDbState doReadCurrentDbState() {
         return env.readResult(readTxn -> {
-            final ByteBuffer val = stateDb.get(readTxn, LmdbRowKeyFactoryFactory.DB_STATE_KEY);
+            final MemorySegment val = stateDb.get(readTxn, LmdbRowKeyFactoryFactory.DB_STATE_KEY);
             if (val == null) {
                 return null;
             }
@@ -1142,16 +1225,21 @@ public class LmdbDataStore implements DataStore {
         });
     }
 
-    private Long getLong(final ByteBuffer valueBuffer, final int index) {
-        final long l = valueBuffer.getLong(index);
+    private Long getLong(final MemorySegment value, final long index) {
+        final long l = value.get(Segments.BE_LONG, index);
         if (l == -1) {
             return null;
         }
         return l;
     }
 
-    private void putLong(final ByteBuffer valueBuffer, final Long l) {
-        valueBuffer.putLong(Objects.requireNonNullElse(l, -1L));
+    private void putLong(final MemorySegment value, final long index, final Long l) {
+        value.set(Segments.BE_LONG, index, Objects.requireNonNullElse(l, -1L));
+    }
+
+    /// Only for tests that need to hold a txn open on the store's env.
+    LmdbEnv getEnvForTesting() {
+        return env;
     }
 
     /// Waits until every item put so far has been committed to LMDB, then reads the current DB state.
@@ -1198,13 +1286,25 @@ public class LmdbDataStore implements DataStore {
     }
 
     @Override
+    public void fetch(final List<Column> columns,
+                      final OffsetRange range,
+                      final OpenGroups openGroups,
+                      final TimeFilter timeFilter,
+                      final ItemMapper mapper,
+                      final Consumer<Item> resultConsumer,
+                      final Consumer<Long> totalRowCountConsumer) {
+        fetch(columns, range, openGroups, timeFilter, mapper, resultConsumer, totalRowCountConsumer, null);
+    }
+
+    @Override
     public synchronized void fetch(final List<Column> columns,
                                    final OffsetRange range,
                                    final OpenGroups openGroups,
                                    final TimeFilter timeFilter,
                                    final ItemMapper mapper,
                                    final Consumer<Item> resultConsumer,
-                                   final Consumer<Long> totalRowCountConsumer) {
+                                   final Consumer<Long> totalRowCountConsumer,
+                                   final Object pageCacheKey) {
         // Update our sort columns if needed.
         compiledSorters.update(columns);
 
@@ -1229,6 +1329,8 @@ public class LmdbDataStore implements DataStore {
             readTxnLock.lock();
             try {
                 final StoredWindowExtent.Snapshot windowExtentBeforeRead = storedWindowExtent.snapshot();
+                // Taken before the read transaction, so rows cached with it are never newer than it says.
+                final long versionBeforeRead = dataVersion.get();
                 env.read(readTxn ->
                         SimpleMetrics.measure("fetch", () -> {
                             try {
@@ -1236,6 +1338,10 @@ public class LmdbDataStore implements DataStore {
                                 fetchState.countRows = totalRowCountConsumer != null;
                                 fetchState.reachedRowLimit = fetchState.length >= enforcedRange.getLength();
                                 fetchState.keepGoing = fetchState.justCount || !fetchState.reachedRowLimit;
+                                fetchState.pageCacheKey = pageCacheKey == null
+                                        ? null
+                                        : new PageCacheKey(pageCacheKey, columns, timeFilter);
+                                fetchState.dataVersion = versionBeforeRead;
 
                                 final LmdbReadContext readContext = new LmdbReadContext(
                                         LmdbDataStore.this,
@@ -1345,18 +1451,18 @@ public class LmdbDataStore implements DataStore {
                            iterator.hasNext() &&
                            !Thread.currentThread().isInterrupted()) {
 
-                        final LmdbEntry keyVal = iterator.next();
-                        final ByteBuffer keyBuffer = keyVal.getKey();
-                        final ByteBuffer valueBuffer = keyVal.getVal();
+                        final KeyVal keyVal = iterator.next();
+                        final MemorySegment rowKey = keyVal.key();
+                        final Input valueInput = SegmentKryo.input(keyVal.val());
 
                         // If we are just counting the total results from this point then we don't need to
                         // deserialise unless we are hiding rows.
                         if (fetchState.justCount) {
                             // Rows outside the range of windows are only at the top level.
                             if (mapper.hidesRows() || (windowKeyGenerator != null && depth == 0)) {
-                                final Stream<StoredValues> stream = readRows(valueBuffer);
+                                final Stream<StoredValues> stream = readRows(valueInput);
                                 stream.forEach(storedValues -> {
-                                    final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, keyBuffer);
+                                    final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, rowKey);
                                     final LmdbItem item = new LmdbItem(
                                             readContext,
                                             key,
@@ -1391,9 +1497,9 @@ public class LmdbDataStore implements DataStore {
                                 // Only bother to test open groups if we have some left.
                                 if (openGroups.isNotEmpty()) {
                                     // Add children if the group is open.
-                                    final Stream<StoredValues> stream = readRows(valueBuffer);
+                                    final Stream<StoredValues> stream = readRows(valueInput);
                                     stream.forEach(storedValues -> {
-                                        final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, keyBuffer);
+                                        final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, rowKey);
                                         final int childDepth = depth + 1;
                                         if (openGroups.isOpen(key) &&
                                             compiledSorters.size() > childDepth) {
@@ -1415,9 +1521,9 @@ public class LmdbDataStore implements DataStore {
 
                         } else {
                             do {
-                                final Stream<StoredValues> stream = readRows(valueBuffer);
+                                final Stream<StoredValues> stream = readRows(valueInput);
                                 stream.forEach(storedValues -> {
-                                    final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, keyBuffer);
+                                    final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, rowKey);
                                     final LmdbItem item = new LmdbItem(
                                             readContext,
                                             key,
@@ -1462,7 +1568,7 @@ public class LmdbDataStore implements DataStore {
                                         }
                                     });
                                 });
-                            } while (fetchState.keepGoing && valueBuffer.hasRemaining());
+                            } while (fetchState.keepGoing && !valueInput.end());
                         }
                     }
                 }));
@@ -1488,47 +1594,55 @@ public class LmdbDataStore implements DataStore {
             final long lengthRemaining = range.getOffset() + range.getLength() - fetchState.length;
             final int trimmedSize = (int) Math.max(Math.min(Math.min(limit, lengthRemaining), maxSortedItems), 0);
 
-            int maxSize = trimmedSize * 2;
-            maxSize = Math.max(maxSize, 1_000);
+            final Iterable<Item> sortedItems;
+            final boolean cacheable = fetchState.pageCacheKey != null && depth == 0 && !trimTop;
+            final SortedRowCache cache = sortedRowCache;
+            if (cacheable
+                && cache != null
+                && cache.serves(fetchState.pageCacheKey, fetchState.dataVersion, trimmedSize)) {
+                sortedItems = cache.items(readContext, compiledColumns.getCompiledColumns(), mapper);
+                fetchState.totalRowCount += Math.min(cache.totalRowCount(), limit);
 
-            final SortedItems sortedItems = new SortedItems(64, maxSize, trimmedSize, trimTop, sorter);
-            readContext.read(keyRange, iterator -> {
-                final AtomicLong totalRowCount = new AtomicLong();
-                while (iterator.hasNext()
-                       && !Thread.currentThread().isInterrupted()) {
-                    final LmdbEntry keyVal = iterator.next();
-
-                    final ByteBuffer keyBuffer = keyVal.getKey();
-                    final ByteBuffer valueBuffer = keyVal.getVal();
-                    boolean isFirstValue = true;
-                    // It is possible to have no actual values, e.g. if you have just one col of
-                    // 'currentUser()' so we still need to create and add an empty storedValues
-                    while (valueBuffer.hasRemaining() || isFirstValue) {
-                        isFirstValue = false;
-
-                        final Stream<StoredValues> stream = readRows(valueBuffer);
-                        stream.forEach(storedValues -> {
-                            final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, keyBuffer);
-                            final LmdbItem item = new LmdbItem(
-                                    readContext,
-                                    key,
-                                    compiledColumns.getCompiledColumns(),
-                                    storedValues);
-                            mapper.create(item).forEach(row -> {
-                                totalRowCount.incrementAndGet();
-                                sortedItems.add(row);
-                            });
-                        });
+            } else if (cacheable) {
+                // Sort more rows than this page needs, so the pages after it come from the cache.
+                final int previousSize = cache != null && cache.key().equals(fetchState.pageCacheKey)
+                        ? cache.sortedSize()
+                        : 0;
+                final int cachedSize = (int) Math.min(
+                        Math.min(Math.max(trimmedSize + (long) PAGE_CACHE_MIN_ROWS, previousSize * 2L), limit),
+                        Math.min(maxSortedItems, PAGE_CACHE_MAX_ROWS));
+                if (cachedSize >= trimmedSize) {
+                    final SortedItems sorted = sortChildren(readContext, parentKey, keyRange, cachedSize,
+                            false, sorter, mapper, true, limit, fetchState);
+                    final List<CachedRow> rows = new ArrayList<>();
+                    final List<Item> mappedItems = new ArrayList<>();
+                    for (final Item item : sorted.getIterable()) {
+                        final CacheableItem cacheableItem = (CacheableItem) item;
+                        rows.add(new CachedRow(cacheableItem.raw().key, cacheableItem.raw().storedValues));
+                        mappedItems.add(cacheableItem.mapped());
                     }
+                    final long totalRowCount = sorted.addedCount();
+                    sortedRowCache = new SortedRowCache(
+                            fetchState.pageCacheKey,
+                            fetchState.dataVersion,
+                            cachedSize,
+                            totalRowCount <= cachedSize,
+                            totalRowCount,
+                            rows);
+                    sortedItems = mappedItems;
+                } else {
+                    sortedItems = sortChildren(readContext, parentKey, keyRange, trimmedSize, false, sorter, mapper,
+                            false, limit, fetchState).getIterable();
                 }
 
-                // If there is a limit then pretend that the total row count is constrained.
-                fetchState.totalRowCount += Math.min(totalRowCount.get(), limit);
-            });
+            } else {
+                sortedItems = sortChildren(readContext, parentKey, keyRange, trimmedSize, trimTop, sorter, mapper,
+                        false, limit, fetchState).getIterable();
+            }
 
             // Finally transfer the sorted items to the result.
             long childCount = 0;
-            for (final Item item : sortedItems.getIterable()) {
+            for (final Item item : sortedItems) {
                 if (childCount >= limit) {
                     break;
                 }
@@ -1571,11 +1685,61 @@ public class LmdbDataStore implements DataStore {
         });
     }
 
-    private StoredValues readValues(final ByteBuffer valueBuffer) {
-        try (final DataReader reader =
-                new KryoDataReader(new ByteBufferInput(valueBuffer))) {
-            return valueReferenceIndex.read(reader);
-        }
+    /// Reads the rows of a key range into sorted items trimmed to a size.
+    ///
+    /// @param keepRaw True to wrap each mapped item with the row it was made from, so the sorted
+    ///                rows can be cached. Only for a mapper that makes one item of each row.
+    private SortedItems sortChildren(final LmdbReadContext readContext,
+                                     final Key parentKey,
+                                     final KeyRange keyRange,
+                                     final int trimmedSize,
+                                     final boolean trimTop,
+                                     final CompiledSorter<Item> sorter,
+                                     final ItemMapper mapper,
+                                     final boolean keepRaw,
+                                     final long limit,
+                                     final FetchState fetchState) {
+        final int maxSize = Math.max(trimmedSize * 2, 1_000);
+        final SortedItems sortedItems = new SortedItems(64, maxSize, trimmedSize, trimTop, sorter);
+        readContext.read(keyRange, iterator -> {
+            while (iterator.hasNext()
+                   && !Thread.currentThread().isInterrupted()) {
+                final KeyVal keyVal = iterator.next();
+
+                final MemorySegment rowKey = keyVal.key();
+                final Input valueInput = SegmentKryo.input(keyVal.val());
+                boolean isFirstValue = true;
+                // It is possible to have no actual values, e.g. if you have just one col of
+                // 'currentUser()' so we still need to create and add an empty storedValues
+                while (!valueInput.end() || isFirstValue) {
+                    isFirstValue = false;
+
+                    final Stream<StoredValues> stream = readRows(valueInput);
+                    stream.forEach(storedValues -> {
+                        final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, rowKey);
+                        final LmdbItem item = new LmdbItem(
+                                readContext,
+                                key,
+                                compiledColumns.getCompiledColumns(),
+                                storedValues);
+                        mapper.create(item).forEach(row -> sortedItems.add(keepRaw
+                                ? new CacheableItem(row, item)
+                                : row));
+                    });
+                }
+            }
+        });
+
+        // If there is a limit then pretend that the total row count is constrained.
+        fetchState.totalRowCount += Math.min(sortedItems.addedCount(), limit);
+        return sortedItems;
+    }
+
+    // Reads the next stored values from a value, which can hold several, one after another.
+    private StoredValues readValues(final Input valueInput) {
+        // Not closed: the input is read on for the values after these, and has no stream to close.
+        final DataReader reader = new KryoDataReader(valueInput);
+        return valueReferenceIndex.read(reader);
     }
 
     // --------------------------------------------------------------------------------
@@ -1598,13 +1762,13 @@ public class LmdbDataStore implements DataStore {
             this.timeFilter = timeFilter;
         }
 
-        public <R> R readResult(final LmdbKeyRange keyRange,
-                                final Function<Iterator<LmdbEntry>, R> iteratorConsumer) {
+        public <R> R readResult(final KeyRange keyRange,
+                                final Function<Iterator<KeyVal>, R> iteratorConsumer) {
             return db.iterateResult(readTxn, keyRange, iteratorConsumer);
         }
 
-        public void read(final LmdbKeyRange keyRange,
-                         final Consumer<Iterator<LmdbEntry>> iteratorConsumer) {
+        public void read(final KeyRange keyRange,
+                         final Consumer<Iterator<KeyVal>> iteratorConsumer) {
             db.iterate(readTxn, keyRange, iteratorConsumer);
         }
 
@@ -1777,9 +1941,18 @@ public class LmdbDataStore implements DataStore {
          * Set to false if we don't want to keep looking through the store.
          */
         boolean keepGoing;
+        /**
+         * What the sorted top level rows may be cached under, or null if they may not be.
+         */
+        PageCacheKey pageCacheKey;
+        /**
+         * The data version that the read transaction sees, or a later one.
+         */
+        long dataVersion;
     }
 
-    private static class SortedItems {
+    // Package private for tests.
+    static class SortedItems {
 
         private final int minArraySize;
         private final int maxArraySize;
@@ -1789,6 +1962,10 @@ public class LmdbDataStore implements DataStore {
         private Item[] array;
         private int size;
         private boolean trimmed = true;
+        // Once the items have been trimmed to the size wanted, the kept item that is worst for the
+        // way they are trimmed. An item that would sort past it can't be kept, so isn't added.
+        private Item boundary;
+        private long addedCount;
 
         public SortedItems(final int minArraySize,
                            final int maxArraySize,
@@ -1813,6 +1990,24 @@ public class LmdbDataStore implements DataStore {
             }
 
             trimmed = true;
+            if (sorter != null && size == trimmedSize && size > 0) {
+                boundary = trimTop
+                        ? array[0]
+                        : array[size - 1];
+            }
+        }
+
+        /// Tells whether an item can't be kept. The sort is stable, so an item added later than the
+        /// boundary and equal to it sorts after it: it is trimmed when the bottom is kept, but may be
+        /// kept when the top is.
+        private boolean cannotBeKept(final Item item) {
+            if (boundary == null) {
+                return false;
+            }
+            final int comparison = sorter.compare(item, boundary);
+            return trimTop
+                    ? comparison < 0
+                    : comparison >= 0;
         }
 
         private void sort(final CompiledSorter<Item> sorter) {
@@ -1841,6 +2036,10 @@ public class LmdbDataStore implements DataStore {
         }
 
         void add(final Item item) {
+            addedCount++;
+            if (cannotBeKept(item)) {
+                return;
+            }
             if (size == array.length) {
                 final Item[] newArray = new Item[Math.min(maxArraySize, size * 2)];
                 System.arraycopy(array, 0, newArray, 0, array.length);
@@ -1852,6 +2051,11 @@ public class LmdbDataStore implements DataStore {
             if (size >= maxArraySize) {
                 sortAndTrim();
             }
+        }
+
+        /// @return How many items have been offered, kept or not.
+        long addedCount() {
+            return addedCount;
         }
 
         public Iterable<Item> getIterable() {
@@ -1967,6 +2171,133 @@ public class LmdbDataStore implements DataStore {
         @Override
         public boolean awaitCompletion(final long timeout, final TimeUnit unit) throws InterruptedException {
             return complete.await(timeout, unit);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A row key's bytes, compared by content.
+    private record RowKey(byte[] bytes) {
+
+        @Override
+        public boolean equals(final Object o) {
+            return o instanceof final RowKey other && Arrays.equals(bytes, other.bytes);
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(bytes);
+        }
+
+        @Override
+        public String toString() {
+            return "RowKey{" + Arrays.toString(bytes) + "}";
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The groups of one row key waiting to be written.
+    private record PendingRow(MemorySegment key, int depth, List<PendingGroup> groups) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// One group's values, merged with every row of the group since the last commit.
+    private record PendingGroup(Val[] groupValues, StoredValues storedValues) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a page's sorted rows depend on besides the stored rows: the caller's key for how rows are
+    /// mapped, the columns, which hold the sort, and the time filter.
+    private record PageCacheKey(Object mapperKey, List<Column> columns, TimeFilter timeFilter) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A top level row, kept decoded in sorted order.
+    private record CachedRow(Key key, StoredValues storedValues) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The sorted top level rows of a fetch, for the pages after it.
+    ///
+    /// @param key           What the rows were sorted and mapped for.
+    /// @param dataVersion   The data version they were read at.
+    /// @param sortedSize    How many rows were sorted for: the rows of any page that ends within it.
+    /// @param allRows       True if the rows are every row there is, so any page can be served.
+    /// @param totalRowCount How many rows there are in all.
+    /// @param rows          The rows, in sorted order.
+    private record SortedRowCache(PageCacheKey key,
+                                  long dataVersion,
+                                  int sortedSize,
+                                  boolean allRows,
+                                  long totalRowCount,
+                                  List<CachedRow> rows) {
+
+        boolean serves(final PageCacheKey pageCacheKey, final long version, final int trimmedSize) {
+            return key.equals(pageCacheKey)
+                   && dataVersion == version
+                   && (allRows || trimmedSize <= sortedSize);
+        }
+
+        /// @return The rows as the mapper makes them, in this read.
+        Iterable<Item> items(final LmdbReadContext readContext,
+                             final CompiledColumn[] compiledColumns,
+                             final ItemMapper mapper) {
+            return () -> rows.stream()
+                    .flatMap(row -> mapper.create(new LmdbItem(
+                            readContext,
+                            row.key(),
+                            compiledColumns,
+                            row.storedValues())))
+                    .iterator();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A mapped item, with the row it was made from, so the row can be cached once sorted.
+    private record CacheableItem(Item mapped, LmdbItem raw) implements Item {
+
+        @Override
+        public Key getKey() {
+            return mapped.getKey();
+        }
+
+        @Override
+        public Val getValue(final int index) {
+            return mapped.getValue(index);
+        }
+
+        @Override
+        public int size() {
+            return mapped.size();
+        }
+
+        @Override
+        public Val[] toArray() {
+            return mapped.toArray();
         }
     }
 }

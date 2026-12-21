@@ -16,22 +16,23 @@
 
 package stroom.planb.impl.serde.val;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 
-import java.nio.ByteBuffer;
 
 public class BooleanValSerde extends SimpleValSerde {
 
     @Override
-    Val readVal(final ByteBuffer byteBuffer) {
-        final byte b = byteBuffer.get();
+    Val readVal(final SegmentReader reader) {
+        final byte b = reader.readByte();
         return ValBoolean.create(b != 0);
     }
 
     @Override
-    void writeVal(final ByteBuffer byteBuffer, final Val val) {
-        ValSerdeUtil.writeBoolean(val, byteBuffer);
+    void writeVal(final SegmentWriter writer, final Val val) {
+        ValSerdeUtil.writeBoolean(val, writer);
     }
 
     @Override

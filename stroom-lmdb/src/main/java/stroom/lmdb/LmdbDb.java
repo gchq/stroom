@@ -16,9 +16,7 @@
 
 package stroom.lmdb;
 
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -30,11 +28,11 @@ public interface LmdbDb {
 
     long getEntryCount();
 
-    long getEntryCount(Txn<ByteBuffer> txn);
+    long getEntryCount(LmdbTxn txn);
 
-    void logDatabaseContents(Txn<ByteBuffer> txn);
+    void logDatabaseContents(LmdbTxn txn);
 
-    void logDatabaseContents(Txn<ByteBuffer> txn, Consumer<String> logEntryConsumer);
+    void logDatabaseContents(LmdbTxn txn, Consumer<String> logEntryConsumer);
 
     void logDatabaseContents();
 
@@ -42,9 +40,9 @@ public interface LmdbDb {
 
     void logRawDatabaseContents();
 
-    void logRawDatabaseContents(Txn<ByteBuffer> txn);
+    void logRawDatabaseContents(LmdbTxn txn);
 
-    void logRawDatabaseContents(Txn<ByteBuffer> txn, Consumer<String> logEntryConsumer);
+    void logRawDatabaseContents(LmdbTxn txn, Consumer<String> logEntryConsumer);
 
     void logRawDatabaseContents(Consumer<String> logEntryConsumer);
 }

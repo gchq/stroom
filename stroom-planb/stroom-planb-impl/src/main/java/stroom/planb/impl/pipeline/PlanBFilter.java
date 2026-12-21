@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.pipeline;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferPoolOutput;
 import stroom.pathways.shared.otel.trace.Span;
 import stroom.pipeline.LocationFactoryProxy;
 import stroom.pipeline.errorhandler.ErrorReceiverProxy;
@@ -66,8 +63,8 @@ import org.xml.sax.Attributes;
 import org.xml.sax.Locator;
 import org.xml.sax.SAXException;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.BufferOverflowException;
-import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -198,8 +195,7 @@ public class PlanBFilter extends AbstractXMLFilter {
     private final ErrorReceiverProxy errorReceiverProxy;
 
     private final SAXDocumentSerializer saxDocumentSerializer = new SAXDocumentSerializer();
-    private final ByteBufferFactory byteBufferFactory;
-    private ByteBufferPoolOutput stagingValueOutputStream;
+    private ByteArrayOutputStream stagingValueOutputStream;
     private String currentStringValue;
     private Type type = Type.NULL;
     private final CharBuffer contentBuffer = new CharBuffer(20);
@@ -251,13 +247,11 @@ public class PlanBFilter extends AbstractXMLFilter {
     public PlanBFilter(final ErrorReceiverProxy errorReceiverProxy,
                        final LocationFactoryProxy locationFactory,
                        final MetaHolder metaHolder,
-                       final ByteBufferFactory byteBufferFactory,
                        final PlanBStreamWriterFactory streamWriterFactory,
                        final PlanBDocCache planBDocCache) {
         this.errorReceiverProxy = errorReceiverProxy;
         this.locationFactory = locationFactory;
         this.metaHolder = metaHolder;
-        this.byteBufferFactory = byteBufferFactory;
         this.streamWriterFactory = streamWriterFactory;
         this.planBDocCache = planBDocCache;
     }
@@ -271,8 +265,7 @@ public class PlanBFilter extends AbstractXMLFilter {
             effectiveTime = Instant.ofEpochMilli(ms);
             writer = streamWriterFactory.createWriter(metaHolder.getMeta());
             docResolver = new PlanBDocumentResolver(planBDocCache);
-            stagingValueOutputStream = new ByteBufferPoolOutput(byteBufferFactory,
-                    BUFFER_OUTPUT_STREAM_INITIAL_CAPACITY, -1);
+            stagingValueOutputStream = new ByteArrayOutputStream(BUFFER_OUTPUT_STREAM_INITIAL_CAPACITY);
             saxDocumentSerializer.setOutputStream(stagingValueOutputStream);
         } finally {
             super.startProcessing();
@@ -282,11 +275,8 @@ public class PlanBFilter extends AbstractXMLFilter {
     @Override
     public void endProcessing() {
         try {
-            // Null if startProcessing failed part way through.
-            if (stagingValueOutputStream != null) {
-                LOGGER.debug("closing stagingValueOutputStream");
-                stagingValueOutputStream.close();
-            }
+            // A heap stream, so there is nothing to release, just let it go.
+            stagingValueOutputStream = null;
         } finally {
             try {
                 if (writer != null) {
@@ -968,10 +958,8 @@ public class PlanBFilter extends AbstractXMLFilter {
         return switch (type) {
             case STRING -> ValString.create(currentStringValue);
             case XML -> {
-                final ByteBuffer buffer = stagingValueOutputStream.getByteBuffer();
-                buffer.flip();
-                final Val val = ValXml.create(ByteBufferUtils.getBytes(buffer));
-                stagingValueOutputStream.clear();
+                final Val val = ValXml.create(stagingValueOutputStream.toByteArray());
+                stagingValueOutputStream.reset();
                 yield val;
             }
             default -> ValNull.INSTANCE;
@@ -1032,7 +1020,7 @@ public class PlanBFilter extends AbstractXMLFilter {
         if (!isFastInfosetDocStarted) {
             LOGGER.trace("saxDocumentSerializer - startDocument()");
             saxDocumentSerializer.reset();
-            stagingValueOutputStream.clear();
+            stagingValueOutputStream.reset();
             appliedPrefixToUriMap.clear();
             saxDocumentSerializer.startDocument();
             isFastInfosetDocStarted = true;

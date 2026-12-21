@@ -16,6 +16,7 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.NullValue;
 import stroom.pipeline.refdata.store.StringValue;
@@ -27,7 +28,7 @@ import com.google.inject.TypeLiteral;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,7 +41,8 @@ class TestStagingRefDataValueSerde extends AbstractSerdeTest<StagingRefDataValue
     @Test
     void testSerialisationDeserialisation_fastInfoSet() {
 
-        final FastInfosetValue fastInfosetValue = new FastInfosetValue(ByteBuffer.wrap(new byte[]{0, 1, 2, 3, 4}));
+        final FastInfosetValue fastInfosetValue = new FastInfosetValue(
+                MemorySegment.ofArray(new byte[]{0, 1, 2, 3, 4}));
         final StagingRefDataValue stagingRefDataValue = StagingRefDataValue.wrap(fastInfosetValue);
         final StagingRefDataValue stagingRefDataValue2 = doSerialisationDeserialisationTest(stagingRefDataValue);
 
@@ -52,7 +54,8 @@ class TestStagingRefDataValueSerde extends AbstractSerdeTest<StagingRefDataValue
 
         final FastInfosetValue fastInfosetValue2 = (FastInfosetValue) stagingRefDataValue2.getRefDataValue();
 
-        assertThat(fastInfosetValue.getByteBuffer()).isEqualTo(fastInfosetValue2.getByteBuffer());
+        assertThat(Segments.contentEquals(fastInfosetValue.getBytes(), fastInfosetValue2.getBytes()))
+                .isTrue();
 
         // Pass in null to getValueHashCode, so we know the hash is a stored one, rather than generated on the fly
         assertThat(stagingRefDataValue2)
