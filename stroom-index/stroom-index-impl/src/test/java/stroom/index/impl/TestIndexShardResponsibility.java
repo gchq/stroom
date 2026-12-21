@@ -112,6 +112,20 @@ class TestIndexShardResponsibility {
     }
 
     @Test
+    void testInNodeOrder_sameForANode_differentForAnother_everyShardOnce() {
+        final List<Long> ids = LongStream.rangeClosed(1, 50).boxed().toList();
+
+        final List<Long> node1 = inNodeOrder("node1", ids);
+        final List<Long> node2 = inNodeOrder("node2", ids);
+
+        assertThat(node1).containsExactlyInAnyOrderElementsOf(ids);
+        assertThat(node1).isNotEqualTo(ids);
+        // So that nodes sweeping at the same time start on different shards.
+        assertThat(node1).isNotEqualTo(node2);
+        assertThat(inNodeOrder("node1", ids.reversed())).isEqualTo(node1);
+    }
+
+    @Test
     void testCreateTest_clusterStateNotKnown() throws Exception {
         final NodeInfo nodeInfo = Mockito.mock(NodeInfo.class);
         Mockito.when(nodeInfo.getThisNodeName()).thenReturn("node1");
@@ -122,6 +136,12 @@ class TestIndexShardResponsibility {
 
         assertThat(test.test(shard(1, "node1", VolumeType.SHARED, IndexShardStatus.CLOSED))).isTrue();
         assertThat(test.test(shard(2, "node2", VolumeType.SHARED, IndexShardStatus.CLOSED))).isFalse();
+    }
+
+    private static List<Long> inNodeOrder(final String nodeName, final List<Long> ids) {
+        final NodeInfo nodeInfo = Mockito.mock(NodeInfo.class);
+        Mockito.when(nodeInfo.getThisNodeName()).thenReturn(nodeName);
+        return new IndexShardResponsibility(nodeInfo, Mockito.mock(TargetNodeSetFactory.class)).inNodeOrder(ids);
     }
 
     @Test

@@ -16,6 +16,7 @@
 
 package stroom.task.impl;
 
+import stroom.lifecycle.impl.LifecycleConfig;
 import stroom.node.api.NodeInfo;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.security.api.SecurityContext;
@@ -25,11 +26,14 @@ import stroom.security.shared.AppPermission;
 import stroom.security.shared.HasUserRef;
 import stroom.task.api.TerminationCause;
 import stroom.task.shared.FindTaskCriteria;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.servlet.SessionIdProvider;
 import stroom.util.shared.UserRef;
+import stroom.util.time.StroomDuration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -37,6 +41,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +58,9 @@ class TestTaskManagerImpl {
     private SecurityContext securityContext;
     @Mock
     private ExpressionPredicateFactory expressionPredicateFactory;
+
+    // Short, so that the test of a task that never stops is quick.
+    private static final StroomDuration TASK_SHUTDOWN_WAIT = StroomDuration.ofMillis(1500);
 
     private final TaskRegistry taskRegistry = new TaskRegistry();
     private TaskManagerImpl taskManager;
@@ -73,7 +81,8 @@ class TestTaskManagerImpl {
                 securityContext,
                 new ExecutorProviderImpl(),
                 taskRegistry,
-                expressionPredicateFactory);
+                expressionPredicateFactory,
+                () -> new LifecycleConfig(null, TASK_SHUTDOWN_WAIT));
         taskContext = new TaskContextImpl(TaskIdFactory.create(), "test", () -> "someone", false);
         taskRegistry.put(taskContext.getTaskId(), taskContext);
     }
@@ -86,6 +95,44 @@ class TestTaskManagerImpl {
         taskManager.shutdown();
 
         assertThat(taskContext.getTerminationCause()).contains(TerminationCause.NODE_STOPPING);
+    }
+
+    @Test
+    @Timeout(30)
+    void shutdownGivesUpOnTasksThatDoNotStop() {
+        // The task ignores being terminated, as one stuck in IO would, so it never leaves the registry.
+        final long startMs = System.currentTimeMillis();
+
+        taskManager.shutdown();
+
+        assertThat(System.currentTimeMillis() - startMs)
+                .isGreaterThanOrEqualTo(TASK_SHUTDOWN_WAIT.toMillis());
+        assertThat(taskContext.getTerminationCause()).contains(TerminationCause.NODE_STOPPING);
+        assertThat(taskRegistry.list()).containsExactly(taskContext);
+    }
+
+    @Test
+    @Timeout(30)
+    void shutdownWithZeroWaitWaitsWithoutLimit() {
+        taskManager = new TaskManagerImpl(
+                nodeInfo,
+                sessionIdProvider,
+                securityContext,
+                new ExecutorProviderImpl(),
+                taskRegistry,
+                expressionPredicateFactory,
+                () -> new LifecycleConfig(null, StroomDuration.ZERO));
+        // The task takes longer to stop than the limit used elsewhere in these tests.
+        final long stopAtMs = System.currentTimeMillis() + TASK_SHUTDOWN_WAIT.toMillis() + 1000;
+        taskContext.setTerminateHandler(() -> CompletableFuture.runAsync(() -> {
+            ThreadUtil.sleepIgnoringInterrupts(stopAtMs - System.currentTimeMillis());
+            taskRegistry.remove(taskContext.getTaskId());
+        }));
+
+        taskManager.shutdown();
+
+        assertThat(System.currentTimeMillis()).isGreaterThanOrEqualTo(stopAtMs);
+        assertThat(taskRegistry.list()).isEmpty();
     }
 
     @Test

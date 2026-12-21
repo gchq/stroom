@@ -19,11 +19,13 @@ package stroom.lifecycle.impl;
 import stroom.util.config.annotations.RequiresRestart;
 import stroom.util.shared.AbstractConfig;
 import stroom.util.shared.IsStroomConfig;
+import stroom.util.time.StroomDuration;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import jakarta.validation.constraints.NotNull;
 
 import java.util.Objects;
 
@@ -32,16 +34,21 @@ import java.util.Objects;
 public class LifecycleConfig extends AbstractConfig implements IsStroomConfig {
 
     private static final boolean DEFAULT_ENABLED = true;
+    private static final StroomDuration DEFAULT_TASK_SHUTDOWN_WAIT = StroomDuration.ofMinutes(1);
 
     private final boolean enabled;
+    private final StroomDuration taskShutdownWait;
 
     public LifecycleConfig() {
         enabled = DEFAULT_ENABLED;
+        taskShutdownWait = DEFAULT_TASK_SHUTDOWN_WAIT;
     }
 
     @JsonCreator
-    public LifecycleConfig(@JsonProperty("enabled") final Boolean enabled) {
+    public LifecycleConfig(@JsonProperty("enabled") final Boolean enabled,
+                           @JsonProperty("taskShutdownWait") final StroomDuration taskShutdownWait) {
         this.enabled = Objects.requireNonNullElse(enabled, DEFAULT_ENABLED);
+        this.taskShutdownWait = Objects.requireNonNullElse(taskShutdownWait, DEFAULT_TASK_SHUTDOWN_WAIT);
     }
 
     @RequiresRestart(RequiresRestart.RestartScope.SYSTEM)
@@ -51,10 +58,21 @@ public class LifecycleConfig extends AbstractConfig implements IsStroomConfig {
         return enabled;
     }
 
+    /// @return How long shutdown waits for running tasks to stop once they have been told to. Zero or negative
+    /// means without limit.
+    @NotNull
+    @JsonPropertyDescription("How long shutdown waits for running tasks to stop once they have been told to. " +
+            "Tasks still running after this are logged and left, so that the rest of shutdown, e.g. closing " +
+            "index shard writers, can go on within its own time limits. Zero or negative waits without limit.")
+    public StroomDuration getTaskShutdownWait() {
+        return taskShutdownWait;
+    }
+
     @Override
     public String toString() {
         return "LifecycleConfig{" +
                 "enabled=" + enabled +
+                ", taskShutdownWait=" + taskShutdownWait +
                 '}';
     }
 }

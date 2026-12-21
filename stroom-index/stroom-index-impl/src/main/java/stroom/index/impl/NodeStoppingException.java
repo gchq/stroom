@@ -16,15 +16,16 @@
 
 package stroom.index.impl;
 
-/// Thrown when a document is given to a writer whose close has begun. Nothing is wrong with the shard, which a
-/// new writer can take the document for, so unlike an [stroom.index.shared.IndexException] it does not take
-/// the shard out of use.
-public class WriterClosingException extends RuntimeException {
+import stroom.index.shared.IndexException;
+
+/// Thrown when a shard's writer can't be opened as this node is stopping. Nothing is wrong with the shard, and
+/// no other shard would do better, so it is not a reason to make a new shard.
+public class NodeStoppingException extends IndexException {
 
     /// Creates the exception.
     ///
     /// @param message What happened.
-    public WriterClosingException(final String message) {
+    public NodeStoppingException(final String message) {
         super(message);
     }
 }

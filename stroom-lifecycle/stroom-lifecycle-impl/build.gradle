@@ -26,4 +26,5 @@ dependencies {
     implementation libs.dropwizard.lifecycle
     implementation libs.guice
     implementation libs.jackson.annotations
+    implementation libs.jakarta.validation.api
 }

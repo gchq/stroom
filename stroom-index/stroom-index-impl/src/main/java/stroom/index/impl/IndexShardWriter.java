@@ -55,10 +55,44 @@ public interface IndexShardWriter {
     ///
     /// @param streamId The id of the stream the task indexed.
     /// @param taskId   The id of the task.
-    /// @throws IndexException          If the writer can't delete, e.g. as it has lost its lease.
-    /// @throws WriterClosingException If the writer is closed or closing, which leaves the shard fine.
+    /// @throws IndexException If the writer can't delete, e.g. as it has lost its lease or is closed.
     default void deleteTaskDocuments(final long streamId, final long taskId) throws IndexException {
         throw new IndexException("This index shard writer can't delete documents");
+    }
+
+    /// @return True if the writer has found that its lease on the shard is no longer held, so that it can write
+    /// nothing more. Always false for a shard on a local volume, which has no lease.
+    default boolean isLeaseLost() {
+        return false;
+    }
+
+    /// @return True if the last flush failed to commit, e.g. on an error of the disk that left the writer
+    /// usable, so that what has been added is still not committed.
+    default boolean isLastFlushFailed() {
+        return false;
+    }
+
+    /// Says why the shard itself is unusable, if the writer has found it to be, e.g. as Lucene found its index
+    /// corrupt. Such a writer is unusable, and its shard is marked as corrupt when it closes.
+    ///
+    /// @return The reason, or null if the writer has found nothing wrong with the shard.
+    default String getCorruptReason() {
+        return null;
+    }
+
+    /// Says what corruption the writer found as it was written to, which a second look at the shard's files as
+    /// the writer closed then did not find, e.g. as a read of a network volume failed for a moment. Such a shard
+    /// is not marked as corrupt, unless it is found so again soon after.
+    ///
+    /// @return What was found, or null if nothing was found or the second look found it too.
+    default String getClearedCorruption() {
+        return null;
+    }
+
+    /// Closes the writer without a commit, discarding what has not been committed, e.g. as its shard has been
+    /// deleted. A writer that can't roll back closes as [#close()] does.
+    default void rollback() {
+        close();
     }
 
     /// Gives the writer something to tell about each commit it makes while it is open.

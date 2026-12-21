@@ -21,7 +21,6 @@ import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
-import stroom.index.impl.IndexShardWriterCloseUtil;
 import stroom.index.impl.ShardFullException;
 import stroom.index.impl.UncheckedLockObtainException;
 import stroom.index.lucene553.analyser.AnalyzerFactory;
@@ -111,7 +110,6 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
     private final AtomicBoolean open = new AtomicBoolean();
     // Null unless the shard is on a shared volume, where replaced commits are kept for readers on other nodes.
     private final RetainReplacedCommitsDeletionPolicy replacedCommitsPolicy;
-    private final AtomicInteger adding = new AtomicInteger();
 
     /**
      * Convenience constructor used in tests.
@@ -287,7 +285,6 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
     }
 
     private void addDocument(final Document document) throws IndexException {
-        adding.incrementAndGet();
         try {
             // An Exception might be thrown here if the index
             // has been deleted. If this happens log the error
@@ -322,9 +319,6 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
             }
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
-
-        } finally {
-            adding.decrementAndGet();
         }
     }
 
@@ -369,9 +363,9 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
             boolean interrupted = false;
             try {
                 // Perform close.
-                // Wait for us to stop adding docs, as Lucene must not close while docs are being added.
-                // This clears any interrupt, which would make the close fail and lose documents.
-                interrupted = IndexShardWriterCloseUtil.waitForAddsToFinish(adding, this);
+                // No document is being added, as the writer's shard slot closes it only once every use has
+                // ended. Any interrupt is cleared, as it would make the close fail and lose documents.
+                interrupted = Thread.interrupted();
 
                 try {
                     indexWriter.close();

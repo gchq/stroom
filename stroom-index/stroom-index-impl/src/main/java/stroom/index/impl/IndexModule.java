@@ -29,6 +29,7 @@ import stroom.searchable.api.Searchable;
 import stroom.util.RunnableWrapper;
 import stroom.util.entityevent.EntityEvent;
 import stroom.util.guice.GuiceUtil;
+import stroom.util.guice.HasHealthCheckBinder;
 import stroom.util.guice.HasSystemInfoBinder;
 import stroom.util.guice.RestResourcesBinder;
 import stroom.util.shared.Clearable;
@@ -61,6 +62,11 @@ public class IndexModule extends AbstractModule {
         GuiceUtil.buildMultiBinder(binder(), ProcessorTaskListener.class)
                 .addBinding(IndexShardTaskListener.class);
         bind(ActiveShardsCache.class).to(ActiveShardsCacheImpl.class);
+        // Lists the shards whose work has hung, the volumes that are suspect, and says if the sweep has stopped
+        // running, and lists the partitions that can't have the new shards they need made.
+        HasHealthCheckBinder.create(binder())
+                .bind(IndexShardWriterCacheImpl.class)
+                .bind(ActiveShardsCacheImpl.class);
 
         GuiceUtil.buildMultiBinder(binder(), Clearable.class)
                 .addBinding(LuceneIndexDocCacheImpl.class)
@@ -108,12 +114,9 @@ public class IndexModule extends AbstractModule {
                         .frequencySchedule("1m"))
                 .bindJobTo(IndexWriterCacheSweep.class, builder -> builder
                         .name("Index Writer Cache Sweep")
-                        .description("Job to remove old index shard writers from the cache")
-                        .frequencySchedule("10m"))
-                .bindJobTo(IndexWriterFlush.class, builder -> builder
-                        .name("Index Writer Flush")
-                        .description("Job to flush index shard data to disk")
-                        .frequencySchedule("10m"))
+                        .description("Job to commit index shard writers that have been idle or have not " +
+                                     "committed for a while, close idle writers, and forget closed shards")
+                        .frequencySchedule("1m"))
                 .bindJobTo(VolumeStatus.class, builder -> builder
                         .name("Index Volume Status")
                         .description("Update the usage status of volumes owned by the node")
@@ -173,18 +176,6 @@ public class IndexModule extends AbstractModule {
         @Inject
         IndexWriterCacheSweep(final IndexShardWriterCache indexShardWriterCache) {
             super(indexShardWriterCache::sweep);
-        }
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class IndexWriterFlush extends RunnableWrapper {
-
-        @Inject
-        IndexWriterFlush(final IndexShardWriterCache indexShardWriterCache) {
-            super(indexShardWriterCache::flushAll);
         }
     }
 

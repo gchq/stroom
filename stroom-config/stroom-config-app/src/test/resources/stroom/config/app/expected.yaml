@@ -707,22 +707,14 @@ appConfig:
       activeShardCache:
         expireAfterAccess: null
         expireAfterWrite: "PT1H"
-        maximumSize: 100
+        maximumSize: 1000
         refreshAfterWrite: null
         statisticsMode: "INTERNAL"
-      cache:
-        coreItems: 50
-        maxItems: 100
-        minItems: 0
-        timeToIdle: "PT0S"
-        timeToLive: "PT0S"
       flushTimeout: "PT5M"
-      indexShardWriterCache:
-        expireAfterAccess: "PT1H"
-        expireAfterWrite: null
-        maximumSize: 100
-        refreshAfterWrite: null
-        statisticsMode: "INTERNAL"
+      idleClose: "PT30M"
+      idleFlush: "PT5M"
+      maxCommitAge: "PT10M"
+      maxOpenWriters: 100
       replacedCommitRetention: "PT30M"
       shardLeaseDuration: "PT1M"
       shardLeaseRenewInterval: "PT20S"
@@ -786,6 +778,7 @@ appConfig:
       #ssl.trustmanager.algorithm=\n#transaction.timeout.ms=\n#transactional.id=\n"
   lifecycle:
     enabled: true
+    taskShutdownWait: "PT1M"
   lmdbLibrary:
     providedJffiLibraryPath: null
     providedSystemLibraryPath: null

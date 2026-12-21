@@ -16,6 +16,7 @@
 
 package stroom.index.lucene;
 
+import stroom.index.impl.FileCalls;
 import stroom.index.impl.IndexConfig;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardWriter;
@@ -44,13 +45,15 @@ class LuceneIndexShardWriterFactory {
     }
 
     IndexShardWriter create(final IndexShard indexShard,
-                            final int maxDocumentCount) {
+                            final int maxDocumentCount,
+                            final FileCalls fileCalls) {
         return new LuceneIndexShardWriter(
                 indexShardDao,
                 indexConfigProvider.get(),
                 indexShard,
                 pathCreator,
                 maxDocumentCount,
-                fieldFactoryProvider.get());
+                fieldFactoryProvider.get(),
+                fileCalls);
     }
 }

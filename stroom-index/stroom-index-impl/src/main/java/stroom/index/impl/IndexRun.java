@@ -23,7 +23,7 @@ import stroom.processor.shared.ProcessorTask;
 
 /// What an indexing filter does for the run of the processor task it is part of: it keeps the record of the
 /// shards the run writes to, and says how indexing went, which decides how the run ends. A pipeline that is
-/// not run by a task, e.g. when stepping, records and says nothing.
+/// not run by a task, e.g. when stepping, says nothing, and commits what it wrote when it ends.
 class IndexRun {
 
     private final IndexRunTracker tracker;
@@ -56,7 +56,7 @@ class IndexRun {
                 ? null
                 : holder.getRunIndexing();
         if (task == null || runIndexing == null || task.getMetaId() == null) {
-            return new IndexRun(IndexRunTracker.NONE, null, null, null);
+            return new IndexRun(factory.createUntracked(), null, null, null);
         }
         return new IndexRun(factory.create(task, runIndexing), runIndexing, task.getMetaId(), task.getId());
     }
@@ -98,6 +98,11 @@ class IndexRun {
             runIndexing.hold();
             held = true;
         }
+    }
+
+    /// Ends the record keeping when the pipeline run ends, however it ends.
+    void end() {
+        tracker.end();
     }
 
     private void couldNotIndex(final String reason, final boolean counted) {

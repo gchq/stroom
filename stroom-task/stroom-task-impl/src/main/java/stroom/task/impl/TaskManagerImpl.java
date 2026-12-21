@@ -16,6 +16,7 @@
 
 package stroom.task.impl;
 
+import stroom.lifecycle.impl.LifecycleConfig;
 import stroom.node.api.NodeInfo;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.token.TokenErrorUtil;
@@ -46,8 +47,10 @@ import stroom.util.shared.UserRef;
 
 import io.vavr.Tuple;
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -74,6 +77,7 @@ class TaskManagerImpl implements TaskManager {
                     .put(FindTaskProgressCriteria.FIELD_DEF_SUBMIT_TIME, (TaskProgress taskProgress) ->
                             Instant.ofEpochMilli(taskProgress.getSubmitTimeMs()).toString())
                     .put(FindTaskProgressCriteria.FIELD_DEF_INFO, TaskProgress::getTaskInfo);
+    private static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
     private static final FieldProvider FIELD_PROVIDER = new FieldProviderImpl(
             FindTaskProgressCriteria.DEFAULT_QUERY_FIELDS,
             FindTaskProgressCriteria.QUERY_FIELDS);
@@ -85,6 +89,7 @@ class TaskManagerImpl implements TaskManager {
     private final TaskRegistry taskRegistry;
     private final String thisNodeName;
     private final ExpressionPredicateFactory expressionPredicateFactory;
+    private final Provider<LifecycleConfig> lifecycleConfigProvider;
 
     @Inject
     TaskManagerImpl(final NodeInfo nodeInfo,
@@ -92,12 +97,14 @@ class TaskManagerImpl implements TaskManager {
                     final SecurityContext securityContext,
                     final ExecutorProviderImpl executorProvider,
                     final TaskRegistry taskRegistry,
-                    final ExpressionPredicateFactory expressionPredicateFactory) {
+                    final ExpressionPredicateFactory expressionPredicateFactory,
+                    final Provider<LifecycleConfig> lifecycleConfigProvider) {
         this.sessionIdProvider = sessionIdProvider;
         this.securityContext = securityContext;
         this.executorProvider = executorProvider;
         this.taskRegistry = taskRegistry;
         this.expressionPredicateFactory = expressionPredicateFactory;
+        this.lifecycleConfigProvider = lifecycleConfigProvider;
 
         // Node name is from read-only config, so we can hold it as an instance variable
         // on this singleton
@@ -116,17 +123,21 @@ class TaskManagerImpl implements TaskManager {
         LOGGER.info("Starting Stroom Task Manager");
     }
 
-    /**
-     * Tells tasks to terminate and waits for all tasks to terminate before
-     * cleaning up the executors.
-     */
+    /// Tells tasks to terminate and waits for them to, for no longer than
+    /// [LifecycleConfig#getTaskShutdownWait()] unless that is zero or negative, before cleaning up the
+    /// executors. Tasks still running then are logged and left running.
     @Override
     public synchronized void shutdown() {
         LOGGER.info("Stopping Stroom Task Manager");
         executorProvider.setStop(true);
 
         try {
-            // Wait for all tasks to stop executing.
+            // Wait for all tasks to stop executing, but only for so long. A task that ignores being told to
+            // stop, e.g. one stuck in IO, must not stop the rest of shutdown, which has its own time limits.
+            final Duration wait = lifecycleConfigProvider.get().getTaskShutdownWait().getDuration();
+            // Zero or negative means wait without limit, as with the index writer's time limits.
+            final boolean limited = !wait.isZero() && !wait.isNegative();
+            final long startMs = System.currentTimeMillis();
             boolean waiting = true;
             while (waiting) {
                 // Stop all of the current tasks.
@@ -136,16 +147,24 @@ class TaskManagerImpl implements TaskManager {
                 final int currentCount = taskRegistry.list().size();
                 waiting = currentCount > 0;
                 if (waiting) {
-                    // Output some debug to list the tasks that are executing
-                    // and queued.
-                    LOGGER.info("Waiting for {} tasks to complete. {}",
-                            currentCount,
-                            taskRegistry.list().stream()
-                                    .map(TaskContextImpl::toString)
-                                    .collect(Collectors.joining(", ")));
+                    final Duration remaining = wait.minusMillis(System.currentTimeMillis() - startMs);
+                    if (limited && (remaining.isNegative() || remaining.isZero())) {
+                        LOGGER.warn(() -> LogUtil.message(
+                                "Gave up after {} waiting for {} tasks to stop, which are left running: {}",
+                                wait,
+                                currentCount,
+                                describeTasks()));
+                        waiting = false;
+                    } else {
+                        // Output some debug to list the tasks that are executing and queued.
+                        LOGGER.info(() -> LogUtil.message(
+                                "Waiting for {} tasks to complete. {}", currentCount, describeTasks()));
 
-                    // Wait 1 second.
-                    Thread.sleep(1000);
+                        // Wait up to 1 second.
+                        Thread.sleep(limited && remaining.compareTo(POLL_INTERVAL) < 0
+                                ? remaining.toMillis() + 1
+                                : POLL_INTERVAL.toMillis());
+                    }
                 }
             }
 
@@ -160,6 +179,12 @@ class TaskManagerImpl implements TaskManager {
 
         executorProvider.setStop(false);
         LOGGER.info("Stroom Task Manager stopped successfully");
+    }
+
+    private String describeTasks() {
+        return taskRegistry.list().stream()
+                .map(TaskContextImpl::toString)
+                .collect(Collectors.joining(", "));
     }
 
     ResultPage<TaskProgress> terminate(final FindTaskCriteria criteria) {

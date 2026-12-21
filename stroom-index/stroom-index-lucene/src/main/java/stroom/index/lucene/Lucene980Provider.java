@@ -17,6 +17,7 @@
 package stroom.index.lucene;
 
 import stroom.docref.DocRef;
+import stroom.index.impl.FileCalls;
 import stroom.index.impl.HighlightProvider;
 import stroom.index.impl.IndexShardWriter;
 import stroom.index.impl.IndexSystemInfoProvider;
@@ -72,10 +73,12 @@ class Lucene980Provider implements LuceneProvider {
 
     @Override
     public IndexShardWriter createIndexShardWriter(final IndexShard indexShard,
-                                                   final int maxDocumentCount) {
+                                                   final int maxDocumentCount,
+                                                   final FileCalls fileCalls) {
         return indexShardWriterFactory.create(
                 indexShard,
-                maxDocumentCount);
+                maxDocumentCount,
+                fileCalls);
     }
 
     @Override

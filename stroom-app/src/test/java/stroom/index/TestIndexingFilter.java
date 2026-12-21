@@ -86,7 +86,7 @@ class TestIndexingFilter extends AbstractProcessIntegrationTest {
     @BeforeEach
     @AfterEach
     void clear() {
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
     }
 
     @Test
@@ -140,6 +140,19 @@ class TestIndexingFilter extends AbstractProcessIntegrationTest {
         final List<FieldValue> list = getFields(document, fieldName);
         assertThat(list.size()).isOne();
         return list.get(0).value().toString();
+    }
+
+    @Test
+    void testRunEnds_shardWrittenToIsCommitted() {
+        final List<LuceneIndexField> indexFields = IndexFields.createStreamIndexFields();
+        indexFields.add(LuceneIndexField.createField("sid"));
+
+        final List<IndexDocument> documents = doTest("TestIndexDocumentFilter/SimpleDocuments.xml", indexFields);
+
+        // A run with no processor task, as here, commits the shards it wrote to as its pipeline ends.
+        assertThat(documents).hasSize(3);
+        assertThat(indexShardWriterCache.getFlushedInBackground())
+                .isEqualTo(indexShardWriterCache.getWriters().keySet());
     }
 
     @Test

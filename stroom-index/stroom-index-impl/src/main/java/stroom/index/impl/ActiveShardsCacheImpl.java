@@ -24,15 +24,22 @@ import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.node.api.NodeInfo;
 import stroom.security.api.SecurityContext;
+import stroom.util.HasHealthCheck;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
+import com.codahale.metrics.health.HealthCheck;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
 @Singleton
-public class ActiveShardsCacheImpl implements ActiveShardsCache {
+public class ActiveShardsCacheImpl implements ActiveShardsCache, HasHealthCheck {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ActiveShardsCacheImpl.class);
 
@@ -44,7 +51,7 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
     private final IndexShardCreator indexShardCreator;
     private final LuceneIndexDocCache luceneIndexDocCache;
     private final SecurityContext securityContext;
-
+    private final Provider<IndexWriterConfig> indexWriterConfigProvider;
 
     private final LoadingStroomCache<IndexShardKey, ActiveShards> cache;
 
@@ -63,6 +70,7 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
         this.indexShardCreator = indexShardCreator;
         this.luceneIndexDocCache = luceneIndexDocCache;
         this.securityContext = securityContext;
+        this.indexWriterConfigProvider = indexWriterConfigProvider;
 
         cache = cacheManager.createLoadingCache(
                 CACHE_NAME,
@@ -73,6 +81,72 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
     @Override
     public ActiveShards get(final IndexShardKey indexShardKey) {
         return cache.get(indexShardKey);
+    }
+
+    @Override
+    public void invalidate(final String indexUuid) {
+        cache.invalidateEntries((indexShardKey, activeShards) -> indexShardKey.getIndexUuid().equals(indexUuid));
+    }
+
+    @Override
+    public void invalidateIfChanged(final LuceneIndexDoc luceneIndexDoc) {
+        cache.invalidateEntries((indexShardKey, activeShards) ->
+                indexShardKey.getIndexUuid().equals(luceneIndexDoc.getUuid())
+                && isChanged(activeShards, luceneIndexDoc));
+    }
+
+    /// @param activeShards   The shards in use for a partition.
+    /// @param luceneIndexDoc The index, as it now is.
+    /// @return True if the settings they were chosen with have changed.
+    static boolean isChanged(final ActiveShards activeShards, final LuceneIndexDoc luceneIndexDoc) {
+        return !Objects.equals(activeShards.getShardsPerPartition(), luceneIndexDoc.getShardsPerPartition())
+               || !Objects.equals(activeShards.getMaxDocsPerShard(), luceneIndexDoc.getMaxDocsPerShard());
+    }
+
+    @Override
+    public void clear() {
+        cache.clear();
+    }
+
+    @Override
+    public void chooseAgain(final String indexUuid, final String partition) {
+        cache.forEach((indexShardKey, activeShards) -> {
+            if (indexShardKey.getIndexUuid().equals(indexUuid)
+                && Objects.equals(indexShardKey.getPartition().getLabel(), partition)) {
+                activeShards.chooseAgain();
+            }
+        });
+    }
+
+    /// The health of indexing into this node's partitions, which is always healthy, as a probe that restarts the
+    /// node would not fix a partition's cause. It lists each partition whose tasks fail as it can't have a shard
+    /// made that it needs, as it is at its cap with no usable shard or past its allowance for field type clashes,
+    /// so that they are tried again until an operator fixes the cause, and each that goes on with fewer shards,
+    /// naming their CORRUPT shards to delete.
+    ///
+    /// @return The result.
+    @Override
+    public HealthCheck.Result getHealth() {
+        final Map<String, String> limited = new TreeMap<>();
+        final AtomicInteger failing = new AtomicInteger();
+        cache.forEach((indexShardKey, activeShards) -> activeShards.describeLimitReached()
+                .ifPresent(limit -> {
+                    limited.put(indexShardKey.toString(), limit.reason());
+                    if (limit.tasksFail()) {
+                        failing.incrementAndGet();
+                    }
+                }));
+        final HealthCheck.ResultBuilder builder = HealthCheck.Result.builder().healthy();
+        if (failing.get() > 0) {
+            builder.withMessage(failing.get() + " index partition(s) can't have the new shards they need made, "
+                                + "so their tasks fail and are tried again until the cause is fixed");
+        } else if (!limited.isEmpty()) {
+            builder.withMessage(limited.size() + " index partition(s) go on with fewer shards than they "
+                                + "write to at once, as they have the most allowed");
+        }
+        return builder
+                .withDetail("partitions", limited)
+                .build();
     }
 
     private ActiveShards create(final IndexShardKey indexShardKey) {
@@ -92,7 +166,12 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
                     indexShardCreator,
                     luceneIndexDoc.getShardsPerPartition(),
                     luceneIndexDoc.getMaxDocsPerShard(),
-                    indexShardKey);
+                    indexShardKey,
+                    ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
+                    // A document waits up to this for a shard whose open or close waits for a permit.
+                    indexWriterConfigProvider.get().getFlushTimeout().getDuration(),
+                    ActiveShards.DEFAULT_SHARD_LIST_REFRESH,
+                    System::currentTimeMillis);
         });
     }
 }
