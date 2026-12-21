@@ -49,7 +49,7 @@ import static org.mockito.ArgumentMatchers.eq;
 class TestWriteDocumentationTool {
 
     private static final String BUILD = "bb";
-    private static final String MARKDOWN = "## Purpose and data\n\nx\n";
+    private static final String MARKDOWN = "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nx\n";
 
     private final DocumentationWorld world = new DocumentationWorld();
     private final WriteDocumentationTool tool = world.documentationTool();
@@ -88,7 +88,7 @@ class TestWriteDocumentationTool {
         world.world.records().update(BUILD, pipeline, entry -> entry.put(BuildRecords.STEPPED,
                 List.of("0000000000000000")));
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "## Purpose and data\n\nDoors.\n", "stream_ids", List.of(5), "change", "Created"));
+                "markdown", "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nDoors.\n", "stream_ids", List.of(5), "change", "Created"));
 
         assertThat(world.refusal(tool, context, DocumentationWorld.args(args)))
                 .startsWith("Not written: the pipeline's XSLT was saved after its last clean step")
@@ -117,7 +117,7 @@ class TestWriteDocumentationTool {
         Mockito.when(world.sections.writtenEventsSection(any(), anyString(), anyString(), any(), anyString(), any()))
                 .thenReturn("#### login\n\n| `EventDetail/Authenticate/Action` | Logon |");
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "## Purpose and data\n\nLogins.\n\n## Field mapping\n\n| XPath | From |\n"
+                "markdown", "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nLogins.\n\n## Field mapping\n\n| XPath | From |\n"
                             + "| --- | --- |\n| `EventTime/TimeCreated` | time |\n", "change", "Created"));
         final Map<String, Object> made = world.call(tool, context, DocumentationWorld.args(args));
 
@@ -138,7 +138,7 @@ class TestWriteDocumentationTool {
         Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
                 .thenReturn("The generated section.");
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "# Acme\n\n## Purpose and data\n\nFrom [the feed](?action=open-doc&docType=Feed"
+                "markdown", "# Acme\n\n## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nFrom [the feed](?action=open-doc&docType=Feed"
                             + "&docUuid=e23530257-7884) through [Acme](?action=open-doc&docType=Pipeline&docUuid=p)"
                             + ".\n",
                 "stream_ids", List.of(5)));
@@ -149,10 +149,10 @@ class TestWriteDocumentationTool {
         assertThat(world.world.created).noneMatch(made -> made.startsWith(DocumentationDoc.TYPE + ":"));
 
         // A link naming a document as another type is broken too; a link to the pipeline itself is fine.
-        args.put("markdown", "# Acme\n\n## Purpose and data\n\n[Acme](?action=open-doc&docType=XSLT&docUuid=p)"
+        args.put("markdown", "# Acme\n\n## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\n[Acme](?action=open-doc&docType=XSLT&docUuid=p)"
                              + ".\n");
         assertThat(world.refusal(tool, context, DocumentationWorld.args(args))).contains("XSLT p");
-        args.put("markdown", "# Acme\n\n## Purpose and data\n\n[Acme](?action=open-doc&docType=Pipeline"
+        args.put("markdown", "# Acme\n\n## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\n[Acme](?action=open-doc&docType=Pipeline"
                              + "&docUuid=p).\n");
         assertThat(world.call(tool, context, DocumentationWorld.args(args))).containsEntry("written", "created");
     }
@@ -170,7 +170,7 @@ class TestWriteDocumentationTool {
                 new PipelineStepping.Outputs(Map.of("7:1", "<Events/>"), Map.of(), true), "Stepped ...", notReached,
                 5, true, true, 7, false)), List.of());
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "# Acme\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
+                "markdown", "# Acme\n\n## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
 
         final Map<String, Object> result = world.call(tool, context, DocumentationWorld.args(args));
 
@@ -187,7 +187,7 @@ class TestWriteDocumentationTool {
         // answer comes back as sampling.
         final List<DocumentationSampling.Extent> settled = stopsShort();
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "# Acme\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
+                "markdown", "# Acme\n\n## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
 
         final Map<String, Object> asked = world.call(tool, context, DocumentationWorld.args(args));
 
@@ -214,7 +214,7 @@ class TestWriteDocumentationTool {
         final List<DocumentationSampling.Extent> settled = stopsShort();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", "4,000"));
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "# Acme\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
+                "markdown", "# Acme\n\n## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
 
         assertThat(world.call(tool, user.context(), DocumentationWorld.args(args))).containsEntry("written",
                 "created").doesNotContainKey(DocumentationSampling.QUESTION_KEY);
@@ -273,7 +273,7 @@ class TestWriteDocumentationTool {
         Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
                 .thenReturn("The generated section.");
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "# Acme\n\n## Purpose and data\n\nRun by [Acme](?action=open-doc&docUuid=p).\n",
+                "markdown", "# Acme\n\n## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nRun by [Acme](?action=open-doc&docUuid=p).\n",
                 "stream_ids", List.of(5)));
 
         final Map<String, Object> made = world.call(tool, context, DocumentationWorld.args(args));
@@ -282,7 +282,7 @@ class TestWriteDocumentationTool {
                 .contains("[Acme](?action=open-doc&docType=Pipeline&docUuid=p)")
                 .doesNotContain("?action=open-doc&docUuid=");
 
-        args.put("markdown", "# Acme\n\n## Purpose and data\n\n[Gone](?action=open-doc&docUuid=no-such-doc).\n");
+        args.put("markdown", "# Acme\n\n## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\n[Gone](?action=open-doc&docUuid=no-such-doc).\n");
         assertThat(world.refusal(tool, context, DocumentationWorld.args(args)))
                 .startsWith("These links name no document the user can open: no-such-doc.");
     }
@@ -295,7 +295,8 @@ class TestWriteDocumentationTool {
         Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
                 .thenReturn("The generated section.");
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "# ACME-V9 title\n\n## Purpose and data\n\nDoors.\n\n## Field mapping\n\nMine.\n",
+                "markdown", "# ACME-V9 title\n\n## Purpose and data\n\nDoors.\n\n## Field mapping\n\nMine.\n\n"
+                            + "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n",
                 "stream_ids", List.of(5)));
 
         final Map<String, Object> made = world.call(tool, context, DocumentationWorld.args(args));
@@ -336,7 +337,7 @@ class TestWriteDocumentationTool {
 
         Mockito.when(world.sections.referenceMapsSection(any(), eq("r"), eq(List.of(5L)))).thenReturn("The maps.");
         final Map<String, Object> made = world.call(tool, context, DocumentationWorld.args(Map.of("build", BUILD,
-                "pipeline_uuid", "r", "markdown", "## Purpose and data\n\nUsers.\n\n## Reference maps\n\nMine.\n",
+                "pipeline_uuid", "r", "markdown", "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nUsers.\n\n## Reference maps\n\nMine.\n",
                 "stream_ids", List.of(5))));
 
         assertThat(made).containsEntry("reference_maps", "The maps.").doesNotContainKey("field_mapping");
@@ -371,7 +372,7 @@ class TestWriteDocumentationTool {
         // The user must not be asked to agree to "3 of 50 records" as Unknown with nothing to say which events they
         // were.
         assertThat(world.refusal(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": "
-                                                + "\"## Purpose\\n\", \"accept_errors\": [{\"element\": "
+                                                + "\"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose\\n\", \"accept_errors\": [{\"element\": "
                                                 + "\"translationFilter\", \"reason\": \"odd actions\", \"example\": "
                                                 + "\"3 of 50 records come out as EventDetail/Unknown\"}]}"))
                 .contains("aren't an error to accept");
@@ -381,7 +382,7 @@ class TestWriteDocumentationTool {
     void anErrorTheUserAcceptsIsRecordedOnceTheyConfirmIt() {
         world.pipeline(BUILD, "Acme", "p");
         world.facts.stages.put("p", "other");
-        final String arguments = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Purpose and data\\n"
+        final String arguments = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n"
                                  + "\\nx\\n\\n## Field mapping\\n\\nHand written.\\n\", \"accept_errors\": "
                                  + "[{\"element\": \"decorationFilter\", \"example\": \"No HR record for user "
                                  + "svc-backup\", \"reason\": \"service accounts have none\", \"matches\": \"No HR "
@@ -414,7 +415,7 @@ class TestWriteDocumentationTool {
                 List.of("body"), "recorded", "2026-11-22"));
 
         final Map<String, Object> made = world.call(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", "
-                                                                   + "\"markdown\": \"## Purpose and data\\n\\nx\\n"
+                                                                   + "\"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n\\nx\\n"
                                                                    + "\\n## Field mapping\\n\\nHand written.\\n\"}");
 
         final String text = world.world.body(String.valueOf(made.get("uuid")));
@@ -437,7 +438,7 @@ class TestWriteDocumentationTool {
                 "2026-12-09", null)));
 
         final Map<String, Object> made = world.call(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", "
-                                                                   + "\"markdown\": \"## Purpose and data\\n\\nx\\n"
+                                                                   + "\"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n\\nx\\n"
                                                                    + "\\n## Field mapping\\n\\nHand written.\\n\"}");
 
         final String text = world.world.body(String.valueOf(made.get("uuid")));
@@ -461,7 +462,7 @@ class TestWriteDocumentationTool {
                                 + "record for user svc-*\"}";
         final String another = "{\"element\": \"xsltFilter\", \"example\": \"Value too long\", \"reason\": "
                                + "\"ignored field\"}";
-        final String body = "\"## Purpose and data\\n\\nx\\n\\n## Field mapping\\n\\nHand written.\\n\"";
+        final String body = "\"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n\\nx\\n\\n## Field mapping\\n\\nHand written.\\n\"";
 
         // The recorded one and a new one: only the new one is put to the user.
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
@@ -489,6 +490,31 @@ class TestWriteDocumentationTool {
     }
 
     @Test
+    void documentationWithoutConformanceOrOpenItemsIsRefusedAndNothingIsKept() {
+        // Otherwise markdown sent again without them replaces the body, and what they said (long values cut, say) is
+        // lost.
+        world.pipeline(BUILD, "Acme", "p");
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
+                "markdown", "## Purpose and data\n\nDoors.\n\n## Conformance\n\nOk.\n", "stream_ids", List.of(5)));
+
+        assertThat(world.refusal(tool, context, DocumentationWorld.args(args)))
+                .startsWith("The documentation has no Open items section")
+                .contains("Nothing was written");
+        assertThat(world.pendingDocs.of(context.session(), "p")).isEmpty();
+    }
+
+    @Test
+    void theSectionsADocumentationCantBeSavedWithoutAreFoundAtAnyHeadingLevel() {
+        assertThat(WriteDocumentationTool.missingSections("## Purpose and data\n\nx\n")).containsExactly(
+                "Conformance", "Open items");
+        assertThat(WriteDocumentationTool.missingSections("### conformance\n\nOk.\n\n## Open items and "
+                                                          + "suggestions\n\nNone.\n")).isEmpty();
+        assertThat(WriteDocumentationTool.missingSections("Conformance and Open items, but no headings")).containsExactly(
+                "Conformance", "Open items");
+        assertThat(WriteDocumentationTool.missingSections(null)).containsExactly("Conformance", "Open items");
+    }
+
+    @Test
     void writeDocumentationAsksForDescriptionsBeforeWritingAnything() {
         world.pipeline(BUILD, "Acme", "p");
         world.documentation(BUILD, "Acme", "d", "## Field mapping\n\n<!-- stroom-mcp field descriptions\n"
@@ -505,7 +531,7 @@ class TestWriteDocumentationTool {
         final String before = world.world.body("d");
 
         final Map<String, Object> asked = world.call(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": "
-                                                                    + "\"p\", \"markdown\": \"## Purpose and "
+                                                                    + "\"p\", \"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and "
                                                                     + "data\\n\\nx\\n\", \"change\": \"Changed\", "
                                                                     + "\"stream_ids\": [5]}");
 
@@ -537,7 +563,7 @@ class TestWriteDocumentationTool {
         final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"change\": \"Created\", "
                             + "\"stream_ids\": [5]";
 
-        final Map<String, Object> first = world.call(tool, context, call + ", \"markdown\": \"## Purpose and "
+        final Map<String, Object> first = world.call(tool, context, call + ", \"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and "
                                                                     + "data\\n\\nMail.\\n\", \"field_descriptions\": "
                                                                     + "{\"EventSource/Generator\": \"The mailer.\", "
                                                                     + "\"EventDetail/Send/Data[@Name=\\\"size\\\"]\": "
@@ -582,7 +608,7 @@ class TestWriteDocumentationTool {
                 });
         final Map<String, Object> first = world.call(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", "
                                                                     + "\"change\": \"Created\", \"stream_ids\": [5], "
-                                                                    + "\"markdown\": \"## Purpose and data\\n\\n"
+                                                                    + "\"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n\\n"
                                                                     + "Mail.\\n\"}");
         assertThat(first).containsEntry("status", "needs_descriptions");
 
@@ -607,8 +633,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void aRoundWithoutThePipelineIsRefusedWhenSeveralDocumentationsWait() {
-        world.pendingDocs.remember(context.session(), "p1", "Acme", "## Purpose and data\n\nx\n", Map.of());
-        world.pendingDocs.rememberIndex(context.session(), "i1", "Acme-Index", "## Purpose and data\n\ny\n",
+        world.pendingDocs.remember(context.session(), "p1", "Acme", "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nx\n", Map.of());
+        world.pendingDocs.rememberIndex(context.session(), "i1", "Acme-Index", "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\ny\n",
                 Map.of());
 
         assertThat(world.refusal(tool, context, "{\"build\": \"bb\", \"field_descriptions\": "
@@ -630,7 +656,7 @@ class TestWriteDocumentationTool {
         Mockito.when(world.drift.editDrift(kept)).thenReturn(Optional.of("its XSLT was saved as written by hand "
                                                                          + "(save_xslt) since its mapping was kept."));
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
-                "markdown", "## Purpose and data\n\nTweets.\n\n## Field mapping\n\n(Generated on save.)\n",
+                "markdown", "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nTweets.\n\n## Field mapping\n\n(Generated on save.)\n",
                 "stream_ids", List.of(5), "change", "Created"));
 
         // A placeholder isn't a section of its own: the section is generated.
@@ -645,7 +671,7 @@ class TestWriteDocumentationTool {
         world.pipeline(BUILD, "Acme2", "q");
         Mockito.when(world.keptMappings.keptXslt("q")).thenReturn(Optional.of(kept));
         args.put("pipeline_uuid", "q");
-        args.put("markdown", "## Purpose and data\n\nTweets.\n\n## Field mapping\n\n| XPath | From |\n"
+        args.put("markdown", "## Conformance\n\nOk.\n\n## Open items\n\nNone.\n\n## Purpose and data\n\nTweets.\n\n## Field mapping\n\n| XPath | From |\n"
                              + "| --- | --- |\n| `EventDetail/Create/Document/Data[@Name='links']` | text |\n");
         final Map<String, Object> made = world.call(tool, context, DocumentationWorld.args(args));
 
@@ -670,7 +696,7 @@ class TestWriteDocumentationTool {
                     described.of("Id", "id", List.of("1"), "schema words");
                     return "section";
                 });
-        final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Purpose and data\\n"
+        final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n"
                             + "\\nx\\n\", \"change\": \"Changed\", \"stream_ids\": [5]";
 
         final Map<String, Object> asked = world.call(tool, context, call + "}");
@@ -710,7 +736,7 @@ class TestWriteDocumentationTool {
                     }
                     return "section";
                 });
-        final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Purpose and data\\n"
+        final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n"
                             + "\\nx\\n\", \"change\": \"Changed\", \"stream_ids\": [5]";
 
         final Map<String, Object> first = world.call(tool, context, call + "}");
@@ -741,7 +767,7 @@ class TestWriteDocumentationTool {
                     described.of("Id", "id", List.of("1"), "schema words");
                     return "section";
                 });
-        final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Purpose and data\\n"
+        final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n"
                             + "\\nx\\n\", \"change\": \"Created\", \"stream_ids\": [5]";
         assertThat(asked(world.call(tool, context, call + "}"))).containsExactly("EventDetail/TypeId", "Id");
         final Map<String, Object> written = world.call(tool, context, call + ", \"field_descriptions\": "
@@ -798,7 +824,7 @@ class TestWriteDocumentationTool {
         world.facts.stages.put("prod", "other");
 
         final Map<String, Object> made = world.call(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": \"prod\", "
-                                                                   + "\"markdown\": \"## Purpose and data\\n\\nNew."
+                                                                   + "\"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n\\nNew."
                                                                    + "\\n\", \"change\": \"Clarified\"}");
 
         assertThat(made).containsEntry("written", "created, as a working copy of the promoted doc (written back "
@@ -825,7 +851,7 @@ class TestWriteDocumentationTool {
                 world.translation.plan, world.pendingDocs);
 
         final Map<String, Object> result = world.call(withIndexing, context, "{\"build\": \"bb\", \"index_uuid\": "
-                                                                             + "\"i\", \"markdown\": \"" + "## Purpose"
+                                                                             + "\"i\", \"markdown\": \"" + "## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose"
                                                                              + " and data\\n\\nx\\n\", \"change\": "
                                                                              + "\"Created\", \"stream_ids\": [1]}");
 
@@ -885,7 +911,7 @@ class TestWriteDocumentationTool {
         final String call = "{\"build\": \"bb\", \"index_uuid\": \"i\", \"index_itself\": true, "
                             + "\"change\": \"Created\"";
 
-        final Map<String, Object> first = world.call(tool, agreeing, call + ", \"markdown\": \"## Purpose and "
+        final Map<String, Object> first = world.call(tool, agreeing, call + ", \"markdown\": \"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and "
                                                                     + "data\\n\\nMail.\\n\", "
                                                                     + "\"field_descriptions\": {\"sender\": "
                                                                     + "\"Who sent it.\"}}");
@@ -920,7 +946,7 @@ class TestWriteDocumentationTool {
         Mockito.when(world.indexSurveys.surveyIndex(any(), any(), anyInt(), anyBoolean())).thenReturn(survey);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final String call = "{\"build\": \"bb\", \"index_itself\": true, \"change\": \"Created\", \"markdown\": "
-                            + "\"## Purpose and data\\n\\nMail.\\n\", \"index_uuid\": ";
+                            + "\"## Conformance\\n\\nOk.\\n\\n## Open items\\n\\nNone.\\n\\n## Purpose and data\\n\\nMail.\\n\", \"index_uuid\": ";
 
         // A round of descriptions, then another: the user confirmed the doc once.
         assertThat(asked(world.call(tool, user.context(), call + "\"i\", \"field_descriptions\": {\"sender\": "

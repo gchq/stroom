@@ -6725,7 +6725,10 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   (the confirmation's `vetted_out`). One to check is first tried on the catalogue: refused by the check, it is held
   back instead; alone filling an element the schema requires in every record of its type (the check's `fill`,
   measured for a field, a pair and a for_each group's array, says `N of N`), it is applied and still listed (`to_check` says
-  "applied: the schema requires its element"). The section's table has a Now column: Left as Data, Applied: the
+  "applied: the schema requires its element"). One the vetting keeps that alone fills an element the schema requires
+  in only some of its type's records (`fill` short of `N of N`) is taken back out and listed in `to_check` with
+  why ("fills an element the schema requires in only N of M records: ..."). A pair placement is vetted by its own
+  values (the check's `values`, keyed `<list> (<name>)` as `fill` is), not its list's. The section's table has a Now column: Left as Data, Applied: the
   schema requires its element, or Placed by the agent (the type writes its field anywhere). Then raised, never
   blocking: `focused_look` (`by_type`, `open`: the fields the look places still open, those the vetting set aside
   left out) and `placement_review` (`findings`, at most 30, 4 a type: a change of action
@@ -10429,7 +10432,9 @@ hold such markup, e.g. mail bodies' HTML, an XSLT fragment and a CDATA section i
 * **Large, outside Stroom** (`DocumentationOutline`; e.g. sections of 73k–88k): `field_mapping` (or
   `reference_maps`) given by size and headings, written to the doc as generated, saved whole a line an entry to
   `/outputs/write_documentation/<build>.json`.
-* **Refuses**: no `build`; empty markdown; neither `pipeline_uuid` nor `index_uuid` with none or several
+* **Refuses**: no `build`; empty markdown; a pipeline's markdown (not an evaluation's) with no Conformance or Open
+  items heading, at any level (`WriteDocumentationTool.REQUIRED_SECTIONS`: otherwise markdown sent again without
+  them replaces the body held for the description rounds, and what they said is lost); neither `pipeline_uuid` nor `index_uuid` with none or several
   documentations waiting for descriptions (several: each named, label and uuid); an unknown layout; an update
   without `change` ("give change, one line for its version control"); accepting `EventDetail/Unknown` events as a
   benign error (Unknown is agreed per rule in build_translation_xslt); `accept_errors` with `index_uuid`; an

@@ -53,6 +53,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -68,6 +69,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     static final String BUILD_ARG = "build";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String MARKDOWN_ARG = "markdown";
+    /// The sections a pipeline's documentation can't be saved without.
+    static final List<String> REQUIRED_SECTIONS = List.of("Conformance", "Open items");
     static final String CHANGE_ARG = "change";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String ACCEPT_ERRORS_ARG = "accept_errors";
@@ -430,6 +433,13 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         }
         if (ToolArgs.flag(call, EVALUATION_ARG)) {
             return writeEvaluation(context, build, pipelineUuid, body, change);
+        }
+        final List<String> missing = missingSections(body);
+        if (!missing.isEmpty()) {
+            // Otherwise markdown sent again without them replaces the whole body, and what they said is lost.
+            throw new ToolRefusal("The documentation has no " + String.join(" or ", missing) + " section: give the full "
+                                  + "markdown with every section in stroom://guide/documentation (one with nothing "
+                                  + "to say says 'None.'). Nothing was written.");
         }
         final Pipeline request = new Pipeline(build, readPipeline(pipelineUuid), body, change, streamIds, accepting,
                 layout, descriptions);
@@ -1031,7 +1041,24 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     }
 
 
+    /// The sections of [#REQUIRED_SECTIONS] a pipeline's documentation has no heading for.
+    ///
+    /// @param body The documentation's markdown.
+    /// @return The missing ones, in order; empty when it has them all.
+    static List<String> missingSections(final String body) {
+        final List<String> headings = NullSafe.string(body).lines()
+                .map(String::strip)
+                .filter(line -> line.startsWith("#"))
+                .map(line -> line.replaceFirst("^#+", "").strip().toLowerCase(Locale.ROOT))
+                .toList();
+        return REQUIRED_SECTIONS.stream()
+                .filter(section -> headings.stream().noneMatch(heading ->
+                        heading.startsWith(section.toLowerCase(Locale.ROOT))))
+                .toList();
+    }
+
     // --------------------------------------------------------------------------------
+
 
 
     /// An error the user accepts as benign.
