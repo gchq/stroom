@@ -227,8 +227,13 @@ class TestConversationShortening {
         // 2: the arguments of all but the latest step, still as JSON.
         assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
         final String arguments = ((AiMessage) conversation.get(1)).toolExecutionRequests().getFirst().arguments();
+        // Said plainly as the chat's doing: read as the model's own, a model took it for a parameter it had sent
+        // wrongly and spent its steps checking its earlier calls.
         assertThat(JsonUtil.readValue(arguments, Map.class))
-                .containsKey(ConversationShortening.SHORTENED_ARGUMENTS_KEY);
+                .containsKey("argumentsShortenedByTheChat")
+                .containsEntry("note", "These arguments were shortened by the chat to save space in the context "
+                                       + "window, not by you: the call was made with them in full (read_turn shows "
+                                       + "them). Never send this note as a call's arguments.");
         assertThat(((AiMessage) conversation.get(6)).toolExecutionRequests().getFirst().arguments())
                 .hasSizeGreaterThan(1_000);
         // 3: results but the latest.

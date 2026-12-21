@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,7 +48,13 @@ final class ConversationShortening {
     /// Tool results shorter than this are never shortened.
     static final int SHORTENED_MIN_CHARS = 300;
     /// Put in place of the arguments of an earlier tool call that have been shortened, with how they started.
-    static final String SHORTENED_ARGUMENTS_KEY = "shortenedToSaveSpace";
+    static final String SHORTENED_ARGUMENTS_KEY = "argumentsShortenedByTheChat";
+    /// The key of the note beside shortened arguments, saying the chat shortened them.
+    static final String SHORTENED_NOTE_KEY = "note";
+    /// Said beside shortened arguments: read as the model's own, they were taken for a parameter it had sent wrongly.
+    static final String SHORTENED_NOTE = "These arguments were shortened by the chat to save space in the context "
+                                         + "window, not by you: the call was made with them in full (read_turn "
+                                         + "shows them). Never send this note as a call's arguments.";
     static final int SHORTENED_PREVIEW_CHARS = 200;
     /// The most characters of each part of an earlier step put in a note.
     static final int COLLAPSED_LINE_CHARS = 160;
@@ -259,8 +266,7 @@ final class ConversationShortening {
                 final String arguments = NullSafe.string(request.arguments());
                 if (arguments.length() > SHORTENED_MIN_CHARS && !arguments.contains(SHORTENED_ARGUMENTS_KEY)) {
                     requests.add(request.toBuilder()
-                            .arguments(JsonUtil.writeValueAsString(Map.of(SHORTENED_ARGUMENTS_KEY,
-                                    truncate(arguments, SHORTENED_PREVIEW_CHARS)), false))
+                            .arguments(JsonUtil.writeValueAsString(shortened(arguments), false))
                             .build());
                     changed = true;
                     shortened++;
@@ -412,6 +418,14 @@ final class ConversationShortening {
     /// @return True if it is the placeholder of a removed result ([#removedResult(String)]).
     static boolean isRemoved(final String text) {
         return text != null && text.startsWith(REMOVED_RESULT_START);
+    }
+
+    // An earlier call's arguments as shortened: the note saying the chat shortened them, then how they started.
+    private static Map<String, String> shortened(final String arguments) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        out.put(SHORTENED_NOTE_KEY, SHORTENED_NOTE);
+        out.put(SHORTENED_ARGUMENTS_KEY, truncate(arguments, SHORTENED_PREVIEW_CHARS));
+        return out;
     }
 
     private static String truncate(final String text, final int limit) {

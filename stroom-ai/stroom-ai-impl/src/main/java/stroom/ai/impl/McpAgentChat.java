@@ -159,7 +159,7 @@ class McpAgentChat {
     /// Told to the model when it sends a call's shortened arguments as its arguments.
     static final String SHORTENED_ARGUMENTS_SENT = "Not run: these arguments are the '"
                                                    + ConversationShortening.SHORTENED_ARGUMENTS_KEY
-                                                   + "' note that an earlier call's arguments were put as to save "
+                                                   + "' note the chat put an earlier call's arguments as to save "
                                                    + "space in the context window, not arguments to send. Send the "
                                                    + "call's arguments in full (a large value can be put in a "
                                                    + "workspace file and given as {\"$workspace\": \"<path>\"}).";

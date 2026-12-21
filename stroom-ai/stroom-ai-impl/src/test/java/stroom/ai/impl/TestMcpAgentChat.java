@@ -654,7 +654,7 @@ class TestMcpAgentChat {
 
     @Test
     void aCallSendingAnEarlierCallsShortenedArgumentsIsNotRunAndSaysWhy() {
-        // write_documentation called again with {"shortenedToSaveSpace": "..."}, the note its earlier call's
+        // write_documentation called again with {"argumentsShortenedByTheChat": "..."}, the note its earlier call's
         // arguments were shortened to, must not be told only that it lacks its build.
         final McpSyncClient client = Mockito.mock(McpSyncClient.class);
         final McpToolset toolset = toolset(client, searchTool());
@@ -672,7 +672,7 @@ class TestMcpAgentChat {
 
         Mockito.verify(client, Mockito.never()).callTool(Mockito.any(CallToolRequest.class));
         assertThat(lastToolResult(model.requests.get(1))).isEqualTo(McpAgentChat.SHORTENED_ARGUMENTS_SENT);
-        assertThat(McpAgentChat.sendsShortenedArguments("{\"query\": \"shortenedToSaveSpace\"}")).isFalse();
+        assertThat(McpAgentChat.sendsShortenedArguments("{\"query\": \"argumentsShortenedByTheChat\"}")).isFalse();
         assertThat(McpAgentChat.sendsShortenedArguments("not json")).isFalse();
     }
 
