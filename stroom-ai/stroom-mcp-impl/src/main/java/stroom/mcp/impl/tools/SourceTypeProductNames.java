@@ -60,11 +60,27 @@ final class SourceTypeProductNames {
     /// @param types     The group's source types, or null.
     /// @param named     The names the agent gave already, by source type.
     /// @return A name for each source type the agent gave none for, where the side call knows it: none where there are
-    ///         no side calls, no source type is left, or the answer can't be read.
+    ///         no side calls, no source type is left, or the names couldn't be had.
     static Map<String, String> missing(final ModelSideCalls sideCalls,
                                        final String build,
                                        final Collection<String> types,
                                        final Map<String, String> named) {
+        return missing(sideCalls, build, types, named, new SideCallRun());
+    }
+
+    /// As [#missing(ModelSideCalls, String, Collection, Map)], saying in the run where the names couldn't be had.
+    ///
+    /// @param sideCalls The session's side calls, or null.
+    /// @param build     The build, scoping the answers kept.
+    /// @param types     The group's source types, or null.
+    /// @param named     The names the agent gave already, by source type.
+    /// @param run       Where names that couldn't be had (no answer, or one that couldn't be read twice) are said.
+    /// @return As the other.
+    static Map<String, String> missing(final ModelSideCalls sideCalls,
+                                       final String build,
+                                       final Collection<String> types,
+                                       final Map<String, String> named,
+                                       final SideCallRun run) {
         if (sideCalls == null || !sideCalls.available() || NullSafe.isEmptyCollection(types)) {
             return Map.of();
         }
@@ -76,9 +92,16 @@ final class SourceTypeProductNames {
             return Map.of();
         }
         final String question = "Source types: " + String.join(", ", left);
-        final Map<String, String> answer = ASKED.get(sideCalls.via() + "\n" + build + "\n" + question,
-                key -> ask(sideCalls, question));
-        if (answer == null) {
+        final Map<String, String> answer;
+        try {
+            answer = ASKED.get(sideCalls.via() + "\n" + build + "\n" + question, key -> ask(sideCalls, question));
+        } catch (final RuntimeException e) {
+            // A stopped run stops; a name that couldn't be had is left for the user to type, said, and asked again
+            // next time (never kept as none).
+            SideCallRun.stopping(e);
+            LOGGER.debug("No product names: {}", e.getMessage());
+            run.note("The product names of " + String.join(", ", left) + " couldn't be had (" + SideCallRun.why(e)
+                     + "): none is suggested in the System/Name form; the next draft asks again.");
             return Map.of();
         }
         final Map<String, String> out = new LinkedHashMap<>();
@@ -111,17 +134,10 @@ final class SourceTypeProductNames {
         return out;
     }
 
+    // The names: an answer that can't be read is asked once more, then a SideCallException (never kept).
     private static Map<String, String> ask(final ModelSideCalls sideCalls, final String question) {
-        try {
-            final List<String> types = List.of(question.substring(question.indexOf(':') + 1).strip().split(", "));
-            return sideCalls.askReadable(new ModelSideCalls.Question(SYSTEM, question, MOST_TOKENS, SCHEMA),
-                    text -> read(text, types));
-        } catch (final RuntimeException e) {
-            // A stopped run stops; a name that couldn't be had is left for the user to type, and asked again next
-            // time (never kept as none).
-            SideCallRun.stopping(e);
-            LOGGER.debug("No product names: {}", e.getMessage());
-            return null;
-        }
+        final List<String> types = List.of(question.substring(question.indexOf(':') + 1).strip().split(", "));
+        return sideCalls.askReadable(new ModelSideCalls.Question(SYSTEM, question, MOST_TOKENS, SCHEMA),
+                text -> read(text, types));
     }
 }

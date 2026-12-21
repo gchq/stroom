@@ -328,10 +328,13 @@ final class EventSourceStep {
         // Each source type's product name where the agent gave none: offered in the form of their names, the agent's
         // own first.
         final Map<String, String> agentsNames = withNames.namesEach();
+        final SideCallRun namesRun = new SideCallRun();
         final Map<String, String> productNames = eachNamed == null
                 ? Map.of()
                 : ToolDeadline.paused(() -> SourceTypeProductNames.missing(context.sideCalls(), build,
-                        eachNamed.names(), agentsNames));
+                        eachNamed.names(), agentsNames, namesRun));
+        // Names that couldn't be had are said, not read as none known.
+        notes.addAll(namesRun.said());
         final EventSourceForm.Proposals proposals = productNames.isEmpty()
                 ? withNames
                 : withNames.withNamesEach(productNames);

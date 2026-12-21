@@ -99,6 +99,25 @@ class TestSourceTypeProductNames {
     }
 
     @Test
+    void namesThatCouldntBeHadAreSaidInTheRunAndNotKept() {
+        final Recording down = new Recording("names-down", question -> {
+            throw new ModelSideCalls.SideCallException("the model is down");
+        });
+        final SideCallRun run = new SideCallRun();
+
+        assertThat(SourceTypeProductNames.missing(down, "build-down", Set.of("B", "A"), Map.of(), run)).isEmpty();
+        assertThat(run.said()).containsExactly("The product names of A, B couldn't be had (the model is down): none is "
+                                               + "suggested in the System/Name form; the next draft asks again.");
+
+        final Recording unreadable = new Recording("names-down", question -> "I don't know these.");
+        final SideCallRun again = new SideCallRun();
+        assertThat(SourceTypeProductNames.missing(unreadable, "build-down", Set.of("A"), Map.of(), again)).isEmpty();
+        assertThat(again.said()).containsExactly("The product names of A couldn't be had (the model's answer "
+                                                 + "couldn't be read, twice): none is suggested in the System/Name "
+                                                 + "form; the next draft asks again.");
+    }
+
+    @Test
     void aStoppedRunStops() {
         final Recording stopped = new Recording("names-stopped", question -> {
             throw new TaskTerminatedException();

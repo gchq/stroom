@@ -1317,6 +1317,40 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
+    void productNamesThatCouldntBeHadAreSaidInTheDraftsNotes() {
+        // Otherwise the form simply offers no names, and neither the agent nor the user knows why.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.sideCalls = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "product-names-down";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                if (question.system().equals(SourceTypeProductNames.SYSTEM)) {
+                    throw new SideCallException("the model is down");
+                }
+                return new Answer("{}", 0, 0);
+            }
+        };
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        assertThat(JsonValues.strings(draft.get("notes"))).contains("The product names of db, web couldn't be had "
+                                                                    + "(the model is down): none is suggested in the "
+                                                                    + "System/Name form; the next draft asks again.");
+    }
+
+    @Test
     void aNameForEachSourceTypeIsTheDefaultWhereTheAgentsChoicePreselectedNamesEach() {
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
