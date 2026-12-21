@@ -197,14 +197,16 @@ public final class McpTestClient {
     /// @param arguments Its arguments.
     /// @return Its result, once no short form's detail is waiting to be shown.
     public CallToolResult call(final String tool, final Map<String, Object> arguments) {
-        CallToolResult result = callOnce(tool, arguments);
+        // As sent (otherwise a short form's next call, naming the markdown as sent, is never the call made).
+        final Map<String, Object> sent = withDocumentationSections(tool, arguments);
+        CallToolResult result = callOnce(tool, sent);
         for (int shown = 0; shown < MOST_SHOWN_FIRST; shown++) {
-            final Map<String, Object> showing = shortFormDetail(tool, arguments, result);
+            final Map<String, Object> showing = shortFormDetail(tool, sent, result);
             if (showing == null) {
                 break;
             }
             tablesShown.add(String.valueOf(showing.get("table")));
-            result = callOnce(tool, arguments);
+            result = callOnce(tool, sent);
         }
         return result;
     }
