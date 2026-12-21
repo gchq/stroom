@@ -342,6 +342,13 @@ class BuildDocumentation {
         return LongValues.documented(buildRecords, build);
     }
 
+    /// @param build A build, or null.
+    /// @return The line written in the documentation's Open items for the build's long values cut or left out; empty
+    ///         where none are.
+    Optional<String> longValuesOpenItem(final String build) {
+        return LongValues.openItem(buildRecords, build);
+    }
+
     /// The error groups processing the streams gave, from the Error streams this pipeline wrote for them.
     ///
     /// @param pipelineUuid The pipeline.

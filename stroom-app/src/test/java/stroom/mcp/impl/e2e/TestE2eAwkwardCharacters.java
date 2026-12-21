@@ -153,7 +153,7 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
                 "stream_ids", List.of(raw)));
         assertThat(documentation(uuidOf(documented))).contains("the user chose to cut string values",
                 "<!-- stroom-mcp accepted errors");
-        assertThat(String.valueOf(documented.get("note"))).contains("Say so in Open items");
+        assertThat(String.valueOf(documented.get("note"))).contains("The tool writes it in Open items");
     }
 
     @Test

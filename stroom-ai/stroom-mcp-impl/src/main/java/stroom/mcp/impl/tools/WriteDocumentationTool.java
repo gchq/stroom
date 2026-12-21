@@ -450,7 +450,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         final List<String> missing = missingSections(body);
         if (!missing.isEmpty()) {
             // Otherwise markdown sent again without them replaces the whole body, and what they said is lost.
-            throw new ToolRefusal("The documentation has no " + String.join(" or ", missing) + " section: give the full "
+            throw new ToolRefusal("The documentation has no " + String.join(" or ", missing)
+                                  + " section: give the full "
                                   + "markdown with every section in stroom://guide/documentation (one with nothing "
                                   + "to say says 'None.'). Nothing was written.");
         }
@@ -701,7 +702,13 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
             }
             change = "Created";
         }
-        final Writer writer = new Writer(context, request.withBody(body), change, kept, newEntries, errors);
+        // The user's choice on long values in Open items, written by the tool: the agent, asked to, dropped it when it
+        // rewrote the markdown in one call.
+        final String written = body;
+        final String withOpenItem = docs.longValuesOpenItem(request.build())
+                .map(line -> withOpenItem(written, line))
+                .orElse(written);
+        final Writer writer = new Writer(context, request.withBody(withOpenItem), change, kept, newEntries, errors);
         final DocumentationDoc doc;
         if (existing != null) {
             guard.checkInBuild(context.session(), existing);
@@ -1065,6 +1072,56 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                 .build();
     }
 
+
+    /// The markdown with a line in its Open items section (a list item at its end), once: added where it isn't there
+    /// already, and the section added at the end where there is none.
+    ///
+    /// @param markdown The documentation's markdown.
+    /// @param line     The line.
+    /// @return The markdown with it.
+    static String withOpenItem(final String markdown, final String line) {
+        final String text = NullSafe.string(markdown);
+        if (text.contains(line)) {
+            return text;
+        }
+        final List<String> lines = new ArrayList<>(text.lines().toList());
+        int section = -1;
+        int level = 0;
+        for (int n = 0; n < lines.size(); n++) {
+            final String stripped = lines.get(n).strip();
+            if (stripped.startsWith("#") && stripped.replaceFirst("^#+", "").strip().toLowerCase(Locale.ROOT)
+                    .startsWith("open items")) {
+                section = n;
+                level = stripped.length() - stripped.replaceFirst("^#+", "").length();
+                break;
+            }
+        }
+        if (section < 0) {
+            return text.stripTrailing() + "\n\n## Open items\n\n- " + line + "\n";
+        }
+        int end = lines.size();
+        for (int n = section + 1; n < lines.size(); n++) {
+            final String stripped = lines.get(n).strip();
+            if (stripped.startsWith("#")) {
+                final int depth = stripped.length() - stripped.replaceFirst("^#+", "").length();
+                if (depth <= level) {
+                    end = n;
+                    break;
+                }
+            }
+        }
+        int last = end;
+        while (last > section + 1 && lines.get(last - 1).isBlank()) {
+            last--;
+        }
+        final List<String> added = new ArrayList<>(List.of("", "- " + line));
+        if (end < lines.size()) {
+            added.add("");
+        }
+        lines.subList(last, end).clear();
+        lines.addAll(last, added);
+        return String.join("\n", lines) + "\n";
+    }
 
     /// @param markdown Markdown given.
     /// @return True if no line of it is a heading.

@@ -489,16 +489,33 @@ final class LongValues {
             case CUT -> "String values longer than the JSON parser keeps" + fieldsSaid(kept) + " are cut at "
                         + JsonStringValues.DEFAULT_TRUNCATE_LENGTH + " characters, by the user's choice (recorded "
                         + kept.get(RECORDED) + "); the parser's Warning is recorded under Errors as accepted."
-                        + lostSaid(kept) + " Say so in Open items.";
+                        + lostSaid(kept) + " The tool writes it in Open items.";
             case LEAVE_OUT -> "Binary data longer than the JSON parser's default limit" + leftOutSaid(kept) + " is "
                               + "left out of the Events, by the user's choice (recorded " + kept.get(RECORDED)
                               + "): each value is written as its media type and length ('[left out: image/png, "
                               + "6370070 characters]'), not the value; the parser's " + PARSER_PROPERTY + " is set "
                               + "to " + kept.getOrDefault(LIMIT, "past the longest value") + " so the lengths are "
-                              + "true. Say so in Open items.";
+                              + "true. The tool writes it in Open items.";
             default -> "String values longer than the JSON parser's default limit" + fieldsSaid(kept) + " are kept "
                        + "whole, by the user's choice (recorded " + kept.get(RECORDED) + "), its " + PARSER_PROPERTY
                        + " set to " + kept.getOrDefault(LIMIT, "past the longest value") + ".";
+        });
+    }
+
+    /// @param records The build records.
+    /// @param build   A build, or null.
+    /// @return The line the tool writes in the pipeline documentation's Open items for the build's long values: those
+    ///         cut or left out, as the user chose; empty where none are (kept whole, or no choice recorded).
+    static Optional<String> openItem(final BuildRecords records, final String build) {
+        return recorded(records, build).flatMap(kept -> switch (String.valueOf(kept.get(CHOICE))) {
+            case CUT -> Optional.of("String values longer than the JSON parser keeps" + fieldsSaid(kept) + " are cut "
+                                    + "at " + grouped(JsonStringValues.DEFAULT_TRUNCATE_LENGTH) + " characters, by "
+                                    + "the user's choice (recorded " + kept.get(RECORDED) + ")." + lostSaid(kept));
+            case LEAVE_OUT -> Optional.of("Binary data longer than the JSON parser's default limit" + leftOutSaid(kept)
+                                          + " is left out of the Events, by the user's choice (recorded "
+                                          + kept.get(RECORDED) + "): each value is written as its media type and "
+                                          + "length, not the value.");
+            default -> Optional.empty();
         });
     }
 

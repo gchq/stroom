@@ -9084,7 +9084,8 @@ records hold no object of is left out.
     before (`long_values` in its result), unless the call sets it. Cut: triage classes the parser's Warning benign
     for the build's pipelines (`BuildProgress.acceptedErrors`, through `AcceptedErrors`), so a step can be clean
     and processing go ahead, and `write_documentation` records it with the errors accepted (so it holds after
-    promotion) and says, in its `note`, to say so in Open items. Once chosen, the note says the choice, not to ask
+    promotion) and writes a line in Open items saying the values are cut (or left out) by the user's choice, at the
+    end of that section, once, whatever markdown is given (`WriteDocumentationTool.withOpenItem`). Once chosen, the note says the choice, not to ask
     (as for the time zone). Without forms, the note tells the agent to ask and draft again with `long_values`;
     without a build, nothing is asked or kept (otherwise "Cut them" said in the chat is kept by nothing,
     and `create_processor_filter` is refused for want of a clean step, hidden until `step_sample`
