@@ -317,6 +317,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // Documented event types the sample has no record of: the user's decision, the feed searched for them.
     private final DocumentedTypes documented;
     private Provider<CatalogueNotes> catalogueNotesProvider;
+    private Provider<SourceTypeGroups> sourceTypeGroupsProvider;
     private Provider<ExistingTranslations> existingProvider;
     private Provider<InPlaceInduction> inPlaceProvider;
     // Keeps the survey the catalogue was confirmed over; none in tests that make the tool themselves.
@@ -360,6 +361,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         this.recordReading = new CatalogueReading(sampleStreamTexts, plan, builds, buildRecords);
         this.catchAllForms = new CatalogueCatchAll(notes);
         this.documented = new DocumentedTypes(consent, notes, builds, plan, buildRecords, clock);
+    }
+
+    /// The source type groups (set by injection; none in tests that make the tool themselves): a group build's
+    /// checks take the fields its feed's common module reads as read for every event.
+    ///
+    /// @param sourceTypeGroups The source type groups.
+    @Inject
+    void setSourceTypeGroups(final Provider<SourceTypeGroups> sourceTypeGroups) {
+        this.sourceTypeGroupsProvider = sourceTypeGroups;
     }
 
     /// Where the build's catalogue is kept across versions (set by injection; none in tests that make the tool
@@ -2361,13 +2371,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // The same catalogue checked over the same records as before (the catalogue as it was, a proposal sent again)
         // is checked once: kept with the reading, by all it is checked with.
         final List<String> kindFields = surveyKindFields(calling);
+        // A source type group's own mapping holds only its own common entries: what its feed's common module reads
+        // (the event time, say) is read for every event too.
+        final Set<String> moduleFields = sourceTypeGroupsProvider == null
+                ? Set.of()
+                : sourceTypeGroupsProvider.get().commonModuleFields(calling.build());
         final String key = Consent.reviewId(ToolJson.dumpsSortedKeys(Arrays.asList(catalogue.toJson(), judged,
                 latest, sides, schema == null
                         ? null
-                        : schema.version(), List.copyOf(longFields), kindFields)));
+                        : schema.version(), List.copyOf(longFields), kindFields, List.copyOf(moduleFields))));
         return read.checked(key, () -> CatalogueCheck.check(catalogue, read.sample(), schema,
-                CatalogueCheck.Drafted.of(judged).withChangeSides(sides).withDropsOf(latest), longFields,
-                kindFields));
+                CatalogueCheck.Drafted.of(judged).withChangeSides(sides).withDropsOf(latest)
+                        .withCommonFields(moduleFields), longFields, kindFields));
     }
 
     // The fields the build's survey told the kinds of event apart by (SurveyKindCounts#fields), the uncatalogued

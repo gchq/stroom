@@ -724,6 +724,35 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aFieldTheFeedsCommonModuleReadsIsNotDataLeftToAccountFor() {
+        // A source type group's own mapping holds only its own common entries (read back from its XSLT, say, in a
+        // build started from the group's pipeline): the event time its feed's common module reads is no Data.
+        Mockito.when(builds.latestMapping(Mockito.any(), Mockito.eq(BUILD))).thenReturn(Optional.of(Map.of(
+                "input", "data_splitter", "common", List.of(Map.of("path", "EventSource/User/Id", "field", "user")),
+                "events", List.of(Map.of("name", "purge", "when", List.of(Map.of("field", "action", "equals",
+                        "purge")), "fields", List.of(Map.of("path", "EventDetail/TypeId", "value",
+                        "Delete-Records")))))));
+        final List<Object> before = toAccount(propose(List.of(type("Delete-Records", "Delete", "low", "purge"))));
+        final SourceTypeGroups groups = Mockito.mock(SourceTypeGroups.class);
+        Mockito.when(groups.commonModuleFields(BUILD)).thenReturn(Set.of("time"));
+        tool.setSourceTypeGroups(() -> groups);
+
+        final List<Object> after = toAccount(propose(List.of(withKeys(type("Delete-Records", "Delete", "low",
+                "purge"), "op", "change"))));
+
+        assertThat(before).anySatisfy(line -> assertThat(String.valueOf(line)).startsWith("time ("));
+        assertThat(after).noneSatisfy(line -> assertThat(String.valueOf(line)).startsWith("time ("));
+    }
+
+    // The Data fields Delete-Records is to account for, as the check says them.
+    private static List<Object> toAccount(final Map<String, Object> result) {
+        final Map<String, Object> typing = map(map(map(result.get("check")).get("typing")).get("Delete-Records"));
+        return typing.get("to_account") instanceof final Map<?, ?> toAccount
+                ? List.copyOf((List<?>) toAccount.get("data"))
+                : List.of();
+    }
+
+    @Test
     void aSetLeavingAnElementTheSchemaRequiresEmptyIsNotPutToTheUserUntilPlaced() {
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 withKeys(type("Delete-Records", "Delete", "low", "purge"), "placements", List.of())));

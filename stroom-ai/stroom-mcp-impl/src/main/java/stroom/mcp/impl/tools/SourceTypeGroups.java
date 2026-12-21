@@ -248,6 +248,41 @@ class SourceTypeGroups {
         return Optional.empty();
     }
 
+    /// The fields the feed's common module reads for every event (the event time, the Generator, the Device), for a
+    /// build of a source type group: its own mapping's common entries hold only the group's own.
+    ///
+    /// @param build A build, or null.
+    /// @return The fields; empty outside a build of an aggregated feed, or where its common module isn't found.
+    Set<String> commonModuleFields(final String build) {
+        if (build == null) {
+            return Set.of();
+        }
+        final Optional<Registry> registry = buildRegistry(build);
+        if (registry.isEmpty()) {
+            return Set.of();
+        }
+        final Map<String, Object> state = registry.get().found().state();
+        final String feed = registry.get().feed();
+        try {
+            final Module doc = modules(build, state, scopedGroup(build, state).orElse(""), feed).common();
+            if (doc == null) {
+                return Set.of();
+            }
+            final Set<String> fields = new LinkedHashSet<>();
+            for (final FieldMapping entry : keptCommon(doc).common()) {
+                if (NullSafe.isNonBlankString(entry.field())) {
+                    fields.add(entry.field());
+                }
+                fields.addAll(NullSafe.list(entry.anyOf()));
+            }
+            return fields;
+        } catch (final ToolRefusal e) {
+            LOGGER.debug(() -> LogUtil.message("No common module of feed {} read for build {}'s catalogue: {}", feed,
+                    build, e.getMessage()));
+            return Set.of();
+        }
+    }
+
     /// What a draft of a build's source type group starts from for the parts the feed's common module already holds
     /// (otherwise a redraft can write 'TODO generator' and no Device, losing the feed's Generator and Device saved with
     /// the first draft as changes): the module's Generator (else the feed's own the registry keeps, where the module's

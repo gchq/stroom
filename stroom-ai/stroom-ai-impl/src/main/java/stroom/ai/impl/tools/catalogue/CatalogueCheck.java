@@ -1910,6 +1910,15 @@ public final class CatalogueCheck {
             return new Drafted(commonFields, commonUser, commonPaths, rules, sides, drops);
         }
 
+        /// @param fields Fields read for every event elsewhere: by the feed's common module, which a source type
+        ///               group's translation imports (the event time, say).
+        /// @return It with those fields among the common entries' too, so no event type is told to account for them.
+        public Drafted withCommonFields(final Set<String> fields) {
+            final Set<String> all = new LinkedHashSet<>(commonFields);
+            all.addAll(Objects.requireNonNullElse(fields, Set.of()));
+            return new Drafted(all, commonUser, commonPaths, rules, changeSides, drops);
+        }
+
         /// @param mapping Another mapping of the build (JSON; its latest, built or sent), or null.
         /// @return It with that mapping's drop rules too ([#dropsOf]), each once (by its conditions and where it
         /// runs).

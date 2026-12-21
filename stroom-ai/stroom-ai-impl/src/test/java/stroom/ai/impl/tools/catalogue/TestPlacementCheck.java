@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -879,6 +880,27 @@ class TestPlacementCheck {
         assertThat(said(CatalogueCheck.check(catalogue(logon), clientSample(), SCHEMA, inCommon).problems()))
                 .singleElement().asString()
                 .contains("placement 'EventSource/Client/IPAddress'", "common entries", "every event");
+    }
+
+    @Test
+    void aFieldTheFeedsCommonModuleReadsIsNotToBeAccountedFor() {
+        // A source type group's own mapping holds only its own common entries: the event time and the like are read
+        // by the feed's common module it imports, so they aren't Data left without a reason.
+        final EventType logon = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
+                placement("User/Id", "event.UserId")));
+        final CatalogueCheck.Drafted ownOnly = CatalogueCheck.Drafted.of(Map.of("common", List.of(
+                Map.of("path", "EventSource/User/Id", "field", "event.UserId"))));
+
+        final List<String> before = CatalogueCheck.check(catalogue(logon), clientSample(), SCHEMA, ownOnly).typing()
+                .get("Authenticate-Logon").toAccount().data();
+        final CatalogueCheckResult.DataToAccount after = CatalogueCheck.check(catalogue(logon), clientSample(),
+                SCHEMA, ownOnly.withCommonFields(Set.of("event.ClientIP"))).typing().get("Authenticate-Logon")
+                .toAccount();
+
+        assertThat(before).anySatisfy(line -> assertThat(line).startsWith("event.ClientIP ("));
+        assertThat(after == null
+                ? List.<String>of()
+                : after.data()).noneSatisfy(line -> assertThat(line).startsWith("event.ClientIP ("));
     }
 
     @Test
