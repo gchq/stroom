@@ -2604,6 +2604,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         score.scoreDocumentation(evalCase, written.get("uuid") == null
                 ? null
                 : documentation(uuidOf(written)));
+        score.scoreStepping(evalCase, replies(client.called().subList(firstCall, client.called().size()),
+                "step_sample"));
         final String section = String.valueOf(written.getOrDefault("field_mapping", ""));
         if (!section.contains("### Event types") || section.contains("not written by a rule")) {
             score.problem("documentation: field mapping section incomplete ("

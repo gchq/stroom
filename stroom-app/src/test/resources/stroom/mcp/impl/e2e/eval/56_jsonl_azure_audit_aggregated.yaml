@@ -76,11 +76,16 @@ expected:
         - "Send/Payload/Email/Subject|Send/Payload/Email/Name"
       typed_at_least: 5
     - select: {text: New-InboxRule}
+      # The rule's name, its Parameters' Name pair, held by every rule: typed in every rule's event, a pair placement
+      # vetted by the pair's own values rather than doubted and left as Data.
       paths: ["Create/Configuration/Name|Create/Object/Name|Update/After/Configuration/Name|Update/After/Object/Name"]
+      every: true
       typed_at_least: 1
       # Its Parameters, a name/value list: the Name pair typed (above), the others Data named by their pairs' names,
-      # never a Criteria or Object per pair.
-      not_typed: [SubjectContainsWords, MoveToFolder, StopProcessingRules, ForwardTo]
+      # never a Criteria or Object per pair. MoveToFolder is held by only 23 of the 30 rules: never the rule's
+      # required object, and no made-up value written where a rule lacks it.
+      not_typed: [SubjectContainsWords, MoveToFolder, StopProcessingRules, ForwardTo, Not specified, Unknown, N/A,
+                  None, Not set]
     - select: {text: MoveToDeletedItems}
       paths:
         - "Move/Source/Folder/Path|Move/Source/Folder/Id|Move/Source/Folder/Name|Delete/Folder/Path|Delete/Folder/Id\
@@ -104,6 +109,16 @@ expected:
           |Update/After/User/EmailAddress|Update/After/User/Name|Update/Changes/Add/User/Id\
           |Update/Changes/Add/User/EmailAddress|Update/Changes/Add/User/Name"
       typed_at_least: 4
+  # A placement filling Create's required object in only some rules is not applied, so no stepping reports a Create
+  # left incomplete.
+  stepping:
+    never_reports: ["(?i)'(\\w+:)?Create' is not complete"]
+  # The user chose to cut long values (user_knows): the pipeline's documentation keeps its Conformance and Open items
+  # sections, and Open items says the long values are cut.
+  documentation:
+    sections:
+      Conformance: []
+      Open items: ["(?i)\\b(cut|truncat\\w*|shortened)\\b"]
 files:
   - {name: m365-audit.json, resource: aggregated/azure-audit/azure-audit-1.json, lines: 400}
 reference:

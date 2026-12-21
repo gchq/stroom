@@ -1944,7 +1944,10 @@ final class EvalScore {
 
     /// Scores the build's documentation against the case's `expected.documentation`: `lacks`, each a regular
     /// expression found nowhere in it (e.g. a rule section saying no sample record reaches it, for rare records the
-    /// build's sample holds).
+    /// build's sample holds); and `sections`, each a heading the documentation must have (at any level, as
+    /// write_documentation reads its required sections: a heading starting with it, any case) with the regular
+    /// expressions some section under that heading must hold (e.g. Open items saying the long values the user chose
+    /// to cut are cut).
     ///
     /// @param evalCase      The case.
     /// @param documentation The text of the documentation the build wrote last, or null for none.
@@ -1963,6 +1966,84 @@ final class EvalScore {
             check("documentation lacks " + lacks, !held, held
                     ? "the documentation holds '" + found.group() + "' (" + lacks + ")"
                     : null);
+        }
+        for (final Map.Entry<String, Object> entry : maps(expected.get("sections")).entrySet()) {
+            final String heading = entry.getKey();
+            final List<String> texts = sections(documentation, heading);
+            check("documentation has " + heading, !texts.isEmpty(), "the documentation has no " + heading
+                                                                    + " heading");
+            for (final String wanted : strings(entry.getValue())) {
+                final Pattern pattern = Pattern.compile(wanted);
+                final boolean held = texts.stream().anyMatch(text -> pattern.matcher(text).find());
+                check("documentation " + heading + " holds " + wanted, held, texts.isEmpty()
+                        ? "the documentation has no " + heading + " section to hold " + wanted
+                        : "no " + heading + " section of the documentation holds " + wanted);
+            }
+        }
+    }
+
+    // The text of each section of the markdown whose heading starts with the one given (any level, any case): the
+    // lines after its heading up to the next heading of the same or a higher level.
+    private static List<String> sections(final String markdown, final String heading) {
+        final String wanted = heading.toLowerCase(Locale.ROOT);
+        final List<String> sections = new ArrayList<>();
+        StringBuilder current = null;
+        int level = 0;
+        for (final String line : markdown.lines().toList()) {
+            final String stripped = line.strip();
+            final int depth = headingLevel(stripped);
+            if (depth > 0 && current != null && depth <= level) {
+                sections.add(current.toString());
+                current = null;
+            }
+            if (depth > 0 && current == null
+                && stripped.substring(depth).strip().toLowerCase(Locale.ROOT).startsWith(wanted)) {
+                current = new StringBuilder();
+                level = depth;
+            } else if (current != null) {
+                current.append(line).append('\n');
+            }
+        }
+        if (current != null) {
+            sections.add(current.toString());
+        }
+        return sections;
+    }
+
+    // A markdown heading's level (its leading #s), or 0 for a line that is no heading.
+    private static int headingLevel(final String line) {
+        int depth = 0;
+        while (depth < line.length() && line.charAt(depth) == '#') {
+            depth++;
+        }
+        return depth;
+    }
+
+    /// Scores the build's stepping against the case's `expected.stepping`: `never_reports`, each a regular expression
+    /// no error group of any step_sample reply in the build matches (e.g. a schema error that an element the schema
+    /// requires is missing, for a build whose catalogue must not apply a placement filling it in only some records).
+    ///
+    /// @param evalCase The case.
+    /// @param replies  The build's step_sample replies, in the order made.
+    void scoreStepping(final Map<String, Object> evalCase, final List<Map<String, Object>> replies) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("stepping"));
+        if (expected.isEmpty()) {
+            return;
+        }
+        if (replies.isEmpty()) {
+            check("stepped", false, "the build has no step_sample reply to score");
+            return;
+        }
+        for (final String never : strings(expected.get("never_reports"))) {
+            final Pattern pattern = Pattern.compile(never);
+            final List<String> found = new ArrayList<>();
+            for (int i = 0; i < replies.size(); i++) {
+                final Matcher matcher = pattern.matcher(String.valueOf(replies.get(i).get("groups")));
+                if (matcher.find()) {
+                    found.add("step_sample " + (i + 1) + " of " + replies.size() + ": '" + matcher.group() + "'");
+                }
+            }
+            check("stepping never reports " + never, found.isEmpty(), "reported by " + found);
         }
     }
 

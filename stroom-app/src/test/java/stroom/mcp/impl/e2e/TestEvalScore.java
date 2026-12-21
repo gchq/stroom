@@ -1579,6 +1579,60 @@ class TestEvalScore {
     }
 
     @Test
+    void theDocumentationHasEachSectionNamedHoldingItsPatterns() {
+        final Map<String, Object> sections = new LinkedHashMap<>();
+        sections.put("Conformance", List.of());
+        sections.put("Open items", List.of("(?i)\\bcut\\b"));
+        final Map<String, Object> evalCase = expecting(Map.of("documentation", Map.of("sections", sections)));
+        final EvalScore kept = new EvalScore("c");
+        kept.scoreDocumentation(evalCase, "# Pipeline\n\n### Conformance\n\nNone.\n\n## Open items 2\n\n"
+                                          + "- Long bodies are CUT at 10,000 characters.\n\n## Errors\n");
+        // Cut said only under another heading, and Open items' own text says nothing of it.
+        final EvalScore elsewhere = new EvalScore("c");
+        elsewhere.scoreDocumentation(evalCase, "## Conformance\n\nNone.\n\n## Open items\n\nNone.\n\n"
+                                               + "## Errors\n\nThe values are cut.\n");
+        // A sub-heading under Open items is still Open items' text.
+        final EvalScore nested = new EvalScore("c");
+        nested.scoreDocumentation(evalCase, "## Conformance\n\n## Open items\n\n### Long values\n\nCut.\n");
+        final EvalScore lost = new EvalScore("c");
+        lost.scoreDocumentation(evalCase, "## Purpose and data\n\nThe values are cut.\n");
+
+        assertThat((List<String>) kept.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) nested.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) elsewhere.toMap().get("problems")).containsExactly(
+                "no Open items section of the documentation holds (?i)\\bcut\\b");
+        assertThat((List<String>) lost.toMap().get("problems")).containsExactly(
+                "the documentation has no Conformance heading",
+                "the documentation has no Open items heading",
+                "the documentation has no Open items section to hold (?i)\\bcut\\b");
+    }
+
+    @Test
+    void steppingNeverReportsEachPatternNamed() {
+        final Map<String, Object> evalCase = expecting(Map.of("stepping", Map.of("never_reports",
+                List.of("(?i)'(\\w+:)?Create' is not complete"))));
+        final Map<String, Object> clean = Map.of("verdict", "clean", "groups", List.of());
+        final Map<String, Object> incomplete = Map.of("verdict", "blocking", "groups", List.of(Map.of("message",
+                "cvc-complex-type.2.4.b: The content of element 'Create' is not complete.", "records",
+                List.of("7:3"))));
+        final EvalScore stepsClean = new EvalScore("c");
+        stepsClean.scoreStepping(evalCase, List.of(clean, clean));
+        final EvalScore fixedLater = new EvalScore("c");
+        fixedLater.scoreStepping(evalCase, List.of(incomplete, clean));
+        final EvalScore neverStepped = new EvalScore("c");
+        neverStepped.scoreStepping(evalCase, List.of());
+        final EvalScore notExpected = new EvalScore("c");
+        notExpected.scoreStepping(expecting(Map.of()), List.of(incomplete));
+
+        assertThat((List<String>) stepsClean.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) fixedLater.toMap().get("problems")).containsExactly(
+                "reported by [step_sample 1 of 2: ''Create' is not complete']");
+        assertThat((List<String>) neverStepped.toMap().get("problems")).containsExactly(
+                "the build has no step_sample reply to score");
+        assertThat((List<String>) notExpected.toMap().get("problems")).isEmpty();
+    }
+
+    @Test
     void theCatalogueIsScoredFromTheSourceNotesAndTheCheck() {
         final Map<String, Object> expected = new LinkedHashMap<>();
         expected.put("catch_all_confirmed", true);
@@ -2199,7 +2253,7 @@ class TestEvalScore {
                         "typed paths {text=TeamMemberAdded} at least 4")
                 .anyMatch(check -> check.startsWith("typed {text=MailItemsAccessed} View/Folder/Path"))
                 .anyMatch(check -> check.startsWith("typed {text=Send} Send/Payload/Email/Subject"))
-                .anyMatch(check -> check.startsWith("typed {text=New-InboxRule} Create/Configuration/Name"))
+                .anyMatch(check -> check.startsWith("typed every {text=New-InboxRule} Create/Configuration/Name"))
                 .anyMatch(check -> check.startsWith("typed {text=MoveToDeletedItems} Move/Source/Folder/Path"))
                 .anyMatch(check -> check.startsWith("typed {text=TeamMemberAdded} Authorise/AddGroups/Group/Name"))
                 .anyMatch(check -> check.startsWith("typed {text=TeamMemberAdded} Authorise/User/Id"));
