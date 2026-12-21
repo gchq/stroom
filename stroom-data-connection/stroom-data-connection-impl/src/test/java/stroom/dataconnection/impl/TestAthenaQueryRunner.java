@@ -53,6 +53,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,6 +81,8 @@ class TestAthenaQueryRunner {
     };
     private boolean interruptSleep;
     private long pageDelayMillis;
+    // The runner's clock, moved on only by its waits and the page delay, so no test waits in real time.
+    private long nanoTime;
     private AthenaQueryRunner runner;
 
     @BeforeEach
@@ -96,8 +99,9 @@ class TestAthenaQueryRunner {
             if (interruptSleep) {
                 throw new InterruptedException();
             }
+            nanoTime += TimeUnit.MILLISECONDS.toNanos(millis);
             onSleep.run();
-        });
+        }, () -> nanoTime);
         Mockito.when(client.startQueryExecution(Mockito.any(StartQueryExecutionRequest.class)))
                 .thenReturn(StartQueryExecutionResponse.builder().queryExecutionId(QUERY_ID).build());
     }
@@ -147,9 +151,7 @@ class TestAthenaQueryRunner {
             assertThat(request.queryExecutionId()).isEqualTo(QUERY_ID);
             assertThat(request.maxResults()).isEqualTo(AthenaQueryRunner.PAGE_SIZE);
             requestedTokens.add(request.nextToken());
-            if (pageDelayMillis > 0) {
-                Thread.sleep(pageDelayMillis);
-            }
+            nanoTime += TimeUnit.MILLISECONDS.toNanos(pageDelayMillis);
             final int pageIndex = request.nextToken() == null
                     ? 0
                     : Integer.parseInt(request.nextToken());
@@ -273,14 +275,6 @@ class TestAthenaQueryRunner {
     @SuppressWarnings("unchecked")
     void queryThatRunsOutOfTimeIsStoppedInAthena() {
         givenStates(StatementType.DML, QueryExecutionState.RUNNING);
-        onSleep = () -> {
-            try {
-                Thread.sleep(sleeps.getLast());
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        };
-
         assertThatThrownBy(() -> run(doc(100, 1), "select * from events", new QueryCancellation()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("did not finish within 1 seconds");

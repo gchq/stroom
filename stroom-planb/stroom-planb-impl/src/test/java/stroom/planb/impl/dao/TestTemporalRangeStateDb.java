@@ -137,30 +137,23 @@ class TestTemporalRangeStateDb {
 
 
     @TestFactory
-    Collection<DynamicTest> testMultiWrite() {
-        return createMultiKeyTest(1, false);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWritePerformance() {
-        return createMultiKeyTest(ITERATIONS, false);
-    }
-
-    @TestFactory
     Collection<DynamicTest> testMultiWriteRead() {
-        return createMultiKeyTest(1, true);
-    }
-
-    @TestFactory
-    Collection<DynamicTest> testMultiWriteReadPerformance() {
         return createMultiKeyTest(ITERATIONS, true);
     }
 
     Collection<DynamicTest> createMultiKeyTest(final int iterations, final boolean read) {
         final List<DynamicTest> tests = new ArrayList<>();
+        final List<ValueFunction> valueFunctions = StateValueTestUtil.getValueFunctions();
         for (final RangeType rangeType : RangeType.values()) {
-            for (final ValueFunction valueFunction : StateValueTestUtil.getValueFunctions()) {
+            for (final ValueFunction valueFunction : valueFunctions) {
                 for (final TemporalPrecision temporalPrecision : TemporalPrecision.values()) {
+                    // Key and value serdes are independent, so every range type and precision is
+                    // tested with one value type, and every value type with one range type.
+                    if (valueFunction != valueFunctions.getFirst()
+                        && (rangeType != RangeType.values()[0]
+                            || temporalPrecision != TemporalPrecision.values()[0])) {
+                        continue;
+                    }
                     tests.add(DynamicTest.dynamicTest("Range type = " + rangeType +
                                                       ", Value type = " + valueFunction +
                                                       ", Temporal precision = " + temporalPrecision,

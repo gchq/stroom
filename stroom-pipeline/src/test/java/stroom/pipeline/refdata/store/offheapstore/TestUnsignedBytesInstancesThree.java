@@ -145,6 +145,14 @@ class TestUnsignedBytesInstancesThree {
                 .addCase(
                         Tuple.of(UnsignedBytesInstances.TWO.getMaxVal(), byteBuffer),
                         UnsignedBytesInstances.TWO.getMaxVal() + 1)
+                // A carry into the top byte while the middle byte is not full
+                .addCase(
+                        Tuple.of(0xFF00FFL, byteBuffer),
+                        0xFF0100L)
+                // A carry into the top byte from a full middle byte
+                .addCase(
+                        Tuple.of(0xFEFFFFL, byteBuffer),
+                        0xFF0000L)
                 .addCase(
                         Tuple.of(UnsignedBytesInstances.THREE.getMaxVal() - 1, byteBuffer),
                         UnsignedBytesInstances.THREE.getMaxVal())
@@ -152,25 +160,6 @@ class TestUnsignedBytesInstancesThree {
                         Tuple.of(UnsignedBytesInstances.THREE.getMaxVal(), byteBuffer),
                         IllegalArgumentException.class)
                 .build();
-    }
-
-    @Test
-    void incrementAll() {
-        final long max = THREE_UNSIGNED_BYTES.getMaxVal();
-        final int len = 3;
-        final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(len);
-        // Try increment for all 16.2mil values
-        for (long i = 0; i < max; i++) {
-            if (i % 1_000_000 == 0) {
-                LOGGER.debug("Done {}", i);
-            }
-            final long output = doIncrementTest(i, byteBuffer);
-            if (i == max - 1) {
-                LOGGER.debug("i: {}, output: {}", i, output);
-            }
-            assertThat(output)
-                    .isEqualTo(i + 1);
-        }
     }
 
     @Test

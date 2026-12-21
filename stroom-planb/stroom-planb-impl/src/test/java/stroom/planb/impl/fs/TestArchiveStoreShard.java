@@ -41,6 +41,7 @@ import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -135,16 +136,23 @@ class TestArchiveStoreShard {
         try {
             readerInside.await();
             Files.writeString(bucket.resolve(PlanBConstants.VERSION_FILE_NAME), "v2");
-            // Both the old refresh and the current staleness check look at the bucket version at most
-            // once a second. Without this wait the second read below skips the check altogether and
-            // passes whatever the code does, because a shared read lock is never contended.
-            Thread.sleep(1_100);
+            // The staleness check looks at the bucket version at most once a second, but the first
+            // read made the copy without checking, so the read below checks it straight away. The
+            // assert on the copies after it shows that it did: without the check the read would
+            // pass whatever the code does, because a shared read lock is never contended.
 
             // Refreshing the copy in place needed exclusive access, so this used to block until the
             // reader above released, however long that took.
             assertThat(CompletableFuture.supplyAsync(() ->
                     shardManager.getArchive(doc, SHARD_INDEX, ref, db -> null)
             )).succeedsWithin(Duration.ofSeconds(10));
+
+            // The republish was seen, so the read was served from a new copy beside the old one
+            final Path copiesDir = new PlanBPaths(tempDir.resolve("local")).getArchiveCacheDir()
+                    .resolve(doc.getUuid() + "_" + SHARD_INDEX + "_" + DATE_LABEL);
+            try (final Stream<Path> copies = Files.list(copiesDir)) {
+                assertThat(copies).hasSize(2);
+            }
         } finally {
             releaseReader.countDown();
             holder.join();

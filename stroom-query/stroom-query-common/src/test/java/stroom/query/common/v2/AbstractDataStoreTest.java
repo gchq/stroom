@@ -288,13 +288,14 @@ abstract class AbstractDataStoreTest {
 
     /// Check that only a group with more unique values than the limit has an estimate for its exact count.
     void countDistinctLimitTest() {
-        expressionContext = ExpressionContext.builder().maxCountDistinctValues(10_000).build();
+        // A limit of 100 behaves as one of 10,000 does, with a hundredth of the values
+        expressionContext = ExpressionContext.builder().maxCountDistinctValues(100).build();
         final TableSettings tableSettings = countDistinctTable();
         final DataStore dataStore = createUnlimitedDataStore(tableSettings);
-        for (int i = 0; i < 20_000; i++) {
+        for (int i = 0; i < 200; i++) {
             dataStore.accept(Val.of(ValString.create("over"), ValLong.create(i)));
         }
-        for (int i = 0; i < 10_000; i++) {
+        for (int i = 0; i < 100; i++) {
             dataStore.accept(Val.of(ValString.create("under"), ValLong.create(i)));
         }
         final List<List<String>> rows = countDistinctRows(dataStore, tableSettings);
@@ -303,9 +304,9 @@ abstract class AbstractDataStoreTest {
             if (row.getFirst().equals("over")) {
                 assertThat(row.get(2)).isEqualTo(row.get(1));
                 // Within 3 standard errors.
-                assertThat(Long.parseLong(row.get(2))).isBetween(19_514L, 20_486L);
+                assertThat(Long.parseLong(row.get(2))).isBetween(195L, 205L);
             } else {
-                assertThat(row.get(2)).isEqualTo("10000");
+                assertThat(row.get(2)).isEqualTo("100");
             }
         }
         assertThat(lastErrorConsumer.getErrorMessages()).isEmpty();
