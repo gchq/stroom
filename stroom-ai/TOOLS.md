@@ -6738,6 +6738,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `side_calls_unanswered`: what the look, the review or the vetting couldn't give in the call, a line each (the event
   types whose look or review couldn't be had, with why; placements the vetting couldn't be had for or gave no verdict
   on; fields a look named that weren't asked about), so that none is read as having found nothing.
+  `side_checks_not_run`: where there is no model to ask (over /mcp, a client that doesn't offer MCP sampling, such
+  as Claude Code), that the review, the look and the vetting weren't run, why, and that the Data fields are the
+  agent's alone to account for.
 * **Refuses**: no build; no survey for the build (naming the `survey_feed` call); no sample streams; a confirm while the
   check refuses the catalogue, or before the user's amendments are proposed; a confirm in Stroom AI's chat with the user
   away; the form declined.

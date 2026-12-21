@@ -724,6 +724,40 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aCheckWithNoModelToAskSaysItsSideChecksWerentRun() {
+        // Over /mcp a client that doesn't offer MCP sampling leaves Stroom no model: the look, the review and the
+        // vetting finding nothing would otherwise read as nothing to find.
+        final ModelSideCalls none = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return false;
+            }
+
+            @Override
+            public String via() {
+                return "A test client doesn't offer MCP sampling, and Stroom has no model on /mcp";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                throw new SideCallException(via());
+            }
+        };
+        final Map<String, Object> proposal = Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+
+        final Map<String, Object> unasked = call(proposal, withSideCalls(none));
+        final Map<String, Object> asked = call(Map.of("build", BUILD, "stream_ids", List.of(7)),
+                withSideCalls(new AnsweringSideCalls("a model", question -> "{}")));
+
+        assertThat(String.valueOf(unasked.get(CatalogueEventTypesTool.SIDE_CHECKS_NOT_RUN)))
+                .startsWith("The review, the focused look and the vetting of suggested placements weren't run: "
+                            + "A test client doesn't offer MCP sampling")
+                .contains("yours alone to place or keep as Data with why");
+        assertThat(asked).doesNotContainKey(CatalogueEventTypesTool.SIDE_CHECKS_NOT_RUN);
+    }
+
+    @Test
     void aFieldTheFeedsCommonModuleReadsIsNotDataLeftToAccountFor() {
         // A source type group's own mapping holds only its own common entries (read back from its XSLT, say, in a
         // build started from the group's pipeline): the event time its feed's common module reads is no Data.

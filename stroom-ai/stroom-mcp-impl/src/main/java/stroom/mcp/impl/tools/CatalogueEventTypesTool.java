@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
+import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -182,6 +183,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String REVIEW = "placement_review";
     /// The result's key for what the side calls (focused look, review, vetting) couldn't give in the call.
     static final String SIDE_CALLS_UNANSWERED = "side_calls_unanswered";
+    // The result's key saying the call's side checks weren't run, there being no model to ask.
+    static final String SIDE_CHECKS_NOT_RUN = "side_checks_not_run";
     // Why a placement put to the user to check wasn't vetted.
     private static final String NOT_VETTED_WHY = "not vetted: the vetting couldn't be had";
     // The most of the placements applied for the agent said in one result.
@@ -1687,6 +1690,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         ToolDeadline.paused(() -> FocusedJudge.of(calling.context().sideCalls(), calling.build(), kept, check,
                         notes.schemaOrNull(calling.context(), calling.build()), sideCallRun))
                 .ifPresent(review -> result.put(REVIEW, review));
+        final ModelSideCalls sideCalls = calling.context().sideCalls();
+        if ((sideCalls == null || !sideCalls.available()) && !kept.eventTypes().isEmpty()) {
+            // Otherwise the look, the review and the vetting finding nothing reads as nothing to find.
+            result.put(SIDE_CHECKS_NOT_RUN, "The review, the focused look and the vetting of suggested placements "
+                                            + "weren't run: " + (sideCalls == null
+                    ? "there is no model to ask"
+                    : sideCalls.via()) + ". Nothing was checked or added by them: each event type's Data fields "
+                                            + "(check.typing.<TypeId>.to_account) are yours alone to place or keep as "
+                                            + "Data with why.");
+        }
         final List<String> unanswered = sideCallRun.said();
         if (!unanswered.isEmpty()) {
             // A side call that couldn't be had, or answered only in part, is said rather than read as finding nothing.
