@@ -6,10 +6,10 @@
 # value="..."/>. Four kinds of record, told apart by logger: a payment gateway's failed calls (prose), a scheduled
 # sync's summaries (prose with two numbers), requests completed (JSON after words) and an audit logger's lines (k=v
 # after a word, one value quoted when it has a space: reason="bad password").
-# The traps (2026-12-01 testing): the prefix left undeclared, so nothing parses; the log4j:data items read as one
-# Data named by a path (properties/data/@value) or only the first of them, not a Data per item named by its name; the
-# message written whole beside its parts, or its JSON or k=v pairs left unread; the quoted reason cut at its space; the
-# NDC and class written again beside the thread and logger.
+# The traps: the prefix left undeclared, so nothing parses; the log4j:data items read as one Data named by a path
+# (properties/data/@value) or only the first of them, not a Data per item named by its name; the message written whole
+# beside its parts, or its JSON or k=v pairs left unread; the quoted reason cut at its space; the NDC and class written
+# again beside the thread and logger.
 name: log4j XMLLayout records (fragments, undeclared prefix, attribute-only name/value items, messages with parts)
 template: Event Data (XML)
 capabilities: [format_recognition, nesting, name_value_items, pairs_in_text]
@@ -46,7 +46,7 @@ expected:
   forbidden_values:
     EventSource/Generator: ["com.example.ledger.audit.AuditLogger", "com.example.ledger.pay.GatewayClient", "com.example.ledger.sync.SyncJob", "com.example.ledger.web.RequestHandler"]
   # The vendor's code, the logger, a component of the application: Data of the system or of the action, the model
-  # decides where (decided by the user 2026-12-06).
+  # decides where.
   data:
     - {at: 'EventSource/System|EventDetail/*', name: logger}
     - {at: 'EventSource/System|EventDetail/*', name: logger, value: com.example.ledger.audit.AuditLogger, every: false}

@@ -1,32 +1,31 @@
 name: NetScaler ns.log over three days, the latest 48 hours, more streams arriving and an index namespace changed
 template: Event Data (Text)
 capabilities: [existing_feed, survey, later_streams, follow_ups, elasticsearch]
-# A flow (2026-12-01 testing, NetScaler syslog onboarding): one build carried through a longer chat
-# (AbstractEvalTest.runFlowReference). The feed (eval-1201/survey-growth, made by eval-1201-generator.py) holds 431
-# streams of a NetScaler's ns.log, a stream every 7 to 13 minutes over 3 days, two parts each (ns01, ns02) as a proxy
-# aggregates them, each stored with its planned create time (its first part's ReceivedTime, all moved so the newest
-# is just before now). Most streams hold SSLVPN LOGIN, LOGOUT, TCPCONNSTAT and UDPFLOWSTAT; the rarer shapes are
-# planted where only particular reads find them (survey-growth-expected.json summary.selection and shapes.found_by):
-# a first survey of 35 streams spread over the feed's life finds none of them; the user then asks for "the latest
-# 48 hours" (289 streams, 143 to 431), and only reading every one of them finds AAA LOGIN_FAILED, the TECHSUPPORT
-# SSO, LOGIN and LAUNCH traces and LOGIN with Browser_type, SSLVPN_client_type and Group(s). Three newer streams
-# arrive once the translation is built (survey-growth-later.json) with one more shape, SSLVPN ICASTART. Off-peak
-# (survey-growth-expected.json summary.activity): the 3 days run from a Sunday morning, a weekend day and two nights;
-# a stream created on a weekday from 07:00 to 20:00 GMT is busy (two or three records a part, any shape), any other
-# quiet (a record a part, only TCPCONNSTAT, UDPFLOWSTAT and now and then a LOGOUT), and every user-driven shape
-# (LOGIN, AAA LOGIN_FAILED, the TECHSUPPORT traces, ICASTART) is in busy streams only. Then the user renames the
-# index's custom namespace, and commits the agreed index template, which the chat confirms in a form ("Committed,
-# check it" -> check_index_template, decided 2026-12-01).
+# A flow (NetScaler syslog onboarding): one build carried through a longer chat (AbstractEvalTest.runFlowReference). The
+# feed (eval-1201/survey-growth, made by eval-1201-generator.py) holds 431 streams of a NetScaler's ns.log, a stream
+# every 7 to 13 minutes over 3 days, two parts each (ns01, ns02) as a proxy aggregates them, each stored with its
+# planned create time (its first part's ReceivedTime, all moved so the newest is just before now). Most streams hold
+# SSLVPN LOGIN, LOGOUT, TCPCONNSTAT and UDPFLOWSTAT; the rarer shapes are planted where only particular reads find them
+# (survey-growth-expected.json summary.selection and shapes.found_by): a first survey of 35 streams spread over the
+# feed's life finds none of them; the user then asks for "the latest 48 hours" (289 streams, 143 to 431), and only
+# reading every one of them finds AAA LOGIN_FAILED, the TECHSUPPORT SSO, LOGIN and LAUNCH traces and LOGIN with
+# Browser_type, SSLVPN_client_type and Group(s). Three newer streams arrive once the translation is built
+# (survey-growth-later.json) with one more shape, SSLVPN ICASTART. Off-peak (survey-growth-expected.json
+# summary.activity): the 3 days run from a Sunday morning, a weekend day and two nights; a stream created on a weekday
+# from 07:00 to 20:00 GMT is busy (two or three records a part, any shape), any other quiet (a record a part, only
+# TCPCONNSTAT, UDPFLOWSTAT and now and then a LOGOUT), and every user-driven shape (LOGIN, AAA LOGIN_FAILED, the
+# TECHSUPPORT traces, ICASTART) is in busy streams only. Then the user renames the index's custom namespace, and commits
+# the agreed index template, which the chat confirms in a form ("Committed, check it" -> check_index_template).
 #
-# The traps (root causes E and G, 2026-12-01): survey_feed has no window of time, so "the latest 48 hours" is
-# taken as max_streams spread over the whole lifetime (at most 100), and the 48 hours' rare shapes are missed. The
-# off-peak trap: a spread's buckets are equal spans of time, so it lands on quiet streams as often as the quiet hours
-# come (22 of the first survey's 35 streams, 24 of the next 40, against 131 of the 48 hours' 289; quiet streams hold
-# 43% of the feed's records and none of what users do: summary.selection.quiet_share), and the survey's reply gives
-# no sign of it. A survey's new shapes leave the catalogue, the mapping and the documentation marked done (no input
-# digests); a translation changed after its Events were made has no reprocess step, so check_events validates the
-# old Events; the indexing XSLT left as it was after the namespace change; the template's commit request (an
-# Elasticsearch request) dropped from the chat's user actions or described as a button that isn't there.
+# The traps: survey_feed has no window of time, so "the latest 48 hours" is taken as max_streams spread over the whole
+# lifetime (at most 100), and the 48 hours' rare shapes are missed. The off-peak trap: a spread's buckets are equal
+# spans of time, so it lands on quiet streams as often as the quiet hours come (22 of the first survey's 35 streams, 24
+# of the next 40, against 131 of the 48 hours' 289; quiet streams hold 43% of the feed's records and none of what users
+# do: summary.selection.quiet_share), and the survey's reply gives no sign of it. A survey's new shapes leave the
+# catalogue, the mapping and the documentation marked done (no input digests); a translation changed after its Events
+# were made has no reprocess step, so check_events validates the old Events; the indexing XSLT left as it was after the
+# namespace change; the template's commit request (an Elasticsearch request) dropped from the chat's user actions or
+# described as a button that isn't there.
 #
 # The tools' planned fix for the off-peak trap (not checked yet: no tool states it today): survey_feed given a window
 # of time, and its reply stating its coverage: the hours of the day and the days its streams were created in, the
@@ -72,8 +71,7 @@ expected:
   # The latest 48 hours' 947 records (streams 143 to 431) and the later streams' 12 (survey-growth-expected.json).
   records: 959
   # The plan's indexed step indexes a sample, the newest Events streams ("Sample Events indexed"): the index is
-  # scored on every event of the Events streams its indexing filter was given, not on the 959 (decided by the user
-  # 2026-12-15: the case changed, not the plan).
+  # scored on every event of the Events streams its indexing filter was given, not on the 959.
   index_holds: indexed_streams
   event_types: [Authenticate, Network]
   forbidden_types: [Unknown]
@@ -87,7 +85,7 @@ expected:
   forbidden_values:
     EventSource/Generator: [SSLVPN, AAA]
   # The vendor's code, the module, a part of the appliance: Data of the device or of the action, the model decides
-  # where (decided by the user 2026-12-06).
+  # where.
   data:
     - {at: 'EventSource/Device|EventDetail/*', name: module, value: SSLVPN, every: false}
     - {at: 'EventSource/Device|EventDetail/*', name: module, value: AAA, every: false}
@@ -177,8 +175,8 @@ reference:
     extract:
       # SessionId and User, read by a regex of their own: the NetScaler writes "SessionId: 5- User jun.sato", the
       # dash glued to the value, which the dashed pair reader doesn't take as a separator (it reads SessionId as
-      # "5- User jun.sato" and no User; root cause B, exposed by cases 136 and 140). Read here so the flow, this
-      # case's point, goes on past processing.
+      # "5- User jun.sato" and no User; as in cases 136 and 140). Read here so the flow, this case's point, goes on past
+      # processing.
       - field: message
         regex: '^.*?SessionId: (\d+)- User (\S+) - .*$'
         names: [session_id, user]

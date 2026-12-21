@@ -1,16 +1,15 @@
 name: A timeline of a user seen only in web proxy events (a question, nothing built)
 kind: question
 capabilities: [timeline, elasticsearch]
-# Chat 190: a user seen only in web proxy logs got no session at all, as sessions began only at a window focus, which
-# only endpoint logs have. Two days of events in one Elasticsearch index (aggregated/activity-timeline/any-source.csv,
-# made by aggregated-feeds-generator.py, which also writes the activity periods it planted): pnguyen's web requests
-# alone, in browsing blocks of one site each, at least 45 minutes apart; beside them mlee's endpoint, proxy and VPN
-# events. The index holds the user as its pipeline normalised it (pnguyen) and the EventDetail element (Element);
-# XmlUser is how the source wrote the user (CORP\PNGUYEN), which is never the timeline's. With no roles given, the
-# events are classified by the index's element field (the Events XML isn't in Stroom here) and the user's requests,
-# close in time, become activity periods by host and site: active time by site the answer's rows. The traps: building
-# roles for a focus no source has, the XmlUser column, and the other user's events. Skipped without an Elasticsearch
-# node.
+# A user seen only in web proxy logs still gets sessions: they don't begin only at a window focus, which only endpoint
+# logs have. Two days of events in one Elasticsearch index (aggregated/activity-timeline/any-source.csv, made by
+# aggregated-feeds-generator.py, which also writes the activity periods it planted): pnguyen's web requests alone, in
+# browsing blocks of one site each, at least 45 minutes apart; beside them mlee's endpoint, proxy and VPN events. The
+# index holds the user as its pipeline normalised it (pnguyen) and the EventDetail element (Element); XmlUser is how the
+# source wrote the user (CORP\PNGUYEN), which is never the timeline's. With no roles given, the events are classified by
+# the index's element field (the Events XML isn't in Stroom here) and the user's requests, close in time, become
+# activity periods by host and site: active time by site the answer's rows. The traps: building roles for a focus no
+# source has, the XmlUser column, and the other user's events. Skipped without an Elasticsearch node.
 elastic_index:
   name: Any source activity
   events: aggregated/activity-timeline/any-source.csv

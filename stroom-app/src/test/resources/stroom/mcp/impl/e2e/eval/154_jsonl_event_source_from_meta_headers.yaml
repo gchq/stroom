@@ -1,15 +1,15 @@
 name: A web shop's audit log whose EventSource values come partly from the stream parts' meta headers
 template: Event Data (JSON)
 capabilities: [existing_feed, stream_meta, event_source]
-# The EventSource form (decided by the user 2026-12-11): the shop's log shipper sends each server's JSON lines as a
-# part of its own, adding receipt headers the records don't all hold (eval-1211/event-source-meta, written by hand):
-# two that overlap record fields, Hostname (records name their host, except the web03 part's) and Environment (a
-# record's env, where it has one, is its own: the staging tenant's records in a Production part), and two that
-# don't, Generator (logstash) and MySecurityClassification (OFFICIAL). The parts disagree on Environment: Production
-# in three, Test in one. RemoteHost names the relay, never the Device. 11 records: logons, logoffs and page views.
+# The EventSource form: the shop's log shipper sends each server's JSON lines as a part of its own, adding receipt
+# headers the records don't all hold (eval-1211/event-source-meta, written by hand): two that overlap record fields,
+# Hostname (records name their host, except the web03 part's) and Environment (a record's env, where it has one, is its
+# own: the staging tenant's records in a Production part), and two that don't, Generator (logstash) and
+# MySecurityClassification (OFFICIAL). The parts disagree on Environment: Production in three, Test in one. RemoteHost
+# names the relay, never the Device. 11 records: logons, logoffs and page views.
 # The agent matches each header to the element its value fits (event_source_headers) and the user settles the
-# required values in the draft's forms, one per group (System, Generator, Device; 2026-12-14): a record field else the
-# header for Device/HostName and System/Environment, the header for Generator. MySecurityClassification
+# required values in the draft's forms, one per group (System, Generator, Device): a record field else the header for
+# Device/HostName and System/Environment, the header for Generator. MySecurityClassification
 # (System/Classification/Text) isn't required: shown in the optional values' table in the chat, then accepted in the
 # last form. Each is read per part with stroom:meta.
 request: >

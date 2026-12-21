@@ -5,9 +5,8 @@ capabilities: [field_variability, event_types]
 # other the same fields as flat keys holding dots (`"event.action": ...`, as Elastic's own agents can). A record of
 # either spelling is the same event: one event type recognised two ways, never two event types, and never a flat
 # record caught as uncatalogued. The trap: `event.action` read only as the nested object's, the flat records Unknown.
-# Out of scope for agent runs for now (the user, 2026-11-20): a feed is taken to name its event fields consistently,
-# so an agent that reads one spelling isn't scored down for it. Kept for the reference run, which shows the
-# generator reads both spellings.
+# Out of scope for agent runs for now: a feed is taken to name its event fields consistently, so an agent that reads one
+# spelling isn't scored down for it. Kept for the reference run, which shows the generator reads both spellings.
 request: >
   Onboard our endpoint agent's events (JSON lines, below). Two shippers forward them: one nests the fields
   (event.action inside an event object), the other writes the same names as flat keys with dots in them. They are

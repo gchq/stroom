@@ -14,8 +14,8 @@ capabilities: [nesting, action_elements]
 # ExportReport's ConsumptionMethod and DistributionMethod (Shared, App: not a Send), and MoveToDeletedItems'
 # DestFolder "\Deleted Items" (a Move, not a Delete: the user says so). And a field named for the action: a search's
 # QueryText belongs in the Search element's Query, never kept as Data beside it, nor the search written as a View.
-# Decided 2026-12-01: the action element is the operation's, never one a decoy suggests; the vendor's code (Operation)
-# is Data of every event.
+# Expected: the action element is the operation's, never one a decoy suggests; the vendor's code (Operation) is Data of
+# every event.
 request: >
   Onboard our Microsoft 365 unified audit log (a JSON lines file on my disk, one audit record a line, from the
   Management Activity API). It has SharePoint, OneDrive, Power BI, Endpoint DLP and Exchange records in it. We want
@@ -51,8 +51,8 @@ expected:
   not_repeated_as_data: [Search/Query/Raw]
   # Each operation's action element (action_by_event_type), with what it acts on: an event selected by its Operation
   # must hold a value in that element; one written under the element a decoy names holds none there. A report or
-  # printed file is a Document too: its Id and Name (BaseObject's) are as good a home as its Title (decided after
-  # Haiku eval 2026-12-04, where the agent typed them there).
+  # printed file is a Document too: its Id and Name (BaseObject's) are as good a home as its Title (a model may type
+  # them there).
   typed:
     - select: {text: SearchQueryPerformed}
       paths: ["Search/Query/Raw|Search/Query/Simple/Include|Search/Query/Advanced/Term/Value"]
@@ -64,8 +64,8 @@ expected:
           |Print/PrintJob/Document/Name"]
     - select: {text: FileCopiedToRemovableMedia}
       paths: ["Copy/Source/File/Path|Copy/Source/File/Name", "Copy/Destination/File/Path|Copy/Destination/File/Name"]
-    # A SharePoint or OneDrive file is a File or a Document (2026-12-20: Haiku put them at Document/* before and after
-    # the list suggestions); a file copied to removable media above stays a File.
+    # A SharePoint or OneDrive file is a File or a Document (a model may put them at Document/*, with the list
+    # suggestions or without); a file copied to removable media above stays a File.
     - select: {text: FileCopied}
       paths: ["Copy/Source/File/Path|Copy/Source/File/Name|Copy/Source/Document/Path|Copy/Source/Document/Name",
               "Copy/Destination/File/Path|Copy/Destination/File/Name|Copy/Destination/Document/Path\

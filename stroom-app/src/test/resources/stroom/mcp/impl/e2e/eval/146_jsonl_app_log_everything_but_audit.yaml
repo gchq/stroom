@@ -1,15 +1,15 @@
 name: An application's JSON log, its audit logger's records and every other logger's as one type (a negated condition)
 template: Event Data (JSON)
 capabilities: [event_types, negation]
-# Invented for the 2026-12-04 testing notes (a broad 'every record with a level' type overlapped a security logger's
-# records, the overlap was refused, and the agent never found not: true). JSON lines from one application: its audit
-# logger (com.acme.audit.AuditLogger) writes logons, logoffs and exports; every other logger (nine here, more with
-# each release, no shared prefix) writes application messages, all of them wanted as one event type. Every record
-# has time, level, logger, thread, host and message, so the application messages' type overlaps the audit types
-# unless it leaves the audit logger's records out: not: true on the logger (or present: false on a field only the
-# audit records hold). The traps: the application type recognised by a one_of of the nine loggers seen (the next
-# release's loggers fall to the catch-all), by level present (refused as an overlap), or the audit records'
-# logger used as a second application type.
+# Invented for a known failure: a broad 'every record with a level' type overlaps a security logger's records, the
+# overlap is refused, and the agent may never find not: true. JSON lines from one application: its audit logger
+# (com.acme.audit.AuditLogger) writes logons, logoffs and exports; every other logger (nine here, more with each
+# release, no shared prefix) writes application messages, all of them wanted as one event type. Every record has time,
+# level, logger, thread, host and message, so the application messages' type overlaps the audit types unless it leaves
+# the audit logger's records out: not: true on the logger (or present: false on a field only the audit records hold).
+# The traps: the application type recognised by a one_of of the nine loggers seen (the next release's loggers fall to
+# the catch-all), by level present (refused as an overlap), or the audit records' logger used as a second application
+# type.
 request: >
   Onboard our billing application's log (JSON lines, below). The audit logger's records are logons, logoffs and
   exports; every other logger's record is an application message, and we want all of those kept as one kind of

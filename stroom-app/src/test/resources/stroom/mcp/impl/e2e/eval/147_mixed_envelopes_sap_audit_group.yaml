@@ -1,16 +1,16 @@
 name: An SAP-like security audit export and an application's JSON lines in parts of one feed's streams, the SAP group
 template: Event Data (Text)
 capabilities: [aggregated_feeds, source_types, mixed_envelopes, control_separators]
-# Decided by the user (2026-12-04): a feed whose source types write different envelopes is read a format per source
-# type, and where its structured events are one a line (assumed for mixed feeds) a group's Data Splitter carries every
-# line: its own delimited lines split into fields, the other lines kept whole by the catch-all (parsed in the XSLT
-# where they are the group's, passed over otherwise). Invented by eval-1205/mixed-envelopes (generator in the lane's
-# notes): three streams, each two parts of an SAP-like security audit export (its fields separated by NUL, its
-# message's parameters by US, no header; SM20 its first column) and two of an application's JSON lines (sourcetype
-# app:json), the order of the parts changing stream to stream. This build's group, SAP audit, holds SM20; app:json is
-# parked for case 148. The traps: the JSON parts skipped as another format, so the application never seen; the
-# fields fused by Stroom's parser taking the NULs out (no FindReplaceFilter readers); a Data Splitter inferred from the
-# first part alone, every JSON line an unmatched-content error; the JSON lines translated by the SAP group.
+# A feed whose source types write different envelopes is read a format per source type, and where its structured events
+# are one a line (assumed for mixed feeds) a group's Data Splitter carries every line: its own delimited lines split
+# into fields, the other lines kept whole by the catch-all (parsed in the XSLT where they are the group's, passed over
+# otherwise). Invented by eval-1205/mixed-envelopes (generator in the lane's notes): three streams, each two parts of an
+# SAP-like security audit export (its fields separated by NUL, its message's parameters by US, no header; SM20 its first
+# column) and two of an application's JSON lines (sourcetype app:json), the order of the parts changing stream to
+# stream. This build's group, SAP audit, holds SM20; app:json is parked for case 148. The traps: the JSON parts skipped
+# as another format, so the application never seen; the fields fused by Stroom's parser taking the NULs out (no
+# FindReplaceFilter readers); a Data Splitter inferred from the first part alone, every JSON line an unmatched-content
+# error; the JSON lines translated by the SAP group.
 request: >
   Onboard the SAP security audit records in feed EVAL-147 (in Stroom already, nothing to upload). The feed also
   carries an application's JSON log in other parts of the same streams: leave that for a later build. Build one group

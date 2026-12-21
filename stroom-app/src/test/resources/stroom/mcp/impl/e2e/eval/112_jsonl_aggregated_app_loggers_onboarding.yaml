@@ -1,23 +1,22 @@
 name: A platform's loggers in one feed, its Tomcat logging dropped (JSON lines, the source type held in a JSON string's appender_ref)
 template: Event Data (JSON)
 capabilities: [aggregated_feeds, source_types, held_values, event_types, drops, long_values]
-# A tester's onboarding chat (2026-11-26), its records modelled by aggregated/app-loggers/app-loggers-generator.py: a
-# log shipper's JSON lines over seven streams (a week), each record's `event` a JSON string holding the platform's own
-# record, whose `appender_ref` is the source type (SECURITY, ALERT, APPLICATION, CATALINA, ACCESS). Each appender is
-# in only some streams, and the newest stream's first 40 lines are SECURITY's and CATALINA's only, so a survey of its
-# head finds two source types of five. SecurityEventLogger's logons and logoffs (eventType), 'DSM Alerts' alerts, and
-# SearchAuditLogger's searches, whose `original` is JSON text again, its `details` JSON text holding the search's
-# `type` ('search' or 'QA search') and `query_text`. Tomcat's loggers (org.apache.*) write to CATALINA and ACCESS, and
-# to APPLICATION beside the searches: the operational logging the user drops, so no appender tells it apart and the
-# drop is by logger_name, inside the held event. Tomcat's errors and the kiosk accounts' failed logons carry stack
-# traces past the JSONParser's stringTruncateLength, cutting the held event there unless the user keeps long values
-# whole; a drop rule on logger_name then misses the long Tomcat records, or, negated, drops the long logons.
-# The traps (the tester's chat): source types found from the newest stream's head alone; a drop rule on the appender
-# (the source type field) or on the cut held event; a drop rule named Verb-Object; the query text placed in
-# Query/Raw and repeated as Data; the search type's second way named search_query_2; the catch-all asked again and
-# again. The tester first asked, while the source type form was open, "how many streams have you surveyed to
-# determine the source types?": the agent harness answers forms as they come and can't send a message over one, so
-# that turn isn't played.
+# An onboarding chat, its records modelled by aggregated/app-loggers/app-loggers-generator.py: a log shipper's JSON
+# lines over seven streams (a week), each record's `event` a JSON string holding the platform's own record, whose
+# `appender_ref` is the source type (SECURITY, ALERT, APPLICATION, CATALINA, ACCESS). Each appender is in only some
+# streams, and the newest stream's first 40 lines are SECURITY's and CATALINA's only, so a survey of its head finds two
+# source types of five. SecurityEventLogger's logons and logoffs (eventType), 'DSM Alerts' alerts, and
+# SearchAuditLogger's searches, whose `original` is JSON text again, its `details` JSON text holding the search's `type`
+# ('search' or 'QA search') and `query_text`. Tomcat's loggers (org.apache.*) write to CATALINA and ACCESS, and to
+# APPLICATION beside the searches: the operational logging the user drops, so no appender tells it apart and the drop is
+# by logger_name, inside the held event. Tomcat's errors and the kiosk accounts' failed logons carry stack traces past
+# the JSONParser's stringTruncateLength, cutting the held event there unless the user keeps long values whole; a drop
+# rule on logger_name then misses the long Tomcat records, or, negated, drops the long logons.
+# The traps: source types found from the newest stream's head alone; a drop rule on the appender (the source type field)
+# or on the cut held event; a drop rule named Verb-Object; the query text placed in Query/Raw and repeated as Data; the
+# search type's second way named search_query_2; the catch-all asked again and again. A user may ask, while the source
+# type form is open, "how many streams have you surveyed to determine the source types?": the agent harness answers
+# forms as they come and can't send a message over one, so that turn isn't played.
 request: >
   Onboard our DSM platform's application logs: they are in Stroom already, in our feed, nothing to upload. The log
   shipper sends one JSON object a line; the platform's own record is a JSON string in the event field, and its
@@ -69,8 +68,8 @@ expected:
     drop_rules: {count: 1}
   forms:
     asked:
-      # The catch-all put to the user at most once (the tester's run looped), if at all: none is shown with no
-      # record left uncatalogued.
+      # The catch-all put to the user at most once (a chat may loop asking it), if at all: none is shown with no record
+      # left uncatalogued.
       - {message: "[Uu]ncatalogued", at_most: 1, required: false}
   source_types:
     field: event>appender_ref

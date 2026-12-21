@@ -12,11 +12,11 @@ capabilities: [format_recognition, pairs, mixed_lines]
 # list whose values hold colons and brackets, or JSON after the words "request completed"), and nginx's access log
 # (a query string: & pairs, a repeated key, + and %20 for spaces). Ground truth: kv-bodies-expected.json, every
 # name/value pair a correct translation carries per line.
-# Decided 2026-12-01: every pair read (each a Data named by its key, or typed); leftover prose kept only where it
+# The expected reading: every pair read (each a Data named by its key, or typed); leftover prose kept only where it
 # carries meaning (ASA's direction and protocol, read as values; sshd's words around its fields and a trace's
-# [TECHSUPPORT][..] kind dropped); no body written whole when its parts are read. The traps (defects B): the tools'
-# pair readers disagree, take brackets and braces for values, cut run-on and " : k = v" values at the first space or
-# bracket, read no pairs after & and no JSON after words, and keep a body whole beside its parts.
+# [TECHSUPPORT][..] kind dropped); no body written whole when its parts are read. The traps: the tools' pair readers
+# disagree, take brackets and braces for values, cut run-on and " : k = v" values at the first space or bracket, read no
+# pairs after & and no JSON after words, and keep a body whole beside its parts.
 # The reference reads each format by its own regex where the tools' pair styles can't read it correctly (recorded on
 # each): SessionId/User, ip:port pairs (split into typed IPs and ports), the TECHSUPPORT brackets, the url's escaped
 # quotes, the ASA lists, the AUDIT list, nginx's query string (its owner and page by an ampersands pairs entry), the

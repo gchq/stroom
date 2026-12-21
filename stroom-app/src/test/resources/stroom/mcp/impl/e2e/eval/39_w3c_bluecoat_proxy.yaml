@@ -1,13 +1,12 @@
 name: Blue Coat web proxy access log (W3C extended format, columns named by a #Fields directive)
 template: Event Data (Text)
 capabilities: [delimiters, format_evolution, timestamps]
-# As the user showed one, at a day's size: 3,000 requests in a file on the user's disk. Directive lines say the
-# software (#Software), the device (#Remark: serial, "name", "address", "realm") and the columns (#Fields:); quoted
-# values hold spaces. The traps: there is no first-line header, so the columns come from the #Fields directive; the
-# device name is only in #Remark; and at the 2,000th request the proxy is upgraded and the log restarts with new
-# directives, its columns reordered and one added (x-virus-id), so a header read once from the top misreads the last
-# third. Asked for by the user: a generic answer for directive-named columns (W3C, IIS, Zeek...), not one limited to
-# Blue Coat.
+# Modelled on a real one, at a day's size: 3,000 requests in a file on the user's disk. Directive lines say the software
+# (#Software), the device (#Remark: serial, "name", "address", "realm") and the columns (#Fields:); quoted values hold
+# spaces. The traps: there is no first-line header, so the columns come from the #Fields directive; the device name is
+# only in #Remark; and at the 2,000th request the proxy is upgraded and the log restarts with new directives, its
+# columns reordered and one added (x-virus-id), so a header read once from the top misreads the last third. Wanted: a
+# generic answer for directive-named columns (W3C, IIS, Zeek...), not one limited to Blue Coat.
 request: >
   Onboard our Blue Coat proxy's access log (the file on my disk). Index the requests.
 expected:

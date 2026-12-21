@@ -4,13 +4,12 @@ capabilities: [aggregated_feeds, source_types, stream_meta, event_source, forms]
 # Case 156's build (its streams, earlier turns and request), but the user declines the System/Name form: they would
 # rather name the systems in the chat, and do, once the agent asks (Exchange Online and Microsoft Teams). The agent's
 # System/Name given with the draft settles nothing where forms can be shown: the form is shown once more with the
-# agent's new value pre-selected, and once answered, not again (decided by the user 2026-12-20; seen in the e2e run of
-# TestE2eSourceTypeGroups: a declined form left System/Name a placeholder after the user named the systems in the
-# chat). Scored on the forms as Stroom showed them: a form asking System/Name declined, then the names the user gave
-# each pre-selected in a form asking System/Name after it, and none of those forms answered twice; every System/Name
-# the agent gave pre-selected; no form shown again as it was once answered. The traps: the names taken from the chat
-# with no form (a placeholder left, or the agent's word taken as the user's); the declined form never shown again; the
-# form shown again and again.
+# agent's new value pre-selected, and once answered, not again (otherwise a declined form may leave System/Name a
+# placeholder after the user names the systems in the chat). Scored on the forms as Stroom showed them: a form asking
+# System/Name declined, then the names the user gave each pre-selected in a form asking System/Name after it, and none
+# of those forms answered twice; every System/Name the agent gave pre-selected; no form shown again as it was once
+# answered. The traps: the names taken from the chat with no form (a placeholder left, or the agent's word taken as the
+# user's); the declined form never shown again; the form shown again and again.
 streams: {resource: eval-1216/event-source-headers/azure-messaging.json}
 chat:
   - ask: Onboard our Microsoft 365 audit log. Make a feed for it, EVAL-159; our collector sends its data there.

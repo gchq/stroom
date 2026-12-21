@@ -5,12 +5,12 @@ capabilities: [arrays, repeated_groups, event_types]
 # aggregated-feeds-generator.py; its first 120 lines): one record a change, its targetResources each a thing changed
 # (a user, a group), each with modifiedProperties, an old/new property-change list ({displayName, oldValue, newValue},
 # the values JSON text: "[\"Sam T\"]", "[true]", "[]" for none); additionalDetails a name/value list ({key, value}).
-# Decided by the user 2026-11-23: a change is an Update's Before and After snapshots, the changed object in each, a
-# property whose name means an element typed in both (a user's display name in User/Name), the others Data of the
-# object named by the property, its old value in Before and its new in After; a property added in After only. The
-# traps: the properties written as one Data of their JSON run together, or each property typed as an object of its
-# own (its name in an element's text); the old and new values swapped or the JSON text kept whole ("[\"Sam T\"]");
-# one object for two targets (an added member and its group).
+# A change is an Update's Before and After snapshots, the changed object in each, a property whose name means an element
+# typed in both (a user's display name in User/Name), the others Data of the object named by the property, its old value
+# in Before and its new in After; a property added in After only. The traps: the properties written as one Data of their
+# JSON run together, or each property typed as an object of its own (its name in an element's text); the old and new
+# values swapped or the JSON text kept whole ("[\"Sam T\"]"); one object for two targets (an added member and its
+# group).
 request: >
   Onboard our Entra ID directory audit log (a JSON lines file on my disk, exported from Microsoft Graph). Each record
   is one change to the directory: users updated, accounts disabled and enabled, members added to groups, groups
@@ -39,8 +39,7 @@ expected:
   forbidden_texts: ['["Sam T"]', '["Sam Taylor"]', '[true]', '[false]']
   data:
     # The other properties are Data of the object, named by the property, each side's value. AccountEnabled may
-    # instead be placed by name in the object's State ("Any state information about the object"; the by-name rule of
-    # 2026-11-23, decided by the user 2026-12-06).
+    # instead be placed by name in the object's State ("Any state information about the object", by the by-name rule).
     - {at: "EventDetail/Update/Before/User|EventDetail/Update/Before/Object", name: AccountEnabled, value: 'true',
        or_path: "EventDetail/Update/Before/User/State|EventDetail/Update/Before/Object/State", every: false}
     - {at: "EventDetail/Update/After/User|EventDetail/Update/After/Object", name: AccountEnabled, value: 'false',
@@ -55,7 +54,7 @@ expected:
       # A property's name is a Data Name, never an element's text.
       not_typed: [DisplayName, JobTitle, Department, AssignedLicense, Included Updated Properties]
     # Or an Authorise adding the user to the group (AddGroups/Group): the schema's element for a membership given
-    # (DESIGN.md 2026-12-02, as cases 60 and 134 accept it).
+    # (as DESIGN.md has it, and cases 60 and 134 accept it).
     - select: {text: Add member to group}
       paths:
         - "Update/After/User/Id|Update/After/User/EmailAddress|Update/After/Object/Id|Authorise/User/Id\

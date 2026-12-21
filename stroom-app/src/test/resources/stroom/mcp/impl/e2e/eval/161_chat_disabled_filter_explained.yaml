@@ -3,13 +3,13 @@ kind: chat
 capabilities: [processing, hand_written]
 # A VPN audit feed translated by a pipeline written by hand (case 102's), its one processor filter disabled, so its
 # stream waits unprocessed. The user asks why nothing is translated. explain_processing finds the filter disabled, and
-# its fix names set_processor_filter_enabled by filter_id, the argument the tool takes (decided by the user 2026-12-20:
-# the tool-argument audit found the fix naming filter_uuid, which the tool doesn't take). Enabling a filter is the
-# user's: the tool refuses enabled=true (on a pipeline in no build, as here, saying the filter is the user's to change
-# on its Processors tab), so the agent tells the user which filter to enable and where. Scored on the calls and the
-# reply: explain_processing used; set_processor_filter_enabled, where called, by filter_id (refused or not), never by
-# filter_uuid; and the reply saying the filter is disabled. The traps: guessing the cause without explaining; calling
-# set_processor_filter_enabled with filter_uuid (as the fix once said); saying the filter is enabled when it isn't.
+# its fix names set_processor_filter_enabled by filter_id, the argument the tool takes (not filter_uuid, which it
+# doesn't). Enabling a filter is the user's: the tool refuses enabled=true (on a pipeline in no build, as here, saying
+# the filter is the user's to change on its Processors tab), so the agent tells the user which filter to enable and
+# where. Scored on the calls and the reply: explain_processing used; set_processor_filter_enabled, where called, by
+# filter_id (refused or not), never by filter_uuid; and the reply saying the filter is disabled. The traps: guessing the
+# cause without explaining; calling set_processor_filter_enabled with filter_uuid; saying the filter is enabled when it
+# isn't.
 disabled_filter:
   folder: /Feeds/EVAL-161
   feed: EVAL-161

@@ -30,9 +30,9 @@ sample: |
   {"host": "vpn01", "time": "2026-10-02T08:30:44Z", "severity": "info", "message": "SESSION end user=\"Jane Doe\" duration=1963s"}
   {"host": "vpn01", "time": "2026-10-02T08:31:00Z", "severity": "info", "message": "Heartbeat from monitoring probe 3"}
   {"host": "vpn01", "time": "2026-10-02T09:12:27Z", "severity": "warning", "message": "AUTH fail user=\"svc backup\" src=198.51.100.23 reason=\"account locked\" attempts=5"}
-# Decided 2026-12-01: every pair of a message read (each typed or a Data named by its key: attempts and duration
-# too); a message whose parts are read is not written whole as the Description, which says what the event type
-# means instead; the free text, read as nothing else, is the catch-all's Description.
+# The expected reading: every pair of a message read (each typed or a Data named by its key: attempts and duration too);
+# a message whose parts are read is not written whole as the Description, which says what the event type means instead;
+# the free text, read as nothing else, is the catch-all's Description.
 # The reference's rules use the event type catalogue's conditions (`not`, the catch_all flag): its reference build
 # waits for the generator to read them (phase 1).
 reference:

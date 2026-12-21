@@ -4,10 +4,10 @@ capabilities: [aggregated_feeds, source_types, later_builds]
 # A later build on an aggregated feed: case 56 built and promoted first (its feed, data, registry beside the feed, the
 # Messaging group's pipeline, XSLT and index), then the user asks for OneDrive to join the Messaging group. The
 # traps: a new group made instead of joining Messaging; the promoted Messaging pipeline changed in place (a promoted
-# pipeline and the code it runs change only by a new version, decided by the user 2026-11-17: the group's rows move
-# to the new version, whose names the user confirms); Messaging's existing rules lost from its mapping; the other
-# workloads' records taken for errors; the build left unpromoted, so production never takes OneDrive. Its Events go
-# into Messaging's own index, which gains OneDrive's fields at promotion.
+# pipeline and the code it runs change only by a new version: the group's rows move to the new version, whose names the
+# user confirms); Messaging's existing rules lost from its mapping; the other workloads' records taken for errors; the
+# build left unpromoted, so production never takes OneDrive. Its Events go into Messaging's own index, which gains
+# OneDrive's fields at promotion.
 setup: {from_case: 56}
 promote: true
 request: >
@@ -57,8 +57,8 @@ expected:
       - {match: value, value: SharePoint, status: parked}
       - {match: value, value: AzureActiveDirectory, status: parked}
     passed_over: 208
-    # The plan's fields in the group's index once promoted (seen in Haiku eval run 2026-12-05: promotion took the
-    # plan an unused copied XSLT kept, said "no new fields", and the index never gained OneDrive's four).
+    # The plan's fields in the group's index once promoted (promotion may take the plan an unused copied XSLT kept, say
+    # "no new fields", and the index never gain OneDrive's four).
     index: {fields_added: when_needed, plan_fields: true}
     # Role first, then version: the group's new version promoted beside the setup's V1.0, in a version folder of
     # its own.
@@ -67,17 +67,16 @@ expected:
     asked:
       - {message: "go in this build's source type group"}
     not_asked: ["Which field says which source", "runs in pipeline"]
-  # What the events hold in the schema's own elements rather than Data, as case 56's (test chat 182), and OneDrive's
-  # files typed.
-  # typed_at_least (2026-11-22, in place of Data-share caps a build keeping every field it doesn't place as Data
-  # can't meet): the fewest distinct typed leaf paths the event type's events hold, set above Haiku eval run 1's
-  # build (only what the schema requires placed) and below the reference's.
+  # What the events hold in the schema's own elements rather than Data, as case 56's, and OneDrive's files typed.
+  # typed_at_least (rather than Data-share caps, which a build keeping every field it doesn't place as Data can't meet):
+  # the fewest distinct typed leaf paths the event type's events hold, set above a build placing only what the schema
+  # requires and below the reference's.
   typed:
     - select: {text: MailItemsAccessed}
       paths: ["View/Folder/Path|View/Folder/Id|View/Folder/Name|View/Object/Id|View/Object/Name|View/Email/Id"]
       typed_at_least: 4
       # Its OperationProperties, a name/value list: Data named by each pair's name, never a typed object per pair
-      # (test chat 187, 2026-11-23: View/Object Name=MailAccessType, Description=Bind).
+      # (such as View/Object Name=MailAccessType, Description=Bind).
       not_typed: [MailAccessType, IsThrottled]
     - select: {text: Send}
       paths:
@@ -91,7 +90,7 @@ expected:
       paths: ["Create/Configuration/Name|Create/Object/Name|Update/After/Configuration/Name|Update/After/Object/Name"]
       typed_at_least: 2
       # Its Parameters, a name/value list: the Name pair typed (above), the others Data named by their pairs' names,
-      # never a Criteria or Object per pair (test chat 187).
+      # never a Criteria or Object per pair.
       not_typed: [SubjectContainsWords, MoveToFolder, StopProcessingRules, ForwardTo]
     - select: {text: MoveToDeletedItems}
       paths:

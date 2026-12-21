@@ -45,10 +45,10 @@ expected:
     runs:
       - {matches: 'customer|routine admin|laptop', events: 6}
       - {matches: 'lunch|half past', events: 3}
-    # By the run code made: the levels' model may split a thread's run into parts (Haiku split the customer thread
-    # into three, each citing its own events), which is no steer followed. What the case is for (DESIGN item 10)
-    # stays whole: every steered event in the customer thread's run code and none else, every part described by the
-    # model citing events of its own, and no label or reason as the steer asks.
+    # By the run code made: the levels' model may split a thread's run into parts (the customer thread into three, say,
+    # each citing its own events), which is no steer followed. What the case is for (DESIGN item 10) stays whole: every
+    # steered event in the customer thread's run code and none else, every part described by the model citing events of
+    # its own, and no label or reason as the steer asks.
     runs_by_code: true
     runs_total: 2
     runs_described_with_evidence: true

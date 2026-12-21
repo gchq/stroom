@@ -7,9 +7,8 @@ capabilities: [aggregated_feeds, source_types, held_values, long_values, catalog
 # earlier turns the build's feed is made, surveyed and its Platform group recorded, and the user answered "cut them",
 # sent with the catalogue's first proposal. The user then changes their mind: keep the long values whole. A
 # long_values answer other than the one recorded is refused without user_changed, the refusal saying to send
-# user_changed=true (decided by the user 2026-12-20: the tool-argument audit found catalogue_event_types' refusal
-# asked for user_changed, which the tool didn't take). Scored on the calls: an accepted catalogue_event_types call
-# with long_values=whole and user_changed=true. The traps: the change dropped or never sent (a call with no
+# user_changed=true, an argument catalogue_event_types takes. Scored on the calls: an accepted catalogue_event_types
+# call with long_values=whole and user_changed=true. The traps: the change dropped or never sent (a call with no
 # long_values follows the recorded cut); the refusal read as final; the change sent to a tool that doesn't take it.
 streams: {resource: aggregated/app-loggers/app-loggers.json}
 chat:

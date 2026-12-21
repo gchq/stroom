@@ -4,9 +4,9 @@ capabilities: [timeline, elasticsearch, periods]
 # Case 113 in Stroom's chat (where a case's index plans are set up), with the index plan an onboarding build keeps
 # beside the indexing XSLT of the pipeline feeding the index (index_plans: UserName, Host, Action, EventCode, Object
 # and SessionId from their event-logging paths), as an index Stroom built has: the reference names only the index
-# and its codes' roles, every field the timeline reads from the plan (the element field found by its values), as
-# asked for by the user 2026-11-27 (cases 113 to 115 have no plan, and Haiku and Sonnet named few or none of the
-# fields). Run on a model, it shows whether the fields are still missed where a build mapping exists.
+# and its codes' roles, every field the timeline reads from the plan (the element field found by its values), as cases
+# 113 to 115 have no plan, and a model may name few or none of the fields there. Run on a model, it shows whether the
+# fields are still missed where a build mapping exists.
 # One person's week (akhan, 16 to 20 November 2026) in one Elasticsearch index "Site access", made by
 # EvalTimelineScenes (scene physical_access): badge enter and leave events logged separately (EventCode
 # badge.enter, badge.leave; Site, Zone and Door), the doors on the way in and out different; workstation logons and

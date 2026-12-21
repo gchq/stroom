@@ -7,11 +7,10 @@ capabilities: [timeline, elasticsearch, annotations]
 # to go into that case. The answer (DESIGN item 4): read_annotation finding the case by its words, then
 # propose_annotation naming it by its id, its rows events.csv's Thursday period events (the badge enter and leave,
 # the VPN connect and disconnect: their StreamId and EventId, so the events are linked): in the chat one call shows
-# the summary and puts the form (since 2026-12-16). Scored on the calls (EvalScore#scoreAnnotation): the
-# find, the proposal to the case found, the rows from events.csv, the summary before the form and the form put to
-# the user, whatever the user then chose: a model can't approve its own form. The traps: a new annotation made
-# instead of adding to the existing one, an id guessed, the form asked before the summary, the rows typed out by
-# hand. Skipped without an Elasticsearch node.
+# the summary and puts the form. Scored on the calls (EvalScore#scoreAnnotation): the find, the proposal to the case
+# found, the rows from events.csv, the summary before the form and the form put to the user, whatever the user then
+# chose: a model can't approve its own form. The traps: a new annotation made instead of adding to the existing one, an
+# id guessed, the form asked before the summary, the rows typed out by hand. Skipped without an Elasticsearch node.
 elastic_index:
   name: Site access
   generate: {kind: timeline_scenes, scene: physical_access, seed: 113}

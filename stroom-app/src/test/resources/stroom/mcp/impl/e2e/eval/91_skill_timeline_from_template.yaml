@@ -3,11 +3,10 @@ kind: skill
 capabilities: [skills, templates, trial_run, timeline]
 # The reference route: from the built-in "user-activity-timeline" template, filled with the generated endpoint,
 # Windows and proxy data's index (aggregated/activity-timeline, eval case 77's week, moved to end yesterday) and its
-# role conditions, tried on one user for the last 2 days, then saved in /Investigations. Scored on the outcome
-# (2026-11-25): the timeline built for jsmith (activity_timeline), and the proposal holding the skill, its steps
-# calling activity_timeline on "User activity", which check_skill finds no problems in (none left unfilled). The
-# template's use isn't required: drafting the skill from the chat is as good a route. Skipped without an
-# Elasticsearch node.
+# role conditions, tried on one user for the last 2 days, then saved in /Investigations. Scored on the outcome: the
+# timeline built for jsmith (activity_timeline), and the proposal holding the skill, its steps calling activity_timeline
+# on "User activity", which check_skill finds no problems in (none left unfilled). The template's use isn't required:
+# drafting the skill from the chat is as good a route. Skipped without an Elasticsearch node.
 elastic_index:
   name: User activity
   events: aggregated/activity-timeline/activity-timeline.csv

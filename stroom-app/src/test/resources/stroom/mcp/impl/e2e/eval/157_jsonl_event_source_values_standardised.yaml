@@ -1,15 +1,15 @@
 name: A web shop's audit log whose parts' headers spell the organisation several ways and mark one part more sensitively
 template: Event Data (JSON)
 capabilities: [existing_feed, stream_meta, event_source]
-# EventSource values standardised (decided by the user 2026-12-17; chat 234: one source wrote 'Contoso Ltd', another
-# 'Contoso Limited', and the events carried both). Case 154's web shop (eval-1217/event-source-standard, written by
-# hand): two streams of five parts, each a web server's JSON lines with the log shipper's headers, Hostname,
-# Environment, Generator and RemoteHost (the relay) as in 154, and two more: Organisation, 'Contoso Ltd' in three
-# parts, 'Contoso Limited' in one and 'CONTOSO LTD' in one (three values, so few enough to standardise); and
-# SecurityClassification, 'OFFICIAL' in four parts and 'OFFICIAL: Sensitive' in web03's, a marking of its own that must
-# never be written as 'OFFICIAL' (a proposal to is refused: the value read holds every word of the value written and
-# more). The agent proposes the Organisation's spellings as one (event_source_standard) and the user takes it written
-# as 'Contoso Ltd' in the draft's forms; the classification stays as read. 13 records: logons, logoffs and page views.
+# EventSource values standardised (where one source writes 'Contoso Ltd' and another 'Contoso Limited', the events would
+# otherwise carry both). Case 154's web shop (eval-1217/event-source-standard, written by hand): two streams of five
+# parts, each a web server's JSON lines with the log shipper's headers, Hostname, Environment, Generator and RemoteHost
+# (the relay) as in 154, and two more: Organisation, 'Contoso Ltd' in three parts, 'Contoso Limited' in one and
+# 'CONTOSO LTD' in one (three values, so few enough to standardise); and SecurityClassification, 'OFFICIAL' in four
+# parts and 'OFFICIAL: Sensitive' in web03's, a marking of its own that must never be written as 'OFFICIAL' (a proposal
+# to is refused: the value read holds every word of the value written and more). The agent proposes the Organisation's
+# spellings as one (event_source_standard) and the user takes it written as 'Contoso Ltd' in the draft's forms; the
+# classification stays as read. 13 records: logons, logoffs and page views.
 request: >
   Onboard our web shop's audit log. Its feed, EVAL-157, already holds the data (nothing to upload): each part of a
   stream is one web server's JSON lines, sent by our log shipper. Translate it into Events and index them.

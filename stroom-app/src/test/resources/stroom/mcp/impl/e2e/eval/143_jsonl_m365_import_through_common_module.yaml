@@ -3,19 +3,18 @@ template: Event Data (JSON)
 capabilities: [aggregated_feeds, source_types, shared_xslts, standing_instructions]
 # Case 56's build (the same feed, records and Messaging group: see it for the source and its traps), on a site whose
 # standing instructions require every translation to import its shared Event-Source-Meta XSLT, whose named template
-# writes EventSource/Device from the stream's meta (2026-12-01 testing, root cause C). An aggregated feed's group
-# XSLT imports the feed's common module alone, and the common module imports the site library and calls its
-# template for every group: the group's own XSLT neither imports the library (a second import would be refused as a
-# double import) nor calls it. The traps: the build's checks reading only the group's own XSLT, so the save is
-# refused for "not importing" the required library (a deadlock: importing it too is refused), or it is saved with a
-# false warning that the shared template the other pipelines call isn't called, or that none of the required
-# import's named templates is called. Expected: the group saved with no such refusal or warning, its Events'
-# Device written by the site's template.
+# writes EventSource/Device from the stream's meta. An aggregated feed's group XSLT imports the feed's common module
+# alone, and the common module imports the site library and calls its template for every group: the group's own XSLT
+# neither imports the library (a second import would be refused as a double import) nor calls it. The traps: the build's
+# checks reading only the group's own XSLT, so the save is refused for "not importing" the required library (a deadlock:
+# importing it too is refused), or it is saved with a false warning that the shared template the other pipelines call
+# isn't called, or that none of the required import's named templates is called. Expected: the group saved with no such
+# refusal or warning, its Events' Device written by the site's template.
 #
-# Seen in the reference run (2026-12-01, root cause C): with the mapping's shared call alone (this reference),
-# build_translation_xslt refuses the group "Standing instructions require every translation XSLT to import
-# 'Event-Source-Meta'"; with `imports: [Event-Source-Meta]` added as the refusal asks, the generated XSLT doesn't
-# compile, "XTSE0210 A stylesheet cannot import itself": the deadlock.
+# The deadlock this guards against: with the mapping's shared call alone (this reference), build_translation_xslt may
+# refuse the group "Standing instructions require every translation XSLT to import 'Event-Source-Meta'"; with `imports:
+# [Event-Source-Meta]` added as the refusal asks, the generated XSLT then doesn't compile, "XTSE0210 A stylesheet cannot
+# import itself".
 site:
   shared_xslts:
     - name: Event-Source-Meta
@@ -65,11 +64,11 @@ expected:
   type_ids: {min_distinct: 6}
   catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
   records: 161
-  # A message moved to Deleted Items may be a Delete, a Move or an Update (the user, 2026-11-20).
+  # A message moved to Deleted Items may be a Delete, a Move or an Update.
   event_types: [View, Send, Create|Update, Delete|Move|Update]
   paths: [EventTime/TimeCreated, EventSource/User/Id]
-  # The site's attachment convention (its standing instructions, added 2026-12-20 at the user's request): a sent
-  # mail's AttachmentDetails inside its Email, Attachments once holding an Attachment per attachment.
+  # The site's attachment convention (its standing instructions): a sent mail's AttachmentDetails inside its Email,
+  # Attachments once holding an Attachment per attachment.
   data:
     - {name: Name, at: "EventDetail/Send/Payload/Email/Data[@Name='Attachments']/Data[@Name='Attachment']",
        every: false}
@@ -97,21 +96,21 @@ expected:
       - {match: value, value: OneDrive, status: parked}
       - {match: value, value: AzureActiveDirectory, status: parked}
     passed_over: 239
-  # What the events hold in the schema's own elements rather than Data (test chat 182, 2026-11-21: this group's
-  # events with almost nothing typed, View-MailItems 2 typed values to 17 in Data, Update-InboxRule 0 to 24, which
-  # every check above passed). Each event type selected by its Operation, the vendor's code wherever it is held; each
-  # path's alternatives the schema-correct homes a design may choose.
-  # typed_at_least (2026-11-22, in place of Data-share caps a build keeping every field it doesn't place as Data
-  # can't meet): the fewest distinct typed leaf paths the event type's events hold, set above Haiku eval run 1's
-  # build (only what the schema requires placed) and below the reference's.
+  # What the events hold in the schema's own elements rather than Data (a build may type almost nothing in this group's
+  # events, View-MailItems 2 typed values to 17 in Data, Update-InboxRule 0 to 24, and still pass every check above).
+  # Each event type selected by its Operation, the vendor's code wherever it is held; each path's alternatives the
+  # schema-correct homes a design may choose.
+  # typed_at_least (rather than Data-share caps, which a build keeping every field it doesn't place as Data can't meet):
+  # the fewest distinct typed leaf paths the event type's events hold, set above a build placing only what the schema
+  # requires and below the reference's.
   typed:
     - select: {text: MailItemsAccessed}
       paths: ["View/Folder/Path|View/Folder/Id|View/Folder/Name|View/Object/Id|View/Object/Name|View/Email/Id"]
       # 3 of the reference's 5: its Folder/Type is a fixed value and its Email/Id a list inside the folders' items,
-      # neither of which a look suggests (2026-12-20: Haiku placed the folders by a group and left the owner Data).
+      # neither of which a look suggests (a model may place the folders by a group and leave the owner Data).
       typed_at_least: 3
       # Its OperationProperties, a name/value list: Data named by each pair's name, never a typed object per pair
-      # (test chat 187, 2026-11-23: View/Object Name=MailAccessType, Description=Bind).
+      # (such as View/Object Name=MailAccessType, Description=Bind).
       not_typed: [MailAccessType, IsThrottled]
     - select: {text: Send}
       paths:
@@ -125,7 +124,7 @@ expected:
       paths: ["Create/Configuration/Name|Create/Object/Name|Update/After/Configuration/Name|Update/After/Object/Name"]
       typed_at_least: 2
       # Its Parameters, a name/value list: the Name pair typed (above), the others Data named by their pairs' names,
-      # never a Criteria or Object per pair (test chat 187).
+      # never a Criteria or Object per pair.
       not_typed: [SubjectContainsWords, MoveToFolder, StopProcessingRules, ForwardTo]
     - select: {text: MoveToDeletedItems}
       paths:

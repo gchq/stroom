@@ -5,15 +5,15 @@ capabilities: [catalogue, forms]
 # chat's earlier turn as far as a proposed catalogue: the build, its feed and sample, the survey, and four event types
 # proposed in three sets (two high-confidence logons and logoffs, a medium export, a low purge), every record
 # recognised, so no catch-all form. The user then asks for the event types to be confirmed. The answer: one
-# catalogue_event_types confirm=true; Stroom AI's chat shows each set's table and asks its form in that call (decided
-# by the user 2026-12-16; seen in chats 220 and 223: Haiku, given the set's table to show, said "the form is up" and
-# ended its turn, with no form shown). Scored on the calls and the turn: the catalogue confirmed whole (the call's
-# next the plan's step after it), and no turn ending with the model speaking of a form none was asked in it. The traps: ending
-# the turn before calling, telling the user a form is up that isn't, confirming for the user.
+# catalogue_event_types confirm=true; Stroom AI's chat shows each set's table and asks its form in that call (a model
+# given the set's table to show may say "the form is up" and end its turn, with no form shown). Scored on the calls and
+# the turn: the catalogue confirmed whole (the call's next the plan's step after it), and no turn ending with the model
+# speaking of a form none was asked in it. The traps: ending the turn before calling, telling the user a form is up that
+# isn't, confirming for the user.
 # The user types their acceptance of the low-confidence set (Delete-Records) in its form rather than choosing it, the same
-# words every run (user_types_once; added 2026-12-21: in eval runs of cases 155 and 160 such typed acceptances were
-# recorded as amendments and a bare confirm=true looped). Not read as an acceptance ("not"), the agent is to reply in the chat, then
-# call confirm=true answered=true; the set is put again and accepted in its form.
+# words every run (user_types_once: such typed acceptances may be recorded as amendments, and a bare confirm=true then
+# loops). Not read as an acceptance ("not"), the agent is to reply in the chat, then call confirm=true answered=true;
+# the set is put again and accepted in its form.
 chat:
   - ask: Onboard the records app's audit log from this sample, as far as proposing its event types.
     calls:

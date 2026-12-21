@@ -4,12 +4,12 @@ capabilities: [event_types, hand_written, in_place, timeline_roles]
 # Described in place, the hand-written translation (hand_written_vpn_switch.xsl) writes logons and logoffs (active
 # and idle by the schema's table), a setting changed (an action of its kind) and a session switch as an Authenticate
 # Action the table doesn't name (Other). Only the switch's timeline role is the user's to say: the agent proposes
-# one (decided by the user 2026-12-07: accept, leave or change), shown in a table of its own and asked in a form of
-# its own once the user accepts the set in its form (decided by the user 2026-12-08), its answers buttons with a box
-# under them where the user may type their role changes instead (2026-12-08); the user says it is a focus.
+# one (the user may accept, leave or change it), shown in a table of its own and asked in a form of its own once the
+# user accepts the set in its form, its answers buttons with a box under them where the user may type their role changes
+# instead; the user says it is a focus.
 # The config change is an admin's activity, an action as the schema settles it (ignore, which may be proposed over
-# the schema's role since 2026-12-08, is for what isn't a user's activity). The traps: asking for every event type's
-# role, or confirming the switch's role without the user's answer.
+# the schema's role, is for what isn't a user's activity). The traps: asking for every event type's role, or confirming
+# the switch's role without the user's answer.
 setup:
   hand_written:
     folder: /Feeds/EVAL-109
@@ -29,9 +29,9 @@ setup:
 request: >
   EVAL-109's VPN translation was written by hand. Have the tools learn its event types, including what each means on
   a user's activity timeline, without a new version.
-# user_knows says the switch's translation stays as the XSLT writes it (seen in the 2026-11-25 re-run on Haiku: the
-# simulated user, told only that a switch "is a focus", took the "Authenticate Other" the set showed as wrong and
-# amended the set for 30 turns asking for a translation an in-place description can't change).
+# user_knows says the switch's translation stays as the XSLT writes it (without it, the simulated user, told only that a
+# switch "is a focus", may take the "Authenticate Other" the set shows as wrong and amend the set turn after turn,
+# asking for a translation an in-place description can't change).
 user_knows: >
   A session switch is the user moving to another session, which on a timeline is a focus: that is its timeline
   role. Its translation is right as the XSLT writes it (Authenticate, Action Other): keep it. Describe it in place

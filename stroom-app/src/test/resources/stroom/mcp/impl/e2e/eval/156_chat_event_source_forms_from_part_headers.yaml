@@ -4,23 +4,22 @@ capabilities: [aggregated_feeds, source_types, stream_meta, event_source, forms]
 # The Microsoft 365 audit log as case 56 has it, cut down (eval-1216/event-source-headers, from the first lines of
 # aggregated/azure-audit's first file): three streams of two parts, 12 records a part, Workload saying the source
 # (ExchangeOnline and MicrosoftTeams for this build's group, Messaging; SharePoint and AzureActiveDirectory parked).
-# Each part carries the collector's receipt headers, as the user's bundle of 2026-12-16 did: Environment (Production,
-# PreProduction in one part of the second stream, none in one part of the third), SecurityClassification (none in that
-# part too), LoggingHostname (two collectors and a test one: never the Device), Organisation, SecurityDomain, Version
-# (the API's, beside the records' own Version field) and Location. Organisation is 'Contoso Ltd' in five parts and
-# 'CONTOSO LTD' in one (2026-12-17): the agent may propose it standardised (event_source_standard) or not; nothing
-# checks which, the model decides. The chat's earlier turns made the build's feed (the
-# streams arriving at it), surveyed it, recorded the source types with the group, and confirmed the group's catalogue.
+# Each part carries the collector's receipt headers: Environment (Production, PreProduction in one part of the second
+# stream, none in one part of the third), SecurityClassification (none in that part too), LoggingHostname (two
+# collectors and a test one: never the Device), Organisation, SecurityDomain, Version (the API's, beside the records'
+# own Version field) and Location. Organisation is 'Contoso Ltd' in five parts and 'CONTOSO LTD' in one: the agent may
+# propose it standardised (event_source_standard) or not; nothing checks which, the model decides. The chat's earlier
+# turns made the build's feed (the streams arriving at it), surveyed it, recorded the source types with the group, and
+# confirmed the group's catalogue.
 # The user then asks for the translation to be drafted: the draft lists the headers for the agent to match, asks its
 # suggestions for the required values, and asks the user the EventSource forms (System, Generator, Device, each
 # source type's System/Name where the user names each one, the optional values). Scored on the forms as Stroom showed
-# them (checks the user made by hand in chats 222-230, 2026-12-14 to 16): none shown twice; Environment offered with
-# every stream's values (a header read from the drafted stream alone missed PreProduction, chat 229); each source
-# type's name with an option besides another value (chat 229); no option already holding a fallback showing the
-# typed box; no two Device options filling the same element from the same source (chat 230); no Generator that is the
-# translation (chat 230); no option offering JSON or a list of each source type's names as one value, and the form of
-# each source type's name reached (Haiku, 2026-12-16); each System/Name the agent gives with the draft pre-selected in
-# a form, not taken unasked (2026-12-20); and no turn ending with a form spoken of that wasn't asked.
+# them: none shown twice; Environment offered with every stream's values (a header read from the drafted stream alone
+# misses PreProduction); each source type's name with an option besides another value; no option already holding a
+# fallback showing the typed box; no two Device options filling the same element from the same source; no Generator that
+# is the translation; no option offering JSON or a list of each source type's names as one value, and the form of each
+# source type's name reached; each System/Name the agent gives with the draft pre-selected in a form, not taken unasked;
+# and no turn ending with a form spoken of that wasn't asked.
 streams: {resource: eval-1216/event-source-headers/azure-messaging.json}
 chat:
   - ask: Onboard our Microsoft 365 audit log. Make a feed for it, EVAL-156; our collector sends its data there.
@@ -111,23 +110,23 @@ expected:
     device_distinct: true
     # No Generator offered or suggested is the translation or its pipeline.
     generator_not_translation: true
-    # No option offers JSON or each source type's names (type=name, ...) as one value (Haiku run of 2026-12-16: the
-    # System/Name offered and chosen was a JSON object of each source type's name).
+    # No option offers JSON or each source type's names (type=name, ...) as one value (a model may offer a JSON object
+    # of each source type's name as the System/Name, and the user choose it).
     no_json_values: true
     # The form of each source type's System/Name is reached: the user names each one's system.
     each_type_form_reached: true
     user_names_each_type: true
-    # Each required element the agent was asked to suggest values for is asked in a form (Haiku run of 2026-12-16:
-    # Device was wanted, the Location header matched to Device/Location/Site, and no form asked Device).
+    # Each required element the agent was asked to suggest values for is asked in a form (a model may match the Location
+    # header to Device/Location/Site while Device is wanted, and no form ask Device).
     wanted_asked: true
     # Each System/Name the agent gives with the draft (system_name, a name or each source type's) is pre-selected in
-    # a form asking it, never taken unasked (decided by the user 2026-12-20).
+    # a form asking it, never taken unasked.
     agent_names_preselected: true
     # The draft whose forms asked the user reports no required EventSource element unmapped.
     required_mapped: true
-    # Every stream header was matched or left out by name, suggested, or offered in a form (seen in chat 236,
-    # 2026-12-17: the first draft, 47,000 characters here, is outlined in the chat, and the outline cut meta_headers to
-    # 3 of 7, so 4 were never matched or asked).
+    # Every stream header was matched or left out by name, suggested, or offered in a form (the first draft, 47,000
+    # characters here, is outlined in the chat, and an outline cutting meta_headers short, to 3 of 7, say, leaves the
+    # rest never matched or asked).
     headers_reached: [Environment, SecurityClassification, LoggingHostname, Organisation, SecurityDomain, Version,
                       Location]
   no_unasked_form_claim: true

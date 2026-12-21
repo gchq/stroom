@@ -25,8 +25,8 @@ sample: |
    {"host": "dms01", "received": "2026-10-01T22:21:46Z", "event": "{\"timestamp\": \"2026-10-02T08:21:45.000+10:00\", \"username\": \"bob\", \"event_type\": \"PASSWORD_CHANGE\", \"message\": \"Password changed after expiry; next change due 2026-12-30\"}"},
    {"host": "dms01", "received": "2026-10-01T22:40:10Z", "event": "{\"timestamp\": \"2026-10-02T08:40:09.250+10:00\", \"username\": \"alice\", \"event_type\": \"DOCUMENT_DELETE\", \"resource\": \"draft-v2.docx\", \"message\": \"Moved to recycle bin: user=alice reason=duplicate\"}"},
    {"host": "dms01", "received": "2026-10-01T23:02:01Z", "event": "{\"timestamp\": \"2026-10-02T09:02:00.000+10:00\", \"username\": \"alice\", \"event_type\": \"LOGOUT\", \"message\": \"Session ended after 47 minutes\"}"}]
-# Decided 2026-12-01: Description holds a message's prose; a message's key=value pairs are read (the delete's
-# reason as Data, its user the record's username) and only the prose before them is the Description.
+# The expected reading: Description holds a message's prose; a message's key=value pairs are read (the delete's reason
+# as Data, its user the record's username) and only the prose before them is the Description.
 reference:
   mapping:
     input: json

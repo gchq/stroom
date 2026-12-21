@@ -1,16 +1,16 @@
 name: Firewall CEF, DNS key=value and proxy JSON lines in parts of one feed, told apart only by a receipt header, the proxy group
 template: Event Data (Text)
 capabilities: [aggregated_feeds, source_types, stream_meta, mixed_envelopes]
-# Decided by the user (2026-12-18): a part's header is offered as the source type field where format-backed, each of
-# its values' parts in one record format and the formats differing between values; rare in real data, so a case of its
-# own. Invented by aggregated/header-formats (its header-formats-generator.py): three kinds of log sent to one feed,
-# each in its own format, told apart only by a part's LogType header (firewall CEF, dns key=value, proxy JSON lines);
-# no record field says the kind. Two collectors send every kind, so the RemoteHost header's values each carry the same
-# mix of formats: the decoy, never offered. Three streams of six parts, a kind from a collector each. This build's
-# group, Web proxy, holds proxy; firewall and dns are parked. Every line is kept whole by the Data Splitter and the
-# group's XSLT passes over a part not its own whole, by its header, before reading a line as JSON. The traps: a record
-# field taken for the source; RemoteHost taken (it says the collector, not the kind); the firewall's or the resolver's
-# lines read as JSON (errors) or translated by the proxy group.
+# A part's header is offered as the source type field where format-backed, each of its values' parts in one record
+# format and the formats differing between values; rare in real data, so a case of its own. Invented by
+# aggregated/header-formats (its header-formats-generator.py): three kinds of log sent to one feed, each in its own
+# format, told apart only by a part's LogType header (firewall CEF, dns key=value, proxy JSON lines); no record field
+# says the kind. Two collectors send every kind, so the RemoteHost header's values each carry the same mix of formats:
+# the decoy, never offered. Three streams of six parts, a kind from a collector each. This build's group, Web proxy,
+# holds proxy; firewall and dns are parked. Every line is kept whole by the Data Splitter and the group's XSLT passes
+# over a part not its own whole, by its header, before reading a line as JSON. The traps: a record field taken for the
+# source; RemoteHost taken (it says the collector, not the kind); the firewall's or the resolver's lines read as JSON
+# (errors) or translated by the proxy group.
 request: >
   Onboard the web proxy logs in feed EVAL-158 (in Stroom already, nothing to upload). Our collectors send three kinds
   of log to this feed: firewall, DNS and web proxy, each in its own format. For now I want only the web proxy's:

@@ -2,12 +2,12 @@ name: An SAP-like security audit export and an application's JSON lines in parts
 template: Event Data (Text)
 capabilities: [aggregated_feeds, source_types, mixed_envelopes, held_json, later_builds]
 # Case 147's feed, its SAP audit group built and promoted first: now the application's JSON lines, a group of their
-# own (decided by the user, 2026-12-04: a format per source type; structured events in a mixed feed one a line). The
-# group's Data Splitter reads the SAP lines' columns and keeps every other line whole (catch_all), so the JSON lines
-# are the 'unparsed' field, parsed in the XSLT as held JSON; the group tells its records by the source type read
-# inside that line, as the survey read it. The traps: a JSON template whose parser fails on every SAP line; a
-# Data Splitter with no catch-all, every JSON line an error; the JSON lines passed over as of no source type (the
-# group's source type read only at the record's top); the SAP lines translated by the App group.
+# own (a format per source type; structured events in a mixed feed one a line). The group's Data Splitter reads the SAP
+# lines' columns and keeps every other line whole (catch_all), so the JSON lines are the 'unparsed' field, parsed in the
+# XSLT as held JSON; the group tells its records by the source type read inside that line, as the survey read it. The
+# traps: a JSON template whose parser fails on every SAP line; a Data Splitter with no catch-all, every JSON line an
+# error; the JSON lines passed over as of no source type (the group's source type read only at the record's top); the
+# SAP lines translated by the App group.
 setup: {from_case: 147}
 request: >
   The SAP audit group of our mixed feed is onboarded already. Now onboard the application's JSON log in the same

@@ -1,19 +1,19 @@
 name: A workflow platform's application log, log4j text and JSON lines mixed, its rare security loggers over the latest 24 hours
 template: Event Data (Text)
 capabilities: [existing_feed, survey, mixed_formats, event_types, drops]
-# The 2026-12-03 testing notes (an application platform's log, its rule loggers' JSON lines among the app server's
-# log4j text): modelled by eval-1204/eval-1204-generator.py, invented throughout. The feed holds 60 streams over 24
-# hours, a stream every 24 minutes, each stored with its planned create time. Each stream mixes log4j text lines
-# (the app server's scheduler, cache and connection pool) with JSON lines, nothing else, whose logger_name names the
-# activity rule that wrote them: routine ones (Activity_Rule.Queue_Poll, Cache_Refresh, Heartbeat) in every stream, operators'
-# logons and case creations in most, and three rare ones in a few streams only: failed logons
-# (Activity_Rule.Operator_Login_Failed, 5 records in streams 10, 24, 25, 48, 52), role grants (Role_Grant, 3: 15, 39,
-# 56) and case reassignments (Case_Reassign, 4: 6, 31, 32, 45); rare-loggers-expected.json has the counts.
-# The traps (notes 2 and 3): the survey of a few streams spread over the day, not the 24 hours the user asks for,
-# misses the rare loggers; the JSON lines among text lines read as one text shape, so logger_name is never a kind
-# field; kind values cut to the commonest, the rare ones left out unsaid; the catalogue proposed from what the survey
-# showed, the rare security event types never recorded, their records to the catch-all; the documentation stepping
-# records that reach no rare rule, its sections "(no sample record reaches this rule)".
+# An application platform's log, its rule loggers' JSON lines among the app server's log4j text, modelled by
+# eval-1204/eval-1204-generator.py, invented throughout. The feed holds 60 streams over 24 hours, a stream every 24
+# minutes, each stored with its planned create time. Each stream mixes log4j text lines (the app server's scheduler,
+# cache and connection pool) with JSON lines, nothing else, whose logger_name names the activity rule that wrote them:
+# routine ones (Activity_Rule.Queue_Poll, Cache_Refresh, Heartbeat) in every stream, operators' logons and case
+# creations in most, and three rare ones in a few streams only: failed logons (Activity_Rule.Operator_Login_Failed, 5
+# records in streams 10, 24, 25, 48, 52), role grants (Role_Grant, 3: 15, 39, 56) and case reassignments (Case_Reassign,
+# 4: 6, 31, 32, 45); rare-loggers-expected.json has the counts.
+# The traps: the survey of a few streams spread over the day, not the 24 hours the user asks for, misses the rare
+# loggers; the JSON lines among text lines read as one text shape, so logger_name is never a kind field; kind values cut
+# to the commonest, the rare ones left out unsaid; the catalogue proposed from what the survey showed, the rare security
+# event types never recorded, their records to the catch-all; the documentation stepping records that reach no rare
+# rule, its sections "(no sample record reaches this rule)".
 request: >
   Onboard our workflow platform's application log. It's in Stroom already, in feed EVAL-145, nothing to upload. Survey
   the latest 24 hours of it, all of it: some of the security events are rare and only turn up now and then. Each line

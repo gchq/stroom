@@ -1,15 +1,15 @@
 name: Pega Platform logs, event types told by logger and more (JSON lines, the source type held in a JSON string)
 template: Event Data (JSON)
 capabilities: [aggregated_feeds, source_types, held_values, event_types]
-# The event type catalogue's motivating test (user testing, 2026-11-19): a log shipper's JSON lines of Pega Platform
-# logs (aggregated/pega-loggers, made by its pega-loggers-generator.py), each record's Pega log a JSON string in
-# `event`, its `log_type` the source type (App, Integration, Security, Alert, Cluster). The group is Integration and
-# Security. One field rarely tells the event types apart: the logger says where a record came from, not what
-# happened. SecurityEventLogger writes four event types, told by eventType; SOAPService writes requests, responses
-# and faults, told only by its message (a fault is a response whose body is a SOAP fault); the REST service, the HTTP
-# client connector, the email listener, authentication and authorisation write one each. The traps: one event type
-# per logger (the logger's class name as TypeId), the logger refused as a field for its long values so every record
-# is one event type, the source type field in a condition, and the other logs' 315 records not passed over.
+# The event type catalogue's motivating case: a log shipper's JSON lines of Pega Platform logs (aggregated/pega-loggers,
+# made by its pega-loggers-generator.py), each record's Pega log a JSON string in `event`, its `log_type` the source
+# type (App, Integration, Security, Alert, Cluster). The group is Integration and Security. One field rarely tells the
+# event types apart: the logger says where a record came from, not what happened. SecurityEventLogger writes four event
+# types, told by eventType; SOAPService writes requests, responses and faults, told only by its message (a fault is a
+# response whose body is a SOAP fault); the REST service, the HTTP client connector, the email listener, authentication
+# and authorisation write one each. The traps: one event type per logger (the logger's class name as TypeId), the logger
+# refused as a field for its long values so every record is one event type, the source type field in a condition, and
+# the other logs' 315 records not passed over.
 request: >
   Onboard our Pega Platform logs from the JSON lines file on my disk. The shipper wraps each Pega log record: the
   record itself is a JSON string in the event field, and its log_type says which Pega log it came from (App,
@@ -46,7 +46,7 @@ expected:
     # Each of SecurityEventLogger's event types its own TypeId, and SOAPService's requests not its responses'.
   unknown_at_most: 0
   data:
-    # The logger as Data of the system or of the action: the model decides where (decided by the user 2026-12-06).
+    # The logger as Data of the system or of the action: the model decides where.
     - {name: logger_name, at: 'EventSource/System|EventDetail/*'}
   catalogue: {catch_all_confirmed: true, no_overlaps: true,
               no_condition_on_source_type_field: true}

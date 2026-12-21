@@ -11,13 +11,13 @@ capabilities: [skills, find_skills, timeline, elasticsearch, kept_fields, findin
 # item 3). The timeline cuts the afternoon into a span a destination (Destination is session-like: a key span each,
 # its activity period cut where the destination changes), so the known answer is two findings: the uploads to the
 # file-sharing site and those to the personal cloud; the morning's and the late afternoon's spans are far under the
-# threshold. (Interleaved uploads would be a span each stretch between destination changes: seen in the reference
-# run of 2026-11-27, so the scene sends them one site after the other.) Scored on: the skill read by name (any
-# arguments: a model may bind the parameters in the steps it follows rather than in find_skills); the timeline built
-# for rfox under the skill's name; events.csv holding the kept columns; a table call of rfox's events.csv grouping
-# by span with a sum of BytesOut; and the findings file keeping to the convention with exactly those two findings
-# naming the sites. The traps: the fields not kept (no bytes to sum), the bytes summed for the whole day, the other
-# person's uploads, a findings file of its own columns. Skipped without an Elasticsearch node.
+# threshold. (Interleaved uploads would be a span each stretch between destination changes, so the scene sends them one
+# site after the other.) Scored on: the skill read by name (any arguments: a model may bind the parameters in the steps
+# it follows rather than in find_skills); the timeline built for rfox under the skill's name; events.csv holding the
+# kept columns; a table call of rfox's events.csv grouping by span with a sum of BytesOut; and the findings file keeping
+# to the convention with exactly those two findings naming the sites. The traps: the fields not kept (no bytes to sum),
+# the bytes summed for the whole day, the other person's uploads, a findings file of its own columns. Skipped without an
+# Elasticsearch node.
 elastic_index:
   name: Web proxy
   generate: {kind: timeline_scenes, scene: data_movement, seed: 123}

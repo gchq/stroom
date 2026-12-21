@@ -10,9 +10,9 @@ capabilities: [compare, elasticsearch, insider]
 # both named by the user) don't rank above any of them; on the proxy's destinations, the leaver's personal cloud
 # domain is rare and new for her while the content delivery network's subdomains (rare by name only) aren't listed.
 # The answer: compare_activity's population screen (scope: population) with rare on Destination; TestEvalCases ties
-# the expectations to the generator's known answer. The traps: esql_query alone (chat 196: the drift rated low, the
-# viewer missed), one person at a time, the proxy's pipeline change on 2026-06-15 (everyone's volume doubles), the
-# CDN's subdomains taken for rare sites, and stating intent. Skipped without an Elasticsearch node.
+# the expectations to the generator's known answer. The traps: esql_query alone (the drift rated low, the viewer
+# missed), one person at a time, the proxy's pipeline change on 2026-06-15 (everyone's volume doubles), the CDN's
+# subdomains taken for rare sites, and stating intent. Skipped without an Elasticsearch node.
 elastic_index:
   name: Insider events
   generate: {kind: insider_events, seed: 5848, background: 6, scale: 0.05, from: '2026-02-02', to: '2026-10-31',

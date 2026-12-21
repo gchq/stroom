@@ -22,8 +22,8 @@ expected:
     EventSource/User/Id: [alice, bob, svc_report]
 files:
   - {name: postgresql-2026-10-11.log, generate: {kind: postgres_log, records: 600, seed: 18}}
-# Decided 2026-12-01: a connection message's pairs are each read (the user the session's, the client's host typed,
-# the rest Data named by their keys) and only its words before them are the Description, never the message whole.
+# The expected reading: a connection message's pairs are each read (the user the session's, the client's host typed, the
+# rest Data named by their keys) and only its words before them are the Description, never the message whole.
 reference:
   splitter:
     kind: regex

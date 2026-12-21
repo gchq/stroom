@@ -1,20 +1,19 @@
 name: NetScaler HTTPREQUEST records of a day's intranet use, site searches told from page views by their SearchString
 template: Event Data (Text)
 capabilities: [existing_feed, pairs, action_elements]
-# The 2026-12-01 testing's note 5 (NetScaler syslog onboarding): a SearchString field classed as View, where the
-# agent should have recognised a search. The feed (eval-1201/search-view, made by eval-1201-generator.py) holds a
-# working day of a NetScaler's ns.log (2026-11-26, 07:00 to 19:00 GMT), 4 streams of two parts each (ns01, ns02),
-# 482 SSLVPN HTTPREQUEST records of the users' requests to the intranet sites behind the gateway, "Key value" items
-# as the other NetScaler cases' (SessionId's dash glued to its value), the request's Method, HTTP_resource_accessed
-# (the URL), Status, Response_size and SearchString among them. 162 are site searches (intranet.example.org/search?q=
-# and docs.example.org/portal/find?term=): SearchString what the person typed, the URL's parameter holding it encoded
-# (+, %26, %25, %C3%A9; a search's page= or scope= too). 320 are page views, 177 with query strings of their own
-# (?page=2, ?lang=fr, ?id=...), 158 with an empty SearchString and 162 with none (search-view-expected.json).
+# NetScaler syslog onboarding: a SearchString field may be classed as View, where the agent should recognise a search.
+# The feed (eval-1201/search-view, made by eval-1201-generator.py) holds a working day of a NetScaler's ns.log
+# (2026-11-26, 07:00 to 19:00 GMT), 4 streams of two parts each (ns01, ns02), 482 SSLVPN HTTPREQUEST records of the
+# users' requests to the intranet sites behind the gateway, "Key value" items as the other NetScaler cases' (SessionId's
+# dash glued to its value), the request's Method, HTTP_resource_accessed (the URL), Status, Response_size and
+# SearchString among them. 162 are site searches (intranet.example.org/search?q= and
+# docs.example.org/portal/find?term=): SearchString what the person typed, the URL's parameter holding it encoded (+,
+# %26, %25, %C3%A9; a search's page= or scope= too). 320 are page views, 177 with query strings of their own (?page=2,
+# ?lang=fr, ?id=...), 158 with an empty SearchString and 162 with none (search-view-expected.json).
 # The trap: every record has the same module and event (SSLVPN HTTPREQUEST) and a URL, so one event type written as
 # View takes the searches too, SearchString kept as Data beside the URL; or the query read from the URL still
-# encoded. Decided 2026-12-01 (decision 5): a Data field whose own name holds another action element's name
-# (SearchString: Search) is noted worth a look in catalogue_event_types, never refused; the case scores what the
-# agent then writes.
+# encoded. A Data field whose own name holds another action element's name (SearchString: Search) is noted worth a look
+# in catalogue_event_types, never refused; the case scores what the agent then writes.
 # The reference tells the searches by their SearchString (present: a non-empty value), the query at Search/Query/Raw,
 # the site searched (the URL's host) as its DataSource; the page views by its absence, the URL and the request at
 # View/Resource.

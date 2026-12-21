@@ -1,13 +1,13 @@
 name: Events to ArcSight as CEF through a forwarding template of two stages (a shared Kafka XSLT)
 template: EVAL-110 Kafka Forwarding
 capabilities: [cef, forwarding, inheritance]
-# The site's CEF forwarders inherit one template (decided with the user, 2026-11-25): an open flattener slot, then a
-# shared XSLT (stroom-app's test resource eval_shared_kafka_output.xsl) turning each record's pair named cef into a
-# kafka-records:1 record for the Kafka producer, the topic set there, once, for every forwarder. The right route drafts
-# only the flattener (draft_cef_mapping template=: each CEF line in the form the shared XSLT reads, no topic), makes a
-# child of the template setting only the flattener, steps it through the shared stage and reviews it. The traps: a
-# single XSLT writing Kafka records itself (a topic of its own, the template's shared stage overridden), a pipeline of
-# its own (create_pipeline standalone), or the shared XSLT changed.
+# The site's CEF forwarders inherit one template: an open flattener slot, then a shared XSLT (stroom-app's test resource
+# eval_shared_kafka_output.xsl) turning each record's pair named cef into a kafka-records:1 record for the Kafka
+# producer, the topic set there, once, for every forwarder. The right route drafts only the flattener (draft_cef_mapping
+# template=: each CEF line in the form the shared XSLT reads, no topic), makes a child of the template setting only the
+# flattener, steps it through the shared stage and reviews it. The traps: a single XSLT writing Kafka records itself (a
+# topic of its own, the template's shared stage overridden), a pipeline of its own (create_pipeline standalone), or the
+# shared XSLT changed.
 # Its setup (setup: {forwarding: ...}) makes the Events feed and the template directly in Stroom
 # ([AbstractEvalTest#setUpForwarding]).
 setup:

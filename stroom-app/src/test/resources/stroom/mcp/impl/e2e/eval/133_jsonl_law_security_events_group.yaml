@@ -11,10 +11,10 @@ capabilities: [aggregated_feeds, source_types, held_xml, nesting]
 # table keeps) AND sparse columns repeating some of its Data (TargetUserName, CommandLine...), present on some records
 # and not others (CommandLine on 34 of the 39 process events), so the columns are not the source of truth: EventData
 # is. The traps: EventData read through xml_fields but flattened differently from standalone XML (no per-name
-# Data[@Name='X'] field, the first Data's value only, Data named by a selector such as event.EventData//Data/@Name:
-# 2026-12-01 testing); the overlapping columns read beside it (every value twice); the Data named by a path rather than
-# the item's own name; values left out (ProcessId, which no column repeats). Decided (2026-12-01): a Data per item,
-# named by its Name (TargetUserName), every item's value; held XML read as standalone XML is.
+# Data[@Name='X'] field, the first Data's value only, Data named by a selector such as event.EventData//Data/@Name); the
+# overlapping columns read beside it (every value twice); the Data named by a path rather than the item's own name;
+# values left out (ProcessId, which no column repeats). The expected reading: a Data per item, named by its Name
+# (TargetUserName), every item's value; held XML read as standalone XML is.
 request: >
   Onboard our Azure Log Analytics export (it's in Stroom already, nothing to upload: the export's blobs arrive as
   parts of streams, one table a part). It holds several tables' records; for now we want only the Windows Security

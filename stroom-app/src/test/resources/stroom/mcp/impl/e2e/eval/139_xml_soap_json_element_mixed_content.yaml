@@ -5,8 +5,8 @@
 # rich-text Note of mixed content ("Call back <b>after 5pm</b> please"). The records carry no time of their own: the
 # time Stroom received them is theirs. The whole envelopes (soap.xml) rather than the fragments (soap-fragments.xml),
 # whose Header and Body are separate records: a fragment's Body can't be told whose it is.
-# The traps (2026-12-01 testing): the elements outside the envelope's namespace (wsse, cus) not found; the JSON element
-# written whole, or only its first topic; the Note cut at its markup (its first text node, "Call back") or dropped.
+# The traps: the elements outside the envelope's namespace (wsse, cus) not found; the JSON element written whole, or
+# only its first topic; the Note cut at its markup (its first text node, "Call back") or dropped.
 name: SOAP requests whose element holds JSON and whose note is mixed content (one Envelope a line)
 template: Event Data (XML)
 capabilities: [format_recognition, nesting, held_json]

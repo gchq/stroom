@@ -7,12 +7,12 @@ capabilities: [aggregated_feeds, source_types, held_xml, nesting]
 # classic provider (MSSQLSERVER, Application Error, MsiInstaller), unnamed: the values in order, the event's message
 # template's insertion strings (%1, %2...); and a Binary. ParameterXml repeats EventData's values as unnamed Param
 # siblings with no root element (not one XML document). Type is the source type field (case 133 says why); the
-# group, Windows event logs, holds Event; the other 473 records are passed over. Decided (2026-12-01): a Data per item
-# named by its Name; every item's value, in order; held XML read as standalone XML is. Revised 2026-12-04 (the user):
-# unnamed items aren't named by their place (param1, param2...: that would name every unnamed list so, a group's
-# members say); they stay one repeated Data, Data, a value an item. The traps: the DataItem wrapper read as the event
-# (its type, time and sourceHealthServiceId); the unnamed Data given one value (the first) or one Name for all;
-# ParameterXml read as well (every value twice) or refused as XML.
+# group, Windows event logs, holds Event; the other 473 records are passed over. The expected reading: a Data per item
+# named by its Name; every item's value, in order; held XML read as standalone XML is. Unnamed items aren't named by
+# their place (param1, param2...: that would name every unnamed list so, a group's members say); they stay one repeated
+# Data, Data, a value an item. The traps: the DataItem wrapper read as the event (its type, time and
+# sourceHealthServiceId); the unnamed Data given one value (the first) or one Name for all; ParameterXml read as well
+# (every value twice) or refused as XML.
 request: >
   Onboard the Windows System and Application log events in our Azure Log Analytics export (in Stroom already: the
   export's blobs arrive as parts of streams, a table a part). Build one group called "Windows event logs" of the Event

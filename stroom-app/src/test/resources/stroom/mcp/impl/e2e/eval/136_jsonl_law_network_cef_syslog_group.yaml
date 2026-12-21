@@ -8,11 +8,11 @@ capabilities: [aggregated_feeds, source_types, key_value, free_text]
 # the sender's address and no ProcessName: "Key value - Key value" pairs, values quoted or not, "SessionId: 8-"
 # with no space before its dash; its TECHSUPPORT traces "[Remote ip = ..][Username = ..] [ICAUUID=..] Message = ..
 # {k=v,k=v}"; and Linux sshd's prose). Type is the source type field (case 133 says why); the other 371 records
-# are passed over. Decided (2026-12-01): every pair read, each a Data named by its key unless it has an element
-# of its own; brackets and braces enclose pairs; a value runs to its separator (a run-on value is not cut at a
-# space); prose left over kept only where it says something (a trace's source location and kind), never a body
-# written whole beside its parts. The traps: the ~12 pair readers that disagree; equals pairs cut at the first space;
-# [k = v] and {k=v,..} not read as pairs; "SessionId: 8-" run on into the next key; the whole SyslogMessage kept.
+# are passed over. The expected reading: every pair read, each a Data named by its key unless it has an element of its
+# own; brackets and braces enclose pairs; a value runs to its separator (a run-on value is not cut at a space); prose
+# left over kept only where it says something (a trace's source location and kind), never a body written whole beside
+# its parts. The traps: the ~12 pair readers that disagree; equals pairs cut at the first space; [k = v] and {k=v,..}
+# not read as pairs; "SessionId: 8-" run on into the next key; the whole SyslogMessage kept.
 request: >
   Onboard the network side of our Azure Log Analytics export (in Stroom already: the export's blobs arrive as parts
   of streams, a table a part): the firewalls' CEF (the CommonSecurityLog table) and the syslog (the Syslog table:

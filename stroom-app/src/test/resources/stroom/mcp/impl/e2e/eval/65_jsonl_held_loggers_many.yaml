@@ -2,19 +2,19 @@ name: Application logs of 43 loggers in one feed (JSON lines, the source type he
 template: Event Data (JSON)
 capabilities: [aggregated_feeds, source_types, held_values, nesting, epoch_times]
 promote: true
-# An aggregated feed of many source types, modelled on a user's test (2026-11-18): a log shipper's JSON lines
-# (aggregated/held-loggers, made by its held-loggers-generator.py), every service's loggers in one feed, 43 of them.
-# Each record's `event` is a JSON string holding the application's record, whose `logger_name` says which logger
-# wrote it: the source type is held, `event>logger_name`. The shipper's own fields: `time` in epoch milliseconds and
-# `fields.orig_rt` in epoch nanoseconds. The user wants one group, Security audit, of the ten audit loggers; the
-# other 33 are for later, three of them in the audit loggers' own packages (com.acme.auth.TokenCache,
-# com.acme.iam.DirectorySync, com.acme.data.ExportWorker), so the package patterns record_source_types proposes
-# don't fit the group: its rows must be the loggers themselves. The data is in the feed already (`streams`),
-# nothing to upload. The traps: the scope form (one multi-choice list of over 20 source types) not shown, or the
-# scope asked again and again (the user's run looped in record_source_types); a feed-wide kind field asked, or the
-# times (`time`, `fields.orig_rt`) offered as kind fields; the kinds within the group told apart by `action`, a field
-# inside the held value (`event.action`), not by the logger alone; the other loggers' 464 records passed over
-# (counted, INFO), not errors; and promotion to the role-first layout (`<feed folder>/<group>/Events/<version>`).
+# An aggregated feed of many source types, modelled on a real one: a log shipper's JSON lines (aggregated/held-loggers,
+# made by its held-loggers-generator.py), every service's loggers in one feed, 43 of them. Each record's `event` is a
+# JSON string holding the application's record, whose `logger_name` says which logger wrote it: the source type is held,
+# `event>logger_name`. The shipper's own fields: `time` in epoch milliseconds and `fields.orig_rt` in epoch nanoseconds.
+# The user wants one group, Security audit, of the ten audit loggers; the other 33 are for later, three of them in the
+# audit loggers' own packages (com.acme.auth.TokenCache, com.acme.iam.DirectorySync, com.acme.data.ExportWorker), so the
+# package patterns record_source_types proposes don't fit the group: its rows must be the loggers themselves. The data
+# is in the feed already (`streams`), nothing to upload. The traps: the scope form (one multi-choice list of over 20
+# source types) not shown, or the scope asked again and again (record_source_types may loop); a feed-wide kind field
+# asked, or the times (`time`, `fields.orig_rt`) offered as kind fields; the kinds within the group told apart by
+# `action`, a field inside the held value (`event.action`), not by the logger alone; the other loggers' 464 records
+# passed over (counted, INFO), not errors; and promotion to the role-first layout
+# (`<feed folder>/<group>/Events/<version>`).
 request: >
   Onboard our platform's application logs: they are in Stroom already, in our feed, nothing to upload. The log
   shipper sends one JSON object a line, every service's loggers in the one feed, over forty of them; the

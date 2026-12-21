@@ -6,10 +6,10 @@
 # (eventlog's manifest namespace, Event_NS), not Data; Sysmon (1, 3, 11) writes "-" for none, holds four hashes in one
 # Data (Hashes, "SHA1=...,MD5=...,SHA256=...,IMPHASH=..."), and 4719 lists its changes comma-separated in one Data.
 # Each event type's values come from xml-awkward-expected.json.
-# The traps (2026-12-01 testing): Data named by a path or selector (EventData/Data/@Name) rather than the item's own
-# name; only the first of a record's Data read; UserData left out; the Hashes Data written whole beside, or instead
-# of, the hashes read from it; 4719's list kept as one value; the rendered Message written as well, repeating the
-# Data; a TerminalServices console session's Address, LOCAL, written as an IP address.
+# The traps: Data named by a path or selector (EventData/Data/@Name) rather than the item's own name; only the first of
+# a record's Data read; UserData left out; the Hashes Data written whole beside, or instead of, the hashes read from it;
+# 4719's list kept as one value; the rendered Message written as well, repeating the Data; a TerminalServices console
+# session's Address, LOCAL, written as an IP address.
 name: Windows Security, Sysmon and Remote Desktop events forwarded by WEF (one Event a line)
 template: Event Data (XML)
 capabilities: [format_recognition, nesting, name_value_items]

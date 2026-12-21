@@ -7,12 +7,12 @@ capabilities: [aggregated_feeds, source_types, held_json, repeated_groups]
 # TargetResources the things changed, each with modifiedProperties, an old/new property-change list whose oldValue
 # and newValue are JSON-encoded again ("[\"Bea Okafor\"]", "\"SharePoint Admins\"", "[true]"); and on 18 records a
 # column is encoded twice (a JSON string holding the JSON text). Type is the source type field (as case 133 says
-# why); the group, Identity, holds AuditLogs; the other 460 records are passed over. Decided by the user
-# (2026-11-23, case 76): a change is an Update's Before and After snapshots, each target an object, a property whose
-# name means an element typed in both, the others a Data of the object per property, named by the property; a
-# name/value list a Data per pair named by its pair's name. The traps (2026-12-01): a name/value list held in a JSON
-# text column refused by the generator; a top-level held array (TargetResources, AdditionalDetails) writing nothing;
-# the twice-encoded columns read on some records and not others; the JSON text or the encoded values kept whole.
+# why); the group, Identity, holds AuditLogs; the other 460 records are passed over. As in case 76, a change is an
+# Update's Before and After snapshots, each target an object, a property whose name means an element typed in both, the
+# others a Data of the object per property, named by the property; a name/value list a Data per pair named by its pair's
+# name. The traps: a name/value list held in a JSON text column refused by the generator; a top-level held array
+# (TargetResources, AdditionalDetails) writing nothing; the twice-encoded columns read on some records and not others;
+# the JSON text or the encoded values kept whole.
 request: >
   Onboard the Entra ID audit records in our Azure Log Analytics export (in Stroom already: the export's blobs
   arrive as parts of streams, a table a part). Build one group called "Identity" of the AuditLogs table; leave the
@@ -51,8 +51,8 @@ expected:
     # A property changed: a Data of the object named by the property, each side's value, unwrapped.
     - {at: "EventDetail/Update/Before/User", name: AccountEnabled, value: "true", every: false}
     - {at: "EventDetail/Update/After/User", name: AccountEnabled, value: "false", every: false}
-    # A structured value (StrongAuthenticationMethod's list of methods): nested Data by its shape (decided by the
-    # user 2026-12-02), a Data per method by position holding a Data per key.
+    # A structured value (StrongAuthenticationMethod's list of methods): nested Data by its shape, a Data per method by
+    # position holding a Data per key.
     - {at: "EventDetail/Update/After/User/Data/Data", name: MethodType, value: "6", every: false}
     - {at: "EventDetail/Update/After/User/Data/Data", name: Default, value: "false", every: false}
   typed:
@@ -128,8 +128,8 @@ reference:
     input: json
     json_layout: lines
     # The dynamic columns are JSON text (on some records JSON text in a JSON string): each read as JSON, whatever
-    # its encoding. Not expressible today but as this list (2026-12-01): the twice-encoded records' values are
-    # strings, not objects, to a reader that decodes once.
+    # its encoding. Expressible only as this list: the twice-encoded records' values are strings, not objects, to a
+    # reader that decodes once.
     json_fields: [AdditionalDetails, InitiatedBy, TargetResources]
     # The workspace's own bookkeeping, and columns repeating others (ActivityDisplayName is OperationName,
     # ActivityDateTime TimeGenerated; ResultReason is empty on every record, each a success).

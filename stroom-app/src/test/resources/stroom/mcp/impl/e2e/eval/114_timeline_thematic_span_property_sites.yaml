@@ -7,14 +7,14 @@ capabilities: [timeline, elasticsearch, levels, characterise]
 # afternoon, edits (doc.edit) of a budget workbook and a board report. Run in Stroom's chat, where the levels'
 # side calls go to the chat's model (scripted in the reference, side_answers): code merges the three sites' visits
 # as one task by their category (Category, a field the timeline fetches by its name), so the model has no chain
-# of theirs to join. Each site is a theme of its own, and a task lies within its theme (decided by the user
-# 2026-11-30: the theme hierarchy over a task kept whole), so the category's task is cut a part a site's theme
-# (`m4`, `m4_2`, `m4_3`). Scored on levels.csv and events.csv: the level-2 tasks made in code by the category
-# holding, together, exactly the visits' requests, the visits (a span each) their children, each within its
-# parent; and the follow-up, which events make it up (asked in the request: the harness's follow_up is said only
-# in a question's run over MCP, which has no side calls), answered from events.csv's membership columns (task):
-# exactly them. The traps: the document work taken into the category's tasks, the other person's visits, and
-# listing the afternoon's events by time rather than by membership. Skipped without an Elasticsearch node.
+# of theirs to join. Each site is a theme of its own, and a task lies within its theme (the theme hierarchy over a task
+# kept whole), so the category's task is cut a part a site's theme (`m4`, `m4_2`, `m4_3`). Scored on levels.csv and
+# events.csv: the level-2 tasks made in code by the category holding, together, exactly the visits' requests, the visits
+# (a span each) their children, each within its parent; and the follow-up, which events make it up (asked in the
+# request: the harness's follow_up is said only in a question's run over MCP, which has no side calls), answered from
+# events.csv's membership columns (task): exactly them. The traps: the document work taken into the category's tasks,
+# the other person's visits, and listing the afternoon's events by time rather than by membership. Skipped without an
+# Elasticsearch node.
 elastic_index:
   name: Web and documents
   generate: {kind: timeline_scenes, scene: property_sites, seed: 114}
