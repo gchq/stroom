@@ -41,6 +41,7 @@ public final class ElasticDenseVectorFormValues {
     private final String rerankTextField;
     private final String rerankScoreField;
     private final float rerankScoreMinimum;
+    private final Float similarityThreshold;
 
     /// @param embeddingModelRef     the model that turns query text into a vector, or `null`
     /// @param nearestNeighbourCount the number of nearest neighbours to return; 0 for the Elasticsearch default
@@ -49,13 +50,16 @@ public final class ElasticDenseVectorFormValues {
     /// @param rerankTextField       the field whose values are sent to the rerank model, or `null`/blank
     /// @param rerankScoreField      the name of the field holding each hit's rerank score, or `null`/blank
     /// @param rerankScoreMinimum    hits with a rerank score below this value are dropped
+    /// @param similarityThreshold   the lowest similarity score, from 0 to 1, at which a row counts as similar to
+    ///                              a vector term's text, or `null` for none
     public ElasticDenseVectorFormValues(final DocRef embeddingModelRef,
                                         final int nearestNeighbourCount,
                                         final DocRef rerankModelRef,
                                         final int rerankBatchSize,
                                         final String rerankTextField,
                                         final String rerankScoreField,
-                                        final float rerankScoreMinimum) {
+                                        final float rerankScoreMinimum,
+                                        final Float similarityThreshold) {
         this.embeddingModelRef = embeddingModelRef;
         this.nearestNeighbourCount = nearestNeighbourCount;
         this.rerankModelRef = rerankModelRef;
@@ -63,6 +67,7 @@ public final class ElasticDenseVectorFormValues {
         this.rerankTextField = blankToNull(rerankTextField);
         this.rerankScoreField = blankToNull(rerankScoreField);
         this.rerankScoreMinimum = rerankScoreMinimum;
+        this.similarityThreshold = similarityThreshold;
     }
 
     /// @param settings the stored settings, or `null` if the field has none
@@ -78,7 +83,8 @@ public final class ElasticDenseVectorFormValues {
                     DEFAULT_RERANK_BATCH_SIZE,
                     textField,
                     scoreField,
-                    DEFAULT_RERANK_SCORE_MINIMUM);
+                    DEFAULT_RERANK_SCORE_MINIMUM,
+                    null);
         }
         return new ElasticDenseVectorFormValues(config.getEmbeddingModelRef(),
                 config.getNearestNeighbourCount(),
@@ -86,7 +92,8 @@ public final class ElasticDenseVectorFormValues {
                 config.getRerankBatchSize(),
                 textField,
                 scoreField,
-                Objects.requireNonNullElse(config.getRerankScoreMinimum(), DEFAULT_RERANK_SCORE_MINIMUM));
+                Objects.requireNonNullElse(config.getRerankScoreMinimum(), DEFAULT_RERANK_SCORE_MINIMUM),
+                config.getSimilarityThreshold());
     }
 
     /// Converts the form values to settings. Settings not shown on the form are kept from `existing`.
@@ -107,6 +114,7 @@ public final class ElasticDenseVectorFormValues {
                 .rerankModelRef(rerankModelRef)
                 .rerankBatchSize(rerankBatchSize)
                 .rerankScoreMinimum(rerankScoreMinimum)
+                .similarityThreshold(similarityThreshold)
                 .build();
         return new ElasticDenseVectorSettings(config, rerankTextField, rerankScoreField);
     }
@@ -119,7 +127,8 @@ public final class ElasticDenseVectorFormValues {
                && rerankBatchSize == DEFAULT_RERANK_BATCH_SIZE
                && rerankTextField == null
                && rerankScoreField == null
-               && rerankScoreMinimum == DEFAULT_RERANK_SCORE_MINIMUM;
+               && rerankScoreMinimum == DEFAULT_RERANK_SCORE_MINIMUM
+               && similarityThreshold == null;
     }
 
     /// @return the model that turns query text into a vector, or `null`
@@ -155,6 +164,12 @@ public final class ElasticDenseVectorFormValues {
     /// @return hits with a rerank score below this value are dropped
     public float getRerankScoreMinimum() {
         return rerankScoreMinimum;
+    }
+
+    /// @return the lowest similarity score, from 0 to 1, at which a row counts as similar to a vector term's text,
+    /// or `null` for none
+    public Float getSimilarityThreshold() {
+        return similarityThreshold;
     }
 
     private static String blankToNull(final String value) {

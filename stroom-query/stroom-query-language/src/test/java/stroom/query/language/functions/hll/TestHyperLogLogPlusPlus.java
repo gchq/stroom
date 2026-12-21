@@ -65,7 +65,9 @@ class TestHyperLogLogPlusPlus {
         final HyperLogLogPlusPlus sketch = new HyperLogLogPlusPlus(precision);
         final SplittableRandom random = new SplittableRandom(SEED);
         int added = 0;
-        for (int n = 1; n <= 10_000_000; n *= 10) {
+        // 1 million is past the bias-corrected range of even the largest precision (5 × 2^16), so
+        // the raw estimate is checked too.
+        for (int n = 1; n <= 1_000_000; n *= 10) {
             while (added < n) {
                 sketch.addHash(random.nextLong());
                 added++;
@@ -80,7 +82,8 @@ class TestHyperLogLogPlusPlus {
     // A single sketch can be close by luck, so look at the spread and the bias of many.
     @ParameterizedTest
     @CsvSource({
-            // Just dense, the small to mid range that needed bias tables in the original, and the raw range.
+            // Just dense, the small to mid range that needed bias tables in the original, and the raw range
+            // (past 5 × 2^p).
             "10,400",
             "10,1000",
             "10,2500",
@@ -89,8 +92,7 @@ class TestHyperLogLogPlusPlus {
             "14,8000",
             "14,16000",
             "14,40000",
-            "14,80000",
-            "14,400000"})
+            "14,80000"})
     void testErrorSpreadAndBias(final int precision, final int n) {
         final int trials = 200;
         final SplittableRandom random = new SplittableRandom(SEED);

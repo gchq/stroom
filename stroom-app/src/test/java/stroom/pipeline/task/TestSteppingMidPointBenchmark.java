@@ -34,6 +34,7 @@ import stroom.pipeline.stepping.SteppingService;
 import stroom.pipeline.xslt.XsltStore;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.test.common.PerformanceTest;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
@@ -86,6 +87,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and a flaky performance assertion is worse than none - it only teaches people to re-run the build. The
  * assertions here check the steps returned the right record; the timings are logged for a human to read.
  */
+@PerformanceTest
 class TestSteppingMidPointBenchmark extends TranslationTest {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestSteppingMidPointBenchmark.class);

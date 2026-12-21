@@ -28,6 +28,7 @@ import stroom.util.exception.DataChangedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
+import stroom.util.shared.CriteriaFieldSort;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.UserRef;
@@ -43,6 +44,7 @@ import org.jooq.Record;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -186,7 +188,9 @@ class StoredQueryDaoImpl implements StoredQueryDao {
                     Optional.ofNullable(criteria.getComponentId()).map(QUERY.COMPONENT_ID::eq),
                     Optional.ofNullable(criteria.getFavourite()).map(QUERY.FAVOURITE::eq));
 
-            final Collection<OrderField<?>> orderFields = JooqUtil.getOrderFields(FIELD_MAP, criteria);
+            final Collection<OrderField<?>> orderFields = withIdTieBreaker(
+                    JooqUtil.getOrderFields(FIELD_MAP, criteria),
+                    criteria);
             final int offset = JooqUtil.getOffset(criteria.getPageRequest());
             final int limit = JooqUtil.getLimit(criteria.getPageRequest(), true);
             return context
@@ -198,6 +202,23 @@ class StoredQueryDaoImpl implements StoredQueryDao {
                     .fetch();
         }).map(recordToStoredQueryMapper::apply);
         return ResultPage.createCriterialBasedList(list, criteria);
+    }
+
+    // Queries created in the same millisecond have the same create time, so a sort on time alone
+    // leaves their order to the database. The id follows the order of creation, so sorting on it
+    // next, in the same direction as the first sort field, gives ties a stable order.
+    private static Collection<OrderField<?>> withIdTieBreaker(final Collection<OrderField<?>> orderFields,
+                                                              final FindStoredQueryCriteria criteria) {
+        final List<CriteriaFieldSort> sortList = criteria.getSortList();
+        if (NullSafe.isEmptyCollection(sortList)
+            || sortList.stream().anyMatch(sort -> FindStoredQueryCriteria.FIELD_ID.equals(sort.getId()))) {
+            return orderFields;
+        }
+        final List<OrderField<?>> withTieBreaker = new ArrayList<>(orderFields);
+        withTieBreaker.add(sortList.getFirst().isDesc()
+                ? QUERY.ID.desc()
+                : QUERY.ID.asc());
+        return withTieBreaker;
     }
 
     @Override

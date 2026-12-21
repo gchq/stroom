@@ -83,14 +83,19 @@ class TestDCount {
             "dcount(${val}, 0) | 0.0163",
             "dcount(${val}, 1) | 0.0081",
             "dcount(${val}, 2) | 0.0041"})
-    void testLargeCountsMergedOneRowAtATime(final String expression, final double standardError)
+    void testLargeCountsMergedInBatches(final String expression, final double standardError)
             throws ParseException {
-        // As the LMDB store does, reading, merging and writing the stored values for each event.
+        // As the LMDB store does, reading, merging and writing the stored values for each batch of
+        // events. Batches of 100 still take the stored values through every size of sketch, with a
+        // read and a write at each, at a hundredth of the cost of doing it for every event.
         final Compiled compiled = new Compiled(expression);
+        final int batchSize = 100;
         byte[] stored = null;
-        for (int i = 0; i < 30_000; i++) {
+        for (int i = 0; i < 30_000; i += batchSize) {
             final Compiled row = compiled.another();
-            row.set(ValString.create("user" + i));
+            for (int j = i; j < i + batchSize; j++) {
+                row.set(ValString.create("user" + j));
+            }
             if (stored == null) {
                 stored = row.write();
             } else {

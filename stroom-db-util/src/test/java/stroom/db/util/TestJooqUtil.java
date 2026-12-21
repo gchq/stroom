@@ -21,6 +21,8 @@ import org.jooq.exception.DataAccessException;
 import org.junit.jupiter.api.Test;
 
 import java.sql.SQLTransactionRollbackException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -68,21 +70,26 @@ class TestJooqUtil {
     @Test
     void testWithDeadlockRetry_deadlock_fail() {
         final AtomicInteger attempt = new AtomicInteger(0);
-        final AtomicBoolean success = new AtomicBoolean(false);
+        final List<Long> sleeps = new ArrayList<>();
 
         Assertions.assertThatThrownBy(
                         () -> JooqUtil.withDeadlockRetries(
                                 () -> {
                                     attempt.incrementAndGet();
                                     throwDeadlock();
+                                    return null;
                                 },
-                                () -> "Do stuff"))
+                                () -> "Do stuff",
+                                sleeps::add))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("deadlock");
         assertThat(attempt)
                 .hasValue(JooqUtil.MAX_DEADLOCK_RETRY_ATTEMPTS);
-        assertThat(success)
-                .isFalse();
+        // No wait before the first retry, then a longer one before each of the rest
+        assertThat(sleeps)
+                .hasSize(JooqUtil.MAX_DEADLOCK_RETRY_ATTEMPTS - 2)
+                .isSorted()
+                .doesNotHaveDuplicates();
     }
 
     private void throwDeadlock() {

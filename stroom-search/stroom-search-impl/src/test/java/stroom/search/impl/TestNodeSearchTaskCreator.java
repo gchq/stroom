@@ -448,7 +448,7 @@ class TestNodeSearchTaskCreator {
             Mockito.when(indexShardDao.find(any())).thenAnswer(invocation -> ResultPage.createUnboundedList(shards));
             Mockito.when(targetNodeSetFactory.getEnabledActiveTargetNodeSet()).thenReturn(runningNodes);
             Mockito.when(nodeGroupCache.getSelectedGroupNodes(any())).thenReturn(Optional.empty());
-            final IndexShardSearchConfig config = new IndexShardSearchConfig(null, null, nodeGroupName, null);
+            final IndexShardSearchConfig config = new IndexShardSearchConfig(null, null, nodeGroupName, null, null);
             creator = new NodeSearchTaskCreator(
                     indexStore, indexShardDao, targetNodeSetFactory, nodeGroupCache, () -> config);
         }

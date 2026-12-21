@@ -27,6 +27,7 @@ import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.api.datasource.QueryOptionUtil;
@@ -76,6 +77,11 @@ import java.util.stream.Stream;
 public class SearchExpressionQueryBuilder {
 
     private static final String DELIMITER = ",";
+    private static final String SCRIPT_QUERY_VECTOR = "query_vector";
+    private static final String SCRIPT_FIELD = "field";
+    // Wildcards and regular expressions that match every value, so they narrow nothing.
+    private static final Pattern MATCH_ANY_WILDCARD_PATTERN = Pattern.compile("\\*+");
+    private static final Pattern MATCH_ANY_REGEX_PATTERN = Pattern.compile("\\^?(\\.\\*)*\\$?");
     private static final String KNN_QUERY_NAME_PREFIX = "stroom-knn:";
     /// The most vector texts one query may search for. Each text is embedded and becomes its own
     /// nearest neighbour search, so the cost grows with every text. Some embedding servers also refuse
@@ -112,6 +118,10 @@ public class SearchExpressionQueryBuilder {
     private int virtualGroupDepth;
     // The vector texts in the query so far, as Elasticsearch limits the clauses in the whole query.
     private int vectorTextCount;
+    // The number of ANDs being built that narrow the rows with a condition other than a vector term.
+    // A negated vector term may only be built inside one, so its similarity is not worked out for
+    // every row in the index.
+    private int narrowingDepth;
 
     public SearchExpressionQueryBuilder(
             final Provider<AiService> aiServiceProvider,
@@ -139,6 +149,7 @@ public class SearchExpressionQueryBuilder {
     public ElasticQueryParams buildQuery(final ExpressionOperator expression) {
         elasticQueryParams = new ElasticQueryParams();
         vectorTextCount = 0;
+        narrowingDepth = 0;
         Query query = null;
         if (expression != null) {
             query = getQuery(expression, List.of(), null, false);
@@ -159,7 +170,8 @@ public class SearchExpressionQueryBuilder {
      *                       which the item's terms must not wrap themselves in again
      * @param filter         the filter that vector terms in the item must apply when finding their nearest
      *                       neighbours, made from the conditions ANDed around the item. `null` if there is none.
-     * @param underNot       `true` if the item is inside a NOT
+     * @param underNot       `true` if the item is negated by the NOTs around it: inside one NOT, or an odd
+     *                       number of them, as two negations cancel
      * @return the query, or `null` if the item adds nothing to the search
      */
     private Query getQuery(final ExpressionItem item,
@@ -179,15 +191,25 @@ public class SearchExpressionQueryBuilder {
 
                     final BoolQuery.Builder boolQueryBuilder = QueryBuilders.bool();
                     final Op op = operator.getOp();
-                    final boolean childrenUnderNot = underNot || Op.NOT.equals(op);
+                    final boolean childrenUnderNot = underNot != Op.NOT.equals(op);
                     if (op == null || op.equals(Op.AND)) {
-                        // Two vector terms in one AND are refused, as each finds its own nearest neighbours
-                        // and they rarely share any. Nested ANDs are counted as part of this AND.
-                        if (countVectorChildren(operator) > 1) {
+                        // Two nearest-neighbour searches in one AND are refused, as each finds its own nearest
+                        // neighbours and they rarely share any. Nested ANDs are counted as part of this AND.
+                        if (countKnnChildren(operator, childrenUnderNot) > 1) {
                             throw new SearchException(VECTOR_AND_MESSAGE);
                         }
-                        getConjunctionQueries(children, enclosingPaths, filter, childrenUnderNot)
-                                .forEach(boolQueryBuilder::must);
+                        final boolean narrows = isNarrowing(operator);
+                        if (narrows) {
+                            narrowingDepth++;
+                        }
+                        try {
+                            getConjunctionQueries(children, enclosingPaths, filter, childrenUnderNot)
+                                    .forEach(boolQueryBuilder::must);
+                        } finally {
+                            if (narrows) {
+                                narrowingDepth--;
+                            }
+                        }
                     } else if (op.equals(Op.OR)) {
                         // Grouping the terms of a nested object makes no difference to an OR, so don't
                         children.stream()
@@ -195,13 +217,12 @@ public class SearchExpressionQueryBuilder {
                                 .filter(Objects::nonNull)
                                 .forEach(boolQueryBuilder::should);
                     } else if (op.equals(Op.NOT)) {
-                        // NOT matches what matches none of its children, as for other index types. To exclude
-                        // only what matches all of them, e.g. one nested object matching all of them, the
-                        // children go in an AND within the NOT.
+                        // NOT matches what matches none of its children, as for other index types. A child
+                        // that is itself a negation is added as what it negates, as the two cancel.
                         children.stream()
                                 .map(child -> getQuery(child, enclosingPaths, filter, childrenUnderNot))
                                 .filter(Objects::nonNull)
-                                .forEach(boolQueryBuilder::mustNot);
+                                .forEach(child -> addNegated(boolQueryBuilder, child));
                     }
                     return boolQueryBuilder.build()._toQuery();
                 }
@@ -220,15 +241,16 @@ public class SearchExpressionQueryBuilder {
      * A single item is not grouped, so `Users.Role != admin` on its own still matches documents with no admin
      * user. Grouping is repeated within each group for objects nested within the grouped object.
      * <p>
-     * The items and groups that hold no vector term are built first and, with the filter from any enclosing
-     * AND, become the `filter` of the knn queries in those that do. So a vector term finds its nearest
+     * The items and groups that hold no nearest-neighbour search are built first and, with the filter from any
+     * enclosing AND, become the `filter` of the knn queries in those that do. So a vector term finds its nearest
      * neighbours among the documents that meet the other conditions, rather than Elasticsearch applying them
-     * afterwards as a post-filter.
+     * afterwards as a post-filter. A negated vector term is an exact check, not a nearest-neighbour search, so
+     * it is one of the other conditions.
      *
      * @param items          the items that must all match
      * @param enclosingPaths the `nested` object paths (outermost first) that the queries will be placed inside
      * @param filter         the filter from the conditions ANDed around the items, or `null` if there is none
-     * @param underNot       `true` if the items are inside a NOT
+     * @param underNot       `true` if the items are negated by the NOTs around them
      * @return the queries, all of which must match
      */
     private List<Query> getConjunctionQueries(final List<ExpressionItem> items,
@@ -249,7 +271,7 @@ public class SearchExpressionQueryBuilder {
 
         final List<Query> queries = new ArrayList<>();
         addConjunctionQueries(queries, ungroupedItems, nestedGroups, enclosingPaths, false, filter, underNot);
-        if (items.stream().anyMatch(this::holdsVectorTerm)) {
+        if (items.stream().anyMatch(item -> holdsKnnTerm(item, underNot))) {
             // The AND keeps its other clauses as well, as a vector term may sit in an OR beside a
             // term that is not filtered.
             final List<Query> vectorFilter = new ArrayList<>();
@@ -270,17 +292,17 @@ public class SearchExpressionQueryBuilder {
         return queries;
     }
 
-    /// Adds the queries for the ungrouped items and nested groups of an AND that hold a vector term, or
-    /// for those that don't.
+    /// Adds the queries for the ungrouped items and nested groups of an AND that hold a nearest-neighbour
+    /// search, or for those that don't.
     ///
     /// @param queries        receives the queries
     /// @param ungroupedItems the items that are not grouped by nested object
     /// @param nestedGroups   the items of each nested object, keyed by the object's path
     /// @param enclosingPaths the `nested` object paths (outermost first) that the queries will be placed inside
-    /// @param vectors        `true` to add the queries for the items and groups that hold a vector term,
-    ///                       `false` for the others
+    /// @param vectors        `true` to add the queries for the items and groups that hold a nearest-neighbour
+    ///                       search, `false` for the others
     /// @param filter         the filter for the vector terms, or `null` if there is none
-    /// @param underNot       `true` if the items are inside a NOT
+    /// @param underNot       `true` if the items are negated by the NOTs around them
     private void addConjunctionQueries(final List<Query> queries,
                                        final List<ExpressionItem> ungroupedItems,
                                        final Map<String, List<ExpressionItem>> nestedGroups,
@@ -289,7 +311,7 @@ public class SearchExpressionQueryBuilder {
                                        final List<Query> filter,
                                        final boolean underNot) {
         for (final ExpressionItem item : ungroupedItems) {
-            if (holdsVectorTerm(item) == vectors) {
+            if (holdsKnnTerm(item, underNot) == vectors) {
                 final Query query = getQuery(item, enclosingPaths, filter, underNot);
                 if (query != null) {
                     queries.add(query);
@@ -298,7 +320,7 @@ public class SearchExpressionQueryBuilder {
         }
 
         nestedGroups.forEach((nestedPath, groupItems) -> {
-            if (groupItems.stream().anyMatch(this::holdsVectorTerm) != vectors) {
+            if (groupItems.stream().anyMatch(item -> holdsKnnTerm(item, underNot)) != vectors) {
                 return;
             }
             if (groupItems.size() == 1) {
@@ -324,21 +346,109 @@ public class SearchExpressionQueryBuilder {
         });
     }
 
-    /// @return The number of children of the AND that hold a vector term, where the children of a
-    /// nested AND count as children of this one.
-    private int countVectorChildren(final ExpressionOperator and) {
+    /// @return The number of children of the AND that hold a nearest-neighbour search, where the
+    /// children of a nested AND count as children of this one.
+    private int countKnnChildren(final ExpressionOperator and,
+                                 final boolean underNot) {
         int count = 0;
         for (final ExpressionItem child : and.getChildren()) {
             if (child.enabled()
                 && child instanceof final ExpressionOperator operator
-                && (operator.op() == null || Op.AND.equals(operator.op()))
+                && isAnd(operator)
                 && operator.getChildren() != null) {
-                count += countVectorChildren(operator);
-            } else if (holdsVectorTerm(child)) {
+                count += countKnnChildren(operator, underNot);
+            } else if (holdsKnnTerm(child, underNot)) {
                 count++;
             }
         }
         return count;
+    }
+
+    /// @return `true` if the item is, or holds, a vector term that is a nearest-neighbour search: one
+    /// that is not negated, counting `!=` and each NOT around it, so that two negations cancel. A
+    /// negated vector term is an exact check instead.
+    private boolean holdsKnnTerm(final ExpressionItem item,
+                                 final boolean underNot) {
+        if (!item.enabled()) {
+            return false;
+        }
+        if (item instanceof final ExpressionTerm term) {
+            return underNot == Condition.NOT_EQUALS.equals(term.getCondition())
+                   && holdsVectorTerm(term);
+        }
+        if (item instanceof final ExpressionOperator operator && operator.getChildren() != null) {
+            final boolean childrenUnderNot = underNot != Op.NOT.equals(operator.op());
+            for (final ExpressionItem child : operator.getChildren()) {
+                if (holdsKnnTerm(child, childrenUnderNot)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAnd(final ExpressionOperator operator) {
+        return operator.op() == null || Op.AND.equals(operator.op());
+    }
+
+    /// @return `true` if the AND has a child that limits the rows to those meeting a condition, other
+    /// than a vector term, such as a feed or the dashboard's time range. A NOT or `!=` does not, as it
+    /// leaves every other row.
+    private boolean isNarrowing(final ExpressionOperator and) {
+        for (final ExpressionItem child : and.getChildren()) {
+            if (narrowsRows(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// @return `true` if the item only matches rows meeting a condition that is not a vector term.
+    /// An AND does if any of its children does, even beside a vector term.
+    private boolean narrowsRows(final ExpressionItem item) {
+        if (!item.enabled()) {
+            return false;
+        }
+        if (item instanceof final ExpressionTerm term) {
+            return !holdsVectorTerm(term) && narrowsRows(term);
+        }
+        if (item instanceof final ExpressionOperator operator && NullSafe.hasItems(operator.getChildren())) {
+            if (isAnd(operator)) {
+                return isNarrowing(operator);
+            } else if (Op.OR.equals(operator.op())) {
+                // An OR narrows only if every branch it can match does.
+                return operator.getChildren().stream()
+                               .filter(ExpressionItem::enabled)
+                               .allMatch(this::narrowsRows)
+                       && operator.getChildren().stream().anyMatch(ExpressionItem::enabled);
+            }
+        }
+        return false;
+    }
+
+    /// @return `true` if the term on a field that is not a vector field limits the rows. `!=` does
+    /// not, nor does `= *`, which every row with a value matches, nor a term with nothing to match,
+    /// which is left out of the query, nor a wildcard or regular expression written to match every
+    /// value, such as `**` or `.*`. This goes by how the term is written, so it is a guard against the
+    /// plain cases, not a proof: a pattern that only happens to match every value still counts.
+    private static boolean narrowsRows(final ExpressionTerm term) {
+        final Condition condition = term.getCondition();
+        if (Condition.NOT_EQUALS.equals(condition)) {
+            return false;
+        }
+        if (Condition.IN_DICTIONARY.equals(condition) || Condition.IS_DOC_REF.equals(condition)) {
+            return term.getDocRef() != null;
+        }
+        final String value = NullSafe.trim(term.getValue());
+        if (Condition.IN.equals(condition)) {
+            // `in` with only commas has no values, so it is left out of the query.
+            return Arrays.stream(value.split(",")).anyMatch(part -> !part.isBlank());
+        }
+        if (Condition.MATCHES_REGEX.equals(condition) || Condition.MATCHES_REGEX_CASE_SENSITIVE.equals(condition)) {
+            return !MATCH_ANY_REGEX_PATTERN.matcher(value).matches();
+        }
+        // `*`, `**` and so on match every value.
+        return !value.isEmpty() && !MATCH_ANY_WILDCARD_PATTERN.matcher(value).matches();
     }
 
     /// @return `true` if the item is, or holds, an enabled term on a vector field that makes a knn
@@ -467,9 +577,9 @@ public class SearchExpressionQueryBuilder {
 
         if (isVectorField(elasticIndexField)) {
             return getVectorQuery(expressionTerm,
+                    elasticIndexField,
                     field,
                     value,
-                    fieldName,
                     nestedPaths,
                     !getNestedPaths(fieldName).isEmpty(),
                     filter,
@@ -835,28 +945,36 @@ public class SearchExpressionQueryBuilder {
     }
 
     /// Builds the query for a term on a vector field. `=` finds the nearest neighbours of the term's
-    /// text, and `in dictionary` is an OR of that for each line of the dictionary. `= *` and `!= *`
-    /// test whether the field has a value, as on other fields. A term inside a NOT, or with `!=`, is
-    /// otherwise refused, as a vector search finds the nearest matches and cannot find everything
-    /// except them.
+    /// text, and `in dictionary` is an OR of that for each line of the dictionary. With a similarity
+    /// threshold in the field's settings, the nearest neighbours scoring below it are dropped. On a field
+    /// the threshold cannot be used with, such as one of byte vectors, they are kept, with a warning.
+    ///
+    /// A term inside a NOT, or `!=`, is a different search: it checks the similarity of each document
+    /// the rest of the query leaves, and removes those at or above the threshold. Without a threshold
+    /// that can be used on the field it is refused, as a nearest-neighbour search cannot be negated:
+    /// it finds the nearest matches, not a set of documents that everything else is the rest of. It is
+    /// also refused when nothing else in the query narrows the documents, as every one would be checked.
+    ///
+    /// `= *` and `!= *` test whether the field has a value, as on other fields.
     ///
     /// @param term        the term
+    /// @param indexField  the vector field
     /// @param field       the field name as given in the term
     /// @param value       the term's trimmed value
-    /// @param fieldName   the name of the field in the index mapping
     /// @param nestedPaths the `nested` object paths to wrap the query in
     /// @param nested      `true` if the field is inside a `nested` object, whether or not the query is
     ///                    already inside a `nested` query for it
     /// @param filter      the conditions ANDed around the term, or `null` if there are none
-    /// @param underNot    `true` if the term is inside a NOT
+    /// @param underNot    `true` if the term is negated by the NOTs around it
     private Query getVectorQuery(final ExpressionTerm term,
+                                 final ElasticIndexField indexField,
                                  final String field,
                                  final String value,
-                                 final String fieldName,
                                  final List<String> nestedPaths,
                                  final boolean nested,
                                  final List<Query> filter,
                                  final boolean underNot) {
+        final String fieldName = indexField.getFldName();
         final Condition condition = term.getCondition();
         if ("*".equals(value)) {
             if (Condition.EQUALS.equals(condition)) {
@@ -869,13 +987,34 @@ public class SearchExpressionQueryBuilder {
             // A term with no value adds nothing to the search, as on other fields.
             return null;
         }
-        if (underNot || Condition.NOT_EQUALS.equals(condition)) {
-            throw new SearchException("Vector field '" + field + "' cannot be negated. A vector search finds "
-                                      + "the nearest matches; it cannot find everything except them.");
+
+        // The model is only required once the term is known to need embedding, so that a condition that
+        // cannot be used, or an empty dictionary, is reported as on a field with a model.
+        final DenseVectorFieldConfig settingsConfig = findDenseVectorConfig(fieldName);
+        // The similarity function is read from the index mapping, not the field's settings.
+        final VectorSimilarityFunctionType similarityFunction = NullSafe.get(
+                indexField.getDenseVectorFieldConfig(),
+                DenseVectorFieldConfig::getVectorSimilarityFunction);
+        final boolean notEquals = Condition.NOT_EQUALS.equals(condition);
+        // `!=` inside a NOT is not negated, as the two negations cancel.
+        final boolean negated = underNot != notEquals;
+        final Float threshold = getFieldThreshold(field, settingsConfig, similarityFunction, negated);
+        if (negated) {
+            if (threshold == null) {
+                throw new SearchException("Vector field '" + field + "' cannot be negated without a similarity "
+                                          + "threshold. Set one in the field's settings to exclude rows similar "
+                                          + "to the text.");
+            }
+            if (narrowingDepth == 0) {
+                throw new SearchException("Vector field '" + field + "' cannot be negated in a search that "
+                                          + "nothing else narrows, as the similarity of every row would be "
+                                          + "checked. AND it with another condition, such as a feed, or "
+                                          + "set a time range if the index has a time field.");
+            }
         }
 
         final List<String> texts = switch (condition) {
-            case EQUALS -> List.of(value);
+            case EQUALS, NOT_EQUALS -> List.of(value);
             case IN_DICTIONARY -> getDictionaryTexts(field, term.getDocRef());
             default -> throw new SearchException("Condition '" + condition.getDisplayValue()
                                                  + "' cannot be used on vector field '" + field
@@ -892,8 +1031,8 @@ public class SearchExpressionQueryBuilder {
                                       + "A vector search can use at most " + MAX_VECTOR_TEXTS + ".");
         }
 
-        final DenseVectorFieldConfig config = getDenseVectorConfig(fieldName);
-        if (NullSafe.hasItems(filter) && nested) {
+        final DenseVectorFieldConfig config = requireEmbeddingModel(fieldName, settingsConfig);
+        if (!negated && NullSafe.hasItems(filter) && nested) {
             elasticQueryParams.addWarning("Vector field '" + field + "' is inside a nested object, so the "
                                           + "conditions ANDed with it are applied after its nearest matches "
                                           + "are found, not before. It may return few or no rows.");
@@ -908,45 +1047,178 @@ public class SearchExpressionQueryBuilder {
         final List<Query> queries = new ArrayList<>();
         for (int i = 0; i < texts.size(); i++) {
             final List<Float> queryVector = vectors.get(i);
-            elasticQueryParams.addKnnFieldQuery(fieldName, texts.get(i));
-            queries.add(QueryBuilders.knn(q -> {
-                q.field(fieldName).queryVector(queryVector);
-                if (nearestNeighbourCount > 0) {
-                    q.k(nearestNeighbourCount);
-                }
-                if (!nested) {
-                    q.queryName(getKnnQueryName(fieldName));
-                }
-                // The filter is applied while finding the nearest neighbours, not after. It is left
-                // off a vector in a nested object, where the knn query searches the nested documents
-                // and the filter's fields may not be on them.
-                if (filter != null && !nested) {
-                    q.filter(filter);
-                }
-                return q;
-            }));
+            if (negated) {
+                // An exact check, so it is neither named nor reranked as a nearest-neighbour search.
+                queries.add(similarAtOrAbove(fieldName, queryVector, similarityFunction, threshold));
+            } else {
+                elasticQueryParams.addKnnFieldQuery(fieldName, texts.get(i));
+                queries.add(nearestNeighbours(fieldName, queryVector, nearestNeighbourCount, nested, filter,
+                        similarityFunction, threshold));
+            }
         }
 
         final Query query = queries.size() == 1
                 ? queries.getFirst()
                 : QueryBuilders.bool().should(queries).build()._toQuery();
-        return wrapInNested(nestedPaths, query, outsideNestedQueries
+        if (negated) {
+            // A document is similar if any of its nested vectors is. Inside a NOT, the NOT removes the
+            // similar documents. `!=` removes them itself, as on other fields.
+            final Query similar = wrapInNested(nestedPaths, query);
+            return notEquals
+                    ? negate(similar)
+                    : similar;
+        }
+        final Query nearest = wrapInNested(nestedPaths, query, outsideNestedQueries
                 ? getKnnQueryName(fieldName)
                 : null);
+        // `!=` inside a NOT: the NOT around it negates this again.
+        return notEquals
+                ? negate(nearest)
+                : nearest;
     }
 
-    /// @return The settings of a `dense_vector` field, which name the model that embeds its texts.
-    /// @throws IllegalArgumentException if the field has no embedding model.
-    private DenseVectorFieldConfig getDenseVectorConfig(final String fieldName) {
-        final DenseVectorFieldConfig config = NullSafe.get(
+    /// @return The settings of a `dense_vector` field, or `null` if it has none.
+    private DenseVectorFieldConfig findDenseVectorConfig(final String fieldName) {
+        return NullSafe.get(
                 indexDoc.findFieldSettings(fieldName),
                 ElasticIndexFieldSettings::getDenseVector,
                 ElasticDenseVectorSettings::getConfig);
+    }
+
+    /// @param fieldName The name of the `dense_vector` field.
+    /// @param config    The field's settings, or `null` if it has none.
+    /// @return The settings, which name the model that embeds the field's texts.
+    /// @throws IllegalArgumentException if the field has no embedding model.
+    private DenseVectorFieldConfig requireEmbeddingModel(final String fieldName,
+                                                         final DenseVectorFieldConfig config) {
         if (NullSafe.get(config, DenseVectorFieldConfig::getEmbeddingModelRef) == null) {
             throw new IllegalArgumentException("Vector embedding model is not set for field '" + fieldName +
                                                "' in data source " + indexDoc.getName());
         }
         return config;
+    }
+
+    /// Gives the similarity threshold in a vector field's settings for a vector term on the field. The
+    /// field's mapping may not let the threshold be used, e.g. when the indices the index name matches
+    /// map it differently, which does not stop the field's nearest matches being found: they are kept,
+    /// with a warning. Only a negated term, which needs the threshold, is refused there.
+    ///
+    /// @param field              The field, as the user wrote it.
+    /// @param config             The field's settings, or `null` if it has none.
+    /// @param similarityFunction The field's similarity function, or `null` if it does not hold float
+    ///                           vectors, its mapping could not be read, or the indices the index name
+    ///                           matches map it differently.
+    /// @param negated            `true` if the term is inside a NOT or is `!=`.
+    /// @return The threshold, or `null` if there is none or it is not used on the field.
+    /// @throws SearchException if the saved threshold is not from 0 to 1, such as one that did not come
+    /// through the field's settings, e.g. from an import, or if a negated term cannot use it.
+    private Float getFieldThreshold(final String field,
+                                    final DenseVectorFieldConfig config,
+                                    final VectorSimilarityFunctionType similarityFunction,
+                                    final boolean negated) {
+        final Float threshold = NullSafe.get(config, DenseVectorFieldConfig::getSimilarityThreshold);
+        if (threshold == null) {
+            return null;
+        }
+        final String rangeProblem = DenseVectorFieldConfig.checkSimilarityThreshold(threshold, null);
+        if (rangeProblem != null) {
+            throw new SearchException("The similarity threshold of vector field '" + field
+                                      + "' cannot be used. " + rangeProblem);
+        }
+        final String reason;
+        if (similarityFunction == null) {
+            reason = "it does not hold float vectors, its similarity function could not be read, or the indices "
+                     + "the index name matches score it differently";
+        } else if (VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT.equals(similarityFunction)) {
+            reason = "it uses maximum inner product, whose scores are not limited to 0 to 1";
+        } else {
+            return threshold;
+        }
+        if (negated) {
+            throw new SearchException("Vector field '" + field + "' cannot be negated, as " + reason
+                                      + ", so its similarity threshold cannot be used.");
+        }
+        elasticQueryParams.addWarning("The similarity threshold is not used on vector field '" + field
+                                      + "', as " + reason + ". Its nearest matches are not cut.");
+        return null;
+    }
+
+    /// @param nearestNeighbourCount The number of nearest neighbours to find, or 0 for Elasticsearch's
+    ///                              default.
+    /// @param nested                `true` if the field is inside a `nested` object.
+    /// @return A knn query for the nearest neighbours of the vector among the documents the filter
+    /// keeps, without those scoring below the threshold if there is one.
+    private static Query nearestNeighbours(final String fieldName,
+                                           final List<Float> queryVector,
+                                           final int nearestNeighbourCount,
+                                           final boolean nested,
+                                           final List<Query> filter,
+                                           final VectorSimilarityFunctionType similarityFunction,
+                                           final Float threshold) {
+        final Query knnQuery = QueryBuilders.knn(q -> {
+            q.field(fieldName).queryVector(queryVector);
+            if (nearestNeighbourCount > 0) {
+                q.k(nearestNeighbourCount);
+            }
+            if (!nested) {
+                q.queryName(getKnnQueryName(fieldName));
+            }
+            // The filter is applied while finding the nearest neighbours, not after. It is left
+            // off a vector in a nested object, where the knn query searches the nested documents
+            // and the filter's fields may not be on them.
+            if (filter != null && !nested) {
+                q.filter(filter);
+            }
+            return q;
+        });
+        if (threshold == null) {
+            return knnQuery;
+        }
+        // The exact check runs on the nearest neighbours only, and keeps their scores. The knn query's
+        // own similarity option is not used, as it compares quantised scores, which put a vector at the
+        // threshold on either side of it.
+        return QueryBuilders.bool(b -> b
+                .must(knnQuery)
+                .filter(similarAtOrAbove(fieldName, queryVector, similarityFunction, threshold)));
+    }
+
+    /// @return A query for the documents whose vector scores at or above the threshold against the
+    /// query vector. The score is the 0 to 1 score of the field's similarity function, as for Lucene
+    /// fields, worked out from the vectors at full precision even if the index holds them quantised.
+    /// Documents without a vector do not match.
+    private static Query similarAtOrAbove(final String fieldName,
+                                  final List<Float> queryVector,
+                                  final VectorSimilarityFunctionType similarityFunction,
+                                  final float threshold) {
+        final String script = getSimilarityScript(similarityFunction);
+        return QueryBuilders.scriptScore(q -> q
+                // The script fails on a document without a vector.
+                .query(QueryBuilders.exists(e -> e.field(fieldName)))
+                .script(s -> s
+                        .source(source -> source.scriptString(script))
+                        .params(SCRIPT_QUERY_VECTOR, JsonData.of(queryVector))
+                        .params(SCRIPT_FIELD, JsonData.of(fieldName)))
+                .minScore(threshold));
+    }
+
+    /// @return The Painless script that gives the 0 to 1 score of a vector against the query vector,
+    /// as Lucene works it out for the similarity function. It works in floats, as Lucene does, so a
+    /// score is not rounded differently before it is compared with the threshold. The sum over the
+    /// dimensions may still be added up in another order, so a score may differ in its last digit.
+    private static String getSimilarityScript(final VectorSimilarityFunctionType similarityFunction) {
+        final String queryVector = "params." + SCRIPT_QUERY_VECTOR;
+        final String field = "params." + SCRIPT_FIELD;
+        return switch (similarityFunction) {
+            case COSINE -> "Math.max((1.0f + (float) cosineSimilarity(" + queryVector + ", " + field
+                           + ")) / 2.0f, 0.0f)";
+            case DOT_PRODUCT -> "Math.max((1.0f + (float) dotProduct(" + queryVector + ", " + field
+                                + ")) / 2.0f, 0.0f)";
+            case EUCLIDEAN -> "float d = (float) l2norm(" + queryVector + ", " + field
+                              + "); return 1.0f / (1.0f + d * d);";
+            // Refused before this, as its scores are not limited to 0 to 1.
+            case MAXIMUM_INNER_PRODUCT -> throw new IllegalArgumentException(
+                    "No 0 to 1 similarity script for maximum inner product");
+        };
     }
 
     /// @return One vector for each text, in the same order.
@@ -1218,6 +1490,38 @@ public class SearchExpressionQueryBuilder {
             default -> throw new SearchException("Unexpected condition '" + condition.getDisplayValue() + "' for " +
                                                  indexField.getFldType().getDisplayValue() + " field type");
         }
+    }
+
+    /// Adds a child of a NOT to the NOT's query. A child that is itself a negation, such as `!=` or a
+    /// NOT of one item, is added as the query it negates, as the two negations cancel. A vector search
+    /// then stays a positive clause, where Elasticsearch reports it in each hit's matched queries for
+    /// reranking.
+    private static void addNegated(final BoolQuery.Builder not,
+                                   final Query child) {
+        final Query negated = getNegatedQuery(child);
+        if (negated != null) {
+            not.must(negated);
+        } else {
+            not.mustNot(child);
+        }
+    }
+
+    /// @return The one query that the query negates, if it is a `bool` query that only negates it, as
+    /// [#negate(Query)] and a NOT of one item make. `null` if it is not.
+    private static Query getNegatedQuery(final Query query) {
+        if (!query.isBool()) {
+            return null;
+        }
+        final BoolQuery bool = query.bool();
+        final boolean onlyNegates = bool.mustNot().size() == 1
+                                    && bool.must().isEmpty()
+                                    && bool.filter().isEmpty()
+                                    && bool.minimumShouldMatch() == null
+                                    && bool.queryName() == null
+                                    && bool.should().stream().allMatch(Query::isMatchAll);
+        return onlyNegates
+                ? bool.mustNot().getFirst()
+                : null;
     }
 
     private Query negate(final Query query) {

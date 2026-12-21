@@ -1331,7 +1331,7 @@ class ProcessorTaskDaoImpl implements ProcessorTaskDao {
                 if (tries > 0) {
                     // Wait before trying this operation again.
                     try {
-                        Thread.sleep(TASK_STATUS_UPDATE_ERROR_DELAY_MS);
+                        waitBeforeTryingStatusUpdateAgain();
                     } catch (final InterruptedException e) {
                         LOGGER.debug(e::getMessage, e);
                         interrupted = true;
@@ -1570,6 +1570,14 @@ class ProcessorTaskDaoImpl implements ProcessorTaskDao {
                     reloaded.getVersion(),
                     reloaded.getStatusTimeMs()));
         }
+    }
+
+    /// Waits after an error updating a task's status before trying again. Not private so that a test can skip the
+    /// wait.
+    ///
+    /// @throws InterruptedException If the thread is interrupted while waiting.
+    void waitBeforeTryingStatusUpdateAgain() throws InterruptedException {
+        Thread.sleep(TASK_STATUS_UPDATE_ERROR_DELAY_MS);
     }
 
     /// Updates a task, but only if it still has the version the caller last knew. Not private so that a test can make

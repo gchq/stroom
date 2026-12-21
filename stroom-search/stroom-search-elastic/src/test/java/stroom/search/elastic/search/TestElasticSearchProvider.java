@@ -19,6 +19,8 @@ package stroom.search.elastic.search;
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.ConditionSet;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.search.elastic.ElasticClientCache;
@@ -33,6 +35,9 @@ import stroom.search.elastic.suggest.ElasticSuggestConfig;
 import stroom.security.api.SecurityContext;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorElementType;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorProperty;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorSimilarity;
 import co.elastic.clients.elasticsearch._types.mapping.FieldMapping;
 import co.elastic.clients.elasticsearch._types.mapping.Property;
 import co.elastic.clients.elasticsearch._types.mapping.Property.Kind;
@@ -43,6 +48,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -1104,6 +1110,172 @@ class TestElasticSearchProvider {
         assertThat(elasticSearchProvider.getIndexField(INDEX_REF, "Unknown")).isNull();
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "Cosine, COSINE",
+            "DotProduct, DOT_PRODUCT",
+            "L2Norm, EUCLIDEAN",
+            "MaxInnerProduct, MAXIMUM_INNER_PRODUCT"
+    })
+    void testSimilarityFunctionIsReadFromTheMapping(final String similarity,
+                                                    final VectorSimilarityFunctionType expected) {
+        final DenseVectorSimilarity mappingSimilarity = DenseVectorSimilarity.valueOf(similarity);
+        final DenseVectorFieldConfig config = ElasticSearchProvider.getDenseVectorFieldConfig(
+                vectorMapping(DenseVectorProperty.of(d -> d.similarity(mappingSimilarity))));
+
+        assertThat(config.getVectorSimilarityFunction())
+                .isEqualTo(expected);
+    }
+
+    @Test
+    void testFloatVectorsWithNoSimilarityUseCosine() {
+        final DenseVectorFieldConfig config = ElasticSearchProvider.getDenseVectorFieldConfig(
+                vectorMapping(DenseVectorProperty.of(d -> d.elementType(DenseVectorElementType.Float))));
+
+        assertThat(config.getVectorSimilarityFunction())
+                .isEqualTo(VectorSimilarityFunctionType.COSINE);
+    }
+
+    @Test
+    void testByteVectorsHaveNoSimilarityFunction() {
+        // Their scores are not worked out as for float vectors, so a threshold cannot be used.
+        final DenseVectorFieldConfig config = ElasticSearchProvider.getDenseVectorFieldConfig(
+                vectorMapping(DenseVectorProperty.of(d -> d
+                        .elementType(DenseVectorElementType.Byte)
+                        .similarity(DenseVectorSimilarity.Cosine))));
+
+        assertThat(config)
+                .isNotNull();
+        assertThat(config.getVectorSimilarityFunction())
+                .isNull();
+    }
+
+    @Test
+    void testOtherFieldsHaveNoVectorSettings() {
+        final FieldMapping keyword = FieldMapping.of(f -> f
+                .fullName("feed")
+                .mapping("feed", Property.of(p -> p.keyword(k -> k))));
+
+        assertThat(ElasticSearchProvider.getDenseVectorFieldConfig(keyword))
+                .isNull();
+        assertThat(ElasticSearchProvider.getDenseVectorFieldConfig(null))
+                .isNull();
+    }
+
+    @Test
+    void testGetFieldsMap_vectorSimilarityFunctionReadFromMapping() throws IOException {
+        givenMapping("""
+                {
+                  "doc": { "type": "nested", "properties": {
+                    "vec": { "type": "dense_vector", "similarity": "dot_product" } } },
+                  "vecAlias": { "type": "alias", "path": "doc.vec" },
+                  "feed": { "type": "keyword" }
+                }""");
+
+        final Map<String, ElasticIndexField> fieldsMap = elasticSearchProvider.getFieldsMap(createIndex());
+
+        assertThat(fieldsMap.get("doc.vec").getDenseVectorFieldConfig().getVectorSimilarityFunction())
+                .isEqualTo(VectorSimilarityFunctionType.DOT_PRODUCT);
+        // An alias is scored by its target's mapping
+        assertThat(fieldsMap.get("vecAlias").getDenseVectorFieldConfig().getVectorSimilarityFunction())
+                .isEqualTo(VectorSimilarityFunctionType.DOT_PRODUCT);
+        assertThat(fieldsMap.get("feed").getDenseVectorFieldConfig())
+                .isNull();
+    }
+
+    @Test
+    void testGetFieldsMap_vectorFieldScoredDifferentlyByMatchedIndicesHasNoSimilarityFunction()
+            throws IOException {
+        // An index pattern matching an old index of cosine vectors and a new one of dot product vectors.
+        givenMappingResponse(twoIndices(
+                "{ \"vec\": { \"type\": \"dense_vector\", \"similarity\": \"cosine\" } }",
+                "{ \"vec\": { \"type\": \"dense_vector\", \"similarity\": \"dot_product\" } }"));
+
+        final ElasticIndexField vec = elasticSearchProvider.getFieldsMap(createIndex()).get("vec");
+
+        // Still a vector field, so it can be searched, but with no one function to score it
+        assertThat(vec.getDenseVectorFieldConfig())
+                .isNotNull();
+        assertThat(vec.getDenseVectorFieldConfig().getVectorSimilarityFunction())
+                .isNull();
+    }
+
+    @Test
+    void testGetFieldsMap_vectorFieldScoredAlikeByMatchedIndicesIsNotMixed() throws IOException {
+        // No similarity on float vectors is cosine, so these score alike.
+        givenMappingResponse(twoIndices(
+                "{ \"vec\": { \"type\": \"dense_vector\", \"similarity\": \"cosine\" } }",
+                "{ \"vec\": { \"type\": \"dense_vector\" } }"));
+
+        assertThat(elasticSearchProvider.getFieldsMap(createIndex())
+                .get("vec")
+                .getDenseVectorFieldConfig()
+                .getVectorSimilarityFunction())
+                .isEqualTo(VectorSimilarityFunctionType.COSINE);
+    }
+
+    @Test
+    void testGetFieldsMap_vectorFieldsOfDifferentElementTypesAreMixed() throws IOException {
+        givenMappingResponse(twoIndices(
+                "{ \"vec\": { \"type\": \"dense_vector\", \"element_type\": \"float\" } }",
+                "{ \"vec\": { \"type\": \"dense_vector\", \"element_type\": \"byte\" } }"));
+
+        assertThat(elasticSearchProvider.getFieldsMap(createIndex())
+                .get("vec")
+                .getDenseVectorFieldConfig()
+                .getVectorSimilarityFunction())
+                .isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testGetFieldsMap_fieldThatIsAVectorInOnlyOneIndexIsMixed(final boolean vectorFirst) throws IOException {
+        final String vector = "{ \"vec\": { \"type\": \"dense_vector\", \"similarity\": \"cosine\" } }";
+        final String alias = """
+                { "vec": { "type": "alias", "path": "other" },
+                  "other": { "type": "dense_vector", "similarity": "cosine", "element_type": "byte" } }""";
+        givenMappingResponse(vectorFirst
+                ? twoIndices(vector, alias)
+                : twoIndices(alias, vector));
+
+        // The alias in the second index points at byte vectors, which score differently
+        final DenseVectorFieldConfig config = elasticSearchProvider.getFieldsMap(createIndex())
+                .get("vec")
+                .getDenseVectorFieldConfig();
+        assertThat(config)
+                .isNotNull();
+        assertThat(config.getVectorSimilarityFunction())
+                .isNull();
+    }
+
+    @Test
+    void testGetFieldsMap_fieldThatIsAVectorInOneIndexAndNotAnotherIsMixed() throws IOException {
+        // A different type is a conflict, so the field is hidden from the data source, but its vector
+        // settings must still show it cannot be scored by one function
+        givenMappingResponse(twoIndices(
+                "{ \"vec\": { \"type\": \"dense_vector\" } }",
+                "{ \"vec\": { \"type\": \"float\" } }"));
+
+        final ElasticIndexField vec = elasticSearchProvider.getFieldsMap(createIndex()).get("vec");
+
+        assertThat(vec.getDenseVectorFieldConfig().getVectorSimilarityFunction())
+                .isNull();
+    }
+
+    @Test
+    void testGetFieldsMap_mixedFieldIsFoundWhateverTheCaseOfItsName() throws IOException {
+        givenMappingResponse(twoIndices(
+                "{ \"Vec\": { \"type\": \"dense_vector\", \"similarity\": \"cosine\" } }",
+                "{ \"vec\": { \"type\": \"dense_vector\", \"similarity\": \"l2_norm\" } }"));
+
+        final Map<String, ElasticIndexField> fieldsMap = elasticSearchProvider.getFieldsMap(createIndex());
+
+        assertThat(fieldsMap)
+                .containsOnlyKeys("Vec");
+        assertThat(fieldsMap.get("Vec").getDenseVectorFieldConfig().getVectorSimilarityFunction())
+                .isNull();
+    }
+
     private void givenMapping(final String propertiesJson) throws IOException {
         givenMappingResponse("""
                 {
@@ -1131,6 +1303,20 @@ class TestElasticSearchProvider {
                         .<Function<ElasticsearchClient, ?>>getArgument(1)
                         .apply(elasticClient));
         when(elasticClient.indices()).thenReturn(elasticIndicesClient);
+    }
+
+    private static String twoIndices(final String firstPropertiesJson, final String secondPropertiesJson) {
+        return """
+                {
+                  "index-a": { "mappings": { "properties": %s } },
+                  "index-b": { "mappings": { "properties": %s } }
+                }""".formatted(firstPropertiesJson, secondPropertiesJson);
+    }
+
+    private static FieldMapping vectorMapping(final DenseVectorProperty property) {
+        return FieldMapping.of(f -> f
+                .fullName("vec")
+                .mapping("vec", Property.of(p -> p.denseVector(property))));
     }
 
     private static ElasticClusterDoc createCluster() {
