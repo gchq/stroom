@@ -79,8 +79,9 @@ final class EventSourceStep {
 
     // Where the draft's hint starts saying what to decide and save.
     private static final String DECIDE = "Decide what the notes ask";
-    // The most characters of an argument's JSON that `next`'s redraft repeats.
-    private static final int LONG_ARGUMENT = 200;
+    /// The most characters of an argument's JSON that `next` repeats (a redraft's, [#withRedraftNext], and a table's
+    /// shown first, [ShownAgain#sameCallAgain]); a longer one is given as [#AS_IN_THIS_CALL].
+    static final int LONG_ARGUMENT = 200;
     // The start of DraftMapping's note asking for System/Name and Environment.
     private static final String SYSTEM_NOTE = DraftMapping.systemNote(null).substring(0, 40);
 

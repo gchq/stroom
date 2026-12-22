@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.util.json.JsonUtil;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.Test;
@@ -133,6 +134,23 @@ class TestShownAgain {
 
     // With no build, the mark kept in the MCP session's own state, so every form shows its detail first over /mcp
     // too, never a long form text instead.
+    @Test
+    void theCallToMakeAgainRepeatsItsShortArgumentsAndGivesALongOneAsInThisCall() {
+        final ToolCall small = new ToolCall("c1", "build_translation_xslt",
+                "{\"build\": \"b\", \"include_xslt\": true}");
+        assertThat(ShownAgain.sameCallAgain("build_translation_xslt", small)).isEqualTo(Map.of(
+                "tool", "build_translation_xslt",
+                "arguments", Map.of("build", "b", "include_xslt", true),
+                "then", "asks the user in a short form"));
+
+        // A sample of 1,000 characters is too long to repeat; a name at the limit (with its quotes) is repeated.
+        final String atLimit = "y".repeat(EventSourceStep.LONG_ARGUMENT - 2);
+        final ToolCall large = new ToolCall("c2", "build_translation_xslt", JsonUtil.writeValueAsString(Map.of(
+                "build", "b", "sample", "x".repeat(1_000), "name", atLimit), false));
+        assertThat(ShownAgain.sameCallAgain("build_translation_xslt", large).get("arguments")).isEqualTo(Map.of(
+                "build", "b", "sample", "<as in this call>", "name", atLimit));
+    }
+
     @Test
     void aFormWithNoBuildOverMcpShowsItsDetailFirstThenAsksItsShortForm() {
         final ToolCallContext mcp = mcp("s1");

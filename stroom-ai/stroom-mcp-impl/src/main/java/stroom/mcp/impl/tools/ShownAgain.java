@@ -211,11 +211,7 @@ final class ShownAgain {
                             + "shorten, restyle or summarise it), then, in the same turn and without waiting for a "
                             + "reply (the form is what asks the user), call " + again + ": "
                             + NullSafe.nonBlankStringElse(form, "a short form asks the user."));
-        final Map<String, Object> next = new LinkedHashMap<>();
-        next.put("tool", call.name());
-        next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
-        next.put("then", "asks the user in a short form");
-        showing.put("next", next);
+        showing.put("next", sameCallAgain(call.name(), call));
         final Map<String, Object> marked = new LinkedHashMap<>();
         marked.put(DIGEST, digest);
         // Marked as late as can be, right before the result goes back.
@@ -226,6 +222,28 @@ final class ShownAgain {
             consent.keepAnswers(call, context);
         }
         return Optional.of(showing);
+    }
+
+    /// The `next` of a `needs_showing` result: the same tool called again with the same arguments, then asking the
+    /// user in a short form. An argument longer than [EventSourceStep#LONG_ARGUMENT] characters as JSON (a mapping, a
+    /// sample) is given as [EventSourceStep#AS_IN_THIS_CALL], as a redraft's `next` gives it, for the agent to give
+    /// again as it gave it: repeated whole, a mapping and its sample came back as a result of 397,000 characters, kept
+    /// whole as what the agent acts on.
+    ///
+    /// @param tool The tool to call again.
+    /// @param call The call made.
+    /// @return The `next`: `tool`, `arguments` (a long one as [EventSourceStep#AS_IN_THIS_CALL]) and `then`.
+    static Map<String, Object> sameCallAgain(final String tool, final ToolCall call) {
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        AbstractBuiltInTool.argsMap(call).forEach((name, value) -> arguments.put(String.valueOf(name),
+                ToolJson.dumps(value).length() > EventSourceStep.LONG_ARGUMENT
+                        ? EventSourceStep.AS_IN_THIS_CALL
+                        : value));
+        final Map<String, Object> next = new LinkedHashMap<>();
+        next.put("tool", tool);
+        next.put("arguments", arguments);
+        next.put("then", "asks the user in a short form");
+        return next;
     }
 
     /// Marks a detail as shown first now, over /mcp, in the MCP session, by the call's tool and the detail: for a

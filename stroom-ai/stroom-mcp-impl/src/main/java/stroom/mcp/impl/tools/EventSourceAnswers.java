@@ -16,7 +16,6 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
@@ -1056,11 +1055,7 @@ final class EventSourceAnswers {
         showing.put("hint", why + "Show the table to the user in your reply, as it is, whole (Markdown: don't "
                             + "shorten, restyle or summarise it), then, in the same turn and without waiting for a "
                             + "reply (the form is what asks the user), call " + form);
-        final Map<String, Object> next = new LinkedHashMap<>();
-        next.put("tool", tool);
-        next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
-        next.put("then", "asks the user in a short form");
-        showing.put("next", next);
+        showing.put("next", ShownAgain.sameCallAgain(tool, call));
         final Map<String, Object> marked = new LinkedHashMap<>();
         marked.put(DIGEST, digest);
         // Marked as late as can be, right before the result goes back.

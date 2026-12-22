@@ -26,6 +26,7 @@ import stroom.util.shared.NullSafe;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /// Makes a tool's call as a client over /mcp whose agent follows the hint does: where the call stops to show a form's
@@ -151,8 +152,21 @@ final class ShownFirst {
         final Map<String, Object> arguments = NullSafe.isBlankString(call.arguments())
                 ? Map.of()
                 : JsonUtil.readValue(call.arguments(), Map.class);
-        return arguments.equals(next.get("arguments"))
+        return sameCall(arguments, next)
                 ? answer
                 : null;
+    }
+
+    // Whether the next call is the one made: every argument it names given, as given or as too long to repeat
+    // (EventSourceStep.AS_IN_THIS_CALL), and none other.
+    private static boolean sameCall(final Map<String, Object> given, final Map<?, ?> next) {
+        if (!(next.get("arguments") instanceof final Map<?, ?> repeated) || repeated.size() != given.size()) {
+            return false;
+        }
+        return repeated.entrySet().stream().allMatch(entry -> {
+            final String name = String.valueOf(entry.getKey());
+            return given.containsKey(name) && (Objects.equals(given.get(name), entry.getValue())
+                                               || EventSourceStep.AS_IN_THIS_CALL.equals(entry.getValue()));
+        });
     }
 }

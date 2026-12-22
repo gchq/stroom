@@ -64,6 +64,8 @@ public final class McpTestClient {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(McpTestClient.class);
     // What a needs_showing answer's next call does where it is a short form's, asked on the same call made again.
     private static final String SHORT_FORM = "asks the user in a short form";
+    // What a needs_showing answer's next call gives an argument too long to repeat (EventSourceStep.AS_IN_THIS_CALL).
+    private static final String AS_IN_THIS_CALL = "<as in this call>";
     // The most short forms' details one call shows first in turn, each followed by the call made again.
     private static final int MOST_SHOWN_FIRST = 4;
     private static final String CATALOGUE = "catalogue_event_types";
@@ -254,11 +256,14 @@ public final class McpTestClient {
                 : null;
     }
 
-    // Whether the next call is the one made: every argument it names as given (an argument the tool doesn't take,
-    // e.g. verify_index's dashboard_name, isn't named in it).
+    // Whether the next call is the one made: every argument it names as given, or given and too long to repeat (an
+    // argument the tool doesn't take, e.g. verify_index's dashboard_name, isn't named in it).
     private static boolean sameCall(final Map<String, Object> given, final Map<?, ?> next) {
-        return next.entrySet().stream()
-                .allMatch(entry -> Objects.equals(given.get(String.valueOf(entry.getKey())), entry.getValue()));
+        return next.entrySet().stream().allMatch(entry -> {
+            final String name = String.valueOf(entry.getKey());
+            return Objects.equals(given.get(name), entry.getValue())
+                   || (given.containsKey(name) && AS_IN_THIS_CALL.equals(entry.getValue()));
+        });
     }
 
     // The arguments as the tool reads them, back from JSON.

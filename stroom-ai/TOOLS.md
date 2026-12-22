@@ -393,8 +393,9 @@ past 90 seconds (`ShownAgain`).
 Every form is one short plain text, the same in Stroom AI's chat and for a client over /mcp, its detail always shown
 first and never inside it: there is no longer form for a client that can't show a
 table. In the chat the detail is shown right above the form in the same call, as above. Over /mcp the call returns
-`status: needs_showing` with the detail as `table`, the shared hint and `next` (the same tool and arguments, `then:
-asks the user in a short form`), and the form follows on the call made again within 90 seconds (`ShownAgain`, the
+`status: needs_showing` with the detail as `table`, the shared hint and `next` (the same tool and arguments, one
+past 200 characters as JSON given as `<as in this call>`, as a redraft's `next` gives it, `then: asks the user in a
+short form`: `ShownAgain.sameCallAgain`, for every table shown first, so a mapping and sample are not sent back whole), and the form follows on the call made again within 90 seconds (`ShownAgain`, the
 `asked_by` call id, the why-shown-again text past that). Where the call has no build to keep the mark in, it is kept
 in the MCP session's own state, by tool, arguments and detail, never seen from another session. A confirmation or
 approval (`Consent.require`) shows its details first the same way (`- **Label:** value` lines in Sentence case), its

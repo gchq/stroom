@@ -16,7 +16,6 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -204,11 +203,7 @@ final class SourceFieldForm {
                             + (NullSafe.isBlankString(readMore)
                 ? ""
                 : " " + readMore));
-        final Map<String, Object> next = new LinkedHashMap<>();
-        next.put("tool", call.name());
-        next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
-        next.put("then", "asks the user in a short form");
-        showing.put("next", next);
+        showing.put("next", ShownAgain.sameCallAgain(call.name(), call));
         // Marked as shown as late as can be, right before the result goes back: the form follows if the next call
         // starts within SHOWN_FRESH_MS of it.
         remember(records, build, mark(digest, System.currentTimeMillis(), null));

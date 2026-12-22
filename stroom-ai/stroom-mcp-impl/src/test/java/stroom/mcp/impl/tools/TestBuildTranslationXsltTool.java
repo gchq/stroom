@@ -1496,6 +1496,41 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void aTableShownFirstOverMcpDoesNotRepeatALargeMappingOrSampleAndTheCallMadeAgainSaves() {
+        // Its next repeating the call's arguments whole, a mapping and its sample came back as 397,000 characters.
+        tool.setBuildRecords(world.world::records);
+        final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
+                "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
+        final StringBuilder sample = new StringBuilder();
+        for (int i = 0; i < 1_000; i++) {
+            sample.append("{\"ts\": \"2026-09-28T10:00:00.000Z\", \"host\": \"ws").append(i)
+                    .append("\", \"user\": \"ACME\\\\alice").append(i).append("\"}\n");
+        }
+        final Map<String, Object> args = Map.of("mapping", mapping, "build", "acme-v1", "name", "N", "sample",
+                sample.toString());
+        assertThat(LargeResults.length(args)).isGreaterThan(LargeResults.WHOLE_RESULT_CHARS);
+        world.forms = true;
+        world.answers.put("Split the domain off", DomainSplits.SPLIT);
+
+        final Map<String, Object> shown = world.callOnce(tool, args);
+
+        assertThat(shown).as(String.valueOf(shown)).containsEntry("status", "needs_showing");
+        assertThat(LargeResults.length(shown)).isLessThan(5_000);
+        assertThat(String.valueOf(shown.get("hint"))).contains("build_translation_xslt again with the same arguments");
+        final Map<String, Object> next = JsonValues.map(shown.get("next"));
+        assertThat(next).containsEntry("tool", "build_translation_xslt")
+                .containsEntry("arguments", Map.of("mapping", "<as in this call>", "build", "acme-v1", "name", "N",
+                        "sample", "<as in this call>"))
+                .containsEntry("then", "asks the user in a short form");
+
+        world.callId = "2";
+        final Map<String, Object> saved = world.callOnce(tool, args);
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).singleElement().asString().startsWith("Split the domain off the users' Ids");
+    }
+
+    @Test
     void aRepeatedUsersIdIsSplitInAGroupAndSavedWithNoAgentWork() {
         // "Split" answered, the tool put a Domain beside a repeated recipient's Id; its own check refused the User
         // written once per value with two elements below it, and the agent rewrote the rule as a group by hand.

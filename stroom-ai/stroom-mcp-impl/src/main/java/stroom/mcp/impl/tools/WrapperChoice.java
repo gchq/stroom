@@ -16,7 +16,6 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -164,11 +163,7 @@ final class WrapperChoice {
         showing.put(HINT, why + "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, "
                           + "restyle or summarise it), then, in the same turn and without waiting for a reply (the "
                           + "form is what asks the user), call " + form);
-        final Map<String, Object> next = new LinkedHashMap<>();
-        next.put("tool", action);
-        next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
-        next.put("then", "asks the user in a short form");
-        showing.put("next", next);
+        showing.put("next", ShownAgain.sameCallAgain(action, call));
         // Marked as shown as late as can be, right before the result goes back: the form follows if the next call
         // starts within SHOWN_FRESH_MS of it.
         remember(records, build, SHOWN, mark(digest, System.currentTimeMillis(), null));
