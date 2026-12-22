@@ -565,6 +565,7 @@ final class FocusedJudge {
                                    final String actions) {
         final Map<String, String> now = new LinkedHashMap<>();
         final List<String> fixed = new ArrayList<>();
+        final List<String> fromLists = new ArrayList<>();
         for (final Placement placement : type.placements()) {
             final Map<String, Object> entry = placement.entry();
             final Object field = entry.get("field");
@@ -573,8 +574,10 @@ final class FocusedJudge {
                     : "");
             if (field != null) {
                 now.put(String.valueOf(field), said);
+            } else if (entry.containsKey(Placement.VALUE)) {
+                fixed.add(entry.get("path") + " = " + entry.get(Placement.VALUE));
             } else {
-                fixed.add(entry.get("path") + " = " + entry.get("value"));
+                fromLists.add(readSaid(entry));
             }
         }
         final Set<String> fields = new LinkedHashSet<>(now.keySet());
@@ -612,6 +615,9 @@ final class FocusedJudge {
                    + "event.\nFixed values written: ").append(fixed.isEmpty()
                 ? "none"
                 : String.join("; ", fixed));
+        if (!fromLists.isEmpty()) {
+            out.append("\nRead from lists: ").append(String.join("; ", fromLists));
+        }
         out.append("\nFields (name; how many records hold it and example values; where it goes now):\n");
         for (final String field : fields) {
             final String kept = type.keptAsData() == null
@@ -630,6 +636,19 @@ final class FocusedJudge {
                     .append("; now: ").append(where).append('\n');
         }
         return out.toString();
+    }
+
+    // A placement reading no one field, said by what it reads (a pair by its list and name, a group by its list and
+    // each item's key, a change by its list and name; any other as written): said as a fixed value, a pair read
+    // 'Outcome/Description = null'.
+    private static String readSaid(final Map<String, Object> entry) {
+        if (entry.get(Placement.CHANGE) instanceof final Map<?, ?> change) {
+            return change.get("list") + "[" + change.get("name") + "] (before and after) -> " + entry.get("path");
+        }
+        if (entry.containsKey(Placement.PAIR) || entry.containsKey(Placement.FOR_EACH)) {
+            return SuggestedPlacements.said(entry);
+        }
+        return JsonUtil.writeValueAsString(entry, false);
     }
 
     // The review's answer: one that can't be read is asked once more, then a SideCallException (never kept as a

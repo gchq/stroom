@@ -342,6 +342,27 @@ class TestFocusedJudge {
     }
 
     @Test
+    void aPairOrAGroupPlacedIsSaidByWhatItReadsNotAsAFixedValue() {
+        // Said as a fixed value, a pair read 'Outcome/Description = null'.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{}"));
+        final Map<String, Object> type = type(TYPE_ID, "Authorise");
+        type.put("placements", List.of(
+                Map.of("path", "Outcome/Success", "value", "true"),
+                Map.of("path", "Outcome/Description", "pair", Map.of("list", "event.ExtendedProperties", "name",
+                        "ResultStatusDetail")),
+                Map.of("path", "User", "for_each", Map.of("array", "event.Target"), "fields", List.of(
+                        Map.of("path", "Id", "field", "ID"), Map.of("path", "Type", "field", "Type")))));
+
+        FocusedJudge.of(sideCalls, "build-read", catalogue(type), check(), SCHEMA);
+
+        assertThat(sideCalls.lastUser())
+                .contains("Fixed values written: Outcome/Success = true\n"
+                          + "Read from lists: event.ExtendedProperties[ResultStatusDetail] -> Outcome/Description; "
+                          + "event.Target[] -> User (ID -> Id, Type -> Type)\n")
+                .doesNotContain("= null");
+    }
+
+    @Test
     void noModelToCallReviewsNothing() {
         assertThat(FocusedJudge.moves(ModelSideCalls.NONE, "build-7", catalogue(), check(), null)).isEmpty();
         assertThat(FocusedJudge.of(ModelSideCalls.NONE, "build-7", catalogue(), check(), null)).isEmpty();
