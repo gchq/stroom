@@ -114,6 +114,11 @@ public final class SourceNotes {
     /// them out of its rules' Data too, so its note ("The text itself isn't mapped") and its mapping agree. Put
     /// there by the draft ([#withNotMapped]); never in the user's documentation.
     public static final String NOT_MAPPED = "not_mapped";
+    /// The notes' key for the texts of the vendor documents kept with the build (its `<feed> - Reference - <title>`
+    /// docs): a draft from the catalogue reads the fields of their example events for an event type no sampled record
+    /// has ([DocumentedFields]). Put there by the draft's tool ([#withDocumentTexts]); never in the user's
+    /// documentation.
+    public static final String DOCUMENT_TEXTS = "document_texts";
     /// The key of a field dictionary entry giving the field's column, from 1, where the columns are read by position
     /// (a positional Data Splitter): the draft names that column by the entry's field.
     public static final String COLUMN = "column";
@@ -528,7 +533,7 @@ public final class SourceNotes {
         applied.putAll(CatalogueTranslation.apply(mapping, names, values, catalogue, catchAllReason(notes, catalogue),
                 detailFields, detailCheck, records, matches, changeSides(notes),
                 JsonValues.maps(notes.get(EXISTING_RULES)), JsonValues.maps(notes.get(EXISTING_DROPS)),
-                stringCut(notes), Set.copyOf(JsonValues.strings(notes.get(NOT_MAPPED)))));
+                stringCut(notes), Set.copyOf(JsonValues.strings(notes.get(NOT_MAPPED))), DocumentedFields.of(notes)));
         return applied;
     }
 
@@ -541,6 +546,20 @@ public final class SourceNotes {
         }
         final Map<String, Object> out = new LinkedHashMap<>(notes);
         out.put(STRING_CUT, cut);
+        return out;
+    }
+
+    /// @param notes The source notes, or null.
+    /// @param texts The texts of the vendor documents kept with the build.
+    /// @return A copy of the notes with them ([#DOCUMENT_TEXTS]), or the notes as they are where there are none or no
+    /// notes.
+    public static Map<String, Object> withDocumentTexts(final Map<String, Object> notes,
+                                                       final Collection<String> texts) {
+        if (notes == null || texts.isEmpty()) {
+            return notes;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(notes);
+        out.put(DOCUMENT_TEXTS, List.copyOf(texts));
         return out;
     }
 

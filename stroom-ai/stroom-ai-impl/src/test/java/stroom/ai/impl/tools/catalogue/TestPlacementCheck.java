@@ -883,6 +883,19 @@ class TestPlacementCheck {
     }
 
     @Test
+    void anEventSourcePlacementOfWhatTheCommonEntriesWriteIsKeptForATypeNoSampledRecordHas() {
+        // Kept from the documentation, not seen yet: its own reading there is its rule's, in place of the common one.
+        final EventType cleared = type("Clear-AuditLog", "Delete", "AuditLogCleared", List.of(
+                Map.of("path", "Object/Type", "value", "Event log"),
+                placement("EventSource/Client/IPAddress", "event.ClearedFrom")));
+        final CatalogueCheck.Drafted inCommon = CatalogueCheck.Drafted.of(Map.of("common", List.of(
+                Map.of("path", "EventSource/Client/IPAddress", "field", "event.ClientIP"))));
+
+        assertThat(said(CatalogueCheck.check(catalogue(cleared), clientSample(), SCHEMA, inCommon).problems()))
+                .noneSatisfy(problem -> assertThat(problem).contains("common entries"));
+    }
+
+    @Test
     void aFieldTheFeedsCommonModuleReadsIsNotToBeAccountedFor() {
         // A source type group's own mapping holds only its own common entries: the event time and the like are read
         // by the feed's common module it imports, so they aren't Data left without a reason.

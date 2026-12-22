@@ -3982,6 +3982,12 @@ public final class DraftMapping {
                     notes.add("Event types no sampled record is recognised as (not in the sample): "
                               + String.join(", ", notInSample) + ".");
                 }
+                final List<String> unchecked = (List<String>) applied.getOrDefault("unchecked_fields", List.of());
+                if (!unchecked.isEmpty()) {
+                    notes.add("Read as the vendor documentation has them, for event types no sampled record has, "
+                              + "unchecked by the sample (check them on a record of each type once one arrives): "
+                              + String.join("; ", unchecked) + ".");
+                }
                 if (applied.get("uncatalogued") instanceof final Integer count && count > 0) {
                     notes.add(count + " sampled record(s) no event type recognises: the catch-all translates them "
                               + "as Unknown (uncatalogued records).");

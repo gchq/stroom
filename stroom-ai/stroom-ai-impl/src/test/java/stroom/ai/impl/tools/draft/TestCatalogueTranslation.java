@@ -171,6 +171,50 @@ class TestCatalogueTranslation extends DraftFixtures {
             """;
 
     @Test
+    void anEventTypeNoSampledRecordHasReadsTheFieldsItsDocumentationHas() {
+        final String sample = """
+                {"CreationTime": "2026-11-01T10:00:00Z", "Host": "mx1", "Operation": "UserLoggedIn", "UserId": \
+                "jo@acme.example"}
+                {"CreationTime": "2026-11-01T10:01:00Z", "Host": "mx1", "Operation": "UserLoggedIn", "UserId": \
+                "al@acme.example"}
+                """;
+        final Map<String, Object> purge = type("Delete-Mailbox", "Mailbox purged", "Delete", null, null,
+                way(eq("Operation", "Purge")));
+        purge.put("actor", "Actor.Name");
+        purge.put("placements", List.of(
+                Map.of("path", "Object/Type", "value", "Mailbox"),
+                Map.of("path", "Object/Name", "field", "Target.Id"),
+                Map.of("path", "Object/Description", "field", "Target.Reason")));
+        final Map<String, Object> logon = type("Authenticate-Logon", "Logon", "Authenticate", "Logon", "true",
+                way(eq("Operation", "UserLoggedIn")));
+        logon.put("actor", "UserId");
+        final Map<String, Object> notes = notes(List.of(logon, purge), true);
+        // The vendor's documentation: a dictionary entry, and an example event in a kept document.
+        notes.put("fields", List.of(Map.of("field", "Target.Id", "meaning", "The mailbox purged")));
+        notes.put(SourceNotes.DOCUMENT_TEXTS, List.of("Purge, for example: {\"Operation\": \"Purge\", \"Actor\": "
+                                                      + "{\"Name\": \"admin@acme.example\"}}"));
+
+        final Map<String, Object> draft = draft(sample, notes);
+
+        final Map<String, Map<String, Object>> purged = fields(rules(draft).get("delete_mailbox"));
+        // JSON input: read by the field's path, as the records name a key.
+        assertThat(purged.get("EventSource/User/Id")).isEqualTo(map("path", "EventSource/User/Id", "field",
+                "Actor.Name"));
+        assertThat(purged.get("EventDetail/Delete/Object/Name")).isEqualTo(map("path", "EventDetail/Delete/Object/Name",
+                "field", "Target.Id"));
+        // A field the documentation hasn't: left out and said, as before.
+        assertThat(purged).doesNotContainKey("EventDetail/Delete/Object/Description");
+        assertThat(notes(draft)).anySatisfy(note -> assertThat(note).contains("'Target.Reason', which isn't a field"))
+                .anySatisfy(note -> assertThat(note).contains("unchecked by the sample", "Delete-Mailbox: actor "
+                                                              + "'Actor.Name'", "Delete-Mailbox: placement "
+                                                              + "'Object/Name' reads 'Target.Id'"));
+        // A sampled type is as it was: its fields are the records'.
+        assertThat(fields(rules(draft).get("authenticate_logon")).get("EventSource/User/Id").get("field"))
+                .isEqualTo("UserId");
+        assertThat(generate(mappingOf(draft)).problems()).as("generates").isEmpty();
+    }
+
+    @Test
     void aRulePerWayOfRecognisingEachEventTypeInTheCataloguesOrderThenTheCatchAll() {
         final Map<String, Object> draft = draft(CODES, notes(List.of(
                 type("Authenticate-Logon", "Logon", "Authenticate", "Logon", "true", way(eq("evt", "4624"))),

@@ -1063,6 +1063,44 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
+    void anEventTypeNoSampledRecordHasReadsTheFieldsOfTheKeptDocumentsExampleEvent() {
+        // Purge, kept from the vendor's documentation, not seen yet: its actor named as the documentation's example
+        // event has it, a field no sampled record holds.
+        final String logons = """
+                {"CreationTime": "2026-11-01T10:00:00Z", "Host": "mx1", "Operation": "UserLoggedIn", "UserId": "jo"}
+                {"CreationTime": "2026-11-01T10:01:00Z", "Host": "mx1", "Operation": "UserLoggedIn", "UserId": "al"}
+                """;
+        final String types = "{\"type_id\": \"Authenticate-Logon\", \"title\": \"Logon\", \"event_detail\": "
+                             + "\"Authenticate\", \"action\": \"Logon\", \"actor\": \"UserId\", \"recognised_by\": "
+                             + "[{\"when\": [{\"field\": \"Operation\", \"equals\": \"UserLoggedIn\"}]}], \"status\": "
+                             + "\"confirmed\"}, {\"type_id\": \"Delete-Mailbox\", \"title\": \"Mailbox purged\", "
+                             + "\"event_detail\": \"Delete\", \"actor\": \"Actor.Name\", \"placements\": [{\"path\": "
+                             + "\"Object/Type\", \"value\": \"Mailbox\"}], \"recognised_by\": [{\"when\": [{\"field\": "
+                             + "\"Operation\", \"equals\": \"Purge\"}]}], \"basis\": \"documentation\", \"status\": "
+                             + "\"confirmed\"}";
+        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
+                .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", "
+                      + "\"fields\": [], \"catalogues\": [{\"event_types\": [" + types + "], \"catch_all\": "
+                      + "{\"status\": \"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
+                      + "\"json_layout\": \"lines\"}}}]}\n-->\n")
+                .build());
+        final String reference = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Reference - Purge")
+                .getUuid();
+        world.world.docs.put(reference, DocumentationDoc.builder().uuid(reference).name("Acme - Reference - Purge")
+                .version("v0").data("# Purge\n\nA mailbox purged, for example:\n\n{\"Operation\": \"Purge\", "
+                                    + "\"Actor\": {\"Name\": \"admin\"}}\n")
+                .build());
+
+        final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("logons.json", logons),
+                "build", "acme-v1"));
+
+        assertThat(ToolJson.dumps(draft.get("mapping"))).contains("{\"path\": \"EventSource/User/Id\", \"field\": "
+                                                                  + "\"Actor.Name\"}");
+        assertThat(ToolJson.dumps(draft)).contains("unchecked by the sample", "Delete-Mailbox: actor 'Actor.Name'");
+    }
+
+    @Test
     void theDraftFollowsTheBuildsSourceNotes() {
         // The user's documentation, kept in the build by record_source_notes: the draft follows its catalogue.
         final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();

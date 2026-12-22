@@ -129,6 +129,14 @@ final class CatalogueTranslation {
     private final int stringCut;
     // The fields the plain draft leaves out of every rule on purpose (SourceNotes.NOT_MAPPED): never Data here.
     private final Set<String> notMapped;
+    // The fields the build's vendor documentation has: read for an event type no sampled record has.
+    private final DocumentedFields documented;
+    // What an event type no sampled record has reads that the sample can't check: the documented fields and xpaths
+    // kept for its rule.
+    private final List<String> unchecked = new ArrayList<>();
+    // True for XML input: a documented field is read by an xpath of local names, as the documented event may hold
+    // it in another namespace than the records' own.
+    private final boolean xmlInput;
 
     @SuppressWarnings("checkstyle:ParameterNumber")
     private CatalogueTranslation(final Map<String, Object> mapping,
@@ -143,8 +151,11 @@ final class CatalogueTranslation {
                                  final List<Map<String, Object>> existingRules,
                                  final List<Map<String, Object>> existingDrops,
                                  final int stringCut,
-                                 final Set<String> notMapped) {
+                                 final Set<String> notMapped,
+                                 final DocumentedFields documented) {
         this.mapping = mapping;
+        this.documented = documented;
+        this.xmlInput = List.of("xml", "xml_fragments").contains(ToolText.str(mapping.get("input")));
         this.stringCut = stringCut;
         this.notMapped = Set.copyOf(notMapped);
         this.changeSides = Map.copyOf(changeSides);
@@ -308,8 +319,50 @@ final class CatalogueTranslation {
                                      final List<Map<String, Object>> existingDrops,
                                      final int stringCut,
                                      final Set<String> notMapped) {
+        return apply(mapping, names, values, catalogue, catchAllReason, detailFields, detailCheck, records, matches,
+                changeSides, existingRules, existingDrops, stringCut, notMapped, DocumentedFields.NONE);
+    }
+
+    /// As [#apply(Map, List, Map, Catalogue, String, List, DetailCheck, List, PairMatches, Map, List, List, int,
+    /// Set)], an event type no sampled record has reading the fields its vendor documentation has that the records
+    /// haven't: its actor's and placements' fields at their paths there (for XML input, by an xpath of local names),
+    /// its own placements in EventSource in place of the common entries' for its rule, each said in
+    /// `unchecked_fields` (unchecked by the sample). A field the documentation hasn't is left out, said, as before.
+    ///
+    /// @param mapping        The draft's mapping, changed in place.
+    /// @param names          The records' fields.
+    /// @param values         Each field's values.
+    /// @param catalogue      The catalogue.
+    /// @param catchAllReason Why the catch-all writes Unknown, or null.
+    /// @param detailFields   The notes' action element entries.
+    /// @param detailCheck    The schema's check of an action element.
+    /// @param records        The sample's records, as the draft reads them (whole).
+    /// @param matches        The call's regex matches.
+    /// @param changeSides    The user's answers of which key of each old/new list holds the value before.
+    /// @param existingRules  The build's existing mapping's `events` rules; none for a new build.
+    /// @param existingDrops  The build's existing mapping's own `drop_when` entries; none for a new build.
+    /// @param stringCut      The pipeline's stringTruncateLength; 0 or less where nothing is cut.
+    /// @param notMapped      The fields the plain draft leaves out of every rule on purpose; none for none.
+    /// @param documented     The fields the build's vendor documentation has ([DocumentedFields#NONE] for none).
+    /// @return What was done, as the other forms say, and `unchecked_fields` where any.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Map<String, Object> apply(final Map<String, Object> mapping,
+                                     final List<String> names,
+                                     final Map<String, List<String>> values,
+                                     final Catalogue catalogue,
+                                     final String catchAllReason,
+                                     final List<Map<String, Object>> detailFields,
+                                     final DetailCheck detailCheck,
+                                     final List<Map<String, Object>> records,
+                                     final PairMatches matches,
+                                     final Map<String, String> changeSides,
+                                     final List<Map<String, Object>> existingRules,
+                                     final List<Map<String, Object>> existingDrops,
+                                     final int stringCut,
+                                     final Set<String> notMapped,
+                                     final DocumentedFields documented) {
         return new CatalogueTranslation(mapping, names, values, catalogue, detailFields, detailCheck, records,
-                matches, changeSides, existingRules, existingDrops, stringCut, notMapped)
+                matches, changeSides, existingRules, existingDrops, stringCut, notMapped, documented)
                 .apply(catchAllReason);
     }
 
@@ -495,6 +548,9 @@ final class CatalogueTranslation {
         }
         applied.put("dropped", dropped);
         applied.put("unread_fields", unread);
+        if (!unchecked.isEmpty()) {
+            applied.put("unchecked_fields", unchecked);
+        }
         if (!keptDrops.isEmpty()) {
             applied.put("kept_drops", keptDrops);
         }
@@ -664,22 +720,37 @@ final class CatalogueTranslation {
         success(type, prefix, fields);
         // Who acted, where the catalogue says: only a field of the records, and not one holding addresses (otherwise a
         // firewall's source address is given as the actor of records naming no user).
+        // No sampled record of it (one kept from the documentation): its fields can't be read from the records.
+        final boolean unsampled = own.isEmpty() && !records.isEmpty();
         final String actor = person(type.actor());
-        if (actor != null) {
-            put(fields, entry(PATH, "EventSource/User/Id", FIELD, actor));
-        } else if (NullSafe.isNonBlankString(type.actor())) {
-            unread.add(typeId + ": actor '" + type.actor() + "'" + (field(type.actor()) == null
-                    ? " isn't a field of the records"
-                    : " holds addresses, not a user"));
+        // How the actor is read: its field, else (no sampled record) as the documentation has it.
+        Map<String, Object> actorReading = actor == null
+                ? null
+                : entry(FIELD, actor);
+        if (actor == null && NullSafe.isNonBlankString(type.actor())) {
+            actorReading = field(type.actor()) == null && unsampled
+                    ? documentedReading(type.actor())
+                    : null;
+            if (actorReading != null) {
+                unchecked.add(typeId + ": actor '" + type.actor() + "' read as the documentation has it ("
+                              + readingWords(actorReading) + ")");
+            } else {
+                unread.add(typeId + ": actor '" + type.actor() + "'" + (field(type.actor()) == null
+                        ? " isn't a field of the records"
+                        : " holds addresses, not a user"));
+            }
         }
-        final Set<String> placed = placements(type, typeId, detail, fields, pathsOf(common));
+        if (actorReading != null) {
+            put(fields, at("EventSource/User/Id", actorReading));
+        }
+        final Set<String> placed = placements(type, typeId, detail, fields, pathsOf(common), unsampled);
         itemsLeftOver(type, detail, placed, fields);
-        final String user = actor != null
-                ? actor
+        final Map<String, Object> user = actorReading != null
+                ? actorReading
                 : common.stream()
                         .filter(entry -> "EventSource/User/Id".equals(entry.get(PATH)) && JsonValues.truthy(
                                 entry.get(FIELD)))
-                        .map(entry -> ToolText.str(entry.get(FIELD)))
+                        .map(entry -> entry(FIELD, ToolText.str(entry.get(FIELD))))
                         .findFirst()
                         .orElse(null);
         if ("Authenticate".equals(detail) && user != null && !hasPath(fields, "EventDetail/Authenticate/User/Id")
@@ -687,7 +758,7 @@ final class CatalogueTranslation {
                 "Device/", "Group/").anyMatch(object -> path.startsWith(prefix + object)))) {
             // Unless a placement gives who (or what) authenticated: one of the schema's choice.
             // The schema wants the user authenticating: the one the event is about.
-            fields.add(entry(PATH, "EventDetail/Authenticate/User/Id", FIELD, user));
+            fields.add(at("EventDetail/Authenticate/User/Id", user));
         }
         final Set<String> readHere = readBy(fields);
         fields.addAll(detailFields.stream()
@@ -811,32 +882,40 @@ final class CatalogueTranslation {
     // The event type's typed placements ([Placement]), `affected`'s included, as entries of the rule in place of any
     // with their paths; the entries of other sources reading a placed field below the action element (the draft's
     // Data of it, say) taken out, as each field is written once (kept as Data too only where the placement says
-    // also_data, or converts the value). A placement reading a field the records haven't is left out, said. The
-    // fields placed (not also kept as Data) are returned.
+    // also_data, or converts the value). A placement reading a field the records haven't is left out, said; for an
+    // event type no sampled record has (unsampled), one reading a field the vendor documentation has is read at its
+    // path there, its own placements in EventSource take the common entries' place for its rule, and its xpaths are
+    // kept, each said as unchecked by the sample. The fields placed (not also kept as Data) are returned.
     private Set<String> placements(final EventType type,
                                    final String typeId,
                                    final String detail,
                                    final List<Map<String, Object>> fields,
-                                   final Set<String> commonPaths) {
+                                   final Set<String> commonPaths,
+                                   final boolean unsampled) {
         final Set<String> placed = new LinkedHashSet<>();
         if (UNKNOWN.equals(detail)) {
             return placed;
         }
         final String prefix = EVENT_DETAIL + detail + "/";
         final Set<Map<String, Object>> written = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (final Placement placement : type.allPlacements()) {
-            if (!placement.inEventSource() && placement.pathBelow(detail) == null) {
+        for (final Placement given : type.allPlacements()) {
+            if (!given.inEventSource() && given.pathBelow(detail) == null) {
                 continue;
             }
-            if (placement.inEventSource() && !placement.eventSourceData() && placement.writesFromRoot(detail).stream()
-                    .anyMatch(commonPaths::contains)) {
+            final Placement placement = unsampled
+                    ? documentedPlacement(typeId, given)
+                    : given;
+            if (!unsampled && placement.inEventSource() && !placement.eventSourceData()
+                && placement.writesFromRoot(detail).stream().anyMatch(commonPaths::contains)) {
                 // The common entries write it for every event (the catalogue's check refuses such a placement).
                 unread.add(typeId + ": placement '" + placement.path() + "' is written by the common entries for "
                            + "every event, so left out");
                 continue;
             }
-            if (placement.field() != null && field(placement.field()) == null) {
-                unread.add(typeId + ": " + (type.placements().contains(placement)
+            // Read as the documentation has it: not a field of the records, as said.
+            final boolean documentedRead = placement != given;
+            if (placement.field() != null && field(placement.field()) == null && !documentedRead) {
+                unread.add(typeId + ": " + (type.placements().contains(given)
                         ? "placement '" + placement.path() + "' reads '" + placement.field() + "', which"
                         : "affected '" + placement.field() + "'") + " isn't a field of the records");
                 continue;
@@ -1491,6 +1570,92 @@ final class CatalogueTranslation {
         return !held.isEmpty() && held.stream().allMatch(IpAddresses::isAddress)
                 ? null
                 : known;
+    }
+
+    // A placement of an event type no sampled record has, as its rule reads it: one reading a field the records
+    // haven't but the vendor documentation has, read at its path there; else as given. Each read so, and each xpath,
+    // said as unchecked by the sample.
+    private Placement documentedPlacement(final String typeId, final Placement placement) {
+        if (placement.field() != null && field(placement.field()) == null) {
+            final Map<String, Object> reading = documentedReading(placement.field());
+            if (reading == null) {
+                return placement;
+            }
+            final Map<String, Object> entry = new LinkedHashMap<>(placement.entry());
+            entry.remove(FIELD);
+            entry.putAll(reading);
+            unchecked.add(typeId + ": placement '" + placement.path() + "' reads '" + placement.field()
+                          + "' as the documentation has it (" + readingWords(reading) + ")");
+            return new Placement(entry);
+        }
+        if (placement.entry().get(Placement.XPATH) instanceof final String xpath) {
+            unchecked.add(typeId + ": placement '" + placement.path() + "' reads xpath " + xpath);
+        }
+        return placement;
+    }
+
+    // How a field the vendor documentation has is read: at its path there, for XML input by an xpath of local names
+    // (the documented event may hold it in another namespace, as Windows' UserData does); null where the
+    // documentation hasn't it.
+    private Map<String, Object> documentedReading(final String name) {
+        final String path = documented.pathOf(name);
+        if (path == null) {
+            return null;
+        }
+        return xmlInput
+                ? entry(Placement.XPATH, anyNamespace(path))
+                : entry(FIELD, path);
+    }
+
+    // A path of an XML record's field as an xpath selecting it in any namespace: each element step by its local name
+    // (`UserData/LogFileCleared/SubjectUserName` is `*:UserData/*:LogFileCleared/*:SubjectUserName`).
+    static String anyNamespace(final String path) {
+        final List<String> steps = new ArrayList<>();
+        final StringBuilder step = new StringBuilder();
+        int depth = 0;
+        for (final char c : path.toCharArray()) {
+            if (c == '/' && depth == 0) {
+                steps.add(step.toString());
+                step.setLength(0);
+                continue;
+            }
+            if (c == '[') {
+                depth++;
+            } else if (c == ']') {
+                depth--;
+            }
+            step.append(c);
+        }
+        steps.add(step.toString());
+        return String.join("/", steps.stream()
+                .map(part -> anyNamespaceStep(part))
+                .toList());
+    }
+
+    // An element step by its local name; an attribute, a wildcard, a context step or a prefixed name as it is.
+    private static String anyNamespaceStep(final String step) {
+        final int predicate = step.indexOf('[');
+        final String name = predicate < 0
+                ? step
+                : step.substring(0, predicate);
+        return name.isEmpty() || name.startsWith("@") || name.startsWith("*") || name.startsWith(".")
+               || name.contains(":")
+                ? step
+                : "*:" + step;
+    }
+
+    private static String readingWords(final Map<String, Object> reading) {
+        return reading.get(Placement.XPATH) instanceof final String xpath
+                ? "xpath " + xpath
+                : "field " + reading.get(FIELD);
+    }
+
+    // A reading (field or xpath) as an entry at a path.
+    private static Map<String, Object> at(final String path, final Map<String, Object> reading) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put(PATH, path);
+        out.putAll(reading);
+        return out;
     }
 
     // An entry in place of any with its path (and Data name), where it was; else last.

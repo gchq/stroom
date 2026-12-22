@@ -452,9 +452,11 @@ final class PlacementCheck {
                 problems.add(said + ": " + problem);
                 return;
             }
-            if (source && commonPaths.contains(path)) {
+            if (source && commonPaths.contains(path) && !recognised.isEmpty()) {
                 // The rule's entry would take the common entry's place for this event type's records only: refused,
-                // so what every event gives there is changed in one place, the common entry.
+                // so what every event gives there is changed in one place, the common entry. Not for an event type no
+                // sampled record has (kept from the documentation): its own reading there is its rule's, as the
+                // common entry's may read a field its records haven't.
                 problems.add(said + ": the common entries already write " + path + " for every event: leave it to "
                              + "them (or change the common entry), or place the field at another element of "
                              + "EventSource");

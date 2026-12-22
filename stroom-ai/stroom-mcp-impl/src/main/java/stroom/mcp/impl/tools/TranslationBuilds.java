@@ -742,6 +742,33 @@ class TranslationBuilds {
                 read)));
     }
 
+    /// The texts of the vendor documents kept with a build (record_source_notes' `<feed> - Reference - <title>` docs),
+    /// for the fields of their example events ([SourceNotes#DOCUMENT_TEXTS]).
+    ///
+    /// @param build A build, or null.
+    /// @return Their texts, in the build's order; none without a build, or where they can't be read.
+    List<String> referenceTexts(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return List.of();
+        }
+        final List<String> out = new ArrayList<>();
+        try {
+            for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
+                if (DocumentationDoc.TYPE.equals(doc.type()) && FeedDocNames.isReference(doc.name())) {
+                    documentAccess.read(doc.docRef(), DocumentationDoc.class)
+                            .map(BuildRecords::bodyText)
+                            .filter(NullSafe::isNonBlankString)
+                            .ifPresent(out::add);
+                }
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No reference documents read from build {}: {}", build,
+                    e.getMessage()));
+            return List.of();
+        }
+        return out;
+    }
+
     /// @param build A build, or null.
     /// @return The whole notes the build's catalogue is read from (the first of its source notes docs holding one,
     /// as [#notesInBuild] picks it), with what its confirmation keeps (the streams it was checked against); empty
