@@ -6720,7 +6720,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   Outcome/Permitted never true (the schema's default) and false only where the type's TypeId or the values it is told
   by name a failure. One
   the check finds a problem in is held back (the one its `placement '<path>'` names, else the type's suggestions),
-  never the agent's own proposal. `applied_by_review`: `about` (undo by a change: placements
+  never the agent's own proposal (a path holding a placeholder, `Authorise/<object> User` say, is refused by the
+  mapping's own check saying so: `holds a placeholder, '<object>', not a schema element's name`, the same refusal an
+  agent's own entry gets). `applied_by_review`: `about` (undo by a change: placements
   `[{path, remove: true}]`, or kept_as_data with why; one applied is never applied again in the build, kept in the
   confirmation's `applied_for_agent` as `<TypeId> <path>`), `applied` and `held_back` (with the problem), `to_check`
   and `not_applied` (with the vetting's reason), and `not_vetted` (the vetting couldn't be had for them, or its

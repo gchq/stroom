@@ -156,6 +156,8 @@ public record FieldMapping(String path,
     // A stream meta attribute's name, as stroom:meta reads it.
     private static final Pattern META_NAME = Pattern.compile("[A-Za-z][\\w-]*");
     private static final Pattern SPILLED = Pattern.compile("[^\\w/@.-]", Pattern.UNICODE_CHARACTER_CLASS);
+    // A template's placeholder in a path, e.g. '<object>' or '<that element>'.
+    private static final Pattern PLACEHOLDER = Pattern.compile("<[^<>/\"]+>");
 
     /// @param json A field mapping as JSON-like values.
     /// @return It validated, with the model's own checks.
@@ -493,6 +495,14 @@ public record FieldMapping(String path,
                         ? ""
                         : " (given " + String.join(", ", others) + " too)");
             }
+        }
+        final Matcher placeholder = PLACEHOLDER.matcher(path);
+        if (placeholder.find()) {
+            // E.g. 'EventDetail/Update/Authorise/<object> User': an example's or a reply format's placeholder written
+            // in, which no fix to the JSON's quoting mends.
+            return "path " + ToolText.repr(path) + " holds a placeholder, " + ToolText.repr(placeholder.group())
+                   + ", not a schema element's name: give the element itself in its place (e.g. User, where an "
+                   + "object is meant), with nothing after the path";
         }
         final Matcher spilled = SPILLED.matcher(path);
         if (spilled.find()) {

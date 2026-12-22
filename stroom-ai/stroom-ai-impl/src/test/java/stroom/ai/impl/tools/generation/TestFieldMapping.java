@@ -51,6 +51,24 @@ class TestFieldMapping extends XsltRuns {
     }
 
     @Test
+    void aPathHoldingAPlaceholderIsRefusedSayingSo() {
+        // A side call's placement came back as 'Authorise/<object> User (the added member)', and was held back told
+        // the next key ran into the path's string, advice about quoting that no reply could follow.
+        assertThatThrownBy(() -> FieldMapping.fromJson(json("""
+                {"path": "EventDetail/Update/Authorise/<object> User (the added member)",
+                 "field": "event.Members"}""")))
+                .isInstanceOf(MappingValidationException.class)
+                .hasMessageContaining("holds a placeholder, '<object>', not a schema element's name")
+                .hasMessageContaining("e.g. User, where an object is meant")
+                .hasMessageNotContaining("the next key ran into its string");
+        // A key run into the path's string is still said so.
+        assertThatThrownBy(() -> FieldMapping.fromJson(json("""
+                {"path": "EventSource/Device/HostName**,xpath:", "field": "x"}""")))
+                .isInstanceOf(MappingValidationException.class)
+                .hasMessageContaining("the next key ran into its string");
+    }
+
+    @Test
     void maxLengthIsReadAndWrittenBack() {
         final FieldMapping entry = FieldMapping.fromJson(json("""
                 {"path": "EventDetail/Send/Data", "data_name": "body", "field": "event.Body.Content",
