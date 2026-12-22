@@ -6537,7 +6537,7 @@ problem then:
   asked where each goes or "Data".
 * **Reviews** each drafted type (`FocusedJudge`): its action element, each field's placement or keeping (with the
   agent's reason), and what its meaning implies nothing writes. Its confident moves into typed elements are suggested;
-  none to Data, none where the field already goes, none of a field the agent kept as Data (its decision, an undo
+  none where it recommends another action element (its paths are below that one), none to Data, none where the field already goes, none of a field the agent kept as Data (its decision, an undo
   staying undone).
 * **Asks a value map** where a suggestion's element takes set values (true or false, a listed value) and it has none
   (`FocusedJudge.valueMap`); left out without one, as placed unmapped a field's values aren't the element's and the
@@ -6564,7 +6564,7 @@ problem then:
   the action element has none, holding back its type's five good ones). A value map's values are strings, as a
   placement takes them (a model answers `true` for "true": each such placement was refused).
 * **Vets** the look's placements the review didn't reach on its own (`PlacementVetting`, one side call for up to 25):
-  each kept, put to the user, or rejected. One put to the user (at most five a set; kept in the confirmation's
+  each kept, put to the user, or rejected. One put to the user (every one; kept in the confirmation's
   `placements_to_check`) is not applied and is asked about in one form once every set is confirmed (see Suggested
   placements below); one rejected is said to the agent with the reason. Neither is suggested again (`vetted_out`), nor left in
   `focused_look`'s open list. A placement the vetting gives no verdict on (the call couldn't be had or timed out,
@@ -8942,6 +8942,9 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-22 | The placement review's action lines name each action element's objects (`one of Association, Banner, ...`), not "an object" with the list said once apart. Replayed on Haiku from chat 254's rebuilt Add-TeamMember question, the old wording gave a path with words that aren't element names in 9 of 120 answers (`Authorise/<object: User>`, `Authorise/User (the object being added)`), 5 of them confident; naming the objects gave 0 of 120 (Delete-MailItems 2 of 20 to 0 of 20). Rewording the reply formats' `<...>` slots with examples was also tried and not taken: its example leaked into the answers and raised confident moves about fourfold. | Catalogue: reviews |
+| 2026-12-22 | A review recommending another action element moves no field: its paths are below the element it recommends, and in the replays none applied below the type's own (each held back). Its question is listed under Worth a look; switched, the type is reviewed again below the new element (decided by the user) | Catalogue: reviews; TOOLS.md (catalogue_event_types) |
+| 2026-12-22 | Every placement the vetting doubts is put to the user in the one Suggested placements form; the five a set cap, past which they were applied unseen, is gone (decided by the user) | Catalogue: vets; TOOLS.md (catalogue_event_types) |
 | 2026-12-22 | A member added to or removed from a group is written as Authorise with the member as the object (`Authorise/User`) and the group under `AddGroups/Group` (`RemoveGroups`), Action Modify; `Authorise/Group` only where the group itself is granted or refused something (decided by the user; a schema fact in guides/event-logging.md) | guides/event-logging.md |
 | 2026-12-22 | A mapping entry whose path holds a placeholder (`<...>`, e.g. `EventDetail/Update/Authorise/<object> User (the added member)`) is refused saying so (`FieldMapping.PLACEHOLDER`), not told the next key ran into the path's string. Seen in chat 254: a side call's placement came back so and was held back with the quoting advice. No side-call prompt holds `<object>`: the review's action lines say "an object" and the side calls' reply formats use `<...>` placeholders, so the model's own mix is the likeliest source; the prompts are not reworded on that guess. | TOOLS.md (catalogue_event_types) |
 | 2026-12-22 | build_translation_xslt given neither mapping nor changes, with a build and name (or group) not saved yet, builds the build's latest draft, as `changes={}` does (`TranslationBuilds.keptMapping` now takes the build and name). It was refused "changes needs a mapping to apply to ... this session has no draft" right after draft_translation_mapping build= (chat 254): the lookup was given no build, so the build's draft wasn't looked for, and the message spoke of changes the call didn't give. A mapping given as a workspace reference with jq `.mapping` reads null (the saved draft is the mapping itself) and took the same path; the refusal for neither now says so. | TOOLS.md (build_translation_xslt) |

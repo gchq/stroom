@@ -58,8 +58,17 @@ class TestFocusedJudge {
             + "\"it worked\", \"confidence\": \"high\"}]}";
 
     @Test
-    void onlyConfidentMovesIntoTypedElementsAreMovesAndAFieldTheAgentKeptAsDataIsLeftToIt() {
+    void aReviewRecommendingAnotherActionElementMovesNothing() {
+        // Its paths are below the element it recommends: below the type's own they never apply.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, VERDICT));
+
+        assertThat(FocusedJudge.moves(sideCalls, "build-other-element", catalogue(), check(), null)).isEmpty();
+    }
+
+    @Test
+    void onlyConfidentMovesIntoTypedElementsAreMovesAndAFieldTheAgentKeptAsDataIsLeftToIt() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, VERDICT.replace(
+                "\"verdict\": \"change\"", "\"verdict\": \"ok\"")));
 
         final Map<String, List<Map<String, Object>>> moves = FocusedJudge.moves(sideCalls, "build-1", catalogue(),
                 check(), null);
@@ -271,16 +280,19 @@ class TestFocusedJudge {
                         .contains("; Outcome"))
                 .anySatisfy(line -> assertThat(line)
                         .isEqualTo("Authorise (All events related to account management such as adding and removing "
-                                   + "user and system accounts.): Action Request|Modify; an object; AddGroups; "
-                                   + "RemoveGroups; Outcome"))
+                                   + "user and system accounts.): Action Request|Modify; one of Association, "
+                                   + "Banner, Chat, Configuration, Criteria, Document, Email, File, Folder, Group, "
+                                   + "GroupChat, Object, SearchResults, Shortcut, User, VirtualSession, VOIP, "
+                                   + "Resource; AddGroups; RemoveGroups; Outcome"))
                 // The element's own documentation, not another of the same name's (a disposition's Process).
                 .anySatisfy(line -> assertThat(line).startsWith("Process (Whenever processes such as applications"))
                 .anySatisfy(line -> assertThat(line).startsWith("Send (Used for send events that are at a higher "
                                                                 + "level than a network/send event, e.g. sending an "
                                                                 + "email"))
-                .anySatisfy(line -> assertThat(line).startsWith("(an object: one of Association, Banner,"))
                 .anySatisfy(line -> assertThat(line).startsWith("Network ("))
-                .noneSatisfy(line -> assertThat(line).matches(".*(; Data(;|$)|TypeId|Meta).*"));
+                .noneSatisfy(line -> assertThat(line).matches(".*(; Data(;|$)|TypeId|Meta).*"))
+                // Never "an object": a model then writes the words into a path ('Authorise/<object: User>').
+                .noneSatisfy(line -> assertThat(line).contains("an object"));
         assertThat(FocusedJudge.actionLines(null)).isEmpty();
     }
 

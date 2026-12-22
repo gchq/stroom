@@ -6733,7 +6733,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   none on /mcp, whose clients offer no MCP sampling), a proposals call whose proposals bring no problem then asks, one
   side call an event type (at most 40, in parallel; answers kept by model, build and question, bounded), a focused
   look at the Data fields not yet accounted for and a review of each drafted type. The look's placements and the
-  review's confident moves into typed elements (none to Data, none of a field the agent kept as Data) are applied
+  review's confident moves into typed elements (none to Data, none of a field the agent kept as Data, none from a
+  review recommending another action element, its question listed under Worth a look instead) are applied
   after the agent's own, a change a placement; a placement into an element that takes set values (true or false, a
   listed value) with no map gets one asked of a side call and is held back without one, said in `held_back` with why
   (a map's values strings, covering every value the field holds in the type's records, else a default); the review's confident true or false
@@ -6751,8 +6752,7 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   fills an element the schema requires in every record of its type, which is applied and put to the user in `to_check` with the reason "not
   vetted: the vetting couldn't be had"), one
   `<TypeId>: <field> -> <path>` a line, at most 80 each. The look's
-  placements the review didn't reach on its own are vetted first by a side call: one doubted is not applied (at most
-  five a set; the rest are applied) and is asked about once, in the one form after every set is confirmed (below);
+  placements the review didn't reach on its own are vetted first by a side call: one doubted (every one) is not applied and is asked about once, in the one form after every set is confirmed (below);
   one rejected is not applied, said to the agent as advice. Neither is suggested again in the build
   (the confirmation's `vetted_out`). One to check is first tried on the catalogue: refused by the check, it is held
   back instead; alone filling an element the schema requires in every record of its type (the check's `fill`,

@@ -55,10 +55,6 @@ final class SuggestedPlacements {
     private static final String DEFAULT = "default";
     private static final String VALUE = Placement.VALUE;
     private static final String TRUE_OR_FALSE = "true or false";
-    /// The most placements put to the user to check for a set of event types.
-    static final int MOST_TO_CHECK_A_SET = 5;
-    // The most event types a set put to the user holds.
-    private static final int SET_SIZE = 10;
 
     private SuggestedPlacements() {
     }
@@ -82,8 +78,7 @@ final class SuggestedPlacements {
     }
 
     /// The suggestions, vetted: the look's placements the review didn't reach on its own are put to a side call, which
-    /// keeps each, puts it to the user, or rejects it; at most [#MOST_TO_CHECK_A_SET] a set of event types put to the
-    /// user, the rest applied.
+    /// keeps each, puts it to the user, or rejects it.
     ///
     /// @param sideCalls The session's side calls.
     /// @param build     The build, scoping the side calls' answers kept.
@@ -143,14 +138,8 @@ final class SuggestedPlacements {
                 applied.add(one);
             }
         }
-        // Past the cap (at most 5 a set), applied unvetted, treated as unflagged.
-        final long open = catalogue.eventTypes().stream().filter(type -> !type.confirmed()).count();
-        final int most = MOST_TO_CHECK_A_SET * (int) Math.max(1, (open + SET_SIZE - 1) / SET_SIZE);
-        final List<Doubted> shown = List.copyOf(toCheck.subList(0, Math.min(most, toCheck.size())));
-        final List<Doubted> over = List.copyOf(toCheck.subList(shown.size(), toCheck.size()));
-        over.forEach(one -> applied.add(one.suggested()));
-        return new Suggestions(List.copyOf(applied), shown, List.copyOf(rejected), over, List.copyOf(notVetted),
-                List.copyOf(heldBack));
+        return new Suggestions(List.copyOf(applied), List.copyOf(toCheck), List.copyOf(rejected),
+                List.copyOf(notVetted), List.copyOf(heldBack));
     }
 
     private static PlacementVetting.Verdict verdictOf(final Map<String, Map<String, PlacementVetting.Verdict>> by,
@@ -492,20 +481,17 @@ final class SuggestedPlacements {
     /// @param applied   Those to apply.
     /// @param toCheck   Those put to the user, not applied unless they keep them.
     /// @param rejected  Those not applied, said to the agent.
-    /// @param over      Those doubted past the cap, applied (among `applied`), counted to the user in one line.
     /// @param notVetted Those the vetting gave no verdict on (it couldn't be had, or its answer left them out): not
     ///                  applied, said to the agent to place only if sure.
     /// @param heldBack  Those left out for want of a value map, each said with why.
     record Suggestions(List<Suggested> applied,
                        List<Doubted> toCheck,
                        List<Doubted> rejected,
-                       List<Doubted> over,
                        List<Suggested> notVetted,
                        List<String> heldBack) {
 
         /// None.
-        static final Suggestions NONE = new Suggestions(List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of());
+        static final Suggestions NONE = new Suggestions(List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /// A suggestion the vetting doubted.

@@ -213,6 +213,11 @@ final class FocusedJudge {
                                                        final SideCallRun run) {
         final Map<String, List<Map<String, Object>>> out = new LinkedHashMap<>();
         judged(sideCalls, build, catalogue, check, schema, run).forEach((type, verdict) -> {
+            if (asksAnotherElement(type, verdict)) {
+                // Its paths are below the element it recommends, never applying below the type's own: none moved. The
+                // question is the user's (worth a look); switched, the type is reviewed again below the new element.
+                return;
+            }
             final Map<String, String> now = placedNow(type);
             for (final Map<?, ?> field : confidentFields(verdict)) {
                 final String to = FocusedLooks.pathOf(field.get("should_be"));
@@ -446,8 +451,8 @@ final class FocusedJudge {
             return "";
         }
         final StringBuilder out = new StringBuilder();
-        // The objects most action elements choose one of, said once (eighteen names each time otherwise).
-        List<String> commonObjects = null;
+        // Each action element's objects named in its own line: said once as "an object" and listed apart, a model reads
+        // the words as part of a path ('Authorise/<object: User>').
         for (final EventSchema.Child action : schema.children(detail)) {
             if (action.choice() == null) {
                 continue;
@@ -472,14 +477,8 @@ final class FocusedJudge {
                     said.add(child.name());
                 }
             }
-            if (commonObjects == null && objects.size() > 1) {
-                commonObjects = List.copyOf(objects);
-                out.append("(an object: one of ").append(String.join(", ", objects)).append(")\n");
-            }
             if (objectsAt >= 0) {
-                said.set(objectsAt, objects.equals(commonObjects)
-                        ? "an object"
-                        : "one of " + String.join(", ", objects));
+                said.set(objectsAt, "one of " + String.join(", ", objects));
             }
             if (actionValues != null) {
                 said.addFirst(actionValues);

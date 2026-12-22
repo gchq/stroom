@@ -166,7 +166,7 @@ class TestSuggestedPlacements {
     }
 
     @Test
-    void atMostFiveASetArePutToTheUserTheRestApplied() {
+    void everyDoubtedPlacementIsPutToTheUserNoneAppliedUnasked() {
         final List<String> fields = IntStream.rangeClosed(1, 7).mapToObj(n -> "F" + n).toList();
         final List<String> paths = List.of("User/Id", "User/Name", "User/EmailAddress", "User/Domain",
                 "Outcome/Description", "Device/HostName", "Device/IPAddress");
@@ -186,8 +186,9 @@ class TestSuggestedPlacements {
         final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-vet-6",
                 catalogue(), check(fields.stream().map(field -> field + " (10/10, e.g. 'x')").toList()), SCHEMA);
 
-        assertThat(vetted.toCheck()).hasSize(SuggestedPlacements.MOST_TO_CHECK_A_SET);
-        assertThat(vetted.applied()).hasSize(fields.size() - SuggestedPlacements.MOST_TO_CHECK_A_SET);
+        // No cap: every doubted placement is the user's to see.
+        assertThat(vetted.toCheck()).hasSize(fields.size());
+        assertThat(vetted.applied()).isEmpty();
     }
 
     @Test
