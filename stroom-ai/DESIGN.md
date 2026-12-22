@@ -6924,10 +6924,24 @@ that lays the documented names and labels beside the confirmed types' fields and
 matches filled in (the same in the chat and over /mcp); examples that don't parse are used as far as they go, the
 type left unverified without a pristine one. The 1102 placement fix was paused for this stage.
 
-Open: the tool's shape and its form; whether stepping runs over pristine examples (they would need to be streams) or
-the translation check is enough; whether the documented-fields fallback stays for types with no usable example; case
-163 (Windows 1102 kept from the documentation, a held-back record checked through the final translation) is drafted,
-uncommitted, for this stage.
+Settled with the user before building (2026-12-23):
+* **No new tool.** `catalogue_event_types` gains a documented step after confirmation: it lays the documented names
+  and labels beside the confirmed types' fields and values, with Stroom's normalised matches filled in; the agent
+  proposes the alignment and the mappings through it (tool bloat weighed: a new tool's description costs every call).
+* **Matches.** A documented type whose condition value equals a confirmed type's logged value after normalising is
+  merged without asking (said in the result); looser matches the agent proposes are put to the user in one form.
+* **Pristine examples are checks only** (catalogue condition, placements, the translation check): never stepped,
+  never streams, never in a feed. Such a sample lacks the stream meta a real raw stream may carry (feed attributes,
+  headers, a Context child), so stepping it would not show what the live data gives.
+* **A bare type** (still unseen, no usable example, no label of its fields in the lookup) is kept by its condition:
+  its rule writes the type, description and action from the documentation and what the common entries write, no
+  fields of its own; unverified, said in the Events documentation and the form.
+* **Built on the paused placement fix** (`8dd7cb8de8f`, branch `gh-5848-unseen-1102b`): its xpath placements, a
+  type's own EventSource placement over the common entries, and its reading of example events stay; its rule keeping
+  a field "the documentation has" is replaced by the label lookup.
+* **Eval cases.** Case 163 (Windows 1102 kept from the documentation: the lookup gives `SubjectUserName`, a
+  held-back 1102 record checked through the final translation) and a documented type whose documented name differs
+  from its logged value, which must be reconciled with the sampled type, not flagged unseen or catalogued twice.
 
 #### Translation
 
