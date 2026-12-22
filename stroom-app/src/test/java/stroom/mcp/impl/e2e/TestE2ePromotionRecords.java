@@ -36,6 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestE2ePromotionRecords extends AbstractE2eTest {
 
     private static final String RAW = "Raw Events";
+    // How promote_build's approval form starts.
+    private static final String PROMOTE_FORM = "Promote build '";
 
     @Inject
     private BuildRecords buildRecords;
@@ -85,11 +87,16 @@ class TestE2ePromotionRecords extends AbstractE2eTest {
         // Listed with its check against the sample first, as the tools ask, then confirmed.
         json(CATALOGUE, args("build", build, "stream_ids", List.of(written.raw())));
         CatalogueSteps.confirmedCatalogue(client, build);
-        final Map<String, Object> first = json("promote_build", args("build", build, "destinations", Map.of()));
+        // The layout and each role's location shown right above the approval form, which the user declines here
+        // (not promoted yet).
+        assertThat(declined("promote_build", args("build", build, "destinations", Map.of()), PROMOTE_FORM))
+                .contains("did not agree");
+        final String first = lastShown();
         dump("promote_build first review", first);
-        final List<Map<String, Object>> roles = list(first, "role_locations");
-        assertThat(roles).as("the review lays out each role's location: %s", first).isNotEmpty();
-        final String role = String.valueOf(roles.getFirst().get("role"));
+        final Map<String, Object> chosen = asUser(admin, () -> buildRecords.promotionRoots(build));
+        assertThat(chosen).as("a role's location chosen: %s", first).isNotEmpty();
+        final String role = chosen.keySet().iterator().next();
+        assertThat(first).as("the review lays out each role's location").contains(role + ": ");
         // As an earlier chat recorded it, before typed answers were checked.
         asUser(admin, () -> buildRecords.rememberPromotionRoot(build, role, "System/feed's location", false));
 
