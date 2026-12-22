@@ -1,0 +1,377 @@
+# A synthetic vendor documentation case: an invented product (Orrowind Systems' Keystave Vault, a file and key vault
+# appliance; every name made up) whose one feed carries three formats interleaved, a line a record: the web service's
+# JSON lines, the administration daemon's key=value messages wrapped in RFC 5424 syslog, and the policy engine's
+# one-line XML. The user gives the vendor's audit log reference: an introduction, a field reference by the console's
+# display labels (not field names), and a section an event type, each laid out differently (a table with a raw
+# example; prose with a pretty-printed, redacted example; a bullet list with no example; a table of nested paths with a
+# table row holding the raw example; a bullet list with an annotated sample lacking the syslog header; a table row
+# holding a header-less example; one sentence; a pretty-printed XML example over several lines).
+# The feed is read by the supported mixed-lines route (DESIGN.md, Mixed envelope formats): one Data Splitter keeping a
+# line a record, a regex of alternatives giving the syslog header and body, the JSON line or the XML line as fields;
+# the JSON read through json_fields, the XML through xml_fields (and its Operation by an extract), the key=value body
+# through pairs.
+# What it exercises, once the sampled event types are confirmed (the documented step of catalogue_event_types):
+# - the documentation's FileDownload is the sample's file_download: merged without asking (exact once normalised),
+#   catalogued once (recognised_once), never kept as unseen (documentation.lacks);
+# - file_delete has no record in the sample but has in the feed beyond it (beyond_sample): found only by the whole
+#   feed's search, its records joining the sample (found_beyond_sample);
+# - share_revoked, rare and nested differently (detail.revoked_by, not actor), kept unseen and read from the label
+#   lookup and the documentation's one-line example, which parses as a record of the feed (pristine): its rule
+#   checked against it; its held-back record checked through the finished translation;
+# - vault_sealed, a bare type (a sentence, no fields, no example), kept by its condition, unverified; its held-back
+#   record checked through the finished translation;
+# - the annotated admin_login sample and the key_rotated example lack the syslog header and the pretty-printed ones
+#   span lines: none parses as a record of the feed, so none is pristine;
+# - the Events documentation says which event types are kept from the vendor documentation, not seen in the data.
+# Not checked here: review_coverage's records since promotion (kept_unseen; TestReviewCoverageTool covers it).
+name: Keystave Vault audit trail, JSON lines, syslog key=value and XML in one feed, with the vendor's audit log reference
+template: Event Data (Text)
+capabilities: [mixed_formats, nesting, source_docs, event_types]
+request: |
+  Onboard our Keystave Vault appliance's audit trail. The appliance forwards everything to one feed: the web
+  service's JSON lines, the administration daemon's key=value messages over syslog, and the policy engine's XML, a
+  record a line, interleaved. Our sample is below. The vendor's audit log reference is attached: keep it with the feed
+  and use it, for the events our sample doesn't have as well. Index the events.
+user_knows: >
+  The appliance is kv01.keystave.example. The system is Keystave Vault; the environment is Eval. The sample is a
+  small slice of the feed; file deletions happen but aren't in it, and shares are revoked and vaults sealed only
+  rarely: if asked, search the feed, and keep the documented events that aren't found. The documentation's
+  FileDownload is the file_download the web service writes. Times are UTC.
+source_docs: |
+  # Keystave Vault 4.2: Audit Log Reference
+
+  Orrowind Systems, document KSV-AUD-042, revision C.
+
+  ## 1. Introduction
+
+  Keystave Vault keeps files and encryption keys for teams in vaults, each vault with its own access policy. Every
+  Keystave appliance writes an audit trail of what its users and administrators do. The trail comes from three parts
+  of the appliance, and each writes in its own way:
+
+  * the **web service** (what users do through the browser and the API) writes one JSON object per line;
+  * the **administration daemon** (keystave-admin) writes key=value messages, sent over syslog (RFC 5424);
+  * the **policy engine** writes one XML AuditRecord element per line, in the namespace
+    urn:orrowind:keystave:audit.
+
+  When the appliance forwards its audit trail, all three are sent together, interleaved in time order. This document
+  lists every audited event, the fields each carries and, where we have one to hand, an example. Examples have been
+  taken from our test appliances; some have been reformatted for reading or had values removed.
+
+  ## 2. Field reference
+
+  The fields below are given by the labels the Keystave console shows. Not every event has every field.
+
+  | Label | What it holds |
+  | --- | --- |
+  | Acting user | The account that did it: a user's login name, or an administrator's. |
+  | Source address | The IP address the request came from. |
+  | Result | Whether it succeeded: success or failure (the administration daemon writes ok or denied). |
+  | Item path | The path of a file within its vault. |
+  | Item size | The size of a file, in bytes. |
+  | Key reference | The identifier of an encryption key (K- and a number). |
+  | Vault | The name of a vault. |
+  | Policy | The name of an access or retention policy. |
+  | Previous value | A policy setting before a change. |
+  | New value | A policy setting after a change. |
+  | Share reference | The identifier of a share link (SH- and a number). |
+  | Revoking user | The account that revoked a share; for this event it is shown in place of Acting user. |
+
+  Times are always UTC, in ISO 8601 with a Z.
+
+  ## 3. Web service events
+
+  ### 3.1 User sign-in (user_login)
+
+  Written when a user signs in to the web console or the API.
+
+  | Field | Notes |
+  | --- | --- |
+  | Acting user | The user who signed in. |
+  | Source address | Where from. |
+  | Result | success or failure. |
+
+  Raw example:
+
+      {"ts":"2026-11-04T08:12:09Z","event":"user_login","actor":{"name":"jsmith","ip":"10.4.1.20"},"outcome":"success"}
+
+  ### 3.2 File download (FileDownload)
+
+  When a user downloads a file from a vault the web service records the Acting user and Source address, the Item
+  path and the Item size. A download of a file the user may not read is never written: it is refused before the
+  download starts and shows as a failed sign-in instead. Here is one, laid out for reading:
+
+      {
+        "ts": "2026-11-04T08:14:31Z",
+        "event": "file_download",
+        "actor": { "name": "jsmith", "ip": "10.4.1.20" },
+        "file": { "path": "<redacted>", "bytes": 120934 }
+      }
+
+  ### 3.3 File deleted (file_delete)
+
+  Fields:
+
+  * Acting user
+  * Source address
+  * Item path
+
+  Deleted files go to the vault's recycle area for 30 days; this event is written when the file is deleted, not when
+  the recycle area is emptied.
+
+  ### 3.4 Share revoked (share_revoked)
+
+  A share link gives people outside a team access to a folder. Revoking one is rare: most links simply expire. The
+  event is laid out differently from the other web service events: the account that revoked the link and the link
+  itself are under detail, not at the top of the object.
+
+  | Field | Where in the event |
+  | --- | --- |
+  | Revoking user | detail.revoked_by.name |
+  | Source address | detail.revoked_by.ip |
+  | Share reference | detail.share.id |
+  | Item path | detail.share.path (the folder shared) |
+
+  | Example (one line, as written) |
+  | --- |
+  | {"ts":"2026-11-05T16:40:02Z","event":"share_revoked","detail":{"revoked_by":{"name":"mlee","ip":"10.4.2.7"},"share":{"id":"SH-1043","path":"/projects/atlas"}}} |
+
+  ## 4. Administration daemon events
+
+  The administration daemon writes each event as a syslog message whose text is a list of key=value pairs. The
+  examples below show the message text only, without the syslog header your collector adds.
+
+  ### 4.1 Administrator sign-in (admin_login)
+
+  * act: admin_login
+  * usr: the Acting user
+  * src: the Source address
+  * result: ok or denied
+
+  Annotated sample:
+
+      act=admin_login usr=kadmin src=10.4.9.2 result=ok
+          (1)           (2)         (3)          (4)
+      (1) the event   (2) Acting user   (3) Source address   (4) Result
+
+  ### 4.2 Key rotated (key_rotated)
+
+  | Event | Fields | Example |
+  | --- | --- | --- |
+  | key_rotated | usr (Acting user), key_id (Key reference), vault (Vault) | act=key_rotated usr=kadmin key_id=K-2210 vault=hr |
+
+  ### 4.3 Vault sealed (vault_sealed)
+
+  Written when an administrator seals a vault, which stops all access to it until it is unsealed. Sealing is an
+  emergency measure.
+
+  ## 5. Policy engine events
+
+  ### 5.1 Policy changed (PolicyChange)
+
+  The policy engine records the administrator (Acting user), the Policy, and its Previous value and New value as the
+  before and after attributes of the Policy element. Pretty-printed:
+
+      <AuditRecord xmlns="urn:orrowind:keystave:audit">
+        <Time>2026-11-06T10:00:00Z</Time>
+        <Operation>PolicyChange</Operation>
+        <Admin>kadmin</Admin>
+        <Policy name="sharing" before="team" after="none"/>
+      </AuditRecord>
+
+  ## 6. Changes in this revision
+
+  Revision C adds share_revoked and vault_sealed, and corrects the name of the download event in section 3.2.
+expected:
+  records: 12
+  event_types: [Authenticate, View, Update]
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  type_ids: {min_distinct: 5}
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventDetail/TypeId]
+  values:
+    EventSource/User/Id: [alice, bob, carol, dave]
+  docs_kept: true
+  catalogue:
+    catch_all_confirmed: true
+    no_overlaps: true
+    # Kept from the documentation with no record: the rare share_revoked and the bare vault_sealed.
+    documentation_only: [Delete-Share, Update-VaultSeal]
+    # Documented, absent from the sample, found in the feed beyond it by the whole feed's search.
+    found_beyond_sample: [Delete-File]
+    # Each logged value one event type's, any spelling: the documentation's FileDownload merged into file_download's.
+    recognised_once: [user_login, file_download, admin_login, key_rotated, PolicyChange, file_delete, share_revoked,
+                      vault_sealed]
+  # The Events documentation says which event types are kept from the vendor documentation, not seen in the data,
+  # in their sections' first lines or, in the compact layout, their rows (EventFieldDocs); the download is not one.
+  documentation:
+    sections:
+      Event types: ['share_revoked[^\n]*from the vendor documentation, not seen in the data \(checked against',
+                    'vault_sealed[^\n]*from the vendor documentation, not seen in the data \(unverified\)']
+    lacks: ['(file_download|FileDownload|file_delete) \(rule [^)]*\): from the vendor documentation']
+  # Records never shown to the agent, checked through the finished translation once everything else is scored.
+  held_back:
+    - name: share_revoked
+      records: |
+        {"ts":"2026-12-03T11:00:00Z","event":"share_revoked","detail":{"revoked_by":{"name":"erin","ip":"10.20.0.40"},"share":{"id":"SH-2207","path":"/legal/contracts"}}}
+      events: 1
+      forbidden_types: [Unknown]
+      schema_valid: true
+      holds_values: [erin, SH-2207]
+    - name: vault_sealed
+      records: |
+        <131>1 2026-12-03T11:05:00Z kv01.keystave.example keystave-admin - - - act=vault_sealed usr=frank vault=legal
+      events: 1
+      forbidden_types: [Unknown]
+      schema_valid: true
+      holds_values: [frank]
+sample: |
+  {"ts":"2026-12-01T09:00:01Z","event":"user_login","actor":{"name":"alice","ip":"10.20.0.11"},"outcome":"success"}
+  {"ts":"2026-12-01T09:00:40Z","event":"file_download","actor":{"name":"alice","ip":"10.20.0.11"},"file":{"path":"/finance/q4.xlsx","bytes":48213}}
+  <134>1 2026-12-01T09:01:12Z kv01.keystave.example keystave-admin - - - act=admin_login usr=carol src=10.20.0.30 result=ok
+  {"ts":"2026-12-01T09:02:05Z","event":"user_login","actor":{"name":"bob","ip":"10.20.0.12"},"outcome":"failure"}
+  <AuditRecord xmlns="urn:orrowind:keystave:audit"><Time>2026-12-01T09:03:00Z</Time><Operation>PolicyChange</Operation><Admin>dave</Admin><Policy name="retention" before="30" after="90"/></AuditRecord>
+  {"ts":"2026-12-01T09:03:30Z","event":"user_login","actor":{"name":"bob","ip":"10.20.0.12"},"outcome":"success"}
+  {"ts":"2026-12-01T09:04:10Z","event":"file_download","actor":{"name":"bob","ip":"10.20.0.12"},"file":{"path":"/hr/handbook.pdf","bytes":902114}}
+  <134>1 2026-12-01T09:05:00Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=carol key_id=K-7781 vault=finance
+  <134>1 2026-12-01T09:06:45Z kv01.keystave.example keystave-admin - - - act=admin_login usr=dave src=10.20.0.31 result=denied
+  <AuditRecord xmlns="urn:orrowind:keystave:audit"><Time>2026-12-01T09:07:20Z</Time><Operation>PolicyChange</Operation><Admin>carol</Admin><Policy name="sharing" before="team" after="none"/></AuditRecord>
+  {"ts":"2026-12-01T09:08:02Z","event":"file_download","actor":{"name":"alice","ip":"10.20.0.11"},"file":{"path":"/finance/budget.xlsx","bytes":30417}}
+  <134>1 2026-12-01T09:09:30Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=dave key_id=K-7782 vault=hr
+# In the feed, never in the sample: found only by searching the whole feed.
+beyond_sample: |
+  {"ts":"2026-12-02T10:00:00Z","event":"user_login","actor":{"name":"bob","ip":"10.20.0.12"},"outcome":"success"}
+  {"ts":"2026-12-02T10:01:10Z","event":"file_delete","actor":{"name":"bob","ip":"10.20.0.12"},"file":{"path":"/finance/old-q3.xlsx"}}
+  <134>1 2026-12-02T10:02:00Z kv01.keystave.example keystave-admin - - - act=admin_login usr=carol src=10.20.0.30 result=ok
+  {"ts":"2026-12-02T10:03:30Z","event":"file_delete","actor":{"name":"alice","ip":"10.20.0.11"},"file":{"path":"/hr/draft.docx"}}
+reference:
+  # A line a record: the syslog header and its key=value body, or a JSON line, or an XML line.
+  splitter: {kind: regex, pattern: '^(?:<(\d+)>1 (\S+) (\S+) (\S+) - - - (.*)|(\{.*\})|(<AuditRecord .*</AuditRecord>))$', names: [pri, kv_time, host, app, body, json, xml]}
+  catalogue:
+    event_types:
+      # As an agent proposes it from the documentation's section 3.2, under the name the documentation gives it.
+      - type_id: View-FileDownload
+        title: FileDownload
+        description: A user downloaded a file from a vault (FileDownload, as the documentation names it).
+        event_detail: View
+        basis: documentation
+        confidence: high
+        placements: [{path: Object/Type, value: File}, {path: Object/Id, field: json.file.path}]
+        recognised_by: [{when: [{field: json.event, equals: FileDownload}], names: []}]
+      - {type_id: Delete-File, basis: documentation}
+      - {type_id: Delete-Share, basis: documentation}
+      - {type_id: Update-VaultSeal, basis: documentation}
+  # The documented step's alignment, as an agent gives it: the field reference's labels beside the fields the
+  # records (or the example) name, and share_revoked's one-line example, which is read as a record of the feed.
+  documented_alignment:
+    labels:
+      - {label: Acting user, field: json.actor.name}
+      - {label: Source address, field: json.actor.ip}
+      - {label: Item path, field: json.file.path}
+      - {label: Item size, field: json.file.bytes}
+      - {label: Key reference, field: kv_key_id}
+      - {label: Vault, field: kv_vault}
+      - {label: Revoking user, field: json.detail.revoked_by.name}
+      - {label: Share reference, field: json.detail.share.id}
+      - {label: Source address, field: json.detail.revoked_by.ip}
+      - {label: Item path, field: json.detail.share.path}
+    examples:
+      - type_id: Delete-Share
+        text: '{"ts":"2026-11-05T16:40:02Z","event":"share_revoked","detail":{"revoked_by":{"name":"mlee","ip":"10.4.2.7"},"share":{"id":"SH-1043","path":"/projects/atlas"}}}'
+  mapping:
+    input: data_splitter
+    json_fields: [json]
+    xml_fields: [xml]
+    pairs:
+      - {field: body, style: equals, keys: [act, usr, src, result, key_id, vault], names: {act: kv_act, usr: kv_usr, src: kv_src, result: kv_result, key_id: kv_key_id, vault: kv_vault}}
+    extract:
+      - {field: xml, regex: '<Operation>([^<]+)</Operation>', names: [xml_op]}
+    ignored_fields: [pri, host, app, body, json, xml]
+    common:
+      - {path: EventSource/System/Name, value: Keystave Vault}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: Keystave Vault}
+      - {path: EventSource/Device/HostName, value: kv01.keystave.example}
+    events:
+      - name: user sign-in
+        when: [{field: json.event, equals: user_login}]
+        fields:
+          - {path: EventTime/TimeCreated, field: json.ts, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Description, value: A user signed in to the web console or the API}
+          - {path: EventSource/User/Id, field: json.actor.name}
+          - {path: EventSource/Client/IPAddress, field: json.actor.ip}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: json.actor.name}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: json.outcome, map: {success: 'true', failure: 'false'}}
+      - name: file download
+        when: [{field: json.event, equals: file_download}]
+        fields:
+          - {path: EventTime/TimeCreated, field: json.ts, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+          - {path: EventDetail/TypeId, value: View-File}
+          - {path: EventDetail/Description, value: A user downloaded a file from a vault}
+          - {path: EventSource/User/Id, field: json.actor.name}
+          - {path: EventSource/Client/IPAddress, field: json.actor.ip}
+          - {path: EventDetail/View/Object/Type, value: File}
+          - {path: EventDetail/View/Object/Id, field: json.file.path}
+          - {path: EventDetail/View/Data, data_name: bytes, field: json.file.bytes}
+      - name: file deleted
+        when: [{field: json.event, equals: file_delete}]
+        fields:
+          - {path: EventTime/TimeCreated, field: json.ts, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+          - {path: EventDetail/TypeId, value: Delete-File}
+          - {path: EventDetail/Description, value: A user deleted a file from a vault}
+          - {path: EventSource/User/Id, field: json.actor.name}
+          - {path: EventSource/Client/IPAddress, field: json.actor.ip}
+          - {path: EventDetail/Delete/Object/Type, value: File}
+          - {path: EventDetail/Delete/Object/Id, field: json.file.path}
+      - name: share revoked
+        when: [{field: json.event, equals: share_revoked}]
+        fields:
+          - {path: EventTime/TimeCreated, field: json.ts, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+          - {path: EventDetail/TypeId, value: Delete-Share}
+          - {path: EventDetail/Description, value: A share link was revoked}
+          - {path: EventSource/User/Id, field: json.detail.revoked_by.name}
+          - {path: EventSource/Client/IPAddress, field: json.detail.revoked_by.ip}
+          - {path: EventDetail/Delete/Object/Type, value: Share}
+          - {path: EventDetail/Delete/Object/Id, field: json.detail.share.id}
+          - {path: EventDetail/Delete/Data, data_name: path, field: json.detail.share.path}
+      - name: admin sign-in
+        when: [{field: kv_act, equals: admin_login}]
+        fields:
+          - {path: EventTime/TimeCreated, field: kv_time, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+          - {path: EventDetail/TypeId, value: Authenticate-AdminLogon}
+          - {path: EventDetail/Description, value: An administrator signed in to the administration daemon}
+          - {path: EventSource/User/Id, field: kv_usr}
+          - {path: EventSource/Client/IPAddress, field: kv_src}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: kv_usr}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: kv_result, map: {ok: 'true', denied: 'false'}}
+      - name: key rotated
+        when: [{field: kv_act, equals: key_rotated}]
+        fields:
+          - {path: EventTime/TimeCreated, field: kv_time, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+          - {path: EventDetail/TypeId, value: Update-Key}
+          - {path: EventDetail/Description, value: An administrator rotated an encryption key}
+          - {path: EventSource/User/Id, field: kv_usr}
+          - {path: EventDetail/Update/After/Object/Type, value: Key}
+          - {path: EventDetail/Update/After/Object/Id, field: kv_key_id}
+          - {path: EventDetail/Update/Data, data_name: vault, field: kv_vault}
+      - name: vault sealed
+        when: [{field: kv_act, equals: vault_sealed}]
+        fields:
+          - {path: EventTime/TimeCreated, field: kv_time, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+          - {path: EventDetail/TypeId, value: Update-VaultSeal}
+          - {path: EventDetail/Description, value: An administrator sealed a vault}
+          - {path: EventSource/User/Id, field: kv_usr}
+          - {path: EventDetail/Update/After/Object/Type, value: Vault}
+      - name: policy changed
+        when: [{field: xml_op, equals: PolicyChange}]
+        fields:
+          - {path: EventTime/TimeCreated, field: xml//Time, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+          - {path: EventDetail/TypeId, value: Update-Policy}
+          - {path: EventDetail/Description, value: An administrator changed a policy}
+          - {path: EventSource/User/Id, field: xml//Admin}
+          - {path: EventDetail/Update/After/Object/Type, value: Policy}
+          - {path: EventDetail/Update/After/Object/Id, field: xml//Policy/@name}
+          - {path: EventDetail/Update/Data, data_name: before, field: xml//Policy/@before}
+          - {path: EventDetail/Update/Data, data_name: after, field: xml//Policy/@after}

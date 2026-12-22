@@ -1510,6 +1510,46 @@ class TestEvalScore {
     }
 
     @Test
+    void aValueRecognisedByTwoEventTypesUnderAnySpellingIsCataloguedTwice() {
+        final Map<String, Object> notes = Map.of("event_types", List.of(
+                Map.of("type_id", "View-File", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "json.event", "equals", "file_download"))))),
+                Map.of("type_id", "Export-FileDownload", "basis", "documentation", "recognised_by", List.of(Map.of(
+                        "when", List.of(Map.of("field", "json.event", "equals", "FileDownload"))))),
+                Map.of("type_id", "Authenticate-Logon", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "json.event", "one_of", List.of("user_login", "sso_login"))))))));
+        final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("recognised_once",
+                List.of("file_download", "user_login", "user_logout"))));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreCatalogue(evalCase, notes, null);
+
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "'file_download' (any spelling) recognises 2 event types: [View-File, Export-FileDownload]",
+                "no event type is recognised by 'user_logout'");
+    }
+
+    @Test
+    void aDocumentedEventTypeFoundBeyondTheSampleHasRecordsInTheCheck() {
+        final Map<String, Object> notes = Map.of("event_types", List.of(
+                Map.of("type_id", "Delete-File", "basis", "documentation"),
+                Map.of("type_id", "Delete-Share", "basis", "documentation"),
+                Map.of("type_id", "View-File", "basis", "sample")));
+        final Map<String, Object> check = Map.of("counts", Map.of("Delete-File", Map.of("records", 2),
+                "View-File", Map.of("records", 5)));
+        final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("found_beyond_sample",
+                List.of("Delete-File", "Delete-Share", "View-File", "Delete-Key"))));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreCatalogue(evalCase, notes, check);
+
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "Delete-Share (basis documentation) has null record(s) in the sample",
+                "View-File (basis sample) has 5 record(s) in the sample",
+                "no event type Delete-Key in the catalogue");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void aNegatedConditionIsFoundInATypeThatIsNotDropped() {
         final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("negated_condition", true)));

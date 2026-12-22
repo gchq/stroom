@@ -118,7 +118,7 @@ final class EvalCases {
             "157_jsonl_event_source_values_standardised", "158_mixed_formats_told_apart_by_header",
             "159_chat_event_source_names_declined_then_given", "160_chat_long_values_changed_in_the_catalogue",
             "161_chat_disabled_filter_explained", "162_jsonl_mft_elastic_own_committed_template",
-            "163_xml_windows_documented_log_cleared_unseen");
+            "163_xml_windows_documented_log_cleared_unseen", "166_mixed_vendor_documented_vault_audit");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");
@@ -539,6 +539,18 @@ final class EvalCases {
         return after == null
                 ? LATER_POINTS.getFirst()
                 : String.valueOf(after);
+    }
+
+    /// The records a case's feed holds beyond the build's sample (`beyond_sample`): a stream of their own, stored in
+    /// the feed once the sample is, never shown to the agent nor surveyed, catalogued or processed as the sample is;
+    /// found only by searching the whole feed (catalogue_event_types' documented search).
+    ///
+    /// @param evalCase The case.
+    /// @return Their text, or null for a case with none.
+    static String beyondSample(final Map<String, Object> evalCase) {
+        return evalCase.get("beyond_sample") instanceof final String text && !text.isBlank()
+                ? text
+                : null;
     }
 
     /// When each of a case's streams is created ([#streams], then [#laterStreams], in that order): from its first

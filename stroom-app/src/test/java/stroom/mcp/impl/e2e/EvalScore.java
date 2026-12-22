@@ -1077,6 +1077,11 @@ final class EvalScore {
     ///   kept whole) shows in the Events, a case's `records` and `values` and `forbidden_values`, not here.
     /// - `recognises_values`: each value named (a rare kind's code, say) is tested by some way of recognising an
     ///   event type that isn't dropped: the catalogue records an event type of those records, whatever its TypeId.
+    /// - `recognised_once`: each value named is tested by exactly one event type that isn't dropped, the values compared
+    ///   by their letters and digits alone, any case (a documented name the sample logs under another spelling is the
+    ///   sampled event type, not catalogued twice).
+    /// - `found_beyond_sample`: each event type named is from the documentation and the check counts records of it
+    ///   (found by the whole feed's search, beyond the build's sample, and joined to it).
     /// - `not_recognised_by`: no event type that isn't dropped is recognised by a condition equal to one of these
     ///   values (`equals` or one of `one_of`, any case), e.g. a kind field's NULL, N/A or '-'.
     /// - `negated_condition`: some way of recognising an event type that isn't dropped has a negated condition
@@ -1174,6 +1179,8 @@ final class EvalScore {
         }
         scoreDropRules(maps(expected.get("drop_rules")), types);
         scoreRecognisedValues(strings(expected.get("recognises_values")), types);
+        scoreRecognisedOnce(strings(expected.get("recognised_once")), types);
+        scoreFoundBeyondSample(strings(expected.get("found_beyond_sample")), types, check);
         scoreNilValuesUnrecognised(strings(expected.get("not_recognised_by")), types);
         if (Boolean.TRUE.equals(expected.get("negated_condition"))) {
             final List<String> negating = types.stream()
@@ -1255,6 +1262,66 @@ final class EvalScore {
     private static boolean conditionsHold(final Map<String, Object> type, final String value) {
         final String conditions = JsonUtil.writeValueAsString(type.getOrDefault("recognised_by", List.of()), false);
         return conditions.contains(value) || conditions.replace("\\", "").contains(value);
+    }
+
+    // recognised_once: each value named is tested by one event type that isn't dropped, and only one, the values
+    // compared by their letters and digits alone, any case: a documented event type whose name the sample logs under
+    // another spelling (FileDownload, file_download) is the sampled one, not catalogued twice.
+    private void scoreRecognisedOnce(final List<String> values, final List<Map<String, Object>> types) {
+        for (final String value : values) {
+            final String wanted = lettersAndDigits(value);
+            final List<String> testing = types.stream()
+                    .filter(type -> !Boolean.TRUE.equals(type.get("drop")))
+                    .filter(type -> conditionValues(type).stream().anyMatch(each -> wanted.equals(lettersAndDigits(
+                            each))))
+                    .map(EvalScore::typeIdOf)
+                    .toList();
+            catalogueCheck("'" + value + "' recognised once", testing.size() == 1, testing.isEmpty()
+                    ? "no event type is recognised by '" + value + "'"
+                    : "'" + value + "' (any spelling) recognises " + testing.size() + " event types: " + testing);
+        }
+    }
+
+    // found_beyond_sample: each event type named is from the documentation and the check counts records of it: found
+    // beyond the build's sample (the whole feed's search) and joined to it.
+    private void scoreFoundBeyondSample(final List<String> named,
+                                        final List<Map<String, Object>> types,
+                                        final Map<String, Object> check) {
+        final Map<String, Object> counts = check == null
+                ? Map.of()
+                : maps(check.get("counts"));
+        for (final String name : named) {
+            final Map<String, Object> type = typeNamed(types, name);
+            final Object records = type == null
+                    ? null
+                    : maps(counts.get(typeIdOf(type))).get("records");
+            catalogueCheck(name + " found beyond the sample", type != null && DOCUMENTATION.equals(type.get("basis"))
+                                                              && records instanceof final Number number
+                                                              && number.intValue() > 0, type == null
+                    ? "no event type " + name + " in the catalogue"
+                    : typeIdOf(type) + " (basis " + type.get("basis") + ") has " + records + " record(s) in the "
+                      + "sample");
+        }
+    }
+
+    // The values an event type's conditions test (equals, and each of one_of).
+    private static List<String> conditionValues(final Map<String, Object> type) {
+        final List<String> out = new ArrayList<>();
+        for (final Map<String, Object> way : (List<Map<String, Object>>) type.getOrDefault("recognised_by",
+                List.of())) {
+            for (final Map<String, Object> condition : (List<Map<String, Object>>) way.getOrDefault("when",
+                    List.of())) {
+                if (condition.get("equals") != null) {
+                    out.add(String.valueOf(condition.get("equals")));
+                }
+                out.addAll(strings(condition.get("one_of")));
+            }
+        }
+        return out;
+    }
+
+    private static String lettersAndDigits(final String value) {
+        return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
     // documentation_only: the event types named (or at least so many) from the documentation, with no record in the

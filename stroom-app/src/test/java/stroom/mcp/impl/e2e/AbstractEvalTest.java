@@ -2423,6 +2423,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             agreed("create_feed", args("build", build, "name", feed, "encoding",
                     reference.getOrDefault("feed_encoding", "UTF-8")));
             raws.addAll(uploadData(evalCase, feed, samples));
+            final String beyond = EvalCases.beyondSample(evalCase);
+            if (beyond != null) {
+                // In the feed, never in the build's sample: found only by the documented search of the whole feed.
+                score.note("records beyond the sample stored in stream " + upload(feed, beyond));
+            }
         }
         if (byServer) {
             final Object spec = "infer".equals(reference.get("splitter"))
@@ -3033,7 +3038,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (!"confirmed".equals(confirmed.get("status"))) {
             score.problem("catalogue_event_types confirmed nothing: " + firstLines(String.valueOf(confirmed)));
         }
-        score.scoreCatalogue(evalCase, catalogueOf(build), map(checked, "check"));
+        // Records found beyond the sample join it once confirmed: the check counted again after, for a case scoring them.
+        final boolean beyond = EvalCases.map(EvalCases.map(evalCase.get("expected")).get("catalogue"))
+                .containsKey("found_beyond_sample");
+        final Map<String, Object> lastCheck = beyond
+                ? map(json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", raws)), "check")
+                : map(checked, "check");
+        score.scoreCatalogue(evalCase, catalogueOf(build), lastCheck);
     }
 
     // The case's data in the feed: its streams of parts stored as the proxy aggregated them, its files on the user's
