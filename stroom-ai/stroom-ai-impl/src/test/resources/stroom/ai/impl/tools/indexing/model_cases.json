@@ -295,11 +295,11 @@
      0,
      "transform"
     ],
-    "msg": "Input should be 'outcome'",
+    "msg": "Input should be 'outcome' or 'hex_to_long'",
     "input": "upper"
    }
   ],
-  "message": "2 validation errors for FieldPlan\nfields.0.description\n  Input should be a valid string [type=string_type]\nfields.0.transform\n  Input should be 'outcome' [type=literal_error]"
+  "message": "2 validation errors for FieldPlan\nfields.0.description\n  Input should be a valid string [type=string_type]\nfields.0.transform\n  Input should be 'outcome' or 'hex_to_long' [type=literal_error]"
  },
  {
   "input": {

@@ -231,11 +231,16 @@ final class IndexingXslt {
             final String each = FieldPlans.branches(field.source()).size() > 1
                     ? "distinct-values(" + field.source() + ")"
                     : field.source();
+            final String one = "<data name=\"" + field.name() + "\" value=\"{" + FieldPlans.quoted(field.value(null))
+                               + "}\" />";
+            // Where the field's transform may give no value (hex_to_long), written only where it gives one.
+            final String present = field.selected(field.source());
             final String line = field.multiple()
-                    ? "      <xsl:for-each select=\"" + FieldPlans.quoted(each) + "\"><data name=\""
+                    ? "      <xsl:for-each select=\"" + FieldPlans.quoted(field.selected(each)) + "\"><data name=\""
                       + field.name() + "\" value=\"{" + FieldPlans.quoted(field.value(".")) + "}\" /></xsl:for-each>"
-                    : "      <data name=\"" + field.name() + "\" value=\"{" + FieldPlans.quoted(field.value(null))
-                      + "}\" />";
+                    : present.equals(field.source())
+                            ? "      " + one
+                            : "      <xsl:if test=\"" + FieldPlans.quoted(present) + "\">" + one + "</xsl:if>";
             groups.computeIfAbsent(first.startsWith("@")
                     ? ""
                     : first, key -> new ArrayList<>()).add(line);

@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.indexing.ExampleTemplates.Built;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,63 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestPlannedField {
 
     private static final String NS = "event-logging:3";
+
+    @Test
+    void hexToLongIsForALongFieldAndWritesAHexValueAsItsDecimalNumber() {
+        final PlannedField field = PlannedField.fromJson(Map.of("name", "process.pid", "type", "long", "source",
+                "EventDetail/Process/Id", "transform", PlannedField.HEX_TO_LONG));
+
+        assertThat(field.value(null)).isEqualTo("(EventDetail/Process/Id)[normalize-space(.)] ! stroom:hex-to-dec("
+                                                + "replace(normalize-space(.), '^0[xX]', ''))");
+        assertThat(PlannedField.written(PlannedField.HEX_TO_LONG, "0x17a8")).isEqualTo("6056");
+        assertThat(PlannedField.written(PlannedField.HEX_TO_LONG, " 17A8 ")).isEqualTo("6056");
+        assertThat(PlannedField.written(PlannedField.HEX_TO_LONG, "0x")).isNull();
+        assertThat(PlannedField.written(PlannedField.HEX_TO_LONG, "pid 12")).isNull();
+        assertThat(PlannedField.written(PlannedField.HEX_TO_LONG, "")).isNull();
+        assertThatThrownBy(() -> PlannedField.fromJson(Map.of("name", "process.pid", "type", "keyword", "source",
+                "EventDetail/Process/Id", "transform", PlannedField.HEX_TO_LONG)))
+                .isInstanceOf(MappingValidationException.class).hasMessageContaining("give the field type long");
+    }
+
+    @Test
+    void theIndexingXsltWritesAHexValueAsItsDecimalNumberAsThePlansValuesSay() {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "acme", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.builder()
+                        .name("process.pid")
+                        .type("long")
+                        .source("EventSource/User/Id")
+                        .transform(PlannedField.HEX_TO_LONG)
+                        .build()));
+        final List<String> records = List.of(hexEvent("0x17a8"), hexEvent("17A8"), hexEvent("not hex"),
+                hexEvent(""));
+
+        final List<Object> written = new ArrayList<>();
+        for (final String record : records) {
+            final List<Map<String, Object>> documents = TemplateCheck.jsonXmlDocuments(
+                    IndexingFixtures.transformWithHexToDec(plan.xslt(), record));
+            final Object pid = JsonValues.mapOrEmpty(documents.getFirst().get("process")).get("pid");
+            written.add(pid == null
+                    ? null
+                    : ((TemplateCheck.DocValue) pid).text());
+        }
+
+        assertThat(written).containsExactly("6056", "6056", null, null);
+        // Lucene's the same way: a record's pid where the value is hexadecimal, none otherwise.
+        final FieldPlan lucene = IndexingFixtures.withBackend(plan, "lucene");
+        assertThat(records.stream().map(record -> IndexingFixtures.transformWithHexToDec(lucene.xslt(), record)
+                .contains("<data name=\"process.pid\" value=\"6056\"")).toList())
+                .containsExactly(true, true, false, false);
+        assertThat(IndexingFixtures.transformWithHexToDec(lucene.xslt(), records.get(2))).doesNotContain("process.pid");
+        // As verify_index counts them from the Events.
+        assertThat(PlannedValues.of(plan, records).written("process.pid").perEvent())
+                .containsExactly(List.of("6056"), List.of("6056"), List.of(), List.of());
+    }
+
+    private static String hexEvent(final String id) {
+        return "<Events xmlns=\"" + NS + "\"><Event><EventSource><User><Id>" + id + "</Id></User></EventSource>"
+               + "</Event></Events>";
+    }
 
     @Test
     void aConstantIsReadWithItsValueAndNoSource() {

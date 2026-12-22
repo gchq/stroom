@@ -39,7 +39,8 @@ import java.util.Set;
 /// @param source      XPath from the Event element, e.g. `EventSource/User/Id` or `@StreamId`.
 /// @param description What it holds (empty by default).
 /// @param transform   `outcome`: an Outcome/Success (true/false) as ECS's event.outcome (success/failure); left out
-///                    with no Outcome. Null for none.
+///                    with no Outcome. `hex_to_long`, for a field of type long: a hexadecimal value (`0x17a8` or
+///                    `17a8`) as its decimal number (6056); left out where it isn't one. Null for none.
 /// @param multiple    Set by the tools: the source can hold several values in one event (a repeatable element on its
 ///                    path, by the event-logging schema, e.g. Data), so they are written as an array (Elasticsearch)
 ///                    or each as a value (Lucene).
@@ -64,8 +65,12 @@ public record PlannedField(String name,
                            String distinctBy,
                            String constant) {
 
+    /// The transform writing an Outcome/Success as ECS's event.outcome.
+    public static final String OUTCOME = "outcome";
+    /// The transform writing a hexadecimal value as its decimal number, for a field of type long.
+    public static final String HEX_TO_LONG = "hex_to_long";
     /// The transforms a field may have.
-    public static final List<String> TRANSFORMS = List.of("outcome");
+    public static final List<String> TRANSFORMS = List.of(OUTCOME, HEX_TO_LONG);
     /// The type of a field whose values are objects ([#items()]).
     public static final String OBJECT = "object";
     /// The type of a field holding one value in every document ([#constant()]), only on the user's request.
@@ -173,6 +178,10 @@ public record PlannedField(String name,
             }
         } else if (fields.ok() && fields.has("value")) {
             fields.valueError("value is for a field of type constant (one value in every document), not "
+                              + field.type());
+        }
+        if (fields.ok() && HEX_TO_LONG.equals(field.transform()) && !"long".equals(field.type())) {
+            fields.valueError("transform " + HEX_TO_LONG + " writes a number: give the field type long, not "
                               + field.type());
         }
         if (fields.ok() && field.isDynamic() && (field.transform() != null || !field.items().isEmpty())) {
@@ -294,10 +303,48 @@ public record PlannedField(String name,
         final String path = JsonValues.truthy(at)
                 ? at
                 : source;
-        if ("outcome".equals(transform)) {
+        if (OUTCOME.equals(transform)) {
             return path + " ! (if (. = 'false') then 'failure' else 'success')";
         }
+        if (HEX_TO_LONG.equals(transform)) {
+            // A value that isn't hexadecimal gives none (stroom:hex-to-dec warns of it); an empty one isn't tried.
+            return "(" + path + ")[normalize-space(.)] ! stroom:hex-to-dec(replace(normalize-space(.), '^0[xX]', ''))";
+        }
         return path;
+    }
+
+    /// @param path A path the field's values are read from (its source, or as a template reads it).
+    /// @return The path's nodes (or values) the field writes a value for: with `hex_to_long`, those that read as a
+    /// hexadecimal number (otherwise an empty value is written, which a number field can't take); the path itself for
+    /// any other field.
+    public String selected(final String path) {
+        if (HEX_TO_LONG.equals(transform)) {
+            return "(" + path + ")[exists(" + value(".") + ")]";
+        }
+        return path;
+    }
+
+    /// A value as the indexing XSLT writes it for a field's transform ([#value(String)]), as the plan's checks read
+    /// the sample's events.
+    ///
+    /// @param transform The field's transform, or null.
+    /// @param value     A value its source selects.
+    /// @return The value written, or null where none is (a value `hex_to_long` can't read).
+    public static String written(final String transform, final String value) {
+        if (OUTCOME.equals(transform)) {
+            return "false".equals(value)
+                    ? "failure"
+                    : "success";
+        }
+        if (HEX_TO_LONG.equals(transform)) {
+            final String hex = value.strip().replaceFirst("^0[xX]", "");
+            try {
+                return Long.toString(Long.parseLong(hex, 16));
+            } catch (final NumberFormatException e) {
+                return null;
+            }
+        }
+        return value;
     }
 
     /// @param multiple Whether the source can hold several values in one event.

@@ -18,10 +18,18 @@ package stroom.ai.impl.tools.indexing;
 
 import stroom.ai.impl.tools.sample.ToolJson;
 
+import net.sf.saxon.s9api.ExtensionFunction;
+import net.sf.saxon.s9api.ItemType;
+import net.sf.saxon.s9api.OccurrenceIndicator;
 import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.QName;
 import net.sf.saxon.s9api.SaxonApiException;
+import net.sf.saxon.s9api.SequenceType;
 import net.sf.saxon.s9api.Serializer;
+import net.sf.saxon.s9api.XdmAtomicValue;
+import net.sf.saxon.s9api.XdmEmptySequence;
 import net.sf.saxon.s9api.XdmNode;
+import net.sf.saxon.s9api.XdmValue;
 import net.sf.saxon.s9api.Xslt30Transformer;
 
 import java.io.IOException;
@@ -123,8 +131,48 @@ final class IndexingFixtures {
     /// @param xml  What it reads.
     /// @return What it writes, as text.
     static String transform(final String xslt, final String xml) {
+        return transform(new Processor(false), xslt, xml);
+    }
+
+    /// [#transform(String, String)] with `stroom:hex-to-dec` as Stroom's own function library gives it (a
+    /// hexadecimal text as its decimal number; none where it isn't one), for an XSLT calling it.
+    ///
+    /// @param xslt An XSLT.
+    /// @param xml  What it reads.
+    /// @return What it writes, as text.
+    static String transformWithHexToDec(final String xslt, final String xml) {
+        final Processor processor = new Processor(false);
+        processor.registerExtensionFunction(new ExtensionFunction() {
+            @Override
+            public QName getName() {
+                return new QName("stroom", "hex-to-dec");
+            }
+
+            @Override
+            public SequenceType getResultType() {
+                return SequenceType.makeSequenceType(ItemType.STRING, OccurrenceIndicator.ZERO_OR_ONE);
+            }
+
+            @Override
+            public SequenceType[] getArgumentTypes() {
+                return new SequenceType[]{SequenceType.makeSequenceType(ItemType.STRING, OccurrenceIndicator.ONE)};
+            }
+
+            @Override
+            public XdmValue call(final XdmValue[] arguments) {
+                try {
+                    return new XdmAtomicValue(Long.toString(Long.parseLong(arguments[0].itemAt(0).getStringValue(),
+                            16)));
+                } catch (final NumberFormatException e) {
+                    return XdmEmptySequence.getInstance();
+                }
+            }
+        });
+        return transform(processor, xslt, xml);
+    }
+
+    private static String transform(final Processor processor, final String xslt, final String xml) {
         try {
-            final Processor processor = new Processor(false);
             final Xslt30Transformer transformer = processor.newXsltCompiler()
                     .compile(new StreamSource(new StringReader(xslt), "urn:main"))
                     .load30();

@@ -32,11 +32,12 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /// The values an index plan's indexing XSLT writes for each event, read from the Events themselves by each field's
 /// source path, as [ElasticDocument] and [IndexingXslt] write them: the events `drop_when` drops left out, the
-/// stand-ins left out (or written as null) passed over, the `outcome` transform applied, a field of one value
+/// stand-ins left out (or written as null) passed over, each field's transform applied, a field of one value
 /// written as all its source's values joined by a space (as `xsl:value-of` writes them), and a field of several
 /// values as each (once each, for a union of paths). So verify_index can count what a search of the index must find
 /// without asking the index (an agent taking "every expected count from the index itself" would verify the index
@@ -197,12 +198,12 @@ public final class PlannedValues {
             return List.of();
         }
         final List<String> transformed = values.stream()
-                .map(value -> "outcome".equals(field.transform())
-                        ? ("false".equals(value)
-                        ? "failure"
-                        : "success")
-                        : value)
+                .map(value -> PlannedField.written(field.transform(), value))
+                .filter(Objects::nonNull)
                 .toList();
+        if (transformed.isEmpty()) {
+            return List.of();
+        }
         if (!field.multiple()) {
             // A stand-in the user chose to write as null: the field is null, holding no value.
             if (asNull.contains(normalised(values.getFirst()))) {

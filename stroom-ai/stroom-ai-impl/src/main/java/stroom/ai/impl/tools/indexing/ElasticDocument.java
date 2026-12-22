@@ -348,13 +348,15 @@ final class ElasticDocument {
                 : field.source();
         final String single = "<" + element + " key=\"" + key + "\"><xsl:value-of select=\""
                               + FieldPlans.quoted(field.value(at)) + "\" /></" + element + ">";
+        // Where the field writes a value: where its source is, and its transform gives one.
+        final String present = FieldPlans.quoted(field.selected(at));
         if (!field.multiple() && asNull) {
             return indent + "<xsl:choose><xsl:when test=\"" + FieldPlans.quoted(at) + "[normalize-space(.) = $"
                    + IndexingXslt.AS_NULL + "]\"><null key=\"" + key + "\" /></xsl:when><xsl:when test=\""
-                   + FieldPlans.quoted(at) + "\">" + single + "</xsl:when></xsl:choose>";
+                   + present + "\">" + single + "</xsl:when></xsl:choose>";
         }
         if (!field.multiple()) {
-            return indent + "<xsl:if test=\"" + FieldPlans.quoted(at) + "\">" + single + "</xsl:if>";
+            return indent + "<xsl:if test=\"" + present + "\">" + single + "</xsl:if>";
         }
         // Several values (repeated Data elements, say) as an array of them. With value-of over them all, two
         // ports would come out as the one number "80 443", two tags as the string "a b". A
@@ -362,10 +364,11 @@ final class ElasticDocument {
         final String each = FieldPlans.branches(at).size() > 1
                 ? "distinct-values(" + at + ")"
                 : at;
-        return indent + "<xsl:choose><xsl:when test=\"count(" + FieldPlans.quoted(each) + ") gt 1\"><array key=\""
-               + key + "\"><xsl:for-each select=\"" + FieldPlans.quoted(each) + "\"><" + element
+        final String written = FieldPlans.quoted(field.selected(each));
+        return indent + "<xsl:choose><xsl:when test=\"count(" + written + ") gt 1\"><array key=\""
+               + key + "\"><xsl:for-each select=\"" + written + "\"><" + element
                + "><xsl:value-of select=\"" + FieldPlans.quoted(field.value(".")) + "\" /></" + element
-               + "></xsl:for-each></array></xsl:when><xsl:when test=\"" + FieldPlans.quoted(at) + "\">"
+               + "></xsl:for-each></array></xsl:when><xsl:when test=\"" + present + "\">"
                + (each.equals(at)
                 ? single
                 : "<" + element + " key=\"" + key + "\"><xsl:value-of select=\"" + FieldPlans.quoted(field.value(each))
@@ -442,7 +445,14 @@ final class ElasticDocument {
 
     // An object of one field: the field's own test is the object's, so it is not tested twice.
     private static List<String> single(final Map<String, Object> node, final List<String> body) {
-        if (node.size() == 1 && body.size() == 1 && !(node.values().iterator().next() instanceof Map)) {
+        if (node.size() != 1 || body.size() != 1) {
+            return body;
+        }
+        final Object only = node.values().iterator().next();
+        // A field written only where its transform gives a value (hex_to_long) keeps its own test.
+        final boolean guarded = only instanceof final PlannedField field
+                                && !field.selected(field.source()).equals(field.source());
+        if (!(only instanceof Map) && !guarded) {
             return List.of(SINGLE.matcher(body.getFirst()).replaceAll("$1"));
         }
         return body;

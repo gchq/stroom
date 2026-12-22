@@ -128,6 +128,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                                          + "document, {\"name\": ..., \"type\": \"constant\", \"value\": ...} "
                                          + "with no source (Elasticsearch maps it constant_keyword, Lucene indexes "
                                          + "it as a keyword written in every document).";
+    // How a field takes a hexadecimal value as its number, said where fields are given.
+    static final String HEX_FIELD = "A field of hexadecimal values (0x17a8) as numbers: type long, \"transform\": \""
+                                    + PlannedField.HEX_TO_LONG + "\".";
 
     // At most this many fields of an action's own are planned by default.
     private static final int ACTION_FIELDS = 20;
@@ -250,7 +253,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                         .addProperty(EXTRA_FIELDS_ARG, objects("Fields the user asked for beyond the convention's map "
                                                                + "(ECS: one of the source's own under its custom "
                                                                + "namespace). To add one to a plan already drafted: "
-                                                               + "changes=, not a new draft. " + CONSTANT_FIELD))
+                                                               + "changes=, not a new draft. " + CONSTANT_FIELD + " "
+                                                               + HEX_FIELD))
                         .addProperty(DROP_WHEN_ARG, stringArraySchema("XPath tests on an Event for events the user "
                                                                       + "wants kept out of the index, e.g. "
                                                                       + "\"EventDetail/TypeId = 'Heartbeat'\"; any "

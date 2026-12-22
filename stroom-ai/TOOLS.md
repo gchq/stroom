@@ -11033,6 +11033,13 @@ are also checked for stand-ins for none, with four treatments (missing, null, em
 stream (records:2) must be drafted with `input: delimited`, which reads each data element as a field by its name
 (profiled as XML it offers only `data@value`, and name/value lists get indexed).
 
+A field of hexadecimal values (a process id written `0x17a8`) is indexed as its number with type `long` and
+`"transform": "hex_to_long"` (`PlannedField.HEX_TO_LONG`, said in `extra_fields`' description): the indexing XSLT
+writes `stroom:hex-to-dec(replace(normalize-space(.), '^0[xX]', ''))` (6056), and writes the field only where that
+gives a value, so a value that isn't hexadecimal leaves the field out rather than an empty number
+(`PlannedField.selected`); `PlannedValues` mirrors it (`PlannedField.written`). The agent chooses it for a field it
+sees holds hexadecimal values; nothing chooses it for a source.
+
 A constant field holds the same value in every document, only on the user's request (never by default):
 `{"name": ..., "type": "constant", "value": ...}` with no source, in `extra_fields` or `changes.fields`
 (`PlannedField.constant`). Elasticsearch: the template maps it `constant_keyword` with its `value` (`PlanTemplates`,
@@ -12586,7 +12593,9 @@ them in.
   `time_field`, `fields`, `drop_when`, `discovery`, `imports`, `shared`, `subobjects`, `convention`,
   `custom_namespaces`, `style` (the XSLT style from an AGENTS doc's style section, else defaults) and `stand_ins`. A
   `PlannedField` has `name`, `type` (`id`, `keyword`, `text`, `date`, `long`, `double`, `boolean`, `ip`, or `object`),
-  `source`, `description`, `transform` (`outcome`), `multiple`, and for a field of objects `items` and `distinct_by`
+  `source`, `description`, `transform` (`outcome`; `hex_to_long`, for type `long`: a hexadecimal value, `0x17a8` or
+  `17a8`, written as its number by `stroom:hex-to-dec`, and no value at all where it isn't one, as `PlannedValues`
+  counts it), `multiple`, and for a field of objects `items` and `distinct_by`
   (written to JSON only when set, so a plan without objects is unchanged). `FieldPlan.toJson()` is what Jackson writes
   and what is kept in an XSLT doc's description, field for field, so plans already kept still read: a plan's and a
   discovery's `stand_ins` are written only when there are any, as a field's `items` and `distinct_by` are.
