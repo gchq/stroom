@@ -245,16 +245,40 @@ class FieldMappingSections {
                 SourceNotes.catalogue(notesNow));
     }
 
-    // The suggested placements not applied, where the build's source notes can be read.
-    private Map<String, List<String>> suggestedNotApplied(final String build) {
-        if (sourceNotes == null || NullSafe.isBlankString(build)) {
+    /// @param notesNow The build's source notes, or null.
+    /// @return By TypeId, the Data fields the agent neither placed nor kept as Data with why, that the catalogue
+    ///         doesn't place nor keep with why by now and that aren't listed as suggested, not applied
+    ///         ([UnaccountedData]).
+    static Map<String, List<String>> keptWithoutReason(final Map<String, Object> notesNow) {
+        if (notesNow == null) {
             return Map.of();
         }
+        return UnaccountedData.byType(CatalogueEventTypesTool.confirming(notesNow), SourceNotes.catalogue(notesNow));
+    }
+
+    // The mapping's fields documented, with what the build's source notes say of its event types' fields still Data:
+    // the placements suggested but not applied, and the fields kept as Data with no reason given.
+    private String mappedFields(final TranslationMapping mapping,
+                                final EventSchema schema,
+                                final List<XmlElement> events,
+                                final String layout,
+                                final Descriptions described,
+                                final String build) {
+        final Map<String, Object> notesNow = notesOf(build);
+        return EventFieldDocs.fieldMappingMarkdown(mapping, schema, events, layout, described, longValueNotes(build),
+                suggestedNotApplied(notesNow), keptWithoutReason(notesNow));
+    }
+
+    // The build's source notes, where they can be read: null otherwise.
+    private Map<String, Object> notesOf(final String build) {
+        if (sourceNotes == null || NullSafe.isBlankString(build)) {
+            return null;
+        }
         try {
-            return suggestedNotApplied(sourceNotes.get().notesOf(build));
+            return sourceNotes.get().notesOf(build);
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("No suggested placements for {}: {}", build, e.getMessage()));
-            return Map.of();
+            LOGGER.debug(() -> LogUtil.message("No source notes for {}: {}", build, e.getMessage()));
+            return null;
         }
     }
 
@@ -807,10 +831,9 @@ class FieldMappingSections {
                 : null, sampled.passedOver()) + feedsLine(build, outputs)
                          + (drift.isPresent() && unmarked * 2 > events.size()
                 ? WrittenEventDocs.writtenEventsMarkdown(schema, events, layout, described)
-                : EventFieldDocs.fieldMappingMarkdown(group
+                : mappedFields(group
                         ? withCommonParts(mapping)
-                        : mapping, schema, events, layout, described, longValueNotes(build),
-                        suggestedNotApplied(build)));
+                        : mapping, schema, events, layout, described, build));
         if (drift.isPresent()) {
             final List<String> unexpressible = HandEditGate.unexpressible(kept.xslt().getData());
             section += "\nNote: " + (unexpressible.isEmpty()

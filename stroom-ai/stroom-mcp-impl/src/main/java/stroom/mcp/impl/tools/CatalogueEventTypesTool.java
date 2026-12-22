@@ -170,8 +170,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String CONFIRM_ARG = "confirm";
     /// A proposals result's key for the placements applied for the agent ([SuggestedPlacements]).
     static final String APPLIED_BY_REVIEW = "applied_by_review";
-    /// The most fields left as Data without a reason listed above a set's table.
-    static final int MOST_UNACCOUNTED_SHOWN = 10;
     // The look's placements the vetting doubted, not applied, by `<TypeId> <path>` ([DoubtedPlacements]): put to the
     // user in one form once every set is confirmed, and listed in the documentation as suggested, not applied.
     static final String PLACEMENTS_TO_CHECK = "placements_to_check";
@@ -3874,78 +3872,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final Map<String, Object> confirming) {
         final String notesDoc = notesLink(calling);
         // No roles: the proposed timeline roles are shown before their own form, once the set is accepted.
-        final String summary = unaccounted(set, check)
-                               + CatalogueSummary.summary(set, check, notesDoc,
+        final String summary = CatalogueSummary.summary(set, check, notesDoc,
                 CatalogueSummary.Amendments.fromJson(JsonValues.map(confirming.get(CHANGES))),
                 alreadyConfirmed(catalogue, set),
                 CatalogueSummary.ReviewQuestion.allFromJson(confirming.get(REVIEW_QUESTIONS)));
         return origin(calling)
                 .map(said -> said + "\n\n" + summary)
                 .orElse(summary);
-    }
-
-    /// The set's Data fields the agent neither placed nor kept as Data with why, put to the user above its table:
-    /// confirmed without them, they stay Data with nothing said (a team's added members, say, after its action element
-    /// changed). At most [#MOST_UNACCOUNTED_SHOWN], taken from each event type in turn, the rest counted in one line.
-    ///
-    /// @param set   The event types put to the user, as they stand.
-    /// @param check The catalogue's check.
-    /// @return The section, with the blank line after it; empty where there are none.
-    static String unaccounted(final List<EventType> set, final CatalogueCheckResult check) {
-        if (check == null || check.typing() == null) {
-            return "";
-        }
-        // Each type's fields in turn (its first, then its second, ...), so one type with many doesn't fill the rows.
-        final List<EventType> typed = new ArrayList<>();
-        final List<List<String>> lines = new ArrayList<>();
-        int total = 0;
-        for (final EventType type : set) {
-            final CatalogueCheckResult.Typing typing = check.typing().get(type.typeId());
-            if (typing != null && typing.toAccount() != null && !typing.toAccount().data().isEmpty()) {
-                typed.add(type);
-                lines.add(typing.toAccount().data());
-                total += typing.toAccount().data().size();
-            }
-        }
-        final List<String> rows = new ArrayList<>();
-        for (int at = 0; rows.size() < MOST_UNACCOUNTED_SHOWN && rows.size() < total; at++) {
-            for (int t = 0; t < typed.size() && rows.size() < MOST_UNACCOUNTED_SHOWN; t++) {
-                if (at < lines.get(t).size()) {
-                    final String line = lines.get(t).get(at);
-                    rows.add("| `" + typed.get(t).typeId() + "` | " + CatalogueTables.cell(fieldOfLine(line)) + " | "
-                             + CatalogueTables.cell(fillOfLine(line)) + " |");
-                }
-            }
-        }
-        final int more = total - rows.size();
-        if (rows.isEmpty()) {
-            return "";
-        }
-        return "**Fields left as Data without a reason** (none placed at an element, nor kept as Data with why: say "
-               + "in your answer where any belongs, or they stay Data)\n\n"
-               + "| Event type | Field | Records |\n| --- | --- | --- |\n" + String.join("\n", rows)
-               + (more > 0
-                ? "\n\nAnd " + more + " more."
-                : "")
-               + "\n\n";
-    }
-
-    // A to-account line's field: `event.Members (37/37, e.g. '...')` -> `event.Members`.
-    private static String fieldOfLine(final String line) {
-        final int open = line.indexOf(" (");
-        return open < 0
-                ? line
-                : line.substring(0, open);
-    }
-
-    // A to-account line's fill: `event.Members (37/37, e.g. '...')` -> `37 of 37`.
-    private static String fillOfLine(final String line) {
-        final int open = line.indexOf(" (");
-        if (open < 0) {
-            return "";
-        }
-        final String inside = line.substring(open + 2).split("[,)]", 2)[0];
-        return inside.replace("/", " of ");
     }
 
     // The TypeIds of the catalogue's event types confirmed already, none of the set, in its order: said in the set's
@@ -4241,11 +4174,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // The confirmation's marks with the records of the sample each event type recognises, for the notes' table, and
-    // the conditions read inside a held field the string cut leaves unreadable, for the long values' form.
+    // The confirmation's marks with the records of the sample each event type recognises, for the notes' table, the
+    // conditions read inside a held field the string cut leaves unreadable, for the long values' form, and the Data
+    // fields left to account for, for the documentation (UnaccountedData).
     private static Map<String, Object> withRecords(final Map<String, Object> confirming,
                                                    final CatalogueCheckResult check) {
-        final Map<String, Object> out = new LinkedHashMap<>(confirming);
+        final Map<String, Object> out = UnaccountedData.withChecked(new LinkedHashMap<>(confirming), check);
         out.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
         if (check.heldCuts().isEmpty()) {
             out.remove(HELD_CUTS);

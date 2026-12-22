@@ -68,6 +68,8 @@ public final class EventFieldDocs {
     private static final String TYPE_KEY = "type:";
     // Heads the placements suggested for an event type but not applied.
     private static final String SUGGESTED_HEAD = "Suggested, not applied";
+    // Heads the fields an event type keeps as Data that the agent neither placed nor gave a reason for.
+    private static final String UNREASONED_HEAD = "Kept as Data, no reason given";
     private static final String NOT_MAPPED = "not in the mapping (added by hand, or by a later step)";
     private static final Comparator<FieldKey> BY_PATH_AND_NAME = Comparator.comparing(FieldKey::path)
             .thenComparing(k -> Objects.requireNonNullElse(k.name(), ""));
@@ -230,6 +232,31 @@ public final class EventFieldDocs {
                                               final Descriptions described,
                                               final Map<String, String> notes,
                                               final Map<String, List<String>> suggested) {
+        return fieldMappingMarkdown(given, schema, observed, layout, described, notes, suggested, Map.of());
+    }
+
+    /// [#fieldMappingMarkdown(TranslationMapping, EventSchema, List, String, Descriptions, Map, Map)], with the
+    /// fields an event type keeps as Data that were neither placed nor kept as Data with a reason listed under it, as
+    /// "Kept as Data, no reason given" (by event type, under its section after those suggested; compact, after the
+    /// placements suggested).
+    ///
+    /// @param given      The translation mapping.
+    /// @param schema     The event-logging schema.
+    /// @param observed   The sample's events, or null for no sample.
+    /// @param layout     [FieldDocs#BY_EVENT_TYPE] or [FieldDocs#COMPACT].
+    /// @param described  The field descriptions, or null for none.
+    /// @param notes      A sentence for each source field it is said of, by the field's name; none for none.
+    /// @param suggested  By TypeId, each placement suggested but not applied, as said; none for none.
+    /// @param unreasoned By TypeId, each field kept as Data with no reason given, by its name; none for none.
+    /// @return The section's text, ending with a new line.
+    public static String fieldMappingMarkdown(final TranslationMapping given,
+                                              final EventSchema schema,
+                                              final List<XmlElement> observed,
+                                              final String layout,
+                                              final Descriptions described,
+                                              final Map<String, String> notes,
+                                              final Map<String, List<String>> suggested,
+                                              final Map<String, List<String>> unreasoned) {
         // The codes the generator keeps beside what a map with a default writes, as the XSLT has them.
         final MappedCodes.Kept keptCodes = MappedCodes.keep(given, schema);
         final TranslationMapping mapping = keptCodes.mapping();
@@ -282,7 +309,8 @@ public final class EventFieldDocs {
                 : described;
         final Context context = new Context(mapping, schema, rules, effective, sample, order, descriptions,
                 groups, keptCodes.mappedAt(), Map.copyOf(Objects.requireNonNullElse(notes, Map.of())),
-                Map.copyOf(Objects.requireNonNullElse(suggested, Map.of())));
+                Map.copyOf(Objects.requireNonNullElse(suggested, Map.of())),
+                Map.copyOf(Objects.requireNonNullElse(unreasoned, Map.of())));
         if (!FieldDocs.COMPACT.equals(layout)) {
             lines.addAll(byEventType(context));
             return String.join("\n", lines) + "\n";
@@ -290,6 +318,7 @@ public final class EventFieldDocs {
         lines.addAll(compactSources(context));
         lines.addAll(compactEventTypes(context));
         lines.addAll(compactSuggested(context));
+        lines.addAll(compactUnreasoned(context));
         return String.join("\n", lines) + "\n";
     }
 
@@ -572,6 +601,7 @@ public final class EventFieldDocs {
         }
         lines.add("");
         lines.addAll(suggestedOf(c, types));
+        lines.addAll(unreasonedOf(c, types));
         return lines;
     }
 
@@ -1052,6 +1082,36 @@ public final class EventFieldDocs {
         return lines;
     }
 
+    // The fields kept as Data with no reason given, compact: after the placements suggested, by TypeId.
+    private static List<String> compactUnreasoned(final Context c) {
+        if (c.unreasoned().isEmpty()) {
+            return List.of();
+        }
+        final List<String> lines = new ArrayList<>(List.of("", UNREASONED_HEAD + ":", ""));
+        c.unreasoned().forEach((typeId, fields) -> fields.forEach(field -> lines.add("- "
+                + MarkdownHtml.text(typeId) + ": " + MarkdownHtml.text(field))));
+        return lines;
+    }
+
+    // The fields a section's event types keep as Data with no reason given, under the section, after the placements
+    // suggested: none where none.
+    private static List<String> unreasonedOf(final Context c, final List<String> types) {
+        final List<String> said = new ArrayList<>();
+        for (final String typeId : types) {
+            c.unreasoned().getOrDefault(typeId, List.of()).forEach(field -> said.add("- " + (types.size() > 1
+                    ? MarkdownHtml.text(typeId) + ": "
+                    : "") + MarkdownHtml.text(field)));
+        }
+        if (said.isEmpty()) {
+            return List.of();
+        }
+        final List<String> lines = new ArrayList<>(List.of(UNREASONED_HEAD + " (placed at no element, nor kept as "
+                                                           + "Data with a reason):", ""));
+        lines.addAll(said);
+        lines.add("");
+        return lines;
+    }
+
     // One rule's row of the compact event types table.
     private static String compactRule(final Context c, final EventRule rule) {
         final Sample sample = c.sample();
@@ -1400,7 +1460,8 @@ public final class EventFieldDocs {
                            Map<FieldMapping, List<FieldMapping>> groups,
                            Map<FieldMapping, String> mappedAt,
                            Map<String, String> notes,
-                           Map<String, List<String>> suggested) {
+                           Map<String, List<String>> suggested,
+                           Map<String, List<String>> unreasoned) {
 
         // An entry's source: a group's field's names its items; a kept code says what it was mapped to.
         String source(final FieldMapping entry) {

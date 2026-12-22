@@ -31,7 +31,6 @@ import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.Catalogue;
-import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueSeed;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
@@ -3703,76 +3702,26 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void theSetsFieldsLeftAsDataWithoutAReasonAreListedAboveItsTable() {
-        // Otherwise a team's added members, unplaced after its action element changed, are confirmed as Data unsaid.
-        final EventType added = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
-                "type_id", "Update-TeamMember", "title", "Team member added", "description", "A member was added.",
-                "event_detail", "Authorise", "recognised_by", List.of(Map.of("when",
-                        List.of(Map.of("field", "Operation", "equals", "TeamMemberAdded")), "names", List.of())),
-                "basis", "agent_knowledge", "confidence", "high"))))
-                .eventTypes().getFirst();
-        final List<String> lines = new ArrayList<>(List.of("event.Members (37/37, e.g. 'li.wei@contoso.example')",
-                "event.Role | odd (5/37)"));
-        for (int n = 0; n < CatalogueEventTypesTool.MOST_UNACCOUNTED_SHOWN; n++) {
-            lines.add("event.F" + n + " (1/37)");
-        }
-        final CatalogueCheckResult check = withToAccount("Update-TeamMember", lines);
+    void theFieldsLeftAsDataWithoutAReasonAreNotShownInTheChatButKeptForTheDocumentation() {
+        // The chat shows the set without them; the documentation lists those still neither placed nor kept with why.
+        Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", sample().replace("object=rec-99", "object=rec-99 table=orders reason=retention")),
+                List.of()));
+        propose(List.of(type("Delete-Records", "Delete", "low", "purge")));
 
-        final String section = CatalogueEventTypesTool.unaccounted(List.of(added), check);
+        final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true),
+                user(McpAnswers.ACCEPT).context());
 
-        assertThat(section).startsWith("**Fields left as Data without a reason**").endsWith("\n\n")
-                .contains("| `Update-TeamMember` | event.Members | 37 of 37 |")
-                .contains("| `Update-TeamMember` | event.Role \\| odd | 5 of 37 |")
-                .contains("event.F7")
-                .doesNotContain("event.F8")
-                .contains("And 2 more.");
-        assertThat(CatalogueEventTypesTool.unaccounted(List.of(added),
-                withToAccount("Other-Type", List.of("event.X (1/1)")))).isEmpty();
-        assertThat(CatalogueEventTypesTool.unaccounted(List.of(added), null)).isEmpty();
-    }
-
-    @Test
-    void eachEventTypesFieldsLeftAsDataAreTakenInTurnSoOneTypeDoesntFillTheRows() {
-        // Otherwise the first type's own fields fill every row, the set's other types not said at all.
-        final List<String> many = new ArrayList<>();
-        for (int n = 0; n < CatalogueEventTypesTool.MOST_UNACCOUNTED_SHOWN + 2; n++) {
-            many.add("event.M" + n + " (44/44)");
-        }
-        final Map<String, List<String>> data = new LinkedHashMap<>();
-        data.put("View-MailItems", many);
-        data.put("Authorise-TeamMemberAdded", List.of("event.Members (10/10)", "event.ChannelName (10/10)"));
-        data.put("Create-InboxRule", List.of("event.Parameters (30/30)"));
-
-        final String section = CatalogueEventTypesTool.unaccounted(List.of(eventType("View-MailItems"),
-                eventType("Authorise-TeamMemberAdded"), eventType("Create-InboxRule")), withToAccount(data));
-
-        assertThat(section).contains("| `Authorise-TeamMemberAdded` | event.Members | 10 of 10 |",
-                "| `Authorise-TeamMemberAdded` | event.ChannelName | 10 of 10 |",
-                "| `Create-InboxRule` | event.Parameters | 30 of 30 |", "And 5 more.");
-        assertThat(section.indexOf("event.M0")).isLessThan(section.indexOf("event.Members"));
-        assertThat(section.indexOf("event.Parameters")).isLessThan(section.indexOf("event.M1 "));
-        assertThat(section.lines().filter(line -> line.startsWith("| `")).count())
-                .isEqualTo(CatalogueEventTypesTool.MOST_UNACCOUNTED_SHOWN);
-    }
-
-    private static CatalogueCheckResult withToAccount(final String typeId, final List<String> data) {
-        return withToAccount(Map.of(typeId, data));
-    }
-
-    private static CatalogueCheckResult withToAccount(final Map<String, List<String>> data) {
-        final Map<String, CatalogueCheckResult.Typing> typing = new LinkedHashMap<>();
-        data.forEach((typeId, lines) -> typing.put(typeId, new CatalogueCheckResult.Typing(0, lines.size(), Map.of(),
-                0, new CatalogueCheckResult.DataToAccount(lines, List.of(), List.of(), "Authorise", List.of(),
-                        Map.of()))));
-        return new CatalogueCheckResult(Map.of(), List.of(), CatalogueCheckResult.Uncatalogued.NONE,
-                CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(), typing);
-    }
-
-    private static EventType eventType(final String typeId) {
-        return Catalogue.fromJson(Map.of("event_types", List.of(Map.of("type_id", typeId, "title", typeId,
-                "description", "An event.", "event_detail", "Authorise", "recognised_by", List.of(Map.of("when",
-                        List.of(Map.of("field", "Operation", "equals", typeId)), "names", List.of())),
-                "basis", "agent_knowledge", "confidence", "high")))).eventTypes().getFirst();
+        assertThat(shown).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(shown.get("table"))).doesNotContain("Fields left as Data without a reason",
+                "| Event type | Field | Records |");
+        assertThat(FieldMappingSections.keptWithoutReason(notes()).get("Delete-Records")).contains("table",
+                "reason");
+        // Kept as Data with why since: no longer listed.
+        propose(List.of(withKeys(type("Delete-Records", "Delete", "low", "purge"), "op", "change", "kept_as_data",
+                Map.of("table", "The purge job's own detail"))));
+        assertThat(FieldMappingSections.keptWithoutReason(notes()).get("Delete-Records")).contains("reason")
+                .doesNotContain("table");
     }
 
     @Test

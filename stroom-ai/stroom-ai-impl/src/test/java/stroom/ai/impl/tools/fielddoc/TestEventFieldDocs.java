@@ -472,6 +472,44 @@ class TestEventFieldDocs {
     }
 
     @Test
+    void theFieldsKeptAsDataWithNoReasonAreListedUnderTheirEventTypes() {
+        final TranslationMapping mapping = TranslationMapping.fromJson(FieldDocFixtures.json("""
+                {"input": "data_splitter", "common": [
+                 {"path": "EventTime/TimeCreated", "field": "timestamp"}],
+                 "events": [{"name": "send", "when": [{"field": "Operation", "equals": "Send"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Send-Item"},
+                                        {"path": "EventDetail/Send/Payload/Email/Subject", "field": "subject"}]},
+                            {"name": "login", "when": [{"field": "Operation", "equals": "UserLoggedIn"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Logon"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logon"}]},
+                            {"name": "logoff", "when": [{"field": "Operation", "equals": "UserLoggedOff"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Logoff"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logoff"}]}]}"""));
+        final Map<String, List<String>> suggested = Map.of("Send-Item",
+                List.of("level -> Outcome/Description (A level, not a description)"));
+        final Map<String, List<String>> unreasoned = Map.of("Send-Item", List.of("event.Members", "<odd>"),
+                "Logoff", List.of("reason"));
+
+        final String text = EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, null, FieldDocs.BY_EVENT_TYPE, null,
+                Map.of(), suggested, unreasoned);
+
+        // Under the section of its event type, after those suggested, named where the section has several.
+        final String send = text.substring(text.indexOf("#### Send-Item"), text.indexOf("#### Logon"));
+        assertThat(send).contains("Kept as Data, no reason given (placed at no element, nor kept as Data with a "
+                                  + "reason):\n\n- event.Members\n- &lt;odd&gt;\n");
+        assertThat(send.indexOf("Suggested, not applied")).isLessThan(send.indexOf("Kept as Data, no reason"));
+        assertThat(text.substring(text.indexOf("#### Logon"))).contains("- Logoff: reason");
+        assertThat(EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, null, FieldDocs.BY_EVENT_TYPE, null,
+                Map.of(), suggested)).doesNotContain("Kept as Data, no reason given");
+        // Compact: after the placements suggested.
+        final String compact = EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, null, FieldDocs.COMPACT, null,
+                Map.of(), suggested, unreasoned);
+        assertThat(compact).contains("Kept as Data, no reason given:\n\n", "- Logoff: reason",
+                "- Send-Item: event.Members");
+        assertThat(compact.indexOf("Suggested, not applied:")).isLessThan(compact.indexOf("Kept as Data, no reason"));
+    }
+
+    @Test
     void aTypeIdOfARuleWithNoConditionsIsJustTheEventType() {
         final TranslationMapping mapping = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "common": [
