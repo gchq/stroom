@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticIndexPresence;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.docref.DocRef;
@@ -862,6 +863,35 @@ class TestPromotionProcessing {
         w.layers("ld", w.layer("ld", "xsltFilter", "XSLTFilter", "referenceDataFilter", "ReferenceDataFilter"));
 
         assertThat(w.promotion.promotionProcessing(List.of(loader), List.of("ACME"), List.of())).isEmpty();
+    }
+
+    @Test
+    void anElasticsearchIndexLeftInTheBuildIsOfferedForDroppingOnlyWhileItIsThereAndNoOneElsesIndex() {
+        // A skipped indexing stage's pipeline indexed the sample into ecs-acme-v2: the index holds the build's sample.
+        w.pipeline(IP, true, null);
+        w.elastic("ip");
+        final Map<String, Object> destination = w.promotion.elasticDestination("ip").orElseThrow();
+
+        // Not on the cluster: nothing to drop.
+        assertThat(w.promotion.leftIndexDrop(IP, destination, Set.of("ip"))).isEmpty();
+
+        w.presences.put("ecs-acme-v2", new ElasticIndexPresence.Presence(ElasticIndexPresence.State.PRESENT,
+                List.of(), List.of("ecs-acme-v2"), List.of(), 4L, null));
+        final PromotionProcessing.LeftIndex left = w.promotion.leftIndexDrop(IP, destination, Set.of("ip"))
+                .orElseThrow();
+        assertThat(left.said()).startsWith("'ecs-acme-v2' on cluster ES_DEV holds the build's sample: the cluster "
+                                           + "admin may drop it (DELETE");
+        assertThat(left.actions()).isNotEmpty().allSatisfy(action -> assertThat(action)
+                .containsEntry("id", action.get("id")).containsEntry("by", "cluster admin"));
+        assertThat(left.actions().getFirst()).containsEntry("id", "drop-ecs-acme-v2");
+
+        // A production pipeline writing to it too: never offered.
+        w.productionPipeline(new DocRef(PipelineDoc.TYPE, "prod", "Acme - Indexing (production)"),
+                w.layer("prod", "xsltFilter", "XSLTFilter", "elasticIndexingFilter", "ElasticIndexingFilter")
+                        .property("elasticIndexingFilter", "indexName", "ecs-acme-v2")
+                        .property("elasticIndexingFilter", "cluster", ProcessingWorld.CLUSTER));
+        w.listsEveryPipelineAndIndexDoc();
+        assertThat(w.promotion.leftIndexDrop(IP, destination, Set.of("ip"))).isEmpty();
     }
 
     // Each entry as pipeline|feeds|stream type|the UUIDs of the source pipelines it names.

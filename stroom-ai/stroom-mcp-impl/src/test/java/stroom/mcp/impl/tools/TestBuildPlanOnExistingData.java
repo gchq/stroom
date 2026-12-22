@@ -352,6 +352,29 @@ class TestBuildPlanOnExistingData {
     }
 
     @Test
+    void aSkippedStagesPipelinesAreNotCheckedBeforePromotion() {
+        // Told to skip indexing after its pipeline was made: before_promotion mustn't still ask for it to be indexed
+        // and verified, as it isn't promoted.
+        facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
+                FakeBuildFacts.doc("Pipeline", "ip", "ACME - Indexing"),
+                FakeBuildFacts.doc("Pipeline", "cef", "ACME - CEF"));
+        facts.stages.put("ip", "indexing");
+        facts.stages.put("cef", "forwarding");
+        facts.sources = List.of("ACME");
+        status();
+        assertThat(facts.checkedDocs).extracting(doc -> doc.get("uuid")).contains("ip", "cef");
+
+        plan.skipStage("b", "indexing");
+        status();
+
+        assertThat(facts.checkedDocs).extracting(doc -> doc.get("uuid")).contains("s", "cef")
+                .doesNotContain("ip");
+        plan.skipStage("b", "cef_output");
+        status();
+        assertThat(facts.checkedDocs).extracting(doc -> doc.get("uuid")).doesNotContain("ip", "cef");
+    }
+
+    @Test
     void aSurveyedFeedWithMoreLocationsThanNextCanGiveIsSteppedOverItsStreams() {
         // With 66 locations, create_pipeline's next mustn't say step_records with a placeholder for them, while the
         // plan's step says step_sample.

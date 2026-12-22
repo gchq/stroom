@@ -806,6 +806,85 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void whatAStageTheUserSkippedMadeIsLeftInTheBuildAndSaid() {
+        // An indexing pipeline, its XSLT and its index, made before the user said to skip indexing: not promoted
+        // (otherwise it is promoted, with a filter, though the user said no indexing).
+        final Map<String, Object> destinations = buildWithAReplacedSplitter();
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-V1.0-Indexing", "ix");
+        world.inBuild(BUILD, XsltDoc.TYPE, "ACME-V1.0-Indexing", "ixx");
+        world.inBuild(BUILD, LuceneIndexDoc.TYPE, "ACME-V1.0-INDEX", "idx");
+        world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME-V1.0-Indexing", "ix-doc");
+        world.docs.put("ixx", XsltDoc.builder().uuid("ixx").name("ACME-V1.0-Indexing").version("v0")
+                .data("<xsl:stylesheet/>").build());
+        world.docs.put("ix", PipelineDoc.builder().uuid("ix").name("ACME-V1.0-Indexing").version("v0")
+                .pipelineData(new PipelineDataBuilder()
+                        .addProperty(new PipelineProperty("xsltFilter", "xslt", new PipelinePropertyValue(
+                                new DocRef(XsltDoc.TYPE, "ixx", "ACME-V1.0-Indexing"))))
+                        .addProperty(new PipelineProperty("indexingFilter", "index", new PipelinePropertyValue(
+                                new DocRef(LuceneIndexDoc.TYPE, "idx", "ACME-V1.0-INDEX"))))
+                        .build())
+                .build());
+        listed(doc(PipelineDoc.TYPE, "ix", "ACME-V1.0-Indexing", "Indexing"),
+                doc(XsltDoc.TYPE, "ixx", "ACME-V1.0-Indexing", "Indexing"),
+                doc(LuceneIndexDoc.TYPE, "idx", "ACME-V1.0-INDEX", "Indexing"),
+                doc(DocumentationDoc.TYPE, "ix-doc", "ACME-V1.0-Indexing", "Indexing"));
+        docs.facts.stages.put("ev", "translation");
+        docs.facts.stages.put("ix", "indexing");
+        docs.facts.rememberSkippedStage(BUILD, BuildPlan.STAGE_INDEXING);
+
+        final Map<String, Object> shown = review(destinations);
+
+        assertThat(String.valueOf(shown.get("layout"))).contains("ACME-V1.0-Events  (Pipeline)")
+                .doesNotContain("ACME-V1.0-Indexing  (Pipeline)", "ACME-V1.0-Indexing  (XSLT)",
+                        "ACME-V1.0-INDEX  (Index)");
+        assertThat(shown.get("skipped_stage")).asList().singleElement().asString()
+                .isEqualTo("Not promoted, left in the build's workspace as the user skipped the indexing stage: "
+                           + "ACME-V1.0-Indexing (Pipeline), ACME-V1.0-Indexing (XSLT), ACME-V1.0-INDEX (Index), "
+                           + "ACME-V1.0-Indexing (Documentation)");
+        assertThat(String.valueOf(shown.get("hint"))).contains("Say the skipped_stage too");
+        // Its pipeline is given no filter.
+        Mockito.verify(processing, Mockito.atLeastOnce()).promotionProcessing(Mockito.argThat(pipelines ->
+                pipelines.stream().noneMatch(pipeline -> "ix".equals(pipeline.getUuid()))), any(), any(), any());
+
+        // Promoted: they stay in the build, said in the result too; the rest moved.
+        final Map<String, Object> promoted = promote(BuildToolCalls.user(Map.of("value", true)), destinations);
+        final String buildFolder = world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD).uuid;
+        for (final String uuid : List.of("ix", "ixx", "idx", "ix-doc")) {
+            assertThat(world.nodes.get(uuid).parent).as(uuid).isEqualTo(buildFolder);
+        }
+        assertThat(world.nodes.get("ev").parent).isNotEqualTo(buildFolder);
+        assertThat(promoted.get("skipped_stage")).isEqualTo(shown.get("skipped_stage"));
+    }
+
+    @Test
+    void aSkippedIndexingPipelinesElasticsearchIndexIsStillOfferedForDropping() {
+        // It holds the build's sample, though nothing of the stage is promoted.
+        exists("System/Feeds/Acme");
+        world.inBuild(BUILD, FeedDoc.TYPE, "ACME", "f");
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-V1.0-Events", "ev");
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-V1.0-Indexing", "ix");
+        listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events", "Events"),
+                doc(PipelineDoc.TYPE, "ix", "ACME-V1.0-Indexing", "Indexing"));
+        docs.facts.stages.put("ev", "translation");
+        docs.facts.stages.put("ix", "indexing");
+        docs.facts.rememberSkippedStage(BUILD, BuildPlan.STAGE_INDEXING);
+        final Map<String, Object> destination = Map.of("index name", "ecs-acme", "cluster", "ES_DEV");
+        Mockito.when(processing.elasticDestination("ix")).thenReturn(Optional.of(destination));
+        Mockito.when(processing.leftIndexDrop(any(), eq(destination), any())).thenReturn(Optional.of(
+                new PromotionProcessing.LeftIndex("ecs-acme", "'ecs-acme' on cluster ES_DEV holds the build's "
+                                                              + "sample", List.of(Map.of("id", "drop-ecs-acme")))));
+        final Map<String, Object> destinations = Map.of("Feed", "/Feeds/Acme");
+
+        assertThat(review(destinations).get("skipped_stage")).asList().containsExactly(
+                "Not promoted, left in the build's workspace as the user skipped the indexing stage: "
+                + "ACME-V1.0-Indexing (Pipeline)",
+                "'ecs-acme' on cluster ES_DEV holds the build's sample");
+        final Map<String, Object> promoted = promote(BuildToolCalls.user(Map.of("value", true)), destinations);
+
+        assertThat(promoted.get("user_actions")).asList().first().isEqualTo(Map.of("id", "drop-ecs-acme"));
+    }
+
+    @Test
     void aDocumentNothingUsesIsPromotedWhenGivenAFolderOfItsOwn() {
         final Map<String, Object> destinations = new LinkedHashMap<>(buildWithAReplacedSplitter());
         destinations.put("old", "/Feeds/Acme/Old");

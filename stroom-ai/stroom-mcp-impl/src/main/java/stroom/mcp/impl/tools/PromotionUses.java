@@ -25,6 +25,7 @@ import stroom.dashboard.shared.QueryComponentSettings;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.feed.shared.FeedDoc;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
@@ -33,6 +34,7 @@ import stroom.pipeline.shared.data.PipelineData;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.pipeline.shared.data.PipelineReference;
+import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -137,6 +139,82 @@ final class PromotionUses {
         out.addAll(verifyDashboardsOf(docs, out));
         out.addAll(documentationOf(docs, out));
         return out;
+    }
+
+    /// The build's documents made by a stage the user skipped (build_status skip_stage): its pipelines, and what only
+    /// they use (their XSLTs, text converters and dictionaries, a context loader only they look up, a Lucene index only
+    /// they write to), the build's index docs nothing else uses where the skipped stage is indexing (an index is made
+    /// only by that stage; an Elastic Index doc names no pipeline), and the verification dashboards and documentation
+    /// of those. Where what a document uses can't be told, only the pipelines themselves.
+    ///
+    /// @param docs      The build's documents, as the build lists them.
+    /// @param pipelines The UUIDs of the build's pipelines of the skipped stage.
+    /// @param indexes   True where the skipped stage is indexing.
+    /// @param always    Documents always promoted whatever uses them, by UUID: an aggregated feed's modules, say.
+    /// @return Their UUIDs, in the build's order.
+    Set<String> skipped(final List<Map<String, Object>> docs,
+                        final Set<String> pipelines,
+                        final boolean indexes,
+                        final Set<String> always) {
+        if (pipelines.isEmpty() && !indexes) {
+            return Set.of();
+        }
+        final Map<String, Map<String, Object>> byUuid = new LinkedHashMap<>();
+        docs.forEach(doc -> byUuid.put(String.valueOf(doc.get("uuid")), doc));
+        final List<DocRef> others = new ArrayList<>();
+        final List<DocRef> skipping = new ArrayList<>();
+        for (final Map<String, Object> doc : docs) {
+            final String uuid = String.valueOf(doc.get("uuid"));
+            if (pipelines.contains(uuid)) {
+                skipping.add(ref(doc));
+            } else if (PipelineDoc.TYPE.equals(doc.get("type")) || always.contains(uuid)) {
+                others.add(ref(doc));
+            }
+        }
+        final Optional<Set<String>> usedByOthers = reach(others, byUuid);
+        final Optional<Set<String>> usedBySkipped = reach(skipping, byUuid);
+        final Set<String> out = new LinkedHashSet<>();
+        byUuid.forEach((uuid, doc) -> {
+            final boolean pipeline = pipelines.contains(uuid);
+            final boolean onlyBySkipped = usedByOthers.isPresent() && usedBySkipped.isPresent()
+                                          && usedBySkipped.get().contains(uuid)
+                                          && !usedByOthers.get().contains(uuid)
+                                          && !FeedDoc.TYPE.equals(doc.get("type"));
+            final boolean index = indexes && usedByOthers.isPresent() && !usedByOthers.get().contains(uuid)
+                                  && (LuceneIndexDoc.TYPE.equals(doc.get("type"))
+                                      || ElasticIndexDoc.TYPE.equals(doc.get("type")))
+                                  && doc.get("working_copy_of") == null;
+            if (pipeline || onlyBySkipped || index) {
+                out.add(uuid);
+            }
+        });
+        out.addAll(verifyDashboardsOf(docs, out));
+        out.addAll(documentationOf(docs, out));
+        return out;
+    }
+
+    // The UUIDs of the build's documents (and the pipelines they inherit from) the given ones use, themselves among
+    // them; empty where what one uses can't be told.
+    private Optional<Set<String>> reach(final List<DocRef> from, final Map<String, Map<String, Object>> build) {
+        final Set<String> reached = new HashSet<>();
+        final Deque<DocRef> pending = new ArrayDeque<>(from);
+        while (!pending.isEmpty()) {
+            final DocRef ref = pending.poll();
+            if (!reached.add(ref.getUuid())) {
+                continue;
+            }
+            final Optional<List<DocRef>> uses = uses(ref, build.containsKey(ref.getUuid()), build);
+            if (uses.isEmpty()) {
+                return Optional.empty();
+            }
+            for (final DocRef used : uses.get()) {
+                if (build.containsKey(used.getUuid()) || PipelineDoc.TYPE.equals(used.getType())
+                                                         && PipelineDoc.TYPE.equals(ref.getType())) {
+                    pending.add(used);
+                }
+            }
+        }
+        return Optional.of(reached);
     }
 
     /// Whether an index doc's name marks it as an index to test with: a word `TEST`, numbered or not, in it (as in

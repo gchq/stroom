@@ -1259,7 +1259,14 @@ public class BuildPlan {
                 : !of(byType, "ElasticIndex").isEmpty() || discovery
                         ? Boolean.FALSE
                         : null;
-        final List<String> checks = facts.buildChecks(docs);
+        // A stage the user skipped: its pipelines aren't promoted, so nothing of theirs is checked before promotion.
+        final Set<String> skippedPipelines = withStage(pipelines,
+                pipelineStagesSkipped(facts.skippedStages(build))).stream()
+                .map(BuildPlan::uuid)
+                .collect(Collectors.toSet());
+        final List<String> checks = facts.buildChecks(docs.stream()
+                .filter(doc -> !skippedPipelines.contains(uuid(doc)))
+                .toList());
         // The steps reopened because an output was made before an input of it changed (InputDigests), each with the
         // check that says which: only that step is reopened.
         final Map<String, String> reopened = new LinkedHashMap<>();
@@ -2749,6 +2756,27 @@ public class BuildPlan {
 
     /// The stages the user may say a build is not to do, by the name build_status takes.
     static final Map<String, String> SKIPPABLE = Map.of("indexing", STAGE_INDEXING, "cef_output", STAGE_OUTPUT);
+    // The pipeline stages ([PipelineShapes]) each stage the user may skip makes.
+    private static final Map<String, Set<String>> SKIPPABLE_PIPELINES = Map.of(STAGE_INDEXING, Set.of("indexing"),
+            STAGE_OUTPUT, Set.of("forwarding"));
+
+    /// @param skipped The stages the user said a build is not to do, as its record keeps them.
+    /// @return The pipeline stages ([PipelineShapes]) those stages make: their pipelines aren't promoted.
+    static Set<String> pipelineStagesSkipped(final Set<String> skipped) {
+        final Set<String> out = new LinkedHashSet<>();
+        skipped.forEach(stage -> out.addAll(SKIPPABLE_PIPELINES.getOrDefault(stage, Set.of())));
+        return out;
+    }
+
+    /// @param stage A stage the user may skip, as the build's record keeps it.
+    /// @return Its name as build_status takes it (`indexing`, `cef_output`), or the stage itself for another.
+    static String skippableName(final String stage) {
+        return SKIPPABLE.entrySet().stream()
+                .filter(entry -> entry.getValue().equals(stage))
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElse(stage);
+    }
 
     /// Remembers that the user said the build is not to do a stage: its steps are skipped and next goes on past
     /// them.

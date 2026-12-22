@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticIndexPresence;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
@@ -70,6 +71,9 @@ class PromotionProcessing {
     // Every processor filter the user can see, for the pipelines reading a new version's predecessor's Events; none
     // in tests that make this themselves.
     private Provider<ProcessorFilters> processorFiltersProvider;
+    // Looks an index name up on its cluster, for the indexes left in a build; none in tests that make this
+    // themselves.
+    private Provider<ExistingIndexes> existingIndexesProvider;
 
     /// @param filterWrites     Makes and reads processor filters.
     /// @param streamProcessing Reads streams' meta.
@@ -117,6 +121,70 @@ class PromotionProcessing {
     @Inject
     void setProcessorFilters(final Provider<ProcessorFilters> processorFilters) {
         this.processorFiltersProvider = processorFilters;
+    }
+
+    /// Looks an index name up on its cluster (set by injection; none in tests that make this themselves): an index
+    /// left in the build is offered for dropping only while it is there.
+    ///
+    /// @param existingIndexes Looks an index name up on its cluster.
+    @Inject
+    void setExistingIndexes(final Provider<ExistingIndexes> existingIndexes) {
+        this.existingIndexesProvider = existingIndexes;
+    }
+
+    /// The drop of an Elasticsearch index the build indexed its sample into that isn't promoted (an indexing stage the
+    /// user skipped, or an index the build only tested with): offered as the card's step only while the index is on
+    /// its cluster, and never for an index anything outside the build writes to or names (a production index is never
+    /// put up for dropping).
+    ///
+    /// @param pipeline    The build's indexing pipeline writing to it (its agreed template says how it is dropped), or
+    ///                    null for none.
+    /// @param destination Where it is: its `index name`, `cluster` and cluster UUID
+    ///                    ([IndexTemplateAgreements#elasticDestination]).
+    /// @param build       The UUIDs of the build's documents: no claim of theirs keeps it.
+    /// @return The drop, said and as the card's step; empty where it isn't offered.
+    Optional<LeftIndex> leftIndexDrop(final DocRef pipeline,
+                                      final Map<String, Object> destination,
+                                      final Set<String> build) {
+        final String index = NullSafe.get(destination.get("index name"), String::valueOf);
+        if (NullSafe.isBlankString(index) || existingIndexesProvider == null) {
+            return Optional.empty();
+        }
+        try {
+            final List<ProductionIndexes.Claim> others = pipeline == null
+                    ? productionIndexes.claimsBesides(build, index)
+                    : productionIndexes.claimsBesides(build, pipeline.getUuid(), index);
+            if (!others.isEmpty()) {
+                return Optional.empty();
+            }
+            final ElasticIndexPresence.Presence presence = existingIndexesProvider.get().check(destination);
+            if (presence.state() != ElasticIndexPresence.State.PRESENT) {
+                return Optional.empty();
+            }
+            final PipelineDoc held = pipeline == null
+                    ? PipelineDoc.builder().build()
+                    : pipelineDocs.read(pipeline.getUuid());
+            final List<Map<String, Object>> actions = IndexingRuns.dropActions("drop-" + index, held, index).stream()
+                    .filter(Objects::nonNull)
+                    .toList();
+            return Optional.of(new LeftIndex(index, "'" + index + "' on cluster " + destination.get("cluster")
+                                                    + " holds the build's sample: the cluster admin may drop it ("
+                                                    + IndexingRuns.dropRequest(held, index) + "), the card's step",
+                    actions));
+        } catch (final RuntimeException e) {
+            // Not offered where it can't be told: never a reason for the promotion to fail.
+            return Optional.empty();
+        }
+    }
+
+    /// @param pipelineUuid A pipeline.
+    /// @return Where it writes in Elasticsearch, or empty for one that doesn't, or can't be read.
+    Optional<Map<String, Object>> elasticDestination(final String pipelineUuid) {
+        try {
+            return agreements.elasticDestination(pipelineUuid);
+        } catch (final RuntimeException e) {
+            return Optional.empty();
+        }
     }
 
     /// The pipelines reading a predecessor's Events once a new version of it is promoted: every filter outside the
@@ -905,6 +973,15 @@ class PromotionProcessing {
 
     // What comes before enabling a promoted filter, and its button.
     private record BeforeEnabling(String what, List<Map<String, Object>> actions) {
+
+    }
+
+    /// An Elasticsearch index left in the build holding its sample, and its drop ([#leftIndexDrop]).
+    ///
+    /// @param index   The index name.
+    /// @param said    What the review and the result say of it.
+    /// @param actions The drop, as the card's step.
+    record LeftIndex(String index, String said, List<Map<String, Object>> actions) {
 
     }
 }

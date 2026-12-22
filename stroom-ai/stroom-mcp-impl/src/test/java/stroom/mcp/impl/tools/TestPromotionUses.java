@@ -35,6 +35,7 @@ import stroom.pipeline.shared.data.PipelineDataBuilder;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.pipeline.shared.data.PipelineReference;
+import stroom.search.elastic.shared.ElasticIndexDoc;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -157,6 +158,40 @@ class TestPromotionUses {
         stored.put("d2", DictionaryDoc.builder().uuid("d2").name("ACME Lists").build());
 
         assertThat(uses.unused(docs, Set.of())).isEmpty();
+    }
+
+    @Test
+    void aSkippedStageMadeItsPipelinesWhatOnlyTheyUseAndForIndexingTheIndexesNothingElseUses() {
+        listed(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events");
+        listed(PipelineDoc.TYPE, "ip", "ACME-V1.0-Indexing");
+        listed(XsltDoc.TYPE, "x", "ACME-V1.0-Events");
+        listed(XsltDoc.TYPE, "ix-x", "ACME-V1.0-Indexing");
+        listed(XsltDoc.TYPE, "h", "ACME Helpers");
+        listed(LuceneIndexDoc.TYPE, "ix", "ACME-V1.0-INDEX");
+        listed(ElasticIndexDoc.TYPE, "es", "ACME-V1.0-ES");
+        listed(DashboardDoc.TYPE, "d", "ACME-V1.0-INDEX" + PromotionTidyUp.VERIFY);
+        listed(DocumentationDoc.TYPE, "doc-ip", "ACME-V1.0-Indexing");
+        listed(FeedDoc.TYPE, "f", "ACME");
+        pipeline("ev", null, Map.of("xslt", new DocRef(XsltDoc.TYPE, "x")));
+        pipeline("ip", null, Map.of("xslt", new DocRef(XsltDoc.TYPE, "ix-x"), "index",
+                new DocRef(LuceneIndexDoc.TYPE, "ix")));
+        // Both include the helpers: used by what is promoted, so promoted.
+        xslt("x", "<xsl:include href=\"ACME Helpers\"/>");
+        xslt("ix-x", "<xsl:include href=\"ACME Helpers\"/>");
+        xslt("h", "");
+        verifyDashboard("d", "ix");
+
+        assertThat(uses.skipped(docs, Set.of("ip"), true, Set.of()))
+                .containsExactlyInAnyOrder("ip", "ix-x", "ix", "es", "d", "doc-ip");
+        // A CEF stage skipped: no index is its.
+        assertThat(uses.skipped(docs, Set.of("ip"), false, Set.of()))
+                .containsExactlyInAnyOrder("ip", "ix-x", "ix", "d", "doc-ip");
+        // Nothing skipped, nothing left.
+        assertThat(uses.skipped(docs, Set.of(), false, Set.of())).isEmpty();
+        // What the skipped pipeline uses can't be told: only the pipeline (its documentation shares its XSLT's name,
+        // which isn't left, so it goes with the XSLT).
+        stored.remove("ip");
+        assertThat(uses.skipped(docs, Set.of("ip"), false, Set.of())).containsExactly("ip");
     }
 
     @Test

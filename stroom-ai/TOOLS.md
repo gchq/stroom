@@ -4683,7 +4683,9 @@ from documentation the model knew, none given, and promotion then held for it).
   `unmapped_fields` (each field processing reported as read by no rule and not yet mapped or in `ignored_fields`,
   with its raw streams; the `unmapped` step stays to do until there are none, so a build
   doesn't go on with fields silently unmapped), `works_from`. With `full: true`, each step's description and tools and each document's path.
-  `skip_stage` is kept in the build's record (`BuildRecords.SKIPPED_STAGES`), not one node's memory.
+  `skip_stage` is kept in the build's record (`BuildRecords.SKIPPED_STAGES`), not one node's memory. A skipped
+  stage's pipelines (indexing for `indexing`, forwarding for `cef_output`) are left out of `before_promotion`'s
+  checks, as promote_build leaves them in the build (`BuildPlan.pipelineStagesSkipped`).
   `before_promotion` names an indexing XSLT saved from an earlier plan than the build's latest for
   its index (`IndexPlans.behind`, through `BuildChecks`). `reopened`: each step reopened because the
   output it made was made before an input of it changed, with why (`InputDigests`, below); `next.why` says it for
@@ -4904,7 +4906,15 @@ Where each document goes (`plan`):
   and the Documentation named after only those, stay in the build untouched (a `keep` step, target `not promoted:
   nothing uses it`: no version consolidation, marked `kept_at_promotion` like any document left, never tidied up).
   The tree ends `Not promoted, left in the build (nothing uses them): ...`, the review lists `not_promoted`, the
-  approval `not promoted (nothing uses them)`. A folder given by the document's UUID promotes it all the same. Where
+  approval `not promoted (nothing uses them)`. What a stage the user skipped (`build_status skip_stage`) made after
+  all stays in the build's workspace the same way (target `left in the workspace: made by a stage the user
+  skipped`): its pipelines (by their stage: indexing for `indexing`, forwarding for `cef_output`), what only they
+  use (`PromotionUses.skipped`), and for indexing the build's index docs nothing promoted uses. Its pipelines get no
+  filter. The review and the result list them in `skipped_stage` (a line per stage), the approval in `not promoted
+  (stage skipped)`. An Elasticsearch index a skipped indexing pipeline indexed the sample into is still offered for
+  dropping, the card's first step and a `skipped_stage` line, while it is on its cluster and nothing outside the
+  build writes to it or names it (`PromotionProcessing.leftIndexDrop`). A folder given by the document's UUID
+  promotes it all the same. Where
   the walk can't be sure, nothing is left out: a build of no pipeline (e.g. a converter and XSLT promoted on
   their own), a build pipeline (or XSLT, dictionary) unreadable, or an element picking its document by a name
   pattern (`xsltNamePattern`, `namePattern`). The registry, source notes, reference documents and survey doc are
@@ -5005,7 +5015,7 @@ feed the build works from, the survey doc and the build record.
   path, in any form `WriteGuard.folderParts` takes, or `keep`), `reviewed` (a `review_id`), `tidy_up` (boolean,
   default true; false keeps the test data).
 * **Returns**: without forms, first call `{status: needs_review, build, layout, review_id, warnings?, processing_after_promotion?,
-  role_locations?, follow_on_filters?, follow_on_filters_passed_over?, pipeline_changes?, index_changes?, changed_in_production?, not_promoted?,
+  role_locations?, follow_on_filters?, follow_on_filters_passed_over?, pipeline_changes?, index_changes?, changed_in_production?, not_promoted?, skipped_stage?,
   tidy_up?, hint}`. After approval: `status: needs_showing` (its layout and tidy-up are for the user
   to see as they are, so Stroom AI's chat gives the result whole up to 64,000 characters, not
   stubbed without `layout` or `tidied_up` and read from the saved file), `build`,

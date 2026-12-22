@@ -93,6 +93,8 @@ final class FakeBuildFacts implements BuildFacts {
     // The build whose own registry holds the scope it chose, or null.
     String scopeRecordedBy;
     List<String> checks = List.of();
+    // The documents the last buildChecks was given.
+    List<Map<String, Object>> checkedDocs = List.of();
     String keptXslt;
     // Whether the tools built a pipeline's translation, as the start question tells it (a generated mapping kept, or
     // the XSLT tagged generated); null follows keptXslt. Only the fallback for translationKeepsGeneratedMapping.
@@ -344,6 +346,7 @@ final class FakeBuildFacts implements BuildFacts {
 
     @Override
     public List<String> buildChecks(final List<Map<String, Object>> buildDocs) {
+        checkedDocs = List.copyOf(buildDocs);
         return checks;
     }
 

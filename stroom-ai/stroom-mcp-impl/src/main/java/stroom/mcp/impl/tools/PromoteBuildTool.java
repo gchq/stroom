@@ -104,6 +104,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     // What becomes of a build's test feed.
     private static final String TEST_FEED_KEPT = "left in the workspace: the build's test feed, never promoted";
     private static final String TEST_INDEX_KEPT = "left in the workspace: the build's test index, never promoted";
+    // The review's and the result's lines on what the stages the user skipped made.
+    private static final String SKIPPED_STAGE = "skipped_stage";
+    private static final String SKIPPED_STAGE_KEPT = "left in the workspace: made by a stage the user skipped";
     private static final String TEST_DASHBOARD_KEPT = "left in the workspace: it searches the build's test index";
     private static final List<String> INDEX_TYPES = List.of(ElasticIndexDoc.TYPE, LuceneIndexDoc.TYPE);
     private static final List<String> INDEXING_STAGES = List.of("indexing", "discovery");
@@ -432,9 +435,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<String> buildFeeds = facts.buildSourceFeeds(build, docs);
         // What nothing the build promotes uses (an older splitter it replaced, say) stays in the build.
         final Set<String> unused = unused(docs, markers);
+        // What a stage the user skipped made after all (build_status skip_stage) stays in the build, untouched.
+        final Skipped skipped = skippedStages(build, docs, markers);
         // The build's test feeds (and test indexes, among them those the agent made itself that nothing promoted
         // writes to, and their dashboards) stay in the workspace, whatever the destinations say.
-        final Set<String> testFeeds = tidyUp.testDocs(build, docs, testIndexes(build), unused);
+        final Set<String> testFeeds = new LinkedHashSet<>(tidyUp.testDocs(build, docs, testIndexes(build), unused));
+        testFeeds.removeAll(skipped.docs());
         // The folder of the source's own its documents go in: the feed's, or one named for it where the feed's
         // folder is a parent of sources (the siblings' convention).
         final SourceFolders sourceFolders = new SourceFolders(guard, documentAccess);
@@ -445,7 +451,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // An aggregated feed's modules and a group's output feed of its own: beside the feed (the group's own in its
         // group's folder there).
         modulesBeside(build, docs, destinations, sourceFolders, markers).forEach(besideFeeds::putIfAbsent);
-        final Placed placed = new Placed(testFeeds, source, sourceFolders, group, sources, unused);
+        final Placed placed = new Placed(testFeeds, source, sourceFolders, group, sources, unused, skipped.docs());
         final List<PromotionLayout.Step> plan = plan(docs, destinations, sources, besideFeeds, placed, markers);
         if (inPlace != null && !inPlace.anyPromoted(plan)) {
             // Its test feed and survey stay in the build, its notes were written back as it went.
@@ -531,7 +537,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // How much each new filter's feeds hold: enabled, a new filter processes every stream it selects.
         final List<String> volumes = volumesSaid(processing, UserTimeZones.preference(context));
         final List<String> followOnSaid = followOns.stream().map(PromotionProcessing.FollowOn::said).toList();
-        final List<String> warnings = new ArrayList<>(facts.buildChecks(docs));
+        final List<String> warnings = new ArrayList<>(facts.buildChecks(docs.stream()
+                .filter(doc -> !skipped.docs().contains(String.valueOf(doc.get("uuid"))))
+                .toList()));
+        // An Elasticsearch index a skipped stage's pipeline indexed the sample into: its drop still offered.
+        final List<PromotionProcessing.LeftIndex> leftIndexes = leftIndexes(skipped.pipelines(), docs);
+        final List<String> skippedSaid = new ArrayList<>(skipped.said());
+        leftIndexes.forEach(left -> skippedSaid.add(left.said()));
         warnings.addAll(testFeedsNamed(docs, plan, testFeeds, sources));
         for (final DocRef unplaced : promotionProcessing.unplaced(moving, planned)) {
             warnings.add("No filter is made for '" + unplaced.getName() + "': it reads Events, and neither its "
@@ -667,6 +679,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                + "describes and its XSLT stay as they are, where they are (their description was "
                                + "written in place as the build went); only the build's new documents move.");
         }
+        if (!skippedSaid.isEmpty()) {
+            review.put(SKIPPED_STAGE, skippedSaid);
+            review.put("hint", review.get("hint") + " Say the skipped_stage too: what a stage the user skipped made "
+                               + "stays in the build's workspace, not promoted.");
+        }
         final List<String> notPromoted = notUsed(plan);
         if (!notPromoted.isEmpty()) {
             review.put("not_promoted", notPromoted);
@@ -751,6 +768,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
         if (!notPromoted.isEmpty()) {
             shortForm.put("not promoted (nothing uses them)", new Consent.Listed(notPromoted));
+        }
+        if (!skippedSaid.isEmpty()) {
+            shortForm.put("not promoted (stage skipped)", new Consent.Listed(skippedSaid));
         }
         if (inPlace != null) {
             shortForm.put("described in place, not promoted", inPlace.said());
@@ -881,8 +901,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .map(p -> PromotionWrites.leftInTheWorkspace(ref(p.doc())))
                 .collect(Collectors.toSet());
         done.removeIf(leftSaid::contains);
+        final List<Map<String, Object>> drops = new ArrayList<>();
+        leftIndexes.forEach(left -> drops.addAll(left.actions()));
         final Map<String, Object> result = promoted(context, build, plan, folders, asPromoted, done, warnings,
-                filters, followOnFilters, keeps, !predecessors.isEmpty(), artefacts);
+                filters, followOnFilters, keeps, !predecessors.isEmpty(), drops, artefacts);
+        if (!skippedSaid.isEmpty()) {
+            result.put(SKIPPED_STAGE, skippedSaid);
+        }
         PromotedFeeds.rememberPromotion(context, build, history.now(), promotedDocuments(plan));
         final List<String> selection = PromotedFeeds.remember(context, build, processing, filters,
                 switchOverProvider == null
@@ -977,6 +1002,59 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             }
         });
         return out;
+    }
+
+    // What the stages the user skipped made (BuildPlan.skipStage), each stage's said in a line: its pipelines (by
+    // their stage), what only they use, and for indexing the build's index docs nothing else uses (PromotionUses).
+    private Skipped skippedStages(final String build,
+                                  final List<Map<String, Object>> docs,
+                                  final Map<String, ModuleChecks.Marker> markers) {
+        final Set<String> stages = facts.skippedStages(build);
+        if (stages.isEmpty()) {
+            return Skipped.NONE;
+        }
+        final Set<String> out = new LinkedHashSet<>();
+        final List<DocRef> pipelines = new ArrayList<>();
+        final List<String> said = new ArrayList<>();
+        for (final String stage : new TreeSet<>(stages)) {
+            final Set<String> pipelineStages = BuildPlan.pipelineStagesSkipped(Set.of(stage));
+            final Set<String> ofStage = new LinkedHashSet<>();
+            docs.stream()
+                    .filter(doc -> PipelineDoc.TYPE.equals(doc.get("type"))
+                                   && pipelineStages.contains(roleLocations.stageOrNone(String.valueOf(doc.get(
+                            "uuid")))))
+                    .forEach(doc -> {
+                        ofStage.add(String.valueOf(doc.get("uuid")));
+                        pipelines.add(ref(doc));
+                    });
+            final Set<String> made = new LinkedHashSet<>(new PromotionUses(documentAccess).skipped(docs, ofStage,
+                    BuildPlan.STAGE_INDEXING.equals(stage), markers.keySet()));
+            made.removeAll(out);
+            if (made.isEmpty()) {
+                continue;
+            }
+            out.addAll(made);
+            said.add("Not promoted, left in the build's workspace as the user skipped the "
+                     + BuildPlan.skippableName(stage) + " stage: " + String.join(", ", docs.stream()
+                    .filter(doc -> made.contains(String.valueOf(doc.get("uuid"))))
+                    .map(doc -> doc.get("name") + " (" + doc.get("type") + ")")
+                    .toList()));
+        }
+        return new Skipped(Set.copyOf(out), List.copyOf(pipelines), List.copyOf(said));
+    }
+
+    // The Elasticsearch indexes the skipped stages' pipelines indexed the build's sample into, offered for dropping.
+    private List<PromotionProcessing.LeftIndex> leftIndexes(final List<DocRef> pipelines,
+                                                            final List<Map<String, Object>> docs) {
+        final Set<String> inBuild = new LinkedHashSet<>();
+        docs.forEach(doc -> inBuild.add(String.valueOf(doc.get("uuid"))));
+        final Map<String, PromotionProcessing.LeftIndex> out = new LinkedHashMap<>();
+        for (final DocRef pipeline : pipelines) {
+            promotionProcessing.elasticDestination(pipeline.getUuid())
+                    .flatMap(destination -> promotionProcessing.leftIndexDrop(pipeline, destination, inBuild))
+                    .ifPresent(left -> out.putIfAbsent(left.index(), left));
+        }
+        return List.copyOf(out.values());
     }
 
     // The feeds the build is for, with the build's own feeds the plan moves out of it (a new feed), each once
@@ -1234,7 +1312,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             final String uuid = String.valueOf(doc.get("uuid"));
             final String type = String.valueOf(doc.get("type"));
             final Object copyOf = doc.get("working_copy_of");
-            if (copyOf != null && PipelineDoc.TYPE.equals(type)) {
+            if (!destinations.containsKey(uuid) && given.skipped().contains(uuid)) {
+                // Made by a stage the user skipped (build_status skip_stage): never promoted, nor written back, unless
+                // given a folder by its uuid.
+                plan.add(new PromotionLayout.Step(doc, PromotionLayout.KEEP, SKIPPED_STAGE_KEPT, null));
+            } else if (copyOf != null && PipelineDoc.TYPE.equals(type)) {
                 // The copied pipeline only existed to step the working copies; the original keeps running.
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.DISCARD, "deleted after write-back", null));
             } else if (copyOf != null && stepWrites.unchangedCopy(doc, String.valueOf(copyOf))) {
@@ -1937,6 +2019,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                          final List<Map<String, Object>> followOnFilters,
                                          final Map<String, List<String>> keeps,
                                          final boolean newVersion,
+                                         final List<Map<String, Object>> drops,
                                          final List<PromotionLinks.Artefact> artefacts) {
         final List<Map<String, Object>> links = new ArrayList<>();
         for (final String path : new TreeSet<>(moveTargets(plan))) {
@@ -1990,7 +2073,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
         // The card: the steps before enabling a new filter first (an index's drop), then the key artefacts linked. No
         // button enables, disables or ends a filter: managing the transition is the user's, in Stroom.
-        final List<Map<String, Object>> first = new ArrayList<>();
+        final List<Map<String, Object>> first = new ArrayList<>(drops);
         for (final Map<String, Object> filter : Stream.concat(filters.stream(), followOnFilters.stream()).toList()) {
             final Object actions = filter.remove(UserActionEntries.USER_ACTIONS);
             if (actions instanceof final List<?> list) {
@@ -2237,9 +2320,21 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     /// @param group     An aggregated feed's build's source type group, or null.
     /// @param sources   The feeds the build works from.
     /// @param unused    The build's documents nothing it promotes uses, by UUID: left in the build.
+    /// @param skipped   The build's documents a stage the user skipped made, by UUID: left in the build.
     record Placed(Set<String> testFeeds, Source source, SourceFolders folders, GroupPlace group,
-                          List<String> sources, Set<String> unused) {
+                          List<String> sources, Set<String> unused, Set<String> skipped) {
 
+    }
+
+    /// What the stages the user skipped (build_status skip_stage) made: left in the build's workspace.
+    ///
+    /// @param docs      Their UUIDs.
+    /// @param pipelines Their pipelines.
+    /// @param said      What the review and the result say of them, a line per stage.
+    record Skipped(Set<String> docs, List<DocRef> pipelines, List<String> said) {
+
+        /// No stage skipped.
+        static final Skipped NONE = new Skipped(Set.of(), List.of(), List.of());
     }
 
     /// An aggregated feed's build's source type group, whose documents go in a folder of its own in the feed's.

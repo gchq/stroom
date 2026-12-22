@@ -168,6 +168,7 @@ final class ProcessingWorld {
         sampleStreamTexts = new SampleStreamTexts(feeds.streamReader, world.documentAccess, AiConfig::new);
         promotion = new PromotionProcessing(filterWrites, streamProcessing, pipelineOutputs, agreements,
                 indexingRuns, pipelineDocs, productionIndexes, () -> FEED_MADE + 100_000_000L);
+        promotion.setExistingIndexes(() -> existingIndexes);
         wireStreams();
         wireFilters();
         Mockito.when(indexResource.deleteIndexShards(anyString(), any())).thenAnswer(inv -> {
