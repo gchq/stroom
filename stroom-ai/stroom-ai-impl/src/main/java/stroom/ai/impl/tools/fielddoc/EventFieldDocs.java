@@ -69,6 +69,9 @@ public final class EventFieldDocs {
     // Heads the placements suggested for an event type but not applied.
     private static final String SUGGESTED_HEAD = "Suggested, not applied";
     private static final String NOT_MAPPED = "not in the mapping (added by hand, or by a later step)";
+    // The last column of every field table: why a field is mapped as it is, from what the build records.
+    private static final String REASON_HEAD = "Mapping reason";
+    private static final String DESCRIPTION = "EventDetail/Description";
     private static final Comparator<FieldKey> BY_PATH_AND_NAME = Comparator.comparing(FieldKey::path)
             .thenComparing(k -> Objects.requireNonNullElse(k.name(), ""));
 
@@ -211,9 +214,9 @@ public final class EventFieldDocs {
         return fieldMappingMarkdown(given, schema, observed, layout, described, notes, Map.of());
     }
 
-    /// [#fieldMappingMarkdown(TranslationMapping, EventSchema, List, String, Descriptions, Map)], with the
-    /// placements suggested for an event type but not applied listed under it, as "Suggested, not applied" (by
-    /// event type, under its section; compact, after the event types table).
+    /// The section with no Mapping reasons recorded, each Mapping reason cell empty but the TypeId's, which the mapping
+    /// itself gives ([#fieldMappingMarkdown(TranslationMapping, EventSchema, List, String, Descriptions, Map, Map,
+    /// MappingReasons)]).
     ///
     /// @param given     The translation mapping.
     /// @param schema    The event-logging schema.
@@ -230,6 +233,35 @@ public final class EventFieldDocs {
                                               final Descriptions described,
                                               final Map<String, String> notes,
                                               final Map<String, List<String>> suggested) {
+        return fieldMappingMarkdown(given, schema, observed, layout, described, notes, suggested,
+                MappingReasons.NONE);
+    }
+
+    /// [#fieldMappingMarkdown(TranslationMapping, EventSchema, List, String, Descriptions, Map)], with the
+    /// placements suggested for an event type but not applied listed under it, as "Suggested, not applied" (by
+    /// event type, under its section; compact, after the event types table), and each field table's last column,
+    /// Mapping reason: why a field is mapped as it is, from what the build records (a TypeId's recognising rules, a
+    /// field kept as Data with why, a placement applied for the agent and where it came from, the user's choices),
+    /// empty where nothing is recorded.
+    ///
+    /// @param given     The translation mapping.
+    /// @param schema    The event-logging schema.
+    /// @param observed  The sample's events, or null for no sample.
+    /// @param layout    [FieldDocs#BY_EVENT_TYPE] or [FieldDocs#COMPACT].
+    /// @param described The field descriptions, or null for none.
+    /// @param notes     A sentence for each source field it is said of, by the field's name; none for none.
+    /// @param suggested By TypeId, each placement suggested but not applied, as said; none for none.
+    /// @param reasons   What the build records of why fields are mapped as they are, for each field table's last
+    ///                  column, Mapping reason; null for none.
+    /// @return The section's text, ending with a new line.
+    public static String fieldMappingMarkdown(final TranslationMapping given,
+                                              final EventSchema schema,
+                                              final List<XmlElement> observed,
+                                              final String layout,
+                                              final Descriptions described,
+                                              final Map<String, String> notes,
+                                              final Map<String, List<String>> suggested,
+                                              final MappingReasons reasons) {
         // The codes the generator keeps beside what a map with a default writes, as the XSLT has them.
         final MappedCodes.Kept keptCodes = MappedCodes.keep(given, schema);
         final TranslationMapping mapping = keptCodes.mapping();
@@ -282,7 +314,8 @@ public final class EventFieldDocs {
                 : described;
         final Context context = new Context(mapping, schema, rules, effective, sample, order, descriptions,
                 groups, keptCodes.mappedAt(), Map.copyOf(Objects.requireNonNullElse(notes, Map.of())),
-                Map.copyOf(Objects.requireNonNullElse(suggested, Map.of())));
+                Map.copyOf(Objects.requireNonNullElse(suggested, Map.of())),
+                Objects.requireNonNullElse(reasons, MappingReasons.NONE));
         if (!FieldDocs.COMPACT.equals(layout)) {
             lines.addAll(byEventType(context));
             return String.join("\n", lines) + "\n";
@@ -355,6 +388,7 @@ public final class EventFieldDocs {
         if (sample.sampled()) {
             head.add("Sample values");
         }
+        head.add(REASON_HEAD);
         final List<FieldKey> common = new ArrayList<>();
         if (!c.rules().isEmpty()) {
             final Map<FieldKey, FieldMapping> first = c.effective().get(c.rules().getFirst().name());
@@ -378,7 +412,7 @@ public final class EventFieldDocs {
                 : "Every event type writes these, from the same source.", ""));
         lines.addAll(FieldDocs.head(head));
         for (final FieldKey k : common) {
-            lines.add(row(c, k, c.effective().get(c.rules().getFirst().name()).get(k), every));
+            lines.add(row(c, k, c.effective().get(c.rules().getFirst().name()).get(k), every, commonReason(c, k)));
         }
         final List<Map<String, FieldKey>> commonData = commonData(c);
         commonData.forEach(byRule -> lines.add(commonDataRow(c, byRule)));
@@ -392,7 +426,7 @@ public final class EventFieldDocs {
             every.forEach(e -> eventValues(e, SOURCE_SECTIONS).keySet().stream()
                     .filter(k -> !mapped.contains(k))
                     .forEach(extra::add));
-            extra.forEach(k -> lines.add(row(c, k, null, every)));
+            extra.forEach(k -> lines.add(row(c, k, null, every, "")));
         }
         lines.addAll(List.of("", "### Event types", ""));
         final List<EventRule> dropped = c.mapping().events().stream().filter(EventRule::drop).toList();
@@ -564,8 +598,11 @@ public final class EventFieldDocs {
             final String typeSaid = typeDescription(c, members);
             if (names.size() == 1) {
                 final Member member = members.getFirst();
-                lines.add(row(c, member.key(), member.entry(), sample.eventsOf(member.name()),
-                        typeFrom(c, List.of(member), 1), typeSaid));
+                final String typeReason = typeReason(c, List.of(member), 1);
+                lines.add(row(c, member.key(), member.entry(), sample.eventsOf(member.name()), typeSaid,
+                        typeReason != null
+                                ? typeReason
+                                : reasonOf(c, member.name(), member.key(), member.entry())));
             } else {
                 lines.add(mergedRow(c, members, names.size(), typeSaid));
             }
@@ -759,18 +796,22 @@ public final class EventFieldDocs {
                     ? "\n(several per event)"
                     : ""));
         }
+        final Map<String, String> reasons = new LinkedHashMap<>();
+        byRule.forEach((rule, theirs) -> reasons.put(rule, reasonOf(c, rule, theirs,
+                c.effective().get(rule).get(theirs))));
+        cells.add(combined(reasons, c.rules().size()));
         return FieldDocs.row(cells);
     }
 
     private static String row(final Context c, final FieldKey key, final FieldMapping entry,
-                              final List<XmlElement> events) {
-        return row(c, key, entry, events, null, null);
+                              final List<XmlElement> events, final String reason) {
+        return row(c, key, entry, events, null, reason);
     }
 
-    // A field's row, its From cell the one given where it isn't null (a TypeId's, typeFrom), its description the
-    // one given where it isn't null (a TypeId's, typeDescription).
+    // A field's row, its description the one given where it isn't null (a TypeId's, typeDescription), and its
+    // Mapping reason.
     private static String row(final Context c, final FieldKey key, final FieldMapping entry,
-                              final List<XmlElement> events, final String from, final String description) {
+                              final List<XmlElement> events, final String description, final String reason) {
         final String source = sourceOf(c, key, entry);
         final Values values = valuesOf(events, key);
         final String said = description != null
@@ -779,14 +820,13 @@ public final class EventFieldDocs {
                         Descriptions.eventLogging(described(c.schema(), key)), key.xpath(), readFrom(entry),
                         List.of(), null);
         final List<String> cells = new ArrayList<>(List.of("`" + key.xpath() + "`", withNotes(c, said,
-                readFrom(entry)), from != null
-                ? from
-                : source));
+                readFrom(entry)), source));
         if (c.sample().sampled()) {
             cells.add(orWhyNone(FieldDocs.shown(values.values(), true), events.size(), 1) + (values.several()
                     ? "\n(several per event)"
                     : ""));
         }
+        cells.add(reason);
         return FieldDocs.row(cells);
     }
 
@@ -820,7 +860,7 @@ public final class EventFieldDocs {
         final List<String> paths = members.stream().map(m -> m.key().xpath()).toList();
         final String shown = FieldDocs.combinedPath(paths);
         final List<String> names = members.stream().flatMap(m -> readFrom(m.entry()).stream()).toList();
-        final String from = typeFrom(c, members, grouped);
+        final String typeReason = typeReason(c, members, grouped);
         // Asked by the row's own path, not its first type's: otherwise Process/Action's values are asked as
         // Authenticate/Action's, and Create's and Delete's Object as View/Object.
         final String said = description != null
@@ -830,23 +870,28 @@ public final class EventFieldDocs {
                         new ArrayList<>(new LinkedHashSet<>(paths)), sources.stream().map(s -> s[1]).toList());
         final List<String> cells = new ArrayList<>(List.of(("`" + shown + "`").replace("\n", "`\n`"),
                 withNotes(c, said, names),
-                from != null
-                        ? from
-                        : source));
+                source));
         if (c.sample().sampled()) {
             cells.add(orWhyNone(FieldDocs.shown(values, true), sampled, members.size()) + (several
                     ? "\n(several per event)"
                     : ""));
         }
+        if (typeReason != null) {
+            cells.add(typeReason);
+        } else {
+            final Map<String, String> reasons = new LinkedHashMap<>();
+            members.forEach(m -> reasons.put(m.name(), reasonOf(c, m.name(), m.key(), m.entry())));
+            cells.add(combined(reasons, grouped));
+        }
         return FieldDocs.row(cells);
     }
 
-    // The From of a TypeId row written as a constant: the event type and what recognises it, from each rule's own
-    // conditions (the constant "Send-Item" alone says nothing of where it came from), e.g. `event type Send-Item,
-    // recognised by `Operation` = Send`. The rules of one event
-    // type are its ways, joined with "or"; a row of several event types (or not all its rules') names each line's
-    // rules, as a merged row names its sources. Null for any other row, or a TypeId read from the record.
-    private static String typeFrom(final Context c, final List<Member> members, final int grouped) {
+    // The Mapping reason of a TypeId row written as a constant: what recognises the event type, from each rule's own
+    // conditions (the constant alone says nothing of why an event is of it), e.g. `Recognised by `Operation` = Send`.
+    // The rules of one event type are its ways, joined with "or"; a row of several event types (or not all its rules')
+    // names each line's event type and rules, as a merged row names its sources. Null for any other row, or a TypeId
+    // read from the record; "" where nothing recognises it (the only rule, every record).
+    private static String typeReason(final Context c, final List<Member> members, final int grouped) {
         if (members.isEmpty() || !TYPE_ID.equals(members.getFirst().key().path())) {
             return null;
         }
@@ -872,18 +917,105 @@ public final class EventFieldDocs {
                     .map(rule -> FieldDocs.conditionsText(rule.when()))
                     .filter(way -> !way.isEmpty())
                     .toList()));
-            final String catchAll = rules.stream().anyMatch(EventRule::catchAll)
-                    ? (ways.isEmpty()
-                            ? ","
-                            : ", or") + " for the records no event type recognises"
-                    : "";
-            lines.add("event type " + MarkdownHtml.text(type) + (ways.isEmpty()
+            final boolean catchAll = rules.stream().anyMatch(EventRule::catchAll);
+            String said = ways.isEmpty()
                     ? ""
-                    : ", recognised by " + String.join(" or ", ways)) + catchAll + (named
-                    ? " (" + rules.stream().map(EventRule::name).collect(Collectors.joining(", ")) + ")"
-                    : ""));
+                    : "Recognised by " + String.join(" or ", ways);
+            if (catchAll) {
+                said += said.isEmpty()
+                        ? "For the records no event type recognises"
+                        : ", or for the records no event type recognises";
+            }
+            if (said.isEmpty()) {
+                return;
+            }
+            lines.add(named
+                    ? MarkdownHtml.text(type) + ": " + Character.toLowerCase(said.charAt(0)) + said.substring(1) + " ("
+                      + rules.stream().map(EventRule::name).collect(Collectors.joining(", ")) + ")"
+                    : said);
         });
         return String.join("\n", lines);
+    }
+
+    // A row's Mapping reason for one rule's entry, from what the build records: the event type's description
+    // confirmed, its source field kept as Data with why, a placement applied for the agent, the user's choices. Each
+    // said once, joined with "; "; "" where nothing is recorded (or the row is in no entry of the mapping).
+    private static String reasonOf(final Context c, final String rule, final FieldKey key, final FieldMapping entry) {
+        if (entry == null) {
+            return "";
+        }
+        final MappingReasons recorded = c.reasons();
+        final Set<String> said = new LinkedHashSet<>();
+        final String typeId = rule == null
+                ? null
+                : fixedTypeId(c, rule);
+        if (typeId != null) {
+            final String confirmed = recorded.descriptions().get(typeId);
+            if (DESCRIPTION.equals(key.path()) && confirmed != null && entry.value() != null
+                && ToolText.strip(confirmed).equals(ToolText.strip(entry.value()))) {
+                said.add("The event type's description, confirmed with the event types");
+            }
+            final Map<String, String> kept = recorded.keptAsData().getOrDefault(typeId, Map.of());
+            if (isData(key.path())) {
+                sourceFields(c, entry).stream()
+                        .filter(kept::containsKey)
+                        .forEach(field -> said.add("Kept as Data: " + MarkdownHtml.text(ToolText.strip(
+                                ToolText.strip(kept.get(field)), "."))));
+            }
+            final String below = belowAction(key.path());
+            recorded.placed().getOrDefault(typeId, Map.of()).forEach((path, why) -> {
+                if (below.equals(path) || below.startsWith(path + "/") || below.startsWith(path + "[")) {
+                    said.add(MarkdownHtml.text(why));
+                }
+            });
+        }
+        recorded.chosen().stream()
+                .filter(chosen -> chosen.appliesTo(key.path(), entry))
+                .forEach(chosen -> said.add(MarkdownHtml.text(chosen.reason())));
+        return String.join("; ", said);
+    }
+
+    // The Mapping reason of a row of every rule (a common field): every rule's own.
+    private static String commonReason(final Context c, final FieldKey key) {
+        final Map<String, String> reasons = new LinkedHashMap<>();
+        c.rules().forEach(rule -> reasons.put(rule.name(), reasonOf(c, rule.name(), key,
+                c.effective().get(rule.name()).get(key))));
+        return combined(reasons, c.rules().size());
+    }
+
+    // One Mapping reason for a row of several rules: theirs where every rule of the row's has the same one, else each
+    // rule's that has one, named by its rule; "" where none has one.
+    private static String combined(final Map<String, String> byRule, final int rules) {
+        final Set<String> distinct = new LinkedHashSet<>(byRule.values());
+        if (distinct.size() == 1 && byRule.size() == rules) {
+            return distinct.iterator().next();
+        }
+        return byRule.entrySet().stream()
+                .filter(e -> !e.getValue().isEmpty())
+                .map(e -> e.getValue() + " (" + e.getKey() + ")")
+                .collect(Collectors.joining("\n"));
+    }
+
+    // The source fields an entry reads: its own, and those its groups' items come from (a field read from each item
+    // of a kept field is the kept field's).
+    private static List<String> sourceFields(final Context c, final FieldMapping entry) {
+        final List<String> fields = new ArrayList<>(readFrom(entry).stream().filter(Objects::nonNull).toList());
+        c.groups().getOrDefault(entry, List.of()).forEach(group -> {
+            if (group.group() != null && group.group().forEach() != null) {
+                fields.addAll(group.group().forEach().fields());
+            }
+        });
+        return fields;
+    }
+
+    // A path below the action element (EventDetail and the action's own step taken off), as placements are recorded;
+    // any other path as it is.
+    private static String belowAction(final String path) {
+        final List<String> steps = ToolText.split(path, "/");
+        if (steps.size() > 2 && "EventDetail".equals(steps.getFirst())) {
+            return String.join("/", steps.subList(2, steps.size()));
+        }
+        return path;
     }
 
     // The EventSource and EventTime table, compact.
@@ -931,8 +1063,9 @@ public final class EventFieldDocs {
                   + "written, " + sample.total() + " events in all."
                 : "Every event carries these; From is the mapping.", ""));
         lines.addAll(sample.sampled()
-                ? List.of("| XPath | Description | From | Sample values |", "| --- | --- | --- | --- |")
-                : List.of("| XPath | Description | From |", "| --- | --- | --- |"));
+                ? List.of("| XPath | Description | From | Sample values | " + REASON_HEAD + " |",
+                        "| --- | --- | --- | --- | --- |")
+                : List.of("| XPath | Description | From | " + REASON_HEAD + " |", "| --- | --- | --- | --- |"));
         final List<FieldKey> keys = new ArrayList<>(sources.keySet());
         keys.sort(Comparator.comparing(entries::get, c.order()));
         for (final FieldKey k : keys) {
@@ -952,8 +1085,12 @@ public final class EventFieldDocs {
             final Map<String, List<String>> values = Objects.requireNonNullElse(seen.get(k), Map.of());
             description = c.described().of(xpath, fromText, new ArrayList<>(values.keySet()),
                     Descriptions.eventLogging(description), xpath, readFrom(entries.get(k)), List.of(), null);
+            final Map<String, String> reasons = new LinkedHashMap<>();
+            froms.values().stream().flatMap(List::stream).distinct().forEach(rule -> reasons.put(rule,
+                    reasonOf(c, rule, k, c.effective().get(rule).get(k))));
+            final String reason = combined(reasons, c.rules().size());
             if (!sample.sampled()) {
-                lines.add(FieldDocs.row("`" + xpath + "`", description, fromText));
+                lines.add(FieldDocs.row("`" + xpath + "`", description, fromText, reason));
                 continue;
             }
             final List<String> kinds = new ArrayList<>(new LinkedHashSet<>(values.values().stream()
@@ -972,7 +1109,7 @@ public final class EventFieldDocs {
             if (multi.contains(k)) {
                 shown += "\n(several per event)";
             }
-            lines.add(FieldDocs.row("`" + xpath + "`", description, fromText, shown));
+            lines.add(FieldDocs.row("`" + xpath + "`", description, fromText, shown, reason));
         }
         final Set<FieldKey> unmapped = new TreeSet<>(Comparator.comparing(FieldKey::path)
                 .thenComparing(k -> k.name() == null
@@ -983,7 +1120,7 @@ public final class EventFieldDocs {
             lines.add(FieldDocs.row("`" + k.path() + (k.name() != null && !k.name().isEmpty()
                             ? "[@Name=" + ToolText.repr(k.name()) + "]/@Value"
                             : "") + "`", "", NOT_MAPPED,
-                    FieldDocs.shown(new ArrayList<>(seen.get(k).keySet()), true)));
+                    FieldDocs.shown(new ArrayList<>(seen.get(k).keySet()), true), ""));
         }
         return lines;
     }
@@ -997,8 +1134,10 @@ public final class EventFieldDocs {
                 : "One row per rule: its conditions and what it writes, each EventDetail element as path <- from.",
                 ""));
         lines.addAll(sample.sampled()
-                ? List.of("| Rule | TypeId | Description | Events | EventDetail |", "| --- | --- | --- | --- | --- |")
-                : List.of("| Rule | TypeId | Description | EventDetail |", "| --- | --- | --- | --- |"));
+                ? List.of("| Rule | TypeId | Description | Events | EventDetail | " + REASON_HEAD + " |",
+                        "| --- | --- | --- | --- | --- | --- |")
+                : List.of("| Rule | TypeId | Description | EventDetail | " + REASON_HEAD + " |",
+                        "| --- | --- | --- | --- | --- |"));
         for (final EventRule rule : c.mapping().events()) {
             if (rule.drop()) {
                 final String conditions = FieldDocs.conditionsText(rule.when());
@@ -1009,6 +1148,7 @@ public final class EventFieldDocs {
                 if (sample.sampled()) {
                     cells.add("0");
                 }
+                cells.add("");
                 cells.add("");
                 lines.add(FieldDocs.row(cells));
                 continue;
@@ -1083,8 +1223,19 @@ public final class EventFieldDocs {
                     : "s") + " as Data of `Unknown` (not listed: no sample record reaches it)");
             detail.clear();
         }
+        // Each element's Mapping reason, by its path; the Description's first.
+        final List<String> reasonLines = new ArrayList<>();
+        final FieldKey descriptionKey = new FieldKey(DESCRIPTION, null);
+        final String descriptionReason = reasonOf(c, rule.name(), descriptionKey, fields.get(descriptionKey));
+        if (!descriptionReason.isEmpty()) {
+            reasonLines.add("`Description`: " + descriptionReason);
+        }
         for (final FieldMapping e : detail) {
             final FieldKey key = FieldKey.of(e);
+            final String reason = reasonOf(c, rule.name(), key, e);
+            if (!reason.isEmpty()) {
+                reasonLines.add("`" + xpath(e, "EventDetail/") + "`: " + reason);
+            }
             String line = "`" + xpath(e, "EventDetail/") + "` <- " + c.source(e);
             if (sample.sampled() && !events.isEmpty()) {
                 final List<String> values = first.getOrDefault(key, List.of());
@@ -1107,6 +1258,7 @@ public final class EventFieldDocs {
                     : events.size() + " of " + sample.total());
         }
         cells.add(String.join("\n", detailLines));
+        cells.add(String.join("\n", reasonLines));
         return FieldDocs.row(cells);
     }
 
@@ -1400,7 +1552,8 @@ public final class EventFieldDocs {
                            Map<FieldMapping, List<FieldMapping>> groups,
                            Map<FieldMapping, String> mappedAt,
                            Map<String, String> notes,
-                           Map<String, List<String>> suggested) {
+                           Map<String, List<String>> suggested,
+                           MappingReasons reasons) {
 
         // An entry's source: a group's field's names its items; a kept code says what it was mapped to.
         String source(final FieldMapping entry) {

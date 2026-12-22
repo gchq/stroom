@@ -6624,6 +6624,18 @@ problem then:
   "Suggested, not applied" (`EventFieldDocs`; compact layout: after the event types table), leaving out any the
   catalogue places by then. The Data fields the agent neither placed nor kept as Data with why are listed in neither
   the chat nor the documentation.
+  Every field table of the Events documentation (each event type's, Common fields, the compact layout's EventSource
+  and event types tables) ends with a Mapping reason column, derived only from what the build already records
+  (`RecordedReasons` in stroom-mcp-impl builds a `MappingReasons` for `EventFieldDocs`; nothing new is asked of the
+  agent or stored): a constant TypeId's recognising rules (moved out of From, which shows the constant); the
+  description confirmed with the event types; `Kept as Data: <why>` on the Data rows reading a field the catalogue
+  keeps (and rows reading keys of its items); `Suggested by the focused look ...` / `by the placement review` / both,
+  from `applied_for_agent` and `applied_origin`, on rows at or below the path applied (one the catalogue no longer
+  places, or of an origin not known, says nothing); the user's time zone, time and date source, EventSource answers
+  (where the row still reads what they chose), optional values added, a system name for each source type, and domain
+  split (kept with the XSLT). A row nothing recorded speaks for has an empty cell. A doubted placement the user applied
+  is not said: applying removes its entry, with why it was doubted, from `placements_to_check`. The long-value cut
+  stays in the Description.
 * **Says** `applied_by_review`: `applied`, `held_back` (with the problem, a placement with no value map to be had
   among them), `to_check` and `not_applied` (each with the vetting's reason), `not_vetted`, undone by a change (placements `[{path, remove: true}]`, or `kept_as_data` with why). Then raised, never blocking (decided by the user):
   `focused_look` (the fields the look places that are still open) and `placement_review` (a change of action element
@@ -8971,6 +8983,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-22 | Every field table of the Events documentation (each event type's, Common fields, and the compact layout's EventSource and event types tables) ends with a Mapping reason column (decided by the user). Reasons are derived only from what the build already records: no new key, tool parameter or tool-description text for the agent, and no new storage (`RecordedReasons` -> `MappingReasons` -> `EventFieldDocs`). A constant TypeId's recognising rules move from From (now the constant) to the reason; the others: the description confirmed with the event types, a field kept as Data with why, a placement applied for the agent with where it came from, and the user's time zone, time/date source, EventSource answers and domain split. A row with nothing recorded has an empty cell, no default phrase. The long-value cut stays in the Description (decided by the user). A doubted placement the user applied isn't said: its entry and why are removed when applied. | Catalogue: vets; documentation; TOOLS.md (write_documentation) |
 | 2026-12-22 | The Events documentation no longer lists "Kept as Data, no reason given" under each event type (decided by the user: it added little and bloated the documentation; in testing it also listed fields the table above showed as Data, fields read as pairs, and fields written by the common parts). `UnaccountedData` and the confirmation's `data_unaccounted` are gone; those fields stay out of the chat too, the agent reading them in the check's `to_account`. "Suggested, not applied" is unchanged. | Catalogue: confirms; documentation |
 | 2026-12-22 | A tool result past 100,000 characters is logged at INFO where every call goes through (`ToolCallGuard.run` calling `LargeResultLog`, for the chat and /mcp alike): the tool, the caller's kind, its size and its structured content's, whether it was outlined or saved, and its ten largest top-level parts. A constant (`LargeResultLog.LOGGED_PAST_CHARS`), not a configuration property: results of 1.3 to 1.8 million characters from write_documentation, build_translation_xslt and read_document reached a client with nothing logged of which tool gave them or which part made them so large. A large result that can't be saved to the workspace is now logged at WARN with the reason (was DEBUG), and still given whole as decided. | Large results; TOOLS.md (large results) |
 | 2026-12-22 | A `needs_showing` result's `next` (a form's detail or table shown first over /mcp: `ShownAgain`, the EventSource values', the wrapper choice's and the source type field's tables) no longer repeats the call's arguments whole: one past 200 characters as JSON is given as `<as in this call>` (`ShownAgain.sameCallAgain`, the placeholder and limit a redraft's `next` already uses), the hint still saying to call again with the same arguments. Repeated whole, a mapping and its sample came back as a result of 397,000 characters, all of it kept as what the agent acts on. Nothing re-sends `next.arguments` itself: the agent makes the call again as it made it, and the test clients take the placeholder as the argument given. | Forms: shown first; TOOLS.md (forms) |

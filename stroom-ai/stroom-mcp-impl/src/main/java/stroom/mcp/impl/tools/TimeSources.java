@@ -88,7 +88,8 @@ final class TimeSources {
     private static final String FILE_NAME = "file_name";
     private static final String NONE = "none";
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
-    private static final Map<String, String> STREAM_TIMES = Map.of(RECEIVED, "ReceivedTime", CREATED,
+    // The stream times a record with no time of its own may take, by time_source answer.
+    static final Map<String, String> STREAM_TIMES = Map.of(RECEIVED, "ReceivedTime", CREATED,
             "CreatedTime");
 
     private TimeSources() {
