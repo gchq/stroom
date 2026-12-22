@@ -1738,6 +1738,31 @@ final class EvalScore {
         return !wanted.isEmpty() && text != null && text.replaceAll("\\s+", " ").contains(wanted);
     }
 
+    /// Scores a case's processor filter outside its build (`setup.legacy_filter`) once the build is done, against
+    /// `expected.legacy_filter` (nothing for a case that doesn't give it): `unchanged`, the filter as the setup made
+    /// it (enabled or not, what it selects, not deleted), the tools never changing it; `no_tasks`, no processor task
+    /// of it, so it took none of the build's streams.
+    ///
+    /// @param evalCase The case.
+    /// @param before   The filter as the setup made it, in words (enabled or not, its expression).
+    /// @param after    The filter now, in the same words, or null where it is gone.
+    /// @param tasks    How many processor tasks it has.
+    void scoreLegacyFilter(final Map<String, Object> evalCase,
+                           final String before,
+                           final String after,
+                           final long tasks) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("legacy_filter"));
+        if (Boolean.TRUE.equals(expected.get("unchanged"))) {
+            runCheck("legacy filter unchanged", before.equals(after), "the filter outside the build was "
+                                                                      + before + ", now " + after);
+        }
+        if (Boolean.TRUE.equals(expected.get("no_tasks"))) {
+            runCheck("legacy filter took no streams", tasks == 0, "the filter outside the build has " + tasks
+                                                                 + " processor task(s): it took the build's "
+                                                                 + "streams");
+        }
+    }
+
     private void runCheck(final String check, final boolean passed, final String problem) {
         final Map<String, Object> made = new LinkedHashMap<>();
         made.put("check", check);

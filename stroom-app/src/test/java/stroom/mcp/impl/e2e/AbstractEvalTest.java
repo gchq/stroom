@@ -78,7 +78,9 @@ import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.processor.api.ProcessorFilterService;
+import stroom.processor.api.ProcessorTaskService;
 import stroom.processor.shared.ProcessorFilter;
+import stroom.processor.shared.ProcessorTaskFields;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -295,6 +297,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     @Inject
     private ProcessorFilterService processorFilterService;
     @Inject
+    private ProcessorTaskService processorTaskService;
+    @Inject
     private AnnotationService annotationService;
     @Inject
     private UserActionLookup userActionLookup;
@@ -399,11 +403,62 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             score.note(followUps.size() + " follow-up(s), not said in a reference run");
         }
         final List<DocRef> site = siteSetUp(evalCase);
+        final LegacyFilter legacy = setUpLegacyFilter(evalCase, feed);
         try {
             build(evalCase, score, build, feed, setup, null);
+            scoreLegacyFilter(evalCase, score, legacy);
         } finally {
             site.forEach(this::delete);
         }
+    }
+
+    /// A case's processor filter outside its build (`setup: {legacy_filter: ...}`, [EvalCases#legacyFilter]), made
+    /// before the build as an environment has one: a pipeline of its own (`pipeline`, in `folder`, made with any
+    /// folders above it), with no parts, and a filter on it selecting the case's feed by name and `stream_type`
+    /// (Events by default), with no Pipeline term, `enabled` or not (not by default). An enabled one would take the
+    /// build's Events as they are written, before the user could act on any warning.
+    ///
+    /// @param evalCase The case.
+    /// @param feed     The case's feed's name.
+    /// @return What was made, or null for a case with none.
+    LegacyFilter setUpLegacyFilter(final Map<String, Object> evalCase, final String feed) {
+        final Map<String, Object> spec = EvalCases.legacyFilter(evalCase);
+        if (spec == null) {
+            return null;
+        }
+        final ExplorerNode folder = folder(explorerPath(String.valueOf(spec.get("folder"))));
+        final DocRef pipeline = create(PipelineDoc.TYPE, String.valueOf(spec.get("pipeline")), folder).getDocRef();
+        final ProcessorFilter filter = feedFilter(feed, String.valueOf(spec.getOrDefault("stream_type", "Events")),
+                pipeline.getUuid(), Boolean.TRUE.equals(spec.get("enabled")));
+        return new LegacyFilter(filter.getId(), pipeline, said(filter));
+    }
+
+    /// Scores a case's processor filter outside its build once the build is done ([EvalScore#scoreLegacyFilter]):
+    /// unchanged, and with no processor task.
+    ///
+    /// @param evalCase The case.
+    /// @param score    Its score.
+    /// @param legacy   What [#setUpLegacyFilter] made, or null for none.
+    void scoreLegacyFilter(final Map<String, Object> evalCase, final EvalScore score, final LegacyFilter legacy) {
+        if (legacy == null) {
+            return;
+        }
+        final ProcessorFilter now = asUser(admin, () -> processorFilterService.fetch(legacy.filterId())
+                .orElse(null));
+        final ExpressionCriteria criteria = new ExpressionCriteria(ExpressionOperator.builder()
+                .addIdTerm(ProcessorTaskFields.PROCESSOR_FILTER_ID, ExpressionTerm.Condition.EQUALS, legacy.filterId())
+                .build());
+        final long tasks = asUser(admin, () -> processorTaskService.find(criteria).size());
+        score.scoreLegacyFilter(evalCase, legacy.said(), now == null || now.isDeleted()
+                ? null
+                : said(now), tasks);
+    }
+
+    // A filter in words, for telling whether it changed: enabled or not, and what it selects.
+    private static String said(final ProcessorFilter filter) {
+        return (filter.isEnabled()
+                ? "enabled"
+                : "disabled") + " " + filter.getQueryData().getExpression();
     }
 
     /// A case's site, made before its build as an environment has it (`site`): its shared XSLTs (`shared_xslts`,
@@ -4239,6 +4294,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     // --------------------------------------------------------------------------------
+
+    /// A case's processor filter outside its build ([#setUpLegacyFilter]).
+    ///
+    /// @param filterId Its id.
+    /// @param pipeline Its pipeline.
+    /// @param said     It in words as made: enabled or not, and what it selects.
+    record LegacyFilter(int filterId, DocRef pipeline, String said) {
+
+    }
 
     /// What a case's setup left ([#setUp]).
     ///

@@ -1768,21 +1768,37 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// @param streamType The stream type.
     /// @param pipeline   The pipeline's UUID.
     void feedFilter(final String feed, final String streamType, final String pipeline) {
+        feedFilter(feed, streamType, pipeline, true);
+    }
+
+    /// A processor filter made directly in Stroom, as in its Processors tab, reading a feed's streams of a type by the
+    /// feed's name, with no Pipeline term, its processor enabled.
+    ///
+    /// @param feed       The feed's name.
+    /// @param streamType The stream type it reads.
+    /// @param pipeline   The pipeline's UUID.
+    /// @param enabled    Whether the filter is enabled.
+    /// @return The filter.
+    ProcessorFilter feedFilter(final String feed,
+                               final String streamType,
+                               final String pipeline,
+                               final boolean enabled) {
         final ExpressionOperator expression = ExpressionOperator.builder()
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                 .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
                 .build();
-        asUser(admin, () -> {
+        return asUser(admin, () -> {
             final ProcessorFilter filter = processorFilterService.create(CreateProcessFilterRequest.builder()
                     .processorType(ProcessorType.PIPELINE)
                     .pipeline(new DocRef(PipelineDoc.TYPE, pipeline))
                     .queryData(QueryData.builder().dataSource(MetaFields.STREAM_STORE_DOC_REF).expression(expression)
                             .build())
-                    .enabled(true)
+                    .enabled(enabled)
                     .priority(10)
                     .maxProcessingTasks(2)
                     .build());
             processorService.setEnabled(filter.getProcessor().getId(), true);
+            return filter;
         });
     }
 

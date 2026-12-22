@@ -118,7 +118,8 @@ final class EvalCases {
             "157_jsonl_event_source_values_standardised", "158_mixed_formats_told_apart_by_header",
             "159_chat_event_source_names_declined_then_given", "160_chat_long_values_changed_in_the_catalogue",
             "161_chat_disabled_filter_explained", "162_jsonl_mft_elastic_own_committed_template",
-            "163_xml_windows_documented_log_cleared_unseen", "166_mixed_vendor_documented_vault_audit",
+            "163_xml_windows_documented_log_cleared_unseen", "164_csv_feed_taken_by_a_legacy_filter",
+            "166_mixed_vendor_documented_vault_audit",
             "167_jsonl_fleetdesk_manual_100_pages", "168_kv_gatehouse_manual_300_pages",
             "169_orbis_message_catalogue_manual_564_types");
 
@@ -259,6 +260,18 @@ final class EvalCases {
     /// @return The setup's spec, or null for a case that has none.
     static Map<String, Object> handWritten(final Map<String, Object> evalCase) {
         return map(evalCase.get("setup")).get("hand_written") instanceof final Map<?, ?> spec
+                ? (Map<String, Object>) spec
+                : null;
+    }
+
+    /// A case's processor filter outside its build (`setup: {legacy_filter: ...}`): a pipeline made by hand in Stroom
+    /// with a filter selecting the case's feed by name and a stream type, with no Pipeline term, made before the build
+    /// ([AbstractEvalTest#setUpLegacyFilter]).
+    ///
+    /// @param evalCase The case.
+    /// @return The setup's spec, or null for a case that has none.
+    static Map<String, Object> legacyFilter(final Map<String, Object> evalCase) {
+        return map(evalCase.get("setup")).get("legacy_filter") instanceof final Map<?, ?> spec
                 ? (Map<String, Object>) spec
                 : null;
     }

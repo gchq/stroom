@@ -127,6 +127,38 @@ class TestEvalScore {
     }
 
     @Test
+    void aLegacyFilterPassesOnlyUnchangedAndWithNoTask() {
+        final Map<String, Object> evalCase = Map.of("expected", Map.of("legacy_filter", Map.of("unchanged", true,
+                "no_tasks", true)));
+        final String made = "disabled AND {Feed = EVAL-164, Type = Events}";
+
+        final EvalScore kept = new EvalScore("164");
+        kept.scoreLegacyFilter(evalCase, made, made, 0);
+        assertThat(kept.toMap().get("problems")).as(String.valueOf(kept.toMap())).asList().isEmpty();
+        assertThat(kept.toMap().get("run_checks")).asList().hasSize(2);
+
+        final EvalScore changed = new EvalScore("164");
+        changed.scoreLegacyFilter(evalCase, made, "enabled AND {Feed = EVAL-164, Type = Events}", 0);
+        assertThat(changed.toMap().get("problems")).asList().singleElement().asString()
+                .startsWith("legacy filter unchanged:");
+
+        final EvalScore gone = new EvalScore("164");
+        gone.scoreLegacyFilter(evalCase, made, null, 0);
+        assertThat(gone.toMap().get("problems")).asList().singleElement().asString().endsWith("now null");
+
+        final EvalScore fed = new EvalScore("164");
+        fed.scoreLegacyFilter(evalCase, made, made, 2);
+        assertThat(fed.toMap().get("problems")).asList().singleElement().asString()
+                .contains("has 2 processor task(s)");
+
+        // A case that doesn't ask: nothing scored.
+        final EvalScore unasked = new EvalScore("01");
+        unasked.scoreLegacyFilter(Map.of("expected", Map.of()), made, null, 2);
+        assertThat(unasked.toMap().get("problems")).asList().isEmpty();
+        assertThat(String.valueOf(unasked.toMap())).doesNotContain("legacy filter");
+    }
+
+    @Test
     void dataNamedByAPathOrSelectorFailsTheGenericCheck() {
         final String named = event(TIME, "<TypeId>Authenticate-Logon</TypeId><Authenticate><Action>Logon</Action>"
                                          + "<Data Name=\"TargetUserName\" Value=\"alice\"/></Authenticate>");
