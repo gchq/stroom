@@ -1558,13 +1558,13 @@ final class PlacementCheck {
         return new Typing(typedCount, data.size(), fill, kept, account, values);
     }
 
-    // Each name/value list's pairs' distinct values in the records, keyed as a pair's fill is (`<list> (<name>)`):
-    // what a pair placed writes, for the vetting to judge it by (the list's own values run each pair's name and value
-    // together, e.g. 'NameFW to personal').
+    // Each name/value list's pairs' distinct values in the records, and each old/new list's properties' new values,
+    // keyed as a pair's fill is (`<list> (<name>)`): what a pair placed writes, for the vetting to judge it by (the
+    // list's own values run each pair's name and value together, e.g. 'NameFW to personal').
     private Map<String, List<String>> pairValues(final Set<String> fields, final BitSet recognised) {
         final Map<String, List<String>> out = new LinkedHashMap<>();
         for (final String list : fields) {
-            final Optional<NameValueList> told = nameValueList(list);
+            final Optional<NameValueList> told = pairReading(list);
             if (told.isEmpty()) {
                 continue;
             }
@@ -1582,6 +1582,17 @@ final class PlacementCheck {
                     List.copyOf(held).subList(0, Math.min(held.size(), Typing.MOST_VALUES + 1))));
         }
         return out;
+    }
+
+    // The list a pair placed on the field with no value key reads: a name/value list, else an old/new list read on its
+    // new side (as NameValueLists.forPair reads it); empty for any other field.
+    private Optional<NameValueList> pairReading(final String list) {
+        final Optional<NameValueList> told = nameValueList(list);
+        if (told.isPresent()) {
+            return told;
+        }
+        return changeList(list).map(changes -> new NameValueList(changes.nameKey(), changes.newKey(),
+                changes.names()));
     }
 
     // Each array of objects' items' keys' distinct values in the records, keyed as Typing.itemKey says them: what a

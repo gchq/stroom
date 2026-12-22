@@ -1024,6 +1024,29 @@ class TestPlacementCheck {
     }
 
     @Test
+    void anOldNewListsPropertiesNewValuesAreKeptByPairForTheVetting() {
+        // Otherwise the vetting of a pair on an old/new list (an Authorise adding a role reads the role's name from
+        // it) is shown only the list's values, each property's name and values run together, and rejects it for that.
+        final EventType update = type("Update-User", "Update", "Update user.", List.of());
+
+        final Map<String, List<String>> values = CatalogueCheck.check(catalogue(update), userSample(), SCHEMA).typing()
+                .get("Update-User").values();
+
+        assertThat(values.get(CatalogueCheckResult.Typing.pairKey("event.ModifiedProperties", "DisplayName")))
+                .containsExactly("User Name 0", "User Name 1", "User Name 2", "User Name 3");
+        assertThat(values.get(CatalogueCheckResult.Typing.pairKey("event.ModifiedProperties", "JobTitle")))
+                .containsExactly("Analyst", "Lead");
+        assertThat(values.get(CatalogueCheckResult.Typing.pairKey("event.ModifiedProperties", "Department")))
+                .containsExactly("Finance");
+        // The user's answer of which key holds the old value is followed.
+        final CatalogueCheck.Drafted answered = CatalogueCheck.Drafted.NONE.withChangeSides(Map.of(
+                "event.ModifiedProperties", "NewValue"));
+        assertThat(CatalogueCheck.check(catalogue(update), userSample(), SCHEMA, answered).typing().get("Update-User")
+                .values().get(CatalogueCheckResult.Typing.pairKey("event.ModifiedProperties", "Department")))
+                .containsExactly("Ops");
+    }
+
+    @Test
     void anArrayOfObjectsReadByAGroupIsAccepted() {
         final EventType ok = type("Update-InboxRule", "Update", "UpdateInboxRules", List.of(
                 Map.of("path", "After/Configuration", "for_each", Map.of("array", "event.Parameters"),

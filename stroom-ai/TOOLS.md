@@ -6754,7 +6754,7 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   fills an element the schema requires in every record of its type, which is applied and put to the user in `to_check` with the reason "not
   vetted: the vetting couldn't be had"), one
   `<TypeId>: <field> -> <path>` a line, at most 80 each. The look's
-  placements the review didn't reach on its own are vetted first by a side call: one doubted (every one) is not applied and is asked about once, in the one form after every set is confirmed (below);
+  placements the review didn't reach on its own are vetted first by a side call (each shown with what it writes: a pair its own values, an old/new list's property its new ones; a group each key's): one doubted (every one) is not applied and is asked about once, in the one form after every set is confirmed (below);
   one rejected is not applied, said to the agent as advice. Neither is suggested again in the build
   (the confirmation's `vetted_out`). One to check is first tried on the catalogue: refused by the check, it is held
   back instead; alone filling an element the schema requires in every record of its type (the check's `fill`,
