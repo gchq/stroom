@@ -11643,7 +11643,9 @@ with no searches; nothing is marked verified.
   Events' count); `time_range` (`{field, from, to, expected}`); `retries` (0 to 20, default 6); `searches` (`{field, condition, value, expected}`,
   conditions as a dashboard's, default EQUALS); `pipeline_uuid`; `checks` (default true).
 * **Returns**: `dashboard` (`uuid`, `name`, `saved`, `link` when saved, and the design), `passed`, `checks` (each
-  with `check`, `pass`, `returned` or `parts`, `errors`, `sample`, `trace`, or `checked: earlier in this session`),
+  with `check`, `pass`, `returned` or `parts`, `errors`, `notes`, `sample`, `trace`, or `checked: earlier in this
+  session`; `notes` holds Stroom's warnings that it cut a string past its most characters in the results, 1,000 by
+  default, the first 3, which never fail a check: they say how a value is shown, while any other error fails it),
   `failed` where `passed` is false (the checks that didn't pass, each without its `sample` and
   `trace`, its `errors` the first 3 and how many more; among the parts a large result's stub gives in full, so the
   failures reach Stroom AI's chat's model past its 4,000-character inline limit, which otherwise shows only the dashboard

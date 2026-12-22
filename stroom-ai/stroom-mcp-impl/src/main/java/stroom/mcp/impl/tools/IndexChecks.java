@@ -122,6 +122,10 @@ class IndexChecks {
     private static final String MODEL_VERSION = "7.2.0";
     private static final String TEXT_MODEL_VERSION = "7.8.0";
     private static final int PAGE = 100;
+    // How Stroom's warning starts that it cut a long string in a search's results (its maxStringFieldLength).
+    private static final String CUT_SHORT = "Truncating string to ";
+    // The most of those warnings a check gives.
+    private static final int CUT_SHORT_SHOWN = 3;
     /// The most streams a verification dashboard's query names, a StreamId term each.
     static final int MAX_STREAM_TERMS = 50;
     private static final DateTimeFormatter WINDOW = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'.000Z'")
@@ -598,7 +602,7 @@ class IndexChecks {
         out.remove("progress");
         final List<Object> errors = new ArrayList<>(NullSafe.list((List<?>) complete.get("errors")));
         errors.addAll(found.errors());
-        out.put("errors", errors);
+        putErrors(out, errors);
         out.put("sample", found.rows().subList(0, Math.min(3, found.rows().size())));
         out.put("_rows", found.rows());
         out.put("_spec", Map.of());
@@ -631,7 +635,7 @@ class IndexChecks {
         check.put("check", field + " = " + value);
         check.put("returned", res.rows().size());
         check.put("pass", !res.rows().isEmpty());
-        check.put("errors", res.errors());
+        putErrors(check, res.errors());
         check.put("sample", res.rows().subList(0, Math.min(2, res.rows().size())));
         if (several) {
             check.put("why", "if " + field + " holds several values (a dashboard shows them separated by commas), "
@@ -680,8 +684,8 @@ class IndexChecks {
         check.put("expected", wanted);
         check.put("expected_from", "the Events: " + expectation.source() + ", in " + events.said());
         check.put("returned", n);
-        check.put("pass", countedAll && n == wanted && errors.isEmpty() && (!needsAny || wanted > 0));
-        check.put("errors", errors);
+        check.put("pass", countedAll && n == wanted && failing(errors).isEmpty() && (!needsAny || wanted > 0));
+        putErrors(check, errors);
         check.put("sample", res.rows().subList(0, Math.min(2, res.rows().size())));
         if (asserted != null && asserted != wanted) {
             check.put("assertion", "the expected " + asserted + " given was wrong: the Events hold " + wanted
@@ -757,7 +761,7 @@ class IndexChecks {
         check.put("returned", n);
         check.put("pass", counted.complete() && (wanted == null || (wanted instanceof final Number number
                                                                     && number.longValue() == n)));
-        check.put("errors", counted.errors());
+        putErrors(check, counted.errors());
         if (!counted.complete()) {
             check.put("unproven", cutOff(n));
         }
@@ -802,8 +806,8 @@ class IndexChecks {
         check.put("returned", n);
         check.put("pass", (search.expected() == null
                 ? n >= 1
-                : n == search.expected()) && countedAll && res.errors().isEmpty());
-        check.put("errors", res.errors());
+                : n == search.expected()) && countedAll && failing(res.errors()).isEmpty());
+        putErrors(check, res.errors());
         check.put("sample", res.rows().subList(0, Math.min(2, res.rows().size())));
         if (!countedAll) {
             check.put("unproven", cutOff(n));
@@ -894,7 +898,7 @@ class IndexChecks {
             final Map<String, Object> only = parts.getFirst();
             check.put("returned", only.get("returned"));
             check.put("pass", passed);
-            check.put("errors", errors);
+            putErrors(check, errors);
             if (only.containsKey("unproven")) {
                 check.put("unproven", only.get("unproven"));
             }
@@ -909,7 +913,7 @@ class IndexChecks {
                         : 0L)
                 .sum();
         check.put("pass", passed);
-        check.put("errors", errors);
+        putErrors(check, errors);
         check.put("how", "streams of more than " + FULL_COUNT + " events by their first and last " + ENDS + " and "
                          + "none past their last; the others counted whole");
         check.put("parts", parts);
@@ -1285,6 +1289,45 @@ class IndexChecks {
     // --------------------------------------------------------------------------------
     // Searching.
     // --------------------------------------------------------------------------------
+
+    /// The errors of a check's searches that fail it: all but Stroom's warning that it cut a long string in the
+    /// results (its maxStringFieldLength), which says how a value is shown, not that the search went wrong.
+    ///
+    /// @param errors Stroom's errors and warnings.
+    /// @return Those that fail the check.
+    static List<Object> failing(final List<?> errors) {
+        return NullSafe.list(errors).stream()
+                .filter(error -> !cutShort(error))
+                .map(Object.class::cast)
+                .toList();
+    }
+
+    /// Puts a check's errors, and Stroom's warnings that it cut a long string in the results as notes apart from
+    /// them, the first few of those.
+    ///
+    /// @param check  The check.
+    /// @param errors Stroom's errors and warnings.
+    static void putErrors(final Map<String, Object> check, final List<?> errors) {
+        check.put("errors", new ArrayList<>(failing(errors)));
+        final List<Object> cut = NullSafe.list(errors).stream()
+                .filter(IndexChecks::cutShort)
+                .map(Object.class::cast)
+                .toList();
+        if (cut.isEmpty()) {
+            return;
+        }
+        final List<Object> notes = new ArrayList<>(cut.subList(0, Math.min(CUT_SHORT_SHOWN, cut.size())));
+        if (cut.size() > CUT_SHORT_SHOWN) {
+            notes.add("... " + (cut.size() - CUT_SHORT_SHOWN) + " more");
+        }
+        notes.add("Stroom cuts a string past its most characters in search results: how the value is shown, not "
+                  + "an error of the index or the search");
+        check.put("notes", notes);
+    }
+
+    private static boolean cutShort(final Object error) {
+        return error instanceof final String text && text.startsWith(CUT_SHORT);
+    }
 
     private Found search(final ToolCallContext context,
                          final Dashboard dashboard,

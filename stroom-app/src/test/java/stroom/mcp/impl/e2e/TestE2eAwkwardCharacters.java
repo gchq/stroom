@@ -636,8 +636,9 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         final List<Map<String, Object>> checks = list(verified, "checks");
         assertThat(verified).as("verified on %s: %s", backend, checks).containsEntry("passed", true);
         // Stroom's search results cut a string past 1,000 characters (its maxStringFieldLength), with a Warning:
-        // the long value's, said with the check.
-        assertThat(String.valueOf(checks.getFirst().get("errors"))).contains("Truncating string to 1000 characters");
+        // the long value's, said with the check as a note, not an error.
+        assertThat(String.valueOf(checks.getFirst().get("notes"))).contains("Truncating string to 1000 characters");
+        assertThat(String.valueOf(checks.getFirst().get("errors"))).doesNotContain("Truncating string");
         assertThat(map(checks.getFirst(), "trace")).containsEntry("traced", true);
     }
 

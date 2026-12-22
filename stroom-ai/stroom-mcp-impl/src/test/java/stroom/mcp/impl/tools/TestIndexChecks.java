@@ -413,6 +413,45 @@ class TestIndexChecks {
                 .endsWith("; the Events hold: `alice` (2), `bob` (1)");
     }
 
+    @Test
+    void aStringCutShortInTheResultsIsANoteNotAnError() {
+        // Stroom cuts a string past 1,000 characters in a search's results, with a warning: the counts matching, the
+        // check passes, the warning given as a note.
+        final String cut = "Truncating string to 1000 characters: Login failed for kiosk03";
+
+        final Map<String, Object> result = exactAliceWarned(List.of(cut));
+
+        final Map<?, ?> alice = (Map<?, ?>) ((List<?>) result.get("checks")).get(1);
+        assertThat(alice.get("pass")).isEqualTo(true);
+        assertThat((List<?>) alice.get("errors")).isEmpty();
+        assertThat((List<?>) alice.get("notes")).first().isEqualTo(cut);
+        assertThat(result.get("passed")).isEqualTo(true);
+    }
+
+    @Test
+    void aSearchErrorBesideAStringCutShortStillFailsTheCheck() {
+        final Map<String, Object> result = exactAliceWarned(List.of(
+                "Truncating string to 1000 characters: Login failed for kiosk03",
+                "Field not found in index: user.name"));
+
+        final Map<?, ?> alice = (Map<?, ?>) ((List<?>) result.get("checks")).get(1);
+        assertThat(alice.get("pass")).isEqualTo(false);
+        assertThat((List<Object>) alice.get("errors")).containsExactly("Field not found in index: user.name");
+        assertThat(result.get("passed")).isEqualTo(false);
+    }
+
+    @Test
+    void manyStringsCutShortAreNotedByTheFirstFew() {
+        final Map<String, Object> check = new LinkedHashMap<>();
+        IndexChecks.putErrors(check, List.of("Truncating string to 1000 characters: a",
+                "Truncating string to 1000 characters: b", "Truncating string to 1000 characters: c",
+                "Truncating string to 1000 characters: d", "Truncating string to 1000 characters: e", "boom"));
+
+        assertThat((List<Object>) check.get("errors")).containsExactly("boom");
+        assertThat((List<Object>) check.get("notes")).hasSize(5).contains("... 2 more");
+        assertThat(IndexChecks.failing(List.of("Truncating string to 10 characters: x"))).isEmpty();
+    }
+
     private static String user(final String id) {
         return "<Events xmlns=\"event-logging:3\"><Event><EventSource><User><Id>" + id + "</Id></User>"
                + "</EventSource></Event></Events>";
@@ -623,6 +662,27 @@ class TestIndexChecks {
         assertThat(config.getLayoutConstraints()).isNotNull();
         assertThat(IndexChecks.windowStart(List.of("2026-10-11T08:00:00.000Z", "not a time")))
                 .isEqualTo("2026-10-04T00:00:00.000Z");
+    }
+
+    // An exact check of 'alice', which the Events and the index hold twice, its searches giving these errors.
+    private Map<String, Object> exactAliceWarned(final List<String> errors) {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "web", "@timestamp", List.of(
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id")));
+        final List<String> records = List.of(user("alice"), user("alice"), user("bob"));
+        final EventsExpectations.Sample sample = new EventsExpectations.Sample(plan, List.of(
+                new EventsExpectations.Part(6L, 3, true, PlannedValues.of(plan, records))), List.of());
+        answer(probe -> {
+            if (counting(probe)) {
+                return found(List.of(Map.of("All", "all", "Count", "3")), true);
+            }
+            final List<Map<String, String>> rows = new ArrayList<>();
+            rows.add(Map.of("StreamId", "6", "EventId", "1", "user.name", "alice"));
+            rows.add(Map.of("StreamId", "6", "EventId", "2", "user.name", "alice"));
+            return new Found(rows, errors, true);
+        });
+        events(Map.of(6L, 3L));
+        return checks.runTestSearches(steppingWorld.context(), dashboard(), List.of(6L), 3,
+                List.of(Map.of("field", "user.name", "value", "alice")), null, 0, List.of(), null, sample);
     }
 
     private Dashboard dashboard() {
