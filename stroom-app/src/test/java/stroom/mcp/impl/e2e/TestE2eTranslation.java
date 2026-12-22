@@ -138,9 +138,10 @@ class TestE2eTranslation extends AbstractE2eTest {
                 .containsEntry("enabled", false));
         final ProcessorFilter stored = securityContext.asProcessingUserResult(() -> processorFilterService
                 .fetch((int) number(made.getFirst().get("filter_id"))).orElseThrow());
-        // No minimum creation time: enabled, it processes the feed's existing data too.
+        // Streams created from promotion on: enabled, it leaves the feed's existing data to the user.
         assertThat(stored.isEnabled()).isFalse();
-        assertThat(stored.getMinMetaCreateTimeMs()).isNull();
+        assertThat(stored.getMinMetaCreateTimeMs()).isNotNull();
+        assertThat(made.getFirst()).containsKey("reads_from");
         assertThat(folderOf(csv.pipelineUuid())).isEqualTo(placed);
         assertThat(tags(csv.pipelineUuid())).containsExactly("mcp-generated");
 

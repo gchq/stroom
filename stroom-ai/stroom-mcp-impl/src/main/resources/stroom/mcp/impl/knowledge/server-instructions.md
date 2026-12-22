@@ -155,6 +155,7 @@ Rules for every run:
 - Document what you build (write_documentation) and use the user's source notes for field meanings.
 - Processing and reprocessing (create_processor_filter, reprocess_streams, promotion) go as each reply says: its
   form, a drop_first step for an index written to before, or a filter created disabled, with what before_enabling
-  says, for the user to enable. Call wait_for_processing with its filter_id only once the filter runs: never before
+  says, for the user to enable. Promotion's filters process only the data received from promotion on: existing
+  streams are not processed, and processing them is the user's, by processor filters of their own. Call wait_for_processing with its filter_id only once the filter runs: never before
   the user has enabled one. Reprocessing production data, and switching readers to a new index version, are the
   user's.

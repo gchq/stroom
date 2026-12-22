@@ -4948,7 +4948,13 @@ discards and keeps. The build's record entries go, the tidy-up is carried out (b
 if empty (else, as its survey doc and record keep it, each role subfolder the moves left holding nothing is removed,
 `WriteGuard.removeEmptyRoleFolders`, said in `promoted`; a folder holding anything, a document the user can't view
 among it, is kept), and `PromotionProcessing.createPromotionFilters` makes a feed-wide filter per promoted pipeline,
-**disabled**, with no minimum creation time.
+**disabled**, reading only the streams created from promotion on: its minimum create time is the promotion's time
+(`PromotionProcessing.promotionTime`), said as `reads_from` in the user's zone with `reads_from_time_zone`. Promotion
+affects only the data received from then on: existing streams (the review's `feed_streams`) are not processed, and
+processing them is the user's, by adding processor filters of their own. The review's `processing_after_promotion`
+ends with `Each new filter reads only the data received from promotion on. Existing streams are not processed: the
+user adds processor filters to process them`, its hint has the agent say the `feed_streams` as those existing
+streams, the approval form lists `new filters read`, and the result's `next` says it (`PromoteBuildTool.readsSaid`).
 
 **Tidy-up** (`PromotionTidyUp`), on by default. What it will do is read on both calls,
 before anything moves (`plan`), and listed in the review's `tidy_up` and at the end of the layout tree (`Tidy-up after
@@ -5002,9 +5008,10 @@ feed the build works from, the survey doc and the build record.
 * **Follow-on filters** (`PromotionProcessing.followOns`, `createFollowOnFilters`): for
   each new events (or records) version promoted, every filter outside the build and every other build with a
   `Pipeline IS_DOC_REF <predecessor>` term (a CEF flattener's, an indexing pipeline's), not one selecting stream ids,
-  gets a sibling on its pipeline: the same selection, priority, task limit and minimum creation time, the Pipeline
-  term naming the new version, created **disabled** (`copied_from`, `reads`, `in_place_of`; its enable button after
-  the new version's own filter). One already made (promoted again) isn't made twice. The filter it follows is never
+  gets a sibling on its pipeline: the same selection, priority and task limit, the Pipeline term naming the new
+  version, reading the Events created from promotion on (`reads_from`; the later of the promotion's time and the
+  followed filter's own minimum), created **disabled** (`copied_from`, `reads`, `in_place_of`; its enable button
+  waits for nothing). One already made (promoted again) isn't made twice. The filter it follows is never
   changed, disabled or removed. A follow-on pipeline with a new version of its own in the build (`version_of`) is
   passed over, and so is one writing to the index (a test index taken as the production index it stands in for; an
   Elasticsearch index by name) that a pipeline the build promotes indexes the new version's Events into already, or
@@ -5034,9 +5041,10 @@ feed the build works from, the survey doc and the build record.
   pipeline reading Events is filtered by its source pipeline (`Pipeline IS_DOC_REF`), not a feed. A pipeline with an
   enabled filter already selecting what arrives, other than the build's own, gets no second one (it would process
 everything twice); the build's own filters never count as covering (`build_filters`, `disable_first`: below). An index read
-  by a pipeline promoted with its events pipeline has the events pipeline's filter made first (otherwise, both
-  enabled together, the index holds the sample twice). An index starts fresh: `before_enabling` says to drop (or empty)
-  it first (an Elasticsearch request shown for the cluster admin to copy, a Lucene index's doc opened from a
+  by a pipeline promoted with its events pipeline waits for nothing but its index's drop: its filter, bounded from
+  promotion on like every other, takes only the Events that pipeline's new filter makes, as they are made, never those
+  made in the build. An index starts fresh: `before_enabling` says to drop (or empty) it first, so it holds only what
+  is indexed from promotion on (an Elasticsearch request shown for the cluster admin to copy, a Lucene index's doc opened from a
   button). A production index is never put up for dropping (`PromotionProcessing`): an original a
   working copy was written back over keeps its live index (no drop or empty), and a new version's own Elasticsearch
   index is dropped only while nothing but this promotion's documents writes to it or names it
@@ -5063,12 +5071,10 @@ Versions and unchanged reviews:
   (layout, warnings, processing, index and pipeline changes, follow-ons, tidy-up), the approval form comes as if that
   id were given, the result's `reviewed` saying so; otherwise the review is shown again, its hint saying what was
   shown before has changed.
-* A new version replacing a promoted pipeline: before the approval form, the user chooses which streams its new filter
-  reads: "From now on (recommended)" (a minimum stream create time of the moment the filter is made), "Everything
-  (backfill)" (none, as before), or "From a date" (asked next, yyyy-MM-dd, UTC midnight); the filter is still made
-  disabled, its `reads_from` and the enable button saying the bound, the approval form listing the choice and the
-  result's `new_version_reads` saying it. Without a form: from now on, said so. A first version's filter is unchanged
-  (`PromoteBuildTool.backfill`, `PromotionProcessing.createPromotionFilters(..., since)`).
+* A new version replacing a promoted pipeline: no form asks which streams its filter reads (the "Streams to read"
+  backfill form is gone, with `new_version_reads`): like every filter promotion makes, it reads the streams created
+  from promotion on, its `reads_from` and the enable button saying the bound. The existing streams are the user's to
+  process by a filter of their own.
 
 **Many feeds and shared versions.** One filter per pipeline (and stream type) whose feeds are
 `Feed is <feed>` terms under an OR, covering the build's source feeds (`buildSourceFeeds`) and those sampled; a
@@ -5087,15 +5093,13 @@ own. Where old filters already select any of the build's feeds (`PromotionSwitch
 filter's tasks finish (`StreamProcessing.openTasks`), then enable the new filter. The switch-over stays the user's,
 and its steps say what changing the old filter costs: streams
 arriving between the new filter's start T and the change are processed by both versions, and those the old filter
-had not taken when changed by neither. Where the new filter reads from T (a new version from now on, or from a
-date) and the old filter selects only the feeds that move, the step instead sets the old filter's max create time
+had not taken when changed by neither. Every new filter reads from T, the promotion's time; where the old filter selects
+only the feeds that move, the step instead sets the old filter's max create time
 to one millisecond before T (Stroom includes both ends of a filter's window), shown with the time, rather than
 disabling it: it finishes everything created before T and takes nothing from T on, and nothing waits on its tasks
-(`OldSelection.end`, its button `set filter <id>'s max create time to <time>`). Where the new filter reads every
-stream, the step says it processes again what the old filter processed. `next` says what each filter reads once
-enabled, as it was made (`PromoteBuildTool.readsSaid`: a filter with `reads_from` only the streams from then on, the
-others everything on the feed; before, it said every filter processed everything, while `new_version_reads` said
-"streams arriving from promotion on"). The tools edit no old filter or dictionary. `next_steps` never advises
+(`OldSelection.end`, its button `set filter <id>'s max create time to <time>`). `next` says what the filters read
+once enabled (`PromoteBuildTool.readsSaid`): only the streams created from `reads_from` on, the existing streams
+(`feed_streams`) not processed, processing them being the user's, by processor filters of their own. The tools edit no old filter or dictionary. `next_steps` never advises
 disabling a filter, pipeline or XSLT that still serves feeds outside the build ("stays for the feeds this build doesn't move"); old
 follow-on indexing filters likewise. The review states each feed's streams, size and first and last dates
 (`feed_streams`, from `FeedVolumes`; not part of the review digest). Feeds whose folders differ: a `folder` form

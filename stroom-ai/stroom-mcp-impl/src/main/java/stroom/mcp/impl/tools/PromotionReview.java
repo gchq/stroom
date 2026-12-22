@@ -16,111 +16,24 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.tools.FormPlaceholders;
-import stroom.ai.impl.tools.ToolCall;
-import stroom.ai.impl.tools.ToolCallContext;
-import stroom.ai.impl.tools.ToolName;
-import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.sample.ToolJson;
-import stroom.ai.impl.tools.time.ToolTimeZone;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 
 /// What [PromoteBuildTool] shows the user before promoting: the layout to review in the chat, bound to its review id,
-/// and the form of which streams a new version's filter reads.
+/// and what each promoted pipeline goes on processing.
 class PromotionReview {
-
-    // What a new version's filter reads, the recommended first.
-    private static final List<String> BACKFILL_OPTIONS = List.of("From now on (recommended): streams arriving "
-                                                                 + "after promotion",
-            "Everything (backfill): existing streams too", "From a date: I'll give it");
-
-    // What reading everything does, shown in the chat before the form asking which streams a new version reads.
-    private static final String BACKFILL_DETAIL = "Enabled, a filter reading everything reprocesses the whole feed, so "
-                                                  + "both versions' Events exist for its old data. A feed no earlier "
-                                                  + "filter selects is read whole, its history too, whatever is "
-                                                  + "chosen.";
 
     /// The key of each new filter's feeds' streams in the review: how many, how large, from when to when. Left out
     /// of what the review is known by, as a live feed's change from one call to the next.
     static final String FEED_STREAMS = "feed_streams";
 
-    private final Consent consent;
-
-    /// @param consent Asks the user which streams a new version's filter reads.
-    PromotionReview(final Consent consent) {
-        this.consent = consent;
-    }
-
-    /// What a new version's filter reads, as the user chooses at its promotion: from now on (the default, and
-    /// without a form), everything (a backfill: enabled, it reprocesses the whole feed, so both versions' Events
-    /// exist for old data), or from a date they give: a day in their Stroom time zone preference, so the filter
-    /// reads from their midnight; the question and what is said name the zone.
-    ///
-    /// @param call    The call.
-    /// @param context The call's context.
-    /// @param build   The build promoted.
-    /// @param zone    The user's Stroom time zone preference ([stroom.ai.impl.tools.time.UserTimeZones#preference]).
-    /// @return What the new version's filter reads.
-    Backfill backfill(final ToolCall call, final ToolCallContext context, final String build,
-                      final ToolTimeZone zone) {
-        final String question = "Build '" + build + "' promotes a new version of a promoted pipeline. Enabled, a "
-                                + "filter reading everything reprocesses the whole feed, so both versions' Events "
-                                + "exist for its old data (a feed no earlier filter selects is read whole, its "
-                                + "history too, whatever is chosen). Which streams does the new version's filter "
-                                + "read?";
-        // What a backfill does shown in Stroom AI's chat above the form, its question short (form wording short,
-        // supporting detail in the chat before the form).
-        final String asked = ShownAgain.message(call, context, consent, BACKFILL_DETAIL, "a short form asks the user "
-                                                                                         + "which streams the new "
-                                                                                         + "version's filter reads.",
-                "Build '" + build + "' promotes a new version of a promoted pipeline. Which streams does the new "
-                + "version's filter read?");
-        final Optional<String> chosen = consent.choose(call, context.formTitled("Streams to read"),
-                ToolName.PROMOTE_BUILD.id(), asked,
-                BACKFILL_OPTIONS, "Which streams the new version's filter reads");
-        if (chosen.isEmpty() || BACKFILL_OPTIONS.getFirst().equals(chosen.get())) {
-            return new Backfill(false, null, "streams arriving from promotion on" + (chosen.isEmpty()
-                    ? " (no form could be shown: the default)"
-                    : " (as the user chose)"));
-        }
-        if (BACKFILL_OPTIONS.get(1).equals(chosen.get())) {
-            return new Backfill(true, null, "every stream of the feed, existing ones too (a backfill, as the user "
-                                            + "chose)");
-        }
-        final String dateQuestion = "From which date does the new version's filter read streams (yyyy-MM-dd, from "
-                                    + "midnight in " + zone.label() + zone.source().said() + ")?" + noteSaid(zone);
-        final String given = consent.answer(call, context.formTitled("Start date"), ToolName.PROMOTE_BUILD.id(),
-                dateQuestion,
-                        "From date", LocalDate.now(zone.zone()).toString(), new Consent.Another("Another date",
-                                FormPlaceholders.of("yyyy-MM-dd", "another date")))
-                .orElseThrow(() -> new ToolRefusal("Not promoted: ask the user from which date (yyyy-MM-dd, from "
-                                                   + "midnight in " + zone.label() + ") the new version's filter "
-                                                   + "reads, then call again"));
-        final LocalDate date;
-        try {
-            date = LocalDate.parse(given.strip());
-        } catch (final DateTimeParseException e) {
-            throw new ToolRefusal("Not promoted: '" + given + "' is not a date (yyyy-MM-dd). Nothing was done.");
-        }
-        final long fromMs = date.atStartOfDay(zone.zone()).toInstant().toEpochMilli();
-        return new Backfill(false, fromMs, "streams created from " + date + " on, from midnight in "
-                                           + zone.label(fromMs, fromMs) + zone.source().said() + ", as the user chose"
-                                           + noteSaid(zone));
-    }
-
-    // Why the zone isn't the user's preference, after what is said, or nothing.
-    private static String noteSaid(final ToolTimeZone zone) {
-        return zone.note() == null
-                ? ""
-                : " " + zone.note();
+    private PromotionReview() {
+        // Static methods only.
     }
 
     /// The digest of everything a review shows but its hint (which says what to do next).
@@ -212,15 +125,4 @@ class PromotionReview {
 
 
     // --------------------------------------------------------------------------------
-
-
-    /// What a new version's filter reads: everything, else streams created from fromMs on (null: from the moment it
-    /// is made); said as the result says it.
-    ///
-    /// @param everything True if it reads every stream of the feed.
-    /// @param fromMs     The time it reads streams created from, or null.
-    /// @param said       What it reads, as the result says it.
-    record Backfill(boolean everything, Long fromMs, String said) {
-
-    }
 }

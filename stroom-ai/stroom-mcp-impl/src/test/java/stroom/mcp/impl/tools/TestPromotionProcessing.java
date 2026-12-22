@@ -58,6 +58,8 @@ class TestPromotionProcessing {
     private static final DocRef IP = new DocRef("Pipeline", "ip", "Acme - Indexing");
     private static final DocRef SP = new DocRef("Pipeline", "sp", "Old-Events");
     private static final ExpressionTerm PIPELINE_TERM = ProcessorFilterWrites.pipelineTerm(ProcessingWorld.EV);
+    // When promote_build runs (ProcessingWorld's promotion clock): every promoted filter's start.
+    private static final long PROMOTED = ProcessingWorld.FEED_MADE + 100_000_000L;
 
     private ProcessingWorld w;
 
@@ -97,8 +99,8 @@ class TestPromotionProcessing {
         assertThat(w.promotion.followOns(Map.of(version, ProcessingWorld.EV), pipeline -> false)).isEmpty();
 
         w.nextFilterId = 30;
-        final List<Map<String, Object>> made = w.promotion.createFollowOnFilters(StroomLinks.CHAT, found,
-                List.of(Map.of("filter_id", 29, "pipeline", "Acme-V1.1-Events", "enabled", false)));
+        final List<Map<String, Object>> made = w.promotion.createFollowOnFilters(StroomLinks.CHAT, found, PROMOTED,
+                ToolTimeZone.UTC);
 
         assertThat(w.created).hasSize(1);
         assertThat(w.created.getFirst().isEnabled()).isFalse();
@@ -107,13 +109,18 @@ class TestPromotionProcessing {
         assertThat(made.getFirst()).containsEntry("filter_id", 30).containsEntry("copied_from", 5)
                 .containsEntry("enabled", false).containsEntry("reads", "Acme-V1.1-Events")
                 .containsEntry("in_place_of", "Acme-Events");
-        assertThat(String.valueOf(made.getFirst().get("user_actions"))).contains("enable-30", "after=[enable-29]");
+        // Only the new version's Events made from promotion on, never those it made in the build: no wait for the
+        // new version's own filter.
+        assertThat(w.created.getFirst().getMinMetaCreateTimeMs()).isEqualTo(PROMOTED);
+        assertThat(made.getFirst()).containsEntry("reads_from", "2026-10-11T00:53:20Z");
+        assertThat(String.valueOf(made.getFirst().get("user_actions"))).contains("enable-30",
+                "streams created from 2026-10-11T00:53:20Z on").doesNotContain("enable-29");
         // Its own filter as it was: enabled, reading the predecessor's Events.
         assertThat(w.filters.get("cef").getFirst()).isSameAs(own);
         assertThat(own.isEnabled()).isTrue();
         assertThat(ProcessorFilterWrites.expressionOf(own)).isEqualTo(reading);
         // Promoted again: not made twice.
-        assertThat(w.promotion.createFollowOnFilters(StroomLinks.CHAT, found, List.of()).getFirst())
+        assertThat(w.promotion.createFollowOnFilters(StroomLinks.CHAT, found, PROMOTED, ToolTimeZone.UTC).getFirst())
                 .containsEntry("existing", true).containsEntry("filter_id", 30);
         assertThat(w.created).hasSize(1);
     }
@@ -211,9 +218,9 @@ class TestPromotionProcessing {
         final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT,
                 plan.subList(1, 2));
 
-        // No minimum creation time: enabled, it processes the feed's existing data too.
+        // Streams created from promotion on: enabled, it leaves the feed's existing data to the user.
         assertThat(w.created.getLast().isEnabled()).isFalse();
-        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isNull();
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(PROMOTED);
         assertThat(w.created.getLast().getMaxProcessingTasks()).isEqualTo(2);
         final List<ExpressionItem> children = w.lastExpression().getChildren();
         assertThat(children).extracting(item -> ((ExpressionTerm) item).getField())
@@ -399,42 +406,43 @@ class TestPromotionProcessing {
     }
 
     @Test
-    void aNewVersionsFilterReadsOnlyStreamsCreatedFromTheTimeTheUserChose() {
-        // Enabled, a new version's filter reading everything reprocesses the whole feed, so both versions' Events exist
-        // for old data; the user chooses each time.
+    void everyPromotedFilterReadsOnlyTheStreamsCreatedFromPromotionOn() {
+        // Promotion affects only the data received from then on: the feed's existing streams are the user's to
+        // process, by adding processor filters of their own.
         w.pipeline(TP, true, null);
         w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
         w.feedAt("System/Feeds/Azure", "Azure-Audit-V1.0-EVENTS", "azure", "Raw Events");
         final PromotionProcessing.Entry entry = new PromotionProcessing.Entry(TP,
                 List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events", List.of());
-        final long from = Instant.parse("2026-11-24T00:00:00Z").toEpochMilli();
 
-        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry),
-                Set.of(), Map.of(TP.getUuid(), from));
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry));
 
-        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(from);
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(PROMOTED);
+        assertThat(w.created.getLast().getMaxMetaCreateTimeMs()).isNull();
         assertThat(w.created.getLast().isEnabled()).isFalse();
-        assertThat(made.getFirst()).containsEntry("reads_from", "2026-11-24T00:00:00Z");
+        assertThat(made.getFirst()).containsEntry("reads_from", "2026-10-11T00:53:20Z")
+                .containsEntry("reads_from_time_zone", "UTC");
         assertThat(String.valueOf(made.getFirst().get("user_actions"))).contains("streams created from "
-                                                                                 + "2026-11-24T00:00:00Z on")
+                                                                                 + "2026-10-11T00:53:20Z on (data "
+                                                                                 + "received from promotion on; "
+                                                                                 + "existing streams are not "
+                                                                                 + "processed")
                 .doesNotContain("existing data included");
     }
 
     @Test
-    void theTimeChosenIsSaidInTheUsersZoneAndHeldExactly() {
-        // A backfill date is a day in the user's Stroom time zone preference.
+    void thePromotionTimeIsSaidInTheUsersZoneAndHeldExactly() {
         w.pipeline(TP, true, null);
         w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
         w.feedAt("System/Feeds/Azure", "Azure-Audit-V1.0-EVENTS", "azure", "Raw Events");
         final PromotionProcessing.Entry entry = new PromotionProcessing.Entry(TP,
                 List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events", List.of());
-        // Sydney's midnight on 2026-11-24.
         final long from = Instant.parse("2026-11-23T13:00:00Z").toEpochMilli();
         final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"),
                 ToolTimeZone.Source.PREFERENCE, null);
 
         final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry),
-                Set.of(), Map.of(TP.getUuid(), from), null, sydney);
+                Set.of(), from, sydney);
 
         assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(from);
         assertThat(made.getFirst()).containsEntry("reads_from", "2026-11-24T00:00:00+11:00")
@@ -444,74 +452,24 @@ class TestPromotionProcessing {
     }
 
     @Test
-    void theTimeChosenBoundsOnlyTheFeedsAnEarlierFilterSelects() {
-        // A dormant feed no filter selected, added to the new version with the live one: its history must still be
-        // read, not lost to a filter bounded to streams from promotion on.
+    void aDormantFeedsHistoryIsNotReadEither() {
+        // A dormant feed no filter selected, added with a live one: its existing streams are the user's to process
+        // too, as any feed's.
         w.pipeline(TP, true, null);
         w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
         w.feedAt("System/Feeds/Vpn", "VPN", "vpn", "Raw Events");
         w.feedAt("System/Feeds/Vpn", "VPN-OLD", "vpn-old", "Raw Events");
         final PromotionProcessing.Entry entry = new PromotionProcessing.Entry(TP, List.of("VPN", "VPN-OLD"),
                 "Raw Events", List.of());
-        final long from = Instant.parse("2026-11-24T00:00:00Z").toEpochMilli();
 
-        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry),
-                Set.of(), Map.of(TP.getUuid(), from), Map.of(TP.getUuid(), Set.of("vpn")));
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry));
 
-        // No filter-wide bound: VPN from the time chosen, VPN-OLD whole, under one OR.
-        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isNull();
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(PROMOTED);
         final ExpressionOperator feeds = (ExpressionOperator) w.lastExpression().getChildren().getFirst();
         assertThat(feeds.op()).isEqualTo(ExpressionOperator.Op.OR);
-        final ExpressionOperator bounded = (ExpressionOperator) feeds.getChildren().getFirst();
-        assertThat(bounded.getChildren()).extracting(item -> ((ExpressionTerm) item).getField())
-                .containsExactly("Feed", "Create Time");
-        assertThat(((ExpressionTerm) bounded.getChildren().get(1)).getCondition())
-                .isEqualTo(ExpressionTerm.Condition.GREATER_THAN_OR_EQUAL_TO);
-        assertThat(((ExpressionTerm) bounded.getChildren().get(1)).getValue()).isEqualTo("2026-11-24T00:00:00Z");
-        assertThat(((ExpressionTerm) bounded.getChildren().getFirst()).getDocRef().getName()).isEqualTo("VPN");
-        assertThat(((ExpressionTerm) feeds.getChildren().get(1)).getDocRef().getName()).isEqualTo("VPN-OLD");
-        assertThat(made.getFirst()).containsEntry("reads_from", "2026-11-24T00:00:00Z")
-                .containsEntry("reads_from_feeds", List.of("VPN"))
-                .containsEntry("reads_whole", List.of("VPN-OLD"));
-        assertThat(String.valueOf(made.getFirst().get("user_actions"))).contains(
-                "streams created from 2026-11-24T00:00:00Z on for VPN; existing data included for VPN-OLD");
-    }
-
-    @Test
-    void aTimeChosenBoundsNothingWhereNoEarlierFilterSelectsTheFeeds() {
-        w.pipeline(TP, true, null);
-        w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
-        w.feedAt("System/Feeds/Vpn", "VPN-OLD", "vpn-old", "Raw Events");
-        final PromotionProcessing.Entry entry = new PromotionProcessing.Entry(TP, List.of("VPN-OLD"),
-                "Raw Events", List.of());
-        final long from = Instant.parse("2026-11-24T00:00:00Z").toEpochMilli();
-
-        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry),
-                Set.of(), Map.of(TP.getUuid(), from), Map.of());
-
-        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isNull();
-        assertThat(w.lastExpression().getChildren()).extracting(item -> ((ExpressionTerm) item).getField())
-                .containsExactly("Feed", "Type");
-        assertThat(made.getFirst()).doesNotContainKey("reads_from").containsEntry("reads_whole", List.of("VPN-OLD"));
-        assertThat(String.valueOf(made.getFirst().get("user_actions"))).contains("existing data included (no "
-                                                                                 + "earlier filter selects VPN-OLD)");
-    }
-
-    @Test
-    void aTimeChosenBoundsEveryFeedWhereTheEarlierFiltersSelectThemAllOrArentKnown() {
-        w.pipeline(TP, true, null);
-        w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
-        w.feedAt("System/Feeds/Vpn", "VPN", "vpn", "Raw Events");
-        final PromotionProcessing.Entry entry = new PromotionProcessing.Entry(TP, List.of("VPN"), "Raw Events",
-                List.of());
-        final long from = Instant.parse("2026-11-24T00:00:00Z").toEpochMilli();
-
-        w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry), Set.of(), Map.of(TP.getUuid(), from),
-                Map.of(TP.getUuid(), Set.of("VPN")));
-        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(from);
-        w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry), Set.of(), Map.of(TP.getUuid(), from),
-                null);
-        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(from);
+        assertThat(feeds.getChildren()).extracting(item -> ((ExpressionTerm) item).getDocRef().getName())
+                .containsExactly("VPN", "VPN-OLD");
+        assertThat(made.getFirst()).doesNotContainKeys("reads_whole", "reads_from_feeds");
     }
 
     @Test
@@ -571,6 +529,8 @@ class TestPromotionProcessing {
         assertThat(actions.getLast().get("filter_id")).isEqualTo(23);
         assertThat(actions.getLast().get("after")).isEqualTo(List.of("drop-ecs-acme-v2"));
         assertThat(w.created.getLast().isEnabled()).isFalse();
+        // Reading the Events of a pipeline not promoted with it: from promotion on all the same.
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(PROMOTED);
     }
 
     @Test
@@ -589,8 +549,8 @@ class TestPromotionProcessing {
 
         assertThat(String.valueOf(production.getFirst().get("before_enabling")))
                 .contains("'ACME-INDEX' is not emptied: it is a production index",
-                        "indexes the Events of 'Acme-V1.1-Events' into it beside what it holds",
-                        "none of those Events are in it yet", "the user decides")
+                        "indexes the Events of 'Acme-V1.1-Events' created from promotion on into it beside what it "
+                        + "holds", "none of those Events are in it yet")
                 .doesNotContain("delete the shards");
         assertThat(TestCreateProcessorFilterTool.actions(production.getFirst())).singleElement()
                 .satisfies(action -> assertThat(action.get("action")).isEqualTo("enable_processor_filter"));
@@ -714,8 +674,10 @@ class TestPromotionProcessing {
     }
 
     @Test
-    void anIndexReadingAPipelinePromotedWithItIsEnabledAfterThatPipelinesFilter() {
-        // Both enabled together, the index would take the build's Events and then their re-translation too.
+    void anIndexReadingAPipelinePromotedWithItReadsOnlyTheEventsCreatedFromPromotionOnAndWaitsForNoFilter() {
+        // Promotion moves the Events pipeline, so a filter on its UUID would select the Events it made in the build
+        // as well as those made again. Rather than waiting for the Events pipeline's new filter (long, on a large
+        // feed), the indexing filter reads only the Events created from promotion on, as they are made.
         w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
         w.pipeline(ProcessingWorld.EV, true, null);
         w.translation("ev");
@@ -727,15 +689,41 @@ class TestPromotionProcessing {
                 new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME"), "Raw Events", List.of()),
                 new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))));
 
+        assertThat(w.created).extracting(request -> request.getMinMetaCreateTimeMs()).containsExactly(PROMOTED,
+                PROMOTED);
+        assertThat(made.get(1)).containsEntry("reads_from", "2026-10-11T00:53:20Z");
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("only once filter 31 (pipeline 'Acme-Events') has processed what the build processed "
-                          + "again");
+                .contains("drops 'ecs-acme-v2' first, so it holds only what this pipeline indexes from promotion on")
+                .doesNotContain("only once filter", "processed what the build processed again");
         assertThat(made.getFirst()).doesNotContainKey("before_enabling");
         assertThat(TestCreateProcessorFilterTool.actions(made.getFirst()))
                 .extracting(action -> action.get("id"))
                 .containsExactly("enable-31");
-        assertThat(TestCreateProcessorFilterTool.actions(made.get(1)).getLast().get("after")).isEqualTo(List.of(
-                "drop-ecs-acme-v2", "enable-31", "filter 31 has processed what the build processed again"));
+        // Only the drop comes first.
+        assertThat(TestCreateProcessorFilterTool.actions(made.get(1)).getLast().get("after"))
+                .isEqualTo(List.of("drop-ecs-acme-v2"));
+    }
+
+    @Test
+    void aLuceneIndexReadingAPipelinePromotedWithItIsBoundedAndWaitsOnlyForItsShards() {
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.pipeline(ProcessingWorld.EV, true, null);
+        w.translation("ev");
+        w.pipeline(IP, true, null);
+        w.lucene("ip", new DocRef("Index", "idx", "ACME-INDEX"));
+        w.nextFilterId = 31;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME"), "Raw Events", List.of()),
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))),
+                Set.of("ip", "idx"));
+
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(PROMOTED);
+        assertThat(String.valueOf(made.get(1).get("before_enabling"))).contains("delete the shards of index "
+                                                                                + "'ACME-INDEX' first")
+                .doesNotContain("only once filter");
+        final Map<String, Object> enable = TestCreateProcessorFilterTool.actions(made.get(1)).getLast();
+        assertThat(String.valueOf(enable.get("after"))).doesNotContain("enable-31");
     }
 
     @Test
@@ -856,7 +844,7 @@ class TestPromotionProcessing {
             final List<List<PromotionSwitchOver.OldSelection>> overlaps = switchOver.overlaps(List.of(entry),
                     uuid -> uuid.equals(V11.getUuid()));
             final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT,
-                    List.of(entry), Set.of(), Map.of(V11.getUuid(), PROMOTED), Map.of(V11.getUuid(), Set.of("ACME")));
+                    List.of(entry), Set.of(), PROMOTED, ToolTimeZone.UTC);
             final List<Long> starts = new ArrayList<>();
             starts.add(PROMOTED);
             switchOver.handOver(StroomLinks.CHAT, overlaps, made, starts, ToolTimeZone.UTC);

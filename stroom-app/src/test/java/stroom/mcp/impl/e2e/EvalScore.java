@@ -1605,8 +1605,8 @@ final class EvalScore {
     ///
     /// - `promoted`: each was written by a pipeline other than the setup's, in production (outside any build), and
     ///   the build was promoted.
-    /// - `backfilled`: each was written after the promotion, so the new version's filter read streams that were
-    ///   there before it (everything, not only streams arriving from now on).
+    /// - `backfilled`: each was written after the promotion, so the new version processed streams that were there
+    ///   before it (promotion's filters read only what arrives from then on: the user's own filter reads these).
     ///
     /// @param evalCase      The case.
     /// @param setupPipeline The setup's promoted pipeline, which the build is a new version of.
@@ -1638,8 +1638,8 @@ final class EvalScore {
                     .map(LatestEvents::raw)
                     .toList();
             runCheck("existing streams backfilled", promotedMs != null && !latest.isEmpty() && before.isEmpty(),
-                    "raw streams " + before + " have no Events made since the promotion: the new version's "
-                    + "filter didn't read the streams already there");
+                    "raw streams " + before + " have no Events made since the promotion: the new version "
+                    + "didn't process the streams already there");
         }
     }
 

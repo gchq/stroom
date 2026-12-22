@@ -123,7 +123,6 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     private final PromotionTidyUp tidyUp;
     private final ChangedOriginals changedOriginals;
     private final PromotionRoleRoots roleLocations;
-    private final PromotionReview layoutReview;
     private final PromotionWrites stepWrites;
     // A build indexed one index per feed; none in tests that make the tool themselves.
     private Provider<FeedIndexes> perFeedIndexesProvider;
@@ -173,7 +172,6 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         this.changedOriginals = new ChangedOriginals(buildRecords, writes);
         this.roleLocations = new PromotionRoleRoots(facts, layout, places, guard, buildRecords, consent,
                 documentAccess);
-        this.layoutReview = new PromotionReview(consent);
         this.stepWrites = new PromotionWrites(places, guard, writes, documentAccess, history);
     }
 
@@ -562,10 +560,10 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 rolesHint, reviewed);
         if (!volumes.isEmpty()) {
             review.put(PromotionReview.FEED_STREAMS, volumes);
-            review.put("hint", review.get("hint") + " Say the feed_streams too: enabled, each new filter processes "
-                               + "every stream of its feeds it hasn't processed, existing ones included (a dormant "
-                               + "feed's history too), unless the new version's filter is limited to streams from "
-                               + "a time on.");
+            review.put("hint", review.get("hint") + " Say the feed_streams too, as the existing streams: each new "
+                               + "filter processes only the data received from promotion on, so those are not "
+                               + "processed; processing them is the user's, by adding processor filters of their "
+                               + "own.");
         }
         if (!switchOverSaid.isEmpty()) {
             review.put("switch_over", switchOverSaid);
@@ -703,20 +701,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (inPlace != null) {
             shortForm.put("described in place, not promoted", inPlace.said());
         }
-        // A new version replacing a promoted one: how much its filter reads is asked each time.
-        final List<String> replacing = processing.stream()
-                .map(entry -> entry.pipeline().getUuid())
-                .filter(predecessors::containsKey)
-                .distinct()
-                .toList();
-        // A date the user gives is a day in their Stroom time zone preference.
-        final ToolTimeZone zone = UserTimeZones.preference(context);
-        final PromotionReview.Backfill backfill = replacing.isEmpty()
-                ? null
-                : layoutReview.backfill(call, context, build, zone);
-        if (backfill != null) {
-            shortForm.put("new version's filter reads", backfill.said());
+        // Every new filter reads only what arrives from promotion on: the existing streams are the user's to process.
+        if (!processing.isEmpty()) {
+            shortForm.put("new filters read", PromotionProcessing.FROM_PROMOTION);
         }
+        // The promotion's time is said in the user's Stroom time zone preference.
+        final ToolTimeZone zone = UserTimeZones.preference(context);
         // The tidy-up, a choice in the form, ticked to start: the user unticks it to keep the test data.
         try {
             consent.require(call, context.formTitled("Promote the build"),
@@ -810,27 +800,20 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .filter(p -> PromotionLayout.MOVE.equals(p.action()))
                 .map(p -> String.valueOf(p.doc().get("uuid")))
                 .collect(Collectors.toSet());
-        final Map<String, Long> since = new LinkedHashMap<>();
-        if (backfill != null && !backfill.everything()) {
-            final long from = backfill.fromMs() == null
-                    ? System.currentTimeMillis()
-                    : backfill.fromMs();
-            replacing.forEach(uuid -> since.put(uuid, from));
-        }
+        // Every filter promotion makes reads the streams created from now on, T.
+        final long promotedAt = promotionProcessing.promotionTime();
         final List<Map<String, Object>> filters = promotionProcessing.createPromotionFilters(context.links(),
-                processing, moved, since, switchOverProvider == null
-                        ? null
-                        : readBefore(processing, overlaps), zone);
+                processing, moved, promotedAt, zone);
         if (switchOverProvider != null) {
             // Each new filter's start, T, for ending an old filter just before it.
             final List<Long> startTimes = processing.stream()
-                    .map(entry -> since.get(entry.pipeline().getUuid()))
+                    .map(entry -> promotedAt)
                     .toList();
             switchOverProvider.get().handOver(context.links(), overlaps, filters, startTimes, zone);
         }
         final List<Map<String, Object>> followOnFilters = followOns.isEmpty()
                 ? List.of()
-                : promotionProcessing.createFollowOnFilters(context.links(), followOns, filters);
+                : promotionProcessing.createFollowOnFilters(context.links(), followOns, promotedAt, zone);
         // What the tidy-up deleted isn't left in the workspace (otherwise the test feed is listed as left, and as
         // deleted).
         final Set<String> tidiedAway = tidy.deleted(tidied);
@@ -856,10 +839,6 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             result.put(PromotedFeeds.FEED_SELECTION, selection);
         }
         tidy.report(result, tidying, tidied);
-        if (backfill != null) {
-            result.put("new_version_reads", backfill.said() + ". Its filter is made disabled, as every filter "
-                                            + "promotion makes: say so to the user.");
-        }
         if (shownUnchanged) {
             result.put("reviewed", "Taken as the layout shown in this chat (review_id '"
                                    + shownBefore.get(REVIEW_ID) + "'), unchanged since: reviewed was left out.");
@@ -1793,6 +1772,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                 .toList()));
             }
         }
+        if (!said.isEmpty()) {
+            said.add("Each new filter reads " + PromotionProcessing.FROM_PROMOTION);
+        }
         return said;
     }
 
@@ -1973,61 +1955,34 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                + "tools'; what the earlier version keeps stays."
                                + (filters.stream().anyMatch(f -> f.get("before_enabling") != null)
                     ? " Give the user each filter's before_enabling as it is: an index the build made is emptied or "
-                      + "dropped first, as it says (left as it is, it holds the build's events twice); a production "
+                      + "dropped first, as it says (left as it is, it holds the build's sample beside what is indexed "
+                      + "from promotion on); a production "
                       + "index never is, and it says what the user decides instead."
                     : ""));
         }
         return result;
     }
 
-    /// What the promoted filters read once enabled, as each was made (otherwise `next` says every filter processes
-    /// everything on its feed, existing data included, while a new version's reads only the streams arriving from
-    /// promotion on, as `new_version_reads` says).
+    /// What the promoted filters read once enabled: only the streams created from promotion on, the existing streams
+    /// not at all, processing those being the user's, by adding processor filters of their own.
     ///
     /// @param filters What [PromotionProcessing#createPromotionFilters] made.
-    /// @return What those reading from a time and those reading everything do once enabled.
+    /// @return What they do once enabled; nothing when there are none.
     static String readsSaid(final List<Map<String, Object>> filters) {
-        final List<String> fromTime = new ArrayList<>();
-        final List<String> whole = new ArrayList<>();
-        for (final Map<String, Object> filter : filters) {
-            final String named = "filter " + filter.get("filter_id");
-            if (filter.get("reads_from") == null) {
-                whole.add(named);
-            } else if (filter.get("reads_whole") instanceof final List<?> readWhole && !readWhole.isEmpty()) {
-                fromTime.add(named + " (from " + filter.get("reads_from") + " for " + filter.get("reads_from_feeds")
-                             + "; " + readWhole + " whole)");
-            } else {
-                fromTime.add(named + " (from " + filter.get("reads_from") + ")");
-            }
+        if (filters.isEmpty()) {
+            return "";
         }
-        final List<String> said = new ArrayList<>();
-        if (!fromTime.isEmpty()) {
-            said.add("Enabled, " + String.join(", ", fromTime) + (fromTime.size() == 1
-                    ? " processes"
-                    : " process") + " only the streams created from that time on (reads_from), as the user chose "
-                     + "for a new version: streams created before it stay with the earlier version.");
-        }
-        if (!whole.isEmpty()) {
-            said.add("Enabled, " + String.join(", ", whole) + (whole.size() == 1
-                    ? " processes"
-                    : " process") + " everything on its feed, existing data included, and what the build "
-                     + "processed again: if an earlier version still processes the same feed, it processes that "
-                     + "history again, so decide with them first (limit the filter in Stroom, say).");
-        }
-        return String.join(" ", said);
-    }
-
-    // The feeds earlier filters select already, by the pipeline whose new filter takes them over: the only ones the
-    // time the user chose for a new version's filter bounds.
-    private static Map<String, Set<String>> readBefore(final List<PromotionProcessing.Entry> processing,
-                                                       final List<List<PromotionSwitchOver.OldSelection>> overlaps) {
-        final Map<String, Set<String>> out = new LinkedHashMap<>();
-        for (int i = 0; i < processing.size() && i < overlaps.size(); i++) {
-            final Set<String> feeds = out.computeIfAbsent(processing.get(i).pipeline().getUuid(),
-                    uuid -> new LinkedHashSet<>());
-            overlaps.get(i).forEach(selection -> feeds.addAll(selection.moving()));
-        }
-        return out;
+        final List<String> named = filters.stream()
+                .map(filter -> "filter " + filter.get("filter_id"))
+                .toList();
+        final Object from = filters.getFirst().get("reads_from");
+        return "Enabled, " + String.join(", ", named) + (named.size() == 1
+                ? " processes"
+                : " process") + " only the streams created from " + (from == null
+                ? "promotion"
+                : from) + " on (reads_from), the data received from promotion on: tell the user plainly that the "
+               + "existing streams (feed_streams counted them) are not processed, and that processing them is "
+               + "theirs to do, by adding processor filters of their own.";
     }
 
     private static Map<String, String> destinations(final ToolCall call) {

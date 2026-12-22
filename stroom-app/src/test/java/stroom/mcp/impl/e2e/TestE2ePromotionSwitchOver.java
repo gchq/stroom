@@ -130,33 +130,32 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
     }
 
     @Test
-    void aFeedNoOldFilterSelectsIsReadWholeWhateverTimeTheNewVersionsFilterReadsFrom() {
-        // What this guards against: a dormant feed added to the new version beside the live one, the user
-        // choosing streams from promotion on; the filter-wide bound left the dormant feed's history unread, so the
-        // agent made a second version for it alone.
+    void aFeedNoOldFilterSelectsHasItsExistingStreamsLeftToTheUserAsEveryFeedHas() {
+        // Promotion affects only the data received from then on: a dormant feed added to the new version beside the
+        // live one has its existing stream left to the user too, to process by a filter of their own.
         final Shared shared = shared("DORMVPN");
 
         final Promoted promoted = promote(shared, "dormvpn-v1-1", List.of(shared.feedA().getName(),
                 shared.feedB().getName()));
 
+        assertThat(String.valueOf(promoted.review().get("hint"))).contains("only the data received from promotion "
+                                                                           + "on, so those are not processed");
         final List<Map<String, Object>> made = list(promoted.result(), "processing_filters");
-        assertThat(made).singleElement().satisfies(filter -> assertThat(filter)
-                .containsEntry("reads_from_feeds", List.of(shared.feedA().getName()))
-                .containsEntry("reads_whole", List.of(shared.feedB().getName())));
+        assertThat(made).singleElement().satisfies(filter -> assertThat(filter).containsKey("reads_from")
+                .doesNotContainKeys("reads_whole", "reads_from_feeds"));
+        assertThat(String.valueOf(promoted.result().get("next"))).contains("existing streams (feed_streams counted "
+                                                                           + "them) are not processed");
         final ProcessorFilter created = filter((int) number(made.getFirst().get("filter_id")));
-        assertThat(created.getMinMetaCreateTimeMs()).as("no bound on the whole filter").isNull();
-        final List<String> terms = termsOf(created);
-        assertThat(terms).hasSize(2);
-        assertThat(terms.getFirst()).startsWith("OR(AND(Feed IS_DOC_REF " + shared.feedA().getName()
-                                                + ", Create Time GREATER_THAN_OR_EQUAL_TO ")
-                .endsWith("), Feed IS_DOC_REF " + shared.feedB().getName() + ")");
-        assertThat(terms.get(1)).isEqualTo("Type EQUALS " + RAW);
-        // Stroom selects B's stream, made before promotion; not A's, which V1.0 processes.
-        final List<String> selected = asUser(admin, () -> metaService.find(new FindMetaCriteria(
-                created.getQueryData().getExpression())).getValues().stream()
-                .map(Meta::getFeedName)
-                .toList());
-        assertThat(selected).containsExactly(shared.feedB().getName());
+        assertThat(created.getMinMetaCreateTimeMs()).as("bounded from promotion on").isNotNull();
+        assertThat(termsOf(created)).containsExactly("OR(Feed IS_DOC_REF " + shared.feedA().getName()
+                                                     + ", Feed IS_DOC_REF " + shared.feedB().getName() + ")",
+                "Type EQUALS " + RAW);
+        // Of the streams its expression selects, B's and A's, made before promotion, none is within its bound.
+        final List<Meta> selected = asUser(admin, () -> metaService.find(new FindMetaCriteria(
+                created.getQueryData().getExpression())).getValues());
+        assertThat(selected).extracting(Meta::getFeedName).contains(shared.feedB().getName());
+        assertThat(selected).allSatisfy(meta -> assertThat(meta.getCreateMs())
+                .isLessThan(created.getMinMetaCreateTimeMs()));
     }
 
     // What both forms of the old selection share: the new filter for A only, by reference, disabled, its switch-over

@@ -1695,10 +1695,9 @@ is the user's choice.
   admin one too) is a lane of its own; the person key still decides what is read. With no account field, its events
   show the person id and the result's lane notes say so. Account is recommended where there are several accounts,
   linked or a person-read source's logon accounts.
-* **Promotion's backfill date in the user's zone; CEF times as UTC (decided by the user 2026-11-28)**: a date the user
-  gives for a new version's filter is a day in their Stroom time zone preference: the filter reads streams created
-  from their midnight, held as an exact time; the question and the result name the zone (`reads_from` with its
-  offset, `reads_from_time_zone`); over MCP, or where the preference can't be read, UTC with the usual note. A CEF
+* **Promotion's backfill date in the user's zone; CEF times as UTC (decided by the user 2026-11-28)**: the backfill
+  date is superseded (2026-12-22: promotion's filters read only what arrives from promotion on, with no form; the
+  promotion's time is said in the user's zone, `reads_from` with its offset, `reads_from_time_zone`). A CEF
   time without an offset is read as UTC on every node, by the drafted XSLT (`cef:ms`, `adjust-dateTime-to-timezone`
   to PT0H) and by the tool's checks alike; the docs table and the cef guide say so. Existing promoted CEF XSLTs keep
   their code until drafted again.
@@ -4881,11 +4880,16 @@ flowchart LR
 * **Version histories** are consolidated into one line per XSLT and one row per Documentation doc before any move
   (`consolidateVersions`).
 * **Processing is handed over** (`PromotionProcessing`): each promoted pipeline gets a filter on its feed (the source
-  feed, never a test feed), disabled, with no minimum creation time, so enabled it processes the feed's existing data
-  too, the build's streams included. An indexing pipeline's filter carries `before_enabling` (the admin drops the
-  index, or the user deletes a Lucene index's shards, so it starts fresh), and, with its events pipeline promoted too,
-  is to be enabled only once that pipeline's filter has processed the build's streams again; its enable button
-  depends on the events filter's. Every promoted pipeline gets its filter: a filter the build made never counts as
+  feed, never a test feed), disabled, reading only the streams created from promotion on (decided by the user,
+  2026-12-22): promotion affects the data received from then on, never the existing data (the feed's history, a
+  dormant feed's included, and the build's streams). Processing existing streams is the user's, by adding processor
+  filters of their own; the review's `feed_streams` counts them, and the review, the approval form and the result say
+  they are not processed (`PromotionProcessing.FROM_PROMOTION`, `PromoteBuildTool.readsSaid`). Every filter promotion
+  makes (follow-ons too) has the promotion's time as its minimum create time (`reads_from`, in the user's zone); no
+  form asks which streams a new version reads. An indexing pipeline's filter carries `before_enabling` (the admin
+  drops the index, or the user deletes a Lucene index's shards, so it holds only what is indexed from promotion on),
+  and waits for nothing else: reading the Events of a pipeline promoted with it, it takes only the Events that
+  pipeline's new filter makes, as they are made, never those made in the build. Every promoted pipeline gets its filter: a filter the build made never counts as
   already selecting what arrives (decided by the user, 2026-12-02, L-01; before, an enabled build feed filter was
   taken as covering the feed, no switch-over was given, and both versions processed what arrived). The build's own
   filters are left as they are and named (`build_filters`); one still enabled with no end time is to be disabled
@@ -4905,8 +4909,7 @@ flowchart LR
   for Lucene (2026-11-19, eval case 61: the handover asked the user to delete the shards of a joined group's production
   index, its V1.0 history with them): only an index doc the promotion moved out of the build is emptied first; any
   other is production's, never emptied, and `before_enabling` says the new filter indexes only the new version's
-  Events, none of which the index holds, and that history the new version translates again would be indexed again,
-  for the user to decide (or limit the new version's filter to new streams). Template pipelines
+  Events created from promotion on, none of which the index holds. Template pipelines
   claim no index (they write nothing themselves); a working copy is also claimed by its original's index name,
   inherited from a template too.
 * **A failure part way** says which step failed and what was already done; what wasn't promoted stays in the build.
@@ -6065,7 +6068,8 @@ a source type moves out of parked (with the history's cost said beside each):
   writes meets the existing pipeline's output or index.
 * **A new version of the existing pipeline** (`copy_pipeline`, promoted in a sibling version folder of its
   predecessor's, with its own index, documentation and dashboard): its dispatcher and groups cover the new source types
-  too, and it processes the feed's history into its fresh index. Stroom supersedes output per pipeline, so the old
+  too, and the feed's history is processed into its fresh index by a filter the user adds (promotion's filters read
+  only what arrives from promotion on, 2026-12-22). Stroom supersedes output per pipeline, so the old
   version's Events streams are untouched; the user retires the old version (its processor filter, index and Events)
   when the new one has caught up (the promotion's `next_steps` list those filters; the tools never disable them).
 
@@ -8991,6 +8995,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-22 | Promotion affects only the data received from promotion on, never historical data (decided by the user): every processor filter promotion makes (each promoted pipeline's, a new version's, an indexing pipeline's, the follow-ons) reads only the streams created from the promotion's time on (its minimum create time, `reads_from` in the user's zone). Processing existing streams is the user's, by adding processor filters of their own; the review (its `feed_streams` counted as the existing streams, and `processing_after_promotion`), the approval form ("new filters read") and the result's `next` say so plainly. Supersedes the 2026-11-28 backfill date, the new version's backfill choice (the "Streams to read" form, `PromotionReview.backfill`: gone, as are `new_version_reads`, `reads_whole` and `reads_from_feeds`) and the read-whole dormant feed, and the indexing filter's wait for the Events filter of a pipeline promoted with it (no `enable-<id>` step or "has processed what the build processed again" condition: bounded, it takes only the Events made from promotion on, as they are made, which the user preferred to waiting for a very large feed to be processed again; the 2026-12-22 card row's example is history). Its Enable still waits for the index drop. Evals 61, 150 and 152 (a new version whose existing streams the user wants translated): the runner adds the user's own filter for them. | Promotion; Backfill: forward only; TOOLS.md (promote_build) |
 | 2026-12-22 | A card's steps are taken in sequence (decided by the user; seen after promote_build: Enable on filter 182 asked "Before enabling: Elasticsearch request …; Enable processor filter 183 …; filter 183 has processed what the build processed again. Enable anyway?", as the drop had no button so was never done, and 182 was shown before 183, which it waits for). The server keeps a card's actions in the order they are to be taken (`UserActions.inStepOrder`; generic, not promotion's). An Elasticsearch request has a _Done_ button; a drop's Done checks the cluster, as the user (`ElasticIndexPresence`), and stays pending with an alert beside the button while the name still exists or can't be checked; the action carries its cluster as `doc`. A button waits, greyed out, for the card's other buttons its `after` names until they are done, the server refusing it until then too; steps in words are a plain "Before enabling: …" note. The "Enable anyway?" question (2026-12-18) is gone. | Code the agent proposes (user actions) |
 | 2026-12-22 | Earlier tool calls' arguments are no longer shortened to fit the context window; the placeholder, its note, the refusal of a call sending it and the step summary's line about it are gone (decided by the user). Root cause analysis: 7 false claims in 6 Haiku chats (246, 251, 253, 254, 255, 258) that the agent had sent invented arguments, with the bare key and with the note alike; every one while a tool was called in rounds, its earlier calls shortened 2 to 4 steps back; none in 157 requests where only other tools' calls were shortened; the checks they caused cost about 16 requests (~1.6M input tokens). Replaying 561 requests of Haiku chats 240-258 offline with the real shortening: total input within -0.05% to +0.08% whether or not arguments are shortened (result removal takes up the slack), summaries within 2, the second-latest result removed a few dozen more times (1-3 of them read again in the real chats). Keeping only the latest tool's calls whole still left 6-18 requests with a shortened call to a tool called again within 3 steps. A placeholder was also longer than arguments of 300-450 characters. | Context management |
 | 2026-12-22 | The step summary's request says a call whose arguments are shown as `argumentsShortenedByTheChat` was made with them in full, so the summary doesn't report them as a mistake (decided by the user). A summary recorded the chat's own shortening as arguments the agent had invented, after the agent had said so itself. Replayed on Haiku with the real input: 3 of 3 summaries claimed invented arguments before, 1 of 3 after (that one following the agent's own claim in its input). The shortening placeholder is unchanged (decided by the user). | Context: step summaries |

@@ -78,7 +78,9 @@ import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.processor.api.ProcessorFilterService;
+import stroom.processor.shared.CreateProcessFilterRequest;
 import stroom.processor.shared.ProcessorFilter;
+import stroom.processor.shared.ProcessorType;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -245,8 +247,6 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final String AGENTS = "AGENTS";
     // The most streams a reprocess_streams call (or a wait_for_processing call here) takes.
     private static final int REPROCESS_BATCH = 10;
-    // promote_build's choice of a new version's filter reading the feed's existing streams too.
-    private static final String BACKFILL = "Everything (backfill): existing streams too";
     // The folder builds work in: a pipeline under it is in a build, not production.
     private static final String WORKSPACE = "MCP Workspace";
     // A later stream with no planned create time ([#storeLaterStreams]).
@@ -2642,15 +2642,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             if (setup == null && stored == null) {
                 destinations.put("Feed", FEEDS);
             }
-            if (newVersion) {
-                // The new version's filter reads the feed's existing streams too, as the case's user asks.
-                answering(choosing(BACKFILL, "Keep as is"));
-            }
             final Map<String, Object> promoted = promote(build, destinations);
             answering(choosing("Keep as is"));
             if (newVersion) {
-                // Production at work: the promoted filters enabled, as the user would, and the feed processed.
-                enablePromotedFilters(promoted);
+                // Production at work: the promoted filters enabled, as the user would, and the feed processed. The
+                // promoted filters read only what arrives from promotion on: the existing streams the case's user
+                // wants translated by the new version are theirs to process, by a filter of their own.
+                processExistingStreamsAsTheUserWould(enablePromotedFilters(promoted));
                 processAll();
                 flushIndexShards();
                 scoreNewVersion(evalCase, score, setup, client.called().subList(firstCall, client.called().size()));
@@ -3788,6 +3786,30 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
         }
         return enabled;
+    }
+
+    /// Adds, as the user would in Stroom, a filter of their own beside each promoted filter: the same pipeline and
+    /// selection, the streams created before the promoted filter's start (promotion leaves the existing streams to
+    /// the user), enabled.
+    ///
+    /// @param promotedFilters The promoted filters, enabled ([#enablePromotedFilters]).
+    void processExistingStreamsAsTheUserWould(final List<Integer> promotedFilters) {
+        final List<ProcessorFilter> all = asUser(admin, () -> processorFilterService.find(
+                new ExpressionCriteria(ExpressionOperator.builder().build())).getValues());
+        for (final ProcessorFilter filter : all) {
+            if (!promotedFilters.contains(filter.getId()) || filter.getMinMetaCreateTimeMs() == null) {
+                continue;
+            }
+            asUser(admin, () -> processorFilterService.create(CreateProcessFilterRequest.builder()
+                    .processorType(ProcessorType.PIPELINE)
+                    .pipeline(new DocRef(PipelineDoc.TYPE, filter.getPipelineUuid()))
+                    .queryData(filter.getQueryData())
+                    .enabled(true)
+                    .priority(filter.getPriority())
+                    .maxProcessingTasks(filter.getMaxProcessingTasks())
+                    .maxMetaCreateTimeMs(filter.getMinMetaCreateTimeMs() - 1)
+                    .build()));
+        }
     }
 
     /// Scores a later build's new version ([EvalScore#scoreNewVersion]) once it is promoted and its filters enabled:

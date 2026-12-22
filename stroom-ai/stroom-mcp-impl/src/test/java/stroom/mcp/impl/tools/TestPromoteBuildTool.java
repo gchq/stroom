@@ -29,7 +29,6 @@ import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
-import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -63,7 +62,6 @@ import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.processor.shared.QueryData;
 import stroom.query.api.ExpressionOperator;
-import stroom.query.api.UserTimeZone;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.shared.Range;
 import stroom.util.shared.ResultPage;
@@ -87,6 +85,7 @@ import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 
 /// promote_build: the layout, the documents moved, the versions consolidated, and what `TestE2ePlanWalk` and
@@ -1887,30 +1886,30 @@ class TestPromoteBuildTool {
     }
 
     @Test
-    void theNextStepSaysANewVersionsFilterReadsFromPromotionOnAsNewVersionReadsSays() {
-        // After a new version's promotion, next must not say "Enabled, it processes everything on its feed, existing
-        // data included" while new_version_reads says "streams arriving from promotion on", which is what its filter
-        // reads.
+    void theNextStepSaysANewVersionsFilterReadsFromPromotionOnAndTheExistingStreamsAreTheUsers() {
         final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
                 ProcessorFilterWrites.term("Feed", "ACME"), ProcessorFilterWrites.term("Type", "Raw Events"))));
 
-        assertThat(String.valueOf(promoted.get("new_version_reads"))).contains("streams arriving from promotion on");
-        assertThat(String.valueOf(promoted.get("next"))).contains("Enabled, filter 40 (from ",
-                        "processes only the streams created from that time on (reads_from)")
+        assertThat(promoted).doesNotContainKey("new_version_reads");
+        assertThat(String.valueOf(promoted.get("next"))).contains("Enabled, filter 40 processes only the streams "
+                                                                  + "created from 1970-01-01T00:00:01Z on "
+                                                                  + "(reads_from)",
+                        "the existing streams (feed_streams counted them) are not processed",
+                        "theirs to do, by adding processor filters of their own")
                 .doesNotContain("everything on its feed");
     }
 
     @Test
-    void theNextStepSaysAFilterReadingEverythingProcessesTheFeedsHistory() {
+    void theNextStepSaysEveryFilterReadsOnlyTheStreamsFromPromotionOn() {
         final List<Map<String, Object>> filters = List.of(
-                new LinkedHashMap<>(Map.of("filter_id", 7, "pipeline", "A")),
-                new LinkedHashMap<>(Map.of("filter_id", 8, "pipeline", "B", "reads_from", "2026-12-02T03:00:00Z",
-                        "reads_from_feeds", List.of("ACME-A"), "reads_whole", List.of("ACME-B"))));
+                new LinkedHashMap<>(Map.of("filter_id", 7, "pipeline", "A", "reads_from", "2026-12-02T03:00:00Z")),
+                new LinkedHashMap<>(Map.of("filter_id", 8, "pipeline", "B", "reads_from", "2026-12-02T03:00:00Z")));
 
         assertThat(PromoteBuildTool.readsSaid(filters))
-                .contains("Enabled, filter 8 (from 2026-12-02T03:00:00Z for [ACME-A]; [ACME-B] whole) processes "
-                          + "only the streams created from that time on")
-                .contains("Enabled, filter 7 processes everything on its feed, existing data included");
+                .startsWith("Enabled, filter 7, filter 8 process only the streams created from 2026-12-02T03:00:00Z "
+                            + "on (reads_from)")
+                .contains("existing streams (feed_streams counted them) are not processed")
+                .doesNotContain("existing data included");
         assertThat(PromoteBuildTool.readsSaid(List.of())).isEmpty();
     }
 
@@ -1940,8 +1939,13 @@ class TestPromoteBuildTool {
                 + "1970-01-02T00:00:00.000Z",
                 "ACME-B (Raw Events): 120 streams, about 240K, created 1970-01-01T00:00:00.000Z to "
                 + "1970-01-02T00:00:00.000Z");
-        assertThat(String.valueOf(shown.get("hint"))).contains("Say the feed_streams too", "a dormant feed's "
-                                                                                           + "history too");
+        // The existing streams counted are not processed: theirs to process, by adding processor filters.
+        assertThat(String.valueOf(shown.get("hint"))).contains("Say the feed_streams too, as the existing streams",
+                "only the data received from promotion on, so those are not processed", "adding processor filters")
+                .doesNotContain("a dormant feed's history too");
+        assertThat(shown.get("processing_after_promotion")).asList().last().asString()
+                .isEqualTo("Each new filter reads only the data received from promotion on. Existing streams are not "
+                           + "processed: the user adds processor filters to process them");
         assertThat(String.valueOf(later.get(PromotionReview.FEED_STREAMS))).contains("121 streams");
         assertThat(later.get("review_id")).isEqualTo(shown.get("review_id"));
         assertThat(PromotionReview.shownDigest(later)).isEqualTo(PromotionReview.shownDigest(shown));
@@ -2066,22 +2070,21 @@ class TestPromoteBuildTool {
         Mockito.when(processing.followOns(any(), any())).thenReturn(List.of(followOn));
         Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
                 new PromotionProcessing.Entry(version, List.of("ACME"), "Raw Events", List.of())));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any(), any())).thenAnswer(inv -> {
+        Mockito.when(processing.promotionTime()).thenReturn(1_000L);
+        Mockito.when(processing.createPromotionFilters(any(), any(), any(), anyLong(), any())).thenAnswer(inv -> {
             final Map<String, Object> made = new LinkedHashMap<>(Map.of("filter_id", 40, "pipeline",
                     "ACME-V1.1-Events", "feed", "ACME", "enabled", false, "pipeline_link",
                     StroomLinks.CHAT.documentTarget(version)));
-            // As PromotionProcessing says a filter bounded to the time the user chose.
-            final Map<String, Long> since = inv.getArgument(3);
-            if (since.get(version.getUuid()) != null) {
-                made.put("reads_from", Instant.ofEpochMilli(since.get(version.getUuid())).toString());
-            }
+            // As PromotionProcessing says a filter bounded to the promotion's time.
+            final long from = inv.getArgument(3);
+            made.put("reads_from", Instant.ofEpochMilli(from).toString());
             made.put(UserActionEntries.USER_ACTIONS, new ArrayList<>(List.of(UserActionEntries.enableFilter(
                     StroomLinks.CHAT, 40, version, "processes feed ACME"))));
             return new ArrayList<>(List.of(made));
         });
-        Mockito.when(processing.createFollowOnFilters(any(), any(), any())).thenReturn(List.of(new LinkedHashMap<>(
-                Map.of("filter_id", 41, "pipeline", "ACME-CEF", "reads", "ACME-V1.1-Events", "in_place_of",
-                        "ACME-V1.0-Events", "copied_from", 5, "enabled", false))));
+        Mockito.when(processing.createFollowOnFilters(any(), any(), anyLong(), any())).thenReturn(List.of(
+                new LinkedHashMap<>(Map.of("filter_id", 41, "pipeline", "ACME-CEF", "reads", "ACME-V1.1-Events",
+                        "in_place_of", "ACME-V1.0-Events", "copied_from", 5, "enabled", false))));
         tool.setSwitchOver(() -> new PromotionSwitchOver(() -> processorFilters, new PipelineFeeds(
                 Mockito.mock(ProcessorFilterAccess.class), world.documentAccess, null), () -> dependencies,
                 Mockito.mock(StreamProcessing.class)), null);
@@ -2093,8 +2096,7 @@ class TestPromoteBuildTool {
         assertThat(String.valueOf(shown.get("follow_on_filters"))).contains("'ACME-CEF': a new filter, disabled");
         assertThat(String.valueOf(shown.get("switch_over"))).contains("filter 3 of pipeline 'ACME-V1.0-Events' "
                                                                       + "selects ACME, which moves");
-        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true, "choice",
-                "From now on (recommended): streams arriving after promotion"));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
         // Bound to the layout shown, its details shown first too.
@@ -2106,9 +2108,9 @@ class TestPromoteBuildTool {
     }
 
     @Test
-    void aNewVersionsFilterReadsWhatTheUserChoosesAtPromotion() {
-        // Enabled, a new version's filter reading everything
-        // reprocesses the whole feed, so both versions' Events exist for its old data; asked each time.
+    void aNewVersionIsPromotedWithNoBackfillFormItsFiltersReadingFromPromotionOn() {
+        // Promotion affects only the data received from then on, for a new version as for any build: no form asks
+        // which streams it reads; the approval says the existing streams are the user's to process.
         world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
                 world.folder("System/Feeds/Azure/Messaging/Events/V1.0").uuid, "ev1");
         final DocRef version = world.inBuild(BUILD, PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.1",
@@ -2121,102 +2123,22 @@ class TestPromoteBuildTool {
         Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
                 new PromotionProcessing.Entry(version, List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events",
                         List.of())));
+        Mockito.when(processing.promotionTime()).thenReturn(1_234L);
         final Map<String, Object> destinations = Map.of();
         final Map<String, Object> shown = call(destinations, null);
 
-        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true, "choice",
-                "From now on (recommended): streams arriving after promotion"));
-        final long before = System.currentTimeMillis();
+        assertThat(String.valueOf(approvalForm(destinations, shown.get("review_id"))))
+                .contains("new filters read=only the data received from promotion on. Existing streams are not "
+                          + "processed: the user adds processor filters to process them")
+                .doesNotContain("Which streams");
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
 
-        assertThat(user.shown()).anySatisfy(form -> assertThat(form).contains("Which streams does the new "
-                                                                              + "version's filter read?"));
-        @SuppressWarnings("unchecked")
-        final ArgumentCaptor<Map<String, Long>> since = ArgumentCaptor.forClass(Map.class);
-        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), since.capture(), any(), any());
-        assertThat(since.getValue()).containsOnlyKeys("ev2");
-        assertThat(since.getValue().get("ev2")).isBetween(before, System.currentTimeMillis());
-        assertThat(String.valueOf(promoted.get("new_version_reads"))).contains("streams arriving from promotion "
-                                                                               + "on", "as the user chose");
-    }
-
-    @Test
-    void aDateTheUserGivesIsADayInTheirTimeZonePreference() {
-        // The date is a day in the user's Stroom time zone preference, so the new
-        // filter reads from their midnight; the question and the result say the zone.
-        world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
-                world.folder("System/Feeds/Azure/Messaging/Events/V1.0").uuid, "ev1");
-        final DocRef version = world.inBuild(BUILD, PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.1",
-                "ev2");
-        world.records().update(BUILD, version, entry -> entry.put("version_of", "ev1"));
-        final Map<String, Object> listed = FakeBuildFacts.doc(PipelineDoc.TYPE, "ev2",
-                "Azure-Audit-V1.0-EVENTS Messaging V1.1", "version_of", "ev1");
-        listed.put("role", "Events");
-        docs.facts.docs.add(listed);
-        Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
-                new PromotionProcessing.Entry(version, List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events",
-                        List.of())));
-        final Map<String, Object> destinations = Map.of();
-        final Map<String, Object> shown = call(destinations, null);
-
-        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true, "choice",
-                "From a date: I'll give it", "answer", "2026-11-24"));
-        final Map<String, Object> promoted = docs.call(tool,
-                user.context(() -> UserTimeZone.fromId("Australia/Sydney")),
-                DocumentationWorld.args(args(destinations, shown.get("review_id"))));
-
-        assertThat(user.shown()).anySatisfy(form -> assertThat(form).contains("From which date does the new "
-                                                                              + "version's filter read streams "
-                                                                              + "(yyyy-MM-dd, from midnight in "
-                                                                              + "Australia/Sydney (+"));
-        @SuppressWarnings("unchecked")
-        final ArgumentCaptor<Map<String, Long>> since = ArgumentCaptor.forClass(Map.class);
-        final ArgumentCaptor<ToolTimeZone> zone = ArgumentCaptor.forClass(ToolTimeZone.class);
-        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), since.capture(), any(),
-                zone.capture());
-        // Sydney's midnight (+11:00 in November), an exact time.
-        assertThat(since.getValue()).containsEntry("ev2", Instant.parse("2026-11-23T13:00:00Z").toEpochMilli());
-        assertThat(zone.getValue().id()).isEqualTo("Australia/Sydney");
-        assertThat(String.valueOf(promoted.get("new_version_reads"))).contains("streams created from 2026-11-24 "
-                                                                               + "on, from midnight in "
-                                                                               + "Australia/Sydney (+11:00), the "
-                                                                               + "user's Stroom time zone "
-                                                                               + "preference, as the user chose");
-    }
-
-    @Test
-    void aDateGivenWhereTheUsersPreferenceIsntKnownIsADayInUtcSayingSo() {
-        world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
-                world.folder("System/Feeds/Azure/Messaging/Events/V1.0").uuid, "ev1");
-        final DocRef version = world.inBuild(BUILD, PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.1",
-                "ev2");
-        world.records().update(BUILD, version, entry -> entry.put("version_of", "ev1"));
-        final Map<String, Object> listed = FakeBuildFacts.doc(PipelineDoc.TYPE, "ev2",
-                "Azure-Audit-V1.0-EVENTS Messaging V1.1", "version_of", "ev1");
-        listed.put("role", "Events");
-        docs.facts.docs.add(listed);
-        Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
-                new PromotionProcessing.Entry(version, List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events",
-                        List.of())));
-        final Map<String, Object> destinations = Map.of();
-        final Map<String, Object> shown = call(destinations, null);
-
-        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true, "choice",
-                "From a date: I'll give it", "answer", "2026-11-24"));
-        final Map<String, Object> promoted = docs.call(tool, user.context(),
-                DocumentationWorld.args(args(destinations, shown.get("review_id"))));
-
-        final String notKnown = "The user's Stroom time zone preference isn't known here, so times are in UTC.";
-        assertThat(user.shown()).anySatisfy(form -> assertThat(form).contains("(yyyy-MM-dd, from midnight in "
-                                                                              + "UTC)? " + notKnown));
-        @SuppressWarnings("unchecked")
-        final ArgumentCaptor<Map<String, Long>> since = ArgumentCaptor.forClass(Map.class);
-        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), since.capture(), any(), any());
-        assertThat(since.getValue()).containsEntry("ev2", Instant.parse("2026-11-24T00:00:00Z").toEpochMilli());
-        assertThat(String.valueOf(promoted.get("new_version_reads"))).contains("streams created from 2026-11-24 "
-                                                                               + "on, from midnight in UTC, as "
-                                                                               + "the user chose " + notKnown);
+        assertThat(user.forms()).hasSize(1);
+        assertThat(user.shown()).noneSatisfy(form -> assertThat(form).contains("Which streams"));
+        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), eq(1_234L), any());
+        assertThat(promoted).doesNotContainKey("new_version_reads");
     }
 
     @Test
@@ -2239,7 +2161,7 @@ class TestPromoteBuildTool {
                             + "of 'ACME-V1.1-Events' into the same index";
         Mockito.when(processing.withoutDoubleIndexing(any(), any(), any())).thenReturn(
                 new PromotionProcessing.Followed(List.of(), List.of(said)));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any(), any())).thenReturn(List.of());
+        Mockito.when(processing.createPromotionFilters(any(), any(), any(), anyLong(), any())).thenReturn(List.of());
         final Map<String, Object> destinations = Map.of();
 
         final Map<String, Object> shown = call(destinations, null);
@@ -2253,7 +2175,7 @@ class TestPromoteBuildTool {
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
         assertThat(promoted).doesNotContainKey("follow_on_filters")
                 .containsEntry("follow_on_filters_passed_over", List.of(said));
-        Mockito.verify(processing, Mockito.never()).createFollowOnFilters(any(), any(), any());
+        Mockito.verify(processing, Mockito.never()).createFollowOnFilters(any(), any(), anyLong(), any());
     }
 
     @Test
