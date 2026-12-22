@@ -101,6 +101,11 @@ and `.../Process/Arguments`. The account it ran as (sudo's `USER=`) is `EventSou
 ran it in `EventSource/User/Id`. `Authorise` is for a permission granted or refused on an object (a role, a file's
 access), not for a command a user was allowed to run.
 
+A member added to or removed from a group (a team, a role group, a distribution list) is `Authorise`: the member is
+the object, `EventDetail/Authorise/User/...` (one per member), and the group goes under
+`EventDetail/Authorise/AddGroups/Group/...` (`RemoveGroups` for a removal), with `EventDetail/Authorise/Action`
+`Modify`. `Authorise/Group` is for a group that is itself the object granted or refused something.
+
 A health or status message is `Alert`: `EventDetail/Alert/Type` (Vulnerability, IDS, Malware, Network, Change,
 Error, Other) and `EventDetail/Alert/Severity` (Info, Minor, Major, Critical).
 
