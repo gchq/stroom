@@ -172,7 +172,8 @@ class McpAgentChat {
     /// steps since are made smaller (see [ConversationShortening#shrink]) for longer first.
     static final int SUMMARY_MIN_STEPS_AGAIN = 12;
     /// How a summary of earlier steps stored as debug detail starts, with how many steps it is in place of.
-    static final String SUMMARY_DETAIL_HEADING = "#### Summary of %d earlier step(s), in their place";
+    static final String SUMMARY_DETAIL_HEADING = AiMessageType.STEP_SUMMARY_START
+                                                 + "%d earlier step(s), in their place";
     static final String TURN_SUMMARY_PROMPT = """
             You are summarising your own progress on the user's latest question, part way through answering it, \
             so that you can carry on from the summary with less in the context window. Write, briefly:
@@ -1297,15 +1298,20 @@ class McpAgentChat {
             }
             final String note = ConversationShortening.turnSummaryNote(conversation, keptFrom, summary.strip(),
                     answers);
+            // What is stored: the summary and the form answers kept with it, not the results it keeps for reference,
+            // which are copies of results the chat stores already.
+            final String stored = summary.strip()
+                                  + FormAnswers.toKeep(FormAnswers.before(conversation, keptFrom, answers));
             turnSummaries.remember(chatId, conversation, keptFrom, note);
             final int summarised = ConversationShortening.withNote(conversation, keptFrom, note);
             LOGGER.info(() -> LogUtil.message("Summarised {} earlier step(s) of chatId={} to keep within the "
                                               + "context window", summarised, chatId));
-            // Stored with the chat as debug detail as soon as it is written, to see what the agent carried on from
-            // (after a summary an agent may say it stated results without reading them, or that the user didn't choose
-            // what they did, while the summary itself is nowhere to be read). The question's own debug detail is
-            // stored only when the question is answered, so a run that stops for a form, or a node restart, lost it.
-            storeSummaryDetail(chatId, summarised, note);
+            // Stored with the chat as debug detail as soon as it is written (once: a summary put back after a form
+            // isn't stored again), to see what the agent carried on from (after a summary an agent may say it stated
+            // results without reading them, or that the user didn't choose what they did, while the summary itself
+            // is nowhere to be read). The question's own debug detail is stored only when the question is answered,
+            // so a run that stops for a form, or a node restart, lost it.
+            storeSummaryDetail(chatId, summarised, stored);
             return true;
         } catch (final TaskTerminatedException e) {
             // A stop isn't a summary that couldn't be written.
@@ -1937,20 +1943,21 @@ class McpAgentChat {
         }
     }
 
-    // Stores a summary of earlier steps, as it was put in their place, as a DEBUG_DETAIL message of the chat: shown
-    // in the chat with the other request detail (hidden where the user turns request detail off), in the chat's
-    // download with debug detail, and never given to the model.
-    private void storeSummaryDetail(final int chatId, final int steps, final String note) {
+    // Stores a summary of earlier steps, with the form answers kept with it, as a DEBUG_DETAIL message of the chat:
+    // in the chat's download with debug detail, and read from the database; never shown in the chat
+    // ([AiMessageType#STEP_SUMMARY_START]), nor given to the model.
+    private void storeSummaryDetail(final int chatId, final int steps, final String summary) {
         try {
-            aiService.storeMessage(chatId, AiMessageType.DEBUG_DETAIL, summaryDetail(steps, note));
+            aiService.storeMessage(chatId, AiMessageType.DEBUG_DETAIL, summaryDetail(steps, summary));
         } catch (final RuntimeException e) {
             LOGGER.warn(() -> "Unable to store the summary of earlier steps of chatId=" + chatId, e);
         }
     }
 
     /// @param steps How many steps the summary is in place of.
-    /// @param note  The note holding the summary, as it was put in their place.
-    /// @return The summary as stored as debug detail: a heading, then the note as it is, in a code block.
+    /// @param note  The summary, with the form answers kept with it.
+    /// @return The summary as stored as debug detail: a heading ([AiMessageType#STEP_SUMMARY_START]), then the
+    /// summary as it is, in a code block.
     static String summaryDetail(final int steps, final String note) {
         // A fence longer than any run of backticks in the note, so a code block in the summary doesn't end it.
         int longest = 0;

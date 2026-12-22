@@ -230,8 +230,13 @@ class TestAgentEndToEnd {
                 .doesNotContain("FEED-1\\\"")
                 .contains("FEED-12");
         assertThat(stored.stream().filter(m -> m.getMessageType() == AiMessageType.TOOL_CALL)).hasSize(12);
-        // The summary isn't shown as an answer.
-        assertThat(stored).noneMatch(m -> m.getMessage().contains("Made filters for FEED-1 to FEED-7."));
+        // The summary isn't shown as an answer: it is stored once, as debug detail the chat doesn't show.
+        assertThat(stored).filteredOn(m -> m.getMessage().contains("Made filters for FEED-1 to FEED-7."))
+                .singleElement()
+                .satisfies(m -> {
+                    assertThat(m.getMessageType()).isEqualTo(AiMessageType.DEBUG_DETAIL);
+                    assertThat(m.getMessage()).startsWith(AiMessageType.STEP_SUMMARY_START);
+                });
     }
 
     private ChatResponse run(final String question) throws Exception {

@@ -2081,9 +2081,8 @@ class TestMcpAgentChat {
         final ArgumentCaptor<String> detail = ArgumentCaptor.forClass(String.class);
         Mockito.verify(aiService).storeMessage(Mockito.eq(7), Mockito.eq(AiMessageType.DEBUG_DETAIL), detail.capture());
         assertThat(detail.getValue())
-                .startsWith("#### Summary of 7 earlier step(s), in their place\n\n```\n"
-                            + ConversationShortening.TURN_SUMMARY_NOTE + "\nRead files a and b; wrote /outputs/x.json.")
-                .endsWith("\n```");
+                .isEqualTo("#### Summary of 7 earlier step(s), in their place\n\n```\n"
+                           + "Read files a and b; wrote /outputs/x.json.\n```");
         final String input = ((UserMessage) summaries.getFirst().messages().get(1)).singleText();
         // The seven earlier steps, each call and result, and not the latest four.
         assertThat(input)
@@ -2138,6 +2137,10 @@ class TestMcpAgentChat {
                 .containsOnlyOnce(ConversationShortening.TURN_SUMMARY_NOTE
                                   + "\nYou proposed ExchangeOnline and MicrosoftTeams.\n\n"
                                   + FormAnswers.SUMMARY_INTRO + "\n- " + TestFormAnswers.GROUP_LINE);
+        // Stored with the chat: the summary and the answers kept with it.
+        Mockito.verify(aiService).storeMessage(7, AiMessageType.DEBUG_DETAIL,
+                "#### Summary of 7 earlier step(s), in their place\n\n```\nYou proposed ExchangeOnline and "
+                + "MicrosoftTeams.\n\n" + FormAnswers.SUMMARY_INTRO + "\n- " + TestFormAnswers.GROUP_LINE + "\n```");
     }
 
     @Test
@@ -2175,6 +2178,9 @@ class TestMcpAgentChat {
 
         assertThat(response.aiMessage().text()).isEqualTo("done");
         assertThat(carriedOn).noneMatch(TestMcpAgentChat::isSummaryRequest);
+        // Stored once, when written: not again when put back.
+        Mockito.verify(aiService, Mockito.times(1)).storeMessage(Mockito.eq(7), Mockito.eq(AiMessageType.DEBUG_DETAIL),
+                Mockito.anyString());
         final List<ChatMessage> sent = carriedOn.getFirst().messages();
         assertThat(sent).filteredOn(UserMessage.class::isInstance)
                 .extracting(m -> ((UserMessage) m).singleText())

@@ -5895,6 +5895,10 @@ public class AskStroomAiPresenter
                         SvgImage.TABLE, "Data context", msg.getMessage(), timeMs, nowMs);
                 break;
             case DEBUG_DETAIL:
+                // A summary of a run's earlier steps is kept for the chat's download only.
+                if (NullSafe.string(msg.getMessage()).startsWith(AiMessageType.STEP_SUMMARY_START)) {
+                    break;
+                }
                 appendDetailsElement(hb, "ai-message ai-message--debug-detail",
                         SvgImage.INFO, "Request detail", msg.getMessage(), timeMs, nowMs);
                 break;

@@ -135,6 +135,10 @@ public enum AiMessageType implements HasPrimitiveValue {
         return this == QUEUED_STEER_MESSAGE || this == SEND_NOW_STEER_MESSAGE;
     }
 
+    /// How a [#DEBUG_DETAIL] message holding a summary of a run's earlier steps starts, followed by how many steps it
+    /// is in place of. Such a message is kept for the chat's download and the database only: the chat doesn't show it.
+    public static final String STEP_SUMMARY_START = "#### Summary of ";
+
     public static final PrimitiveValueConverter<AiMessageType> PRIMITIVE_VALUE_CONVERTER =
             PrimitiveValueConverter.create(AiMessageType.class, AiMessageType.values());
 
