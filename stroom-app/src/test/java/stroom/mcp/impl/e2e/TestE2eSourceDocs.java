@@ -86,6 +86,9 @@ class TestE2eSourceDocs extends AbstractE2eTest {
                     "Logon"), "success", false),
             documented("Authenticate-Logoff", "Authenticate", "4634", "An account logged off", "Logoff"));
     private static final int REPLY_BUDGET = 64_000;
+    // How build_translation_xslt's form starts where a mapping translates confirmed event types otherwise.
+    private static final String CONFIRMED_OTHERWISE_FORM = "This mapping translates event types you confirmed "
+                                                           + "otherwise";
     // Characters the agent sends per record_source_notes call for a long document.
     private static final int PART = 400_000;
     private static final String CODES = """
@@ -197,9 +200,11 @@ class TestE2eSourceDocs extends AbstractE2eTest {
                 rule.put("fields", fields);
             }
         }
-        final Map<String, Object> checked = json("build_translation_xslt", args("mapping", wrong, "stream_ids",
-                List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION));
-        assertThat(jsonOf(checked)).as("reported: %s", checked).contains("Authenticate-FailedLogon");
+        // Shown right above its form, which the user declines here: the XSLT saved above stays as it is.
+        assertThat(declined("build_translation_xslt", args("mapping", wrong, "stream_ids", List.of(raw), "build",
+                build, "name", feed + "-Events", "schema_version", VERSION), CONFIRMED_OTHERWISE_FORM))
+                .contains("declined");
+        assertThat(lastShown()).as("reported above the form").contains("Authenticate-FailedLogon");
 
         // ### documented with the source fields, promoted beside the feed
         final Map<String, Object> written = agreed("write_documentation", args("build", build, "pipeline_uuid",
