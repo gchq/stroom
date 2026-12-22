@@ -56,7 +56,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /// Documented event types the build's sample has no record of: put to the user in a
-/// form once the catalogue is checked; the feed searched for them a step a call; those found joining the sample,
+/// form once the sampled event types and the catch-all are confirmed (the documented step); the feed searched for
+/// them a step a call; those found joining the sample,
 /// those found only under another source type moved to its registry row (and carried into that group's build),
 /// those found nowhere put to the user again with their near misses; asked in the chat without forms.
 class TestCatalogueDocumentedTypes {
@@ -111,7 +112,7 @@ class TestCatalogueDocumentedTypes {
                 ? Map.of("choice", DocumentedTypes.SEARCH_OPTION)
                 : Map.of("choice", DocumentedTypes.KEEP_OPTION));
 
-        final Map<String, Object> searched = call(confirm(), user.context());
+        final Map<String, Object> searched = atDocumentedStep(user.context());
 
         // Asked of the two documented types with no record; the purge, documented and in the sample, isn't. Form
         // wording short, the types listed in the chat before the form.
@@ -138,7 +139,9 @@ class TestCatalogueDocumentedTypes {
         // user to keep or leave out (the search having read every stream).
         Mockito.when(sampleStreamTexts.readRecords(Map.of(3L, Map.of(0, Set.of(1L))))).thenReturn(
                 new SampleStreamTexts.Texts(Map.of("stream 3", kv("archive", "u3")), List.of()));
-        final Map<String, Object> settled = call(confirm(), user.context());
+        // The type found is confirmed again in its set first (its records now in the sample); then the type not found
+        // is put to the user.
+        final Map<String, Object> settled = confirmUntil(user.context(), "documented_settled");
 
         assertThat(settled).containsEntry("status", "documented_settled");
         assertThat(user.asked).last().satisfies(intro -> assertThat(intro)
@@ -177,7 +180,7 @@ class TestCatalogueDocumentedTypes {
                 .startsWith("Create-Archive: named by the user, no record in the sample");
         final Answering user = new Answering(intro -> Map.of("choice", DocumentedTypes.SEARCH_OPTION));
 
-        final Map<String, Object> searched = call(confirm(), user.context());
+        final Map<String, Object> searched = atDocumentedStep(user.context());
 
         assertThat(user.asked).singleElement().satisfies(intro -> assertThat(intro)
                 .startsWith("You named 1 event type(s) the build's sample has no record of")
@@ -195,7 +198,7 @@ class TestCatalogueDocumentedTypes {
                 kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
                 kvType("Create-Archive", "Create", EventType.USER_NAMED, "archive"))), BuildToolCalls.context());
 
-        final Map<String, Object> asked = call(confirm(), BuildToolCalls.context());
+        final Map<String, Object> asked = atDocumentedStep(BuildToolCalls.context());
 
         assertThat(asked).containsEntry("status", "needs_documented_choice").containsEntry("question",
                 "Search the feed for the event types you named that the sample has no record of?");
@@ -210,7 +213,7 @@ class TestCatalogueDocumentedTypes {
                 .contains("Create-Archive, Delete-Backup");
         final Answering user = new Answering(intro -> Map.of("choice", DocumentedTypes.LEAVE_OPTION));
 
-        final Map<String, Object> decided = call(confirm(), user.context());
+        final Map<String, Object> decided = atDocumentedStep(user.context());
 
         assertThat(decided).containsEntry("status", "documented_decided");
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).extracting(EventType::typeId)
@@ -229,7 +232,7 @@ class TestCatalogueDocumentedTypes {
                 ? Map.of("choice", DocumentedTypes.EACH_OPTION)
                 : Map.of("q1", DocumentedTypes.EACH_KEEP, "q2", DocumentedTypes.EACH_LEAVE));
 
-        final Map<String, Object> decided = call(confirm(), user.context());
+        final Map<String, Object> decided = atDocumentedStep(user.context());
 
         assertThat(decided).containsEntry("status", "documented_decided");
         assertThat(user.asked).hasSize(2);
@@ -242,7 +245,7 @@ class TestCatalogueDocumentedTypes {
         tool.setFeedParts(() -> new TestDocumentedSearch.Parts(Map.of()));
         propose();
 
-        final Map<String, Object> asked = call(confirm(), BuildToolCalls.context());
+        final Map<String, Object> asked = atDocumentedStep(BuildToolCalls.context());
 
         assertThat(asked).containsEntry("status", "needs_documented_choice")
                 .containsEntry("question", DocumentedTypes.DECIDE_QUESTION);
@@ -277,7 +280,7 @@ class TestCatalogueDocumentedTypes {
                         ? Map.of("choice", furtherAnswers.removeFirst())
                         : Map.of("choice", DocumentedTypes.LEAVE_OPTION));
 
-        assertThat(call(confirm(), user.context())).containsEntry("status", "documented_searched");
+        assertThat(atDocumentedStep(user.context())).containsEntry("status", "documented_searched");
         // Nothing found: asked; searched further, carrying on from stream 2.
         final Map<String, Object> further = call(confirm(), user.context());
 
@@ -325,8 +328,7 @@ class TestCatalogueDocumentedTypes {
         assertThat(String.valueOf(proposed.get("documented_unseen"))).contains("Create-Export");
         final Answering user = new Answering(intro -> Map.of("choice", DocumentedTypes.SEARCH_OPTION));
 
-        final Map<String, Object> searched = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
-                "confirm", true), user.context());
+        final Map<String, Object> searched = atDocumentedStep(user.context());
 
         assertThat(searched).containsEntry("status", "documented_searched");
         assertThat(list(searched.get("documented"))).singleElement().satisfies(entry -> {
@@ -390,12 +392,15 @@ class TestCatalogueDocumentedTypes {
         final Answering user = new Answering(intro -> intro.startsWith("The documentation lists")
                 ? Map.of("choice", DocumentedTypes.SEARCH_OPTION)
                 : Map.of("choice", DocumentedTypes.KEEP_OPTION));
-        assertThat(call(confirm(), user.context())).containsEntry("status", "documented_searched");
+        assertThat(atDocumentedStep(user.context())).containsEntry("status", "documented_searched");
         assertThat(call(confirm(), user.context())).containsEntry("status", "documented_settled");
 
         call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(
                 kvType("Create-Snapshot", "Create", EventType.DOCUMENTATION, "snapshot"))), BuildToolCalls.context());
-        final Map<String, Object> searched = call(confirm(), user.context());
+        // The types kept are put to the user in their set first; then the new one is laid out for the agent to
+        // align, and searched for.
+        confirmUntil(user.context(), "documented_step");
+        final Map<String, Object> searched = call(withArg(DocumentedTypes.ALIGNMENT_ARG, Map.of()), user.context());
 
         assertThat(searched).containsEntry("status", "documented_searched");
         assertThat(list(searched.get("documented"))).singleElement()
@@ -408,7 +413,7 @@ class TestCatalogueDocumentedTypes {
     void theJoinedStreamsFollowTheRecordedSampleAndTheStepping() {
         tool.setFeedParts(() -> new TestDocumentedSearch.Parts(Map.of(3L, kv("archive", "u3"))));
         propose();
-        call(confirm(), new Answering(intro -> Map.of("choice", DocumentedTypes.SEARCH_OPTION)).context());
+        atDocumentedStep(new Answering(intro -> Map.of("choice", DocumentedTypes.SEARCH_OPTION)).context());
 
         assertThat(stroomFacts().documentedStreams(BUILD, notesDocs())).containsExactly(3L);
         assertThat(RecordedSample.streams(notes(), plan, builds, BUILD, 5, () -> null)).containsExactly(
@@ -427,6 +432,31 @@ class TestCatalogueDocumentedTypes {
                 BuildToolCalls.context());
         assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true);
         assertThat(list(proposed.get("documented_unseen"))).hasSize(2);
+    }
+
+    // Confirms the sampled event types and the catch-all as a user accepting every form, up to the documented step;
+    // then sends the agent's alignment (nothing to align) in the context given.
+    private Map<String, Object> atDocumentedStep(final ToolCallContext context) {
+        final BuildToolCalls.FormUser accepting = BuildToolCalls.user(Map.of("value", true));
+        for (int round = 0; round < 20; round++) {
+            final Map<String, Object> step = call(withArg("catch_all", Map.of("allow_unknown", "Kept as Unknown")),
+                    accepting.context());
+            if ("documented_step".equals(step.get("status"))) {
+                return call(withArg(DocumentedTypes.ALIGNMENT_ARG, Map.of()), context);
+            }
+        }
+        throw new AssertionError("The documented step was never reached");
+    }
+
+    // Confirms until the status given.
+    private Map<String, Object> confirmUntil(final ToolCallContext context, final String status) {
+        for (int round = 0; round < 20; round++) {
+            final Map<String, Object> step = call(confirm(), context);
+            if (status.equals(step.get("status"))) {
+                return step;
+            }
+        }
+        throw new AssertionError("Never " + status);
     }
 
     private static Map<String, Object> confirm() {
@@ -600,7 +630,18 @@ class TestCatalogueDocumentedTypes {
                                 final Map<String, Object> form) {
             asked.add(intro);
             chat.add("form: " + intro);
-            return new ElicitResult(ElicitResult.Action.ACCEPT, answers.apply(intro));
+            // A form the test's answers don't fit (a set of event types, say) is accepted: its first option.
+            final Map<String, Object> answer = new LinkedHashMap<>(answers.apply(intro));
+            if (form.get("properties") instanceof final Map<?, ?> properties) {
+                if (properties.get("choice") instanceof final Map<?, ?> choice
+                    && choice.get("enum") instanceof final List<?> options && !options.contains(answer.get("choice"))) {
+                    answer.put("choice", options.getFirst());
+                }
+                if (!properties.containsKey("choice") && answer.keySet().stream().noneMatch(properties::containsKey)) {
+                    answer.put("value", true);
+                }
+            }
+            return new ElicitResult(ElicitResult.Action.ACCEPT, answer);
         }
     }
 }

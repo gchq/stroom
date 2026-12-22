@@ -580,6 +580,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                                 + "with no record in the sample: search, keep, "
                                                                 + "leave_out, further or stop, or "
                                                                 + "'<TypeId>=keep, ...' for each.")
+                        .addProperty(DocumentedTypes.ALIGNMENT_ARG, ObjectSchema.builder()
+                                .description("With confirm, as its documented step asks: {same: [{documented, "
+                                             + "sampled}], labels: [{label, field}], examples: [{type_id, text}]}.")
+                                .build())
                         .addProperty(SURVEY_FEEDS_ARG, ArraySchema.builder()
                                 .description("Only where no form could ask it: the feeds the user chose in the chat "
                                              + "for an in-place description's survey.")
@@ -1257,11 +1261,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         : SurveyDoc.docName(ToolText.str(states.getFirst().get("feed"))), read.commoner()));
         if (!calling.catalogue().eventTypes().isEmpty()) {
             final CatalogueCheckResult check = check(calling, calling.catalogue(), read);
-            // Documented event types the sample has no record of, put to the user first.
-            final Optional<Map<String, Object>> documentedStep = documented.step(calling, read, check);
-            if (documentedStep.isPresent()) {
-                return documentedStep.get();
-            }
             result.put("check", check.toJson());
             saved(calling, calling.catalogue(), check).ifPresent(path -> result.put("listing", path));
         }
@@ -1716,9 +1715,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             result.put("documented_unseen", documentedUnseen.stream()
                     .map(type -> type.typeId() + (EventType.USER_NAMED.equals(type.basis())
                             ? ": named by the user"
-                            : ": from the documentation") + ", no record in the sample: confirm=true first "
-                                   + "asks the user whether to search the feed for it, keep it, or leave it out "
-                                   + "(unless they have)")
+                            : ": from the documentation") + ", no record in the sample: once the sampled event "
+                                   + "types are confirmed, confirm=true lays it beside them (its documented step)")
                     .toList());
         }
         // No table of the set the user confirms next: only confirm=true's needs_showing result carries it (otherwise a
@@ -2515,12 +2513,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final CatalogueReading.Records read = asked.read();
         final CatalogueCheckResult check = check(calling, given, read);
-        // Documented event types the sample has no record of, put to the user before the sets: searched for, kept, or
-        // left out.
-        final Optional<Map<String, Object>> documentedStep = documented.step(calling, read, check);
-        if (documentedStep.isPresent()) {
-            return documentedStep.get();
-        }
         // Confirmed again once the survey found a new kind of event no event type recognises: the catch-all is put to
         // the user again, as a proposal's change puts it; more records of the kinds it was confirmed for don't ask
         // again, nor does one whose kinds weren't kept.
@@ -2534,14 +2526,23 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     ? ""
                     : " " + asked.question()));
         }
-        if (catchAllSettles(catalogue, check)) {
+        // Documented event types the sample has no record of wait until the sampled ones and the catch-all are
+        // confirmed: then they are laid beside them, reconciled, searched for, kept or left out.
+        final Set<String> held = DocumentedTypes.held(catalogue, check, calling.notesNow());
+        if (catchAllSettles(catalogue, check, held)) {
             final Catalogue settled = caught(catalogue.withCatchAllConfirmedByUser(), check);
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), settled,
                     withoutMarks(confirming));
+            if (!held.isEmpty()) {
+                return documented.stage(calling.with(notes.notesOf(calling.build()), settled), read, check);
+            }
             return done(calling, settled, check, List.of(), true, withoutMarks(confirming));
         }
-        final List<EventType> set = nextSet(catalogue);
+        final List<EventType> set = nextSet(catalogue, held);
         if (set.isEmpty() && catalogue.catchAll().confirmed()) {
+            if (!held.isEmpty()) {
+                return documented.stage(calling.with(calling.notesNow(), catalogue), read, check);
+            }
             return done(calling, catalogue, check, List.of(), false, confirming);
         }
         final List<CatalogueValidation.Problem> unplaced = check.unplacedOf(typeIds(set));
@@ -2879,14 +2880,21 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                  final CatalogueCheckResult check,
                                                  final List<String> confirmedNow,
                                                  final Map<String, Object> confirming) {
-        if (catchAllSettles(now, check)) {
+        final Set<String> held = DocumentedTypes.held(now, check, calling.notesNow());
+        if (catchAllSettles(now, check, held)) {
             final Catalogue settled = caught(now.withCatchAllConfirmedByUser(), check);
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), settled, confirming);
+            if (!held.isEmpty()) {
+                return DocumentedTypes.sampledConfirmed(calling.build(), confirmedNow);
+            }
             return done(calling, settled, check, confirmedNow, true, confirming);
         }
-        final List<EventType> next = nextSet(now);
+        final List<EventType> next = nextSet(now, held);
         if (next.isEmpty() && now.catchAll().confirmed()) {
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), now, confirming);
+            if (!held.isEmpty()) {
+                return DocumentedTypes.sampledConfirmed(calling.build(), confirmedNow);
+            }
             return done(calling, now, check, confirmedNow, false, confirming);
         }
         final List<CatalogueValidation.Problem> unplaced = check.unplacedOf(typeIds(next));
@@ -2937,8 +2945,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // Every event type confirmed, and the catch-all left to put to the user, with no sampled record uncatalogued: there
     // is nothing to show them, so it stands as proposed with no form (rather than a form asking them to keep 0 records
     // as Unknown).
-    private static boolean catchAllSettles(final Catalogue catalogue, final CatalogueCheckResult check) {
-        return nextSet(catalogue).isEmpty()
+    private static boolean catchAllSettles(final Catalogue catalogue,
+                                           final CatalogueCheckResult check,
+                                           final Set<String> held) {
+        return nextSet(catalogue, held).isEmpty()
                && !catalogue.catchAll().confirmed()
                && check.uncatalogued().records() == 0;
     }
@@ -3828,16 +3838,26 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     /// @param catalogue The catalogue.
     /// @return The next set; empty when every event type is confirmed (the catch-all's turn).
     static List<EventType> nextSet(final Catalogue catalogue) {
+        return nextSet(catalogue, Set.of());
+    }
+
+    /// @param catalogue The catalogue.
+    /// @param held      The TypeIds held back from the sets (documented ones waiting for their own step).
+    /// @return The next set of event types to put to the user, those held back aside; none when none is left.
+    static List<EventType> nextSet(final Catalogue catalogue, final Set<String> held) {
+        final List<EventType> unconfirmed = catalogue.eventTypes().stream()
+                .filter(type -> !type.confirmed() && !held.contains(type.typeId()))
+                .toList();
         for (final String confidence : CONFIDENCES) {
-            final List<EventType> waiting = catalogue.eventTypes().stream()
-                    .filter(type -> !type.confirmed() && confidence.equals(type.confidence()))
+            final List<EventType> waiting = unconfirmed.stream()
+                    .filter(type -> confidence.equals(type.confidence()))
                     .toList();
             if (!waiting.isEmpty()) {
                 return waiting;
             }
         }
         // A confidence the catalogue doesn't know (it reads none but these): the rest together.
-        return catalogue.eventTypes().stream().filter(type -> !type.confirmed()).toList();
+        return unconfirmed;
     }
 
     // What a set's confirmation is bound to: everything its form accepts (otherwise a placement's default changed, with
@@ -4282,6 +4302,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                            long startedMs,
                            ConfirmedInCall confirmedInCall) {
 
+        /// @param notes     The build's source notes as they are now.
+        /// @param catalogue The catalogue as it is now.
+        /// @return The call with them.
+        Calling with(final Map<String, Object> notes, final Catalogue catalogue) {
+            return new Calling(call, context, build, source, notes, catalogue, startedMs, confirmedInCall);
+        }
     }
 
 

@@ -416,6 +416,14 @@ public record EventType(String typeId,
                 .build();
     }
 
+    /// @param description Its new description.
+    /// @return It with that description (the vendor's, from the documentation, say).
+    public EventType withDescription(final String description) {
+        return copy()
+                .description(description)
+                .build();
+    }
+
     /// @param affectedAs Its new `affected_as`.
     /// @return It with that `affected_as` (written out to its leaf, say).
     public EventType withAffectedAs(final String affectedAs) {

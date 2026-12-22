@@ -1,0 +1,382 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.ai.impl.tools.validation.HeldSchemas;
+import stroom.util.json.JsonUtil;
+
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// The documented step of catalogue_event_types: documented event types the sample has no record of wait until the
+/// sampled event types and the catch-all are confirmed; then those logged under another spelling are merged without
+/// asking, the rest laid out for the agent's alignment (its looser matches put to the user in one form, labels and
+/// examples recorded, a pristine example checked), then searched for, kept or left out, never a form a type.
+class TestCatalogueDocumentedStage {
+
+    private static final String BUILD = "acme";
+    private static final String FEED = "ACME";
+    private static final long SAMPLE_STREAM = 7L;
+
+    private final BuildWorld world = new BuildWorld();
+    private final HeldSchemas heldSchemas = Mockito.mock(HeldSchemas.class);
+    private final SampleStreamTexts sampleStreamTexts = SampleStreamTextsMocks.mock();
+    private final Consent consent = new Consent(() -> Mockito.mock(AiAuditLog.class));
+    private final FakeBuildFacts facts = new FakeBuildFacts();
+    private final BuildPlan plan = new BuildPlan(facts, world.guard(), consent, new BuildMemory());
+    private final EventVersions eventVersions = new EventVersions(heldSchemas, consent, new BuildMemory(),
+            world::guard, world::records, () -> Mockito.mock(EventsTargetInference.class));
+    private final RecordSourceNotesTool notesTool = new RecordSourceNotesTool(world.guard(), world.documentAccess,
+            new DocumentWrites(world.documentAccess), eventVersions, plan);
+    private final TranslationBuilds builds = Mockito.mock(TranslationBuilds.class);
+    private final SourceTypeRegistries registries = Mockito.mock(SourceTypeRegistries.class);
+    private final CatalogueEventTypesTool tool = new CatalogueEventTypesTool(notesTool, sampleStreamTexts, consent,
+            plan, builds, world::records, () -> 1_800_000_000_000L);
+
+    @BeforeEach
+    void setUp() {
+        Mockito.when(heldSchemas.eventVersions()).thenReturn(List.of("4.1.0"));
+        Mockito.when(heldSchemas.eventSchema("4.1.0")).thenReturn(schema());
+        Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("feed", FEED)));
+        Mockito.when(sampleStreamTexts.read(List.of(SAMPLE_STREAM))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", sample()), List.of()));
+        tool.setSourceTypeRegistries(() -> registries);
+        // The vendor's documentation the documented event types come from, kept in the build's source notes: without
+        // it, basis documentation is refused. The build's own feed first: notes are refused for a build with no feed
+        // yet.
+        facts.docs.add(FakeBuildFacts.doc("Feed", "f", FEED));
+        ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
+                JsonUtil.writeValueAsString(Map.of(
+                "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
+                        "title", "Event codes", "text", "The audit log's event codes."))), false)),
+                BuildToolCalls.context());
+    }
+
+    @Test
+    void theSampledEventTypesAreConfirmedBeforeTheDocumentedOnesAreRaised() {
+        tool.setFeedParts(() -> new TestDocumentedSearch.Parts(Map.of(5L, kv("login", "u1"), 3L,
+                kv("archive", "u3"))));
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.DOCUMENTATION, "purge"),
+                kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive"),
+                kvType("Delete-Backup", "Delete", EventType.DOCUMENTATION, "wipe")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+
+        final List<String> statuses = confirmAll(user, Map.of());
+
+        // The sampled ones and the catch-all first, every form before the documented step's.
+        final int step = statuses.indexOf("documented_step");
+        assertThat(step).as("statuses %s", statuses).isPositive();
+        assertThat(statuses.subList(0, step)).doesNotContain("documented_searched", "documented_decided",
+                "needs_documented_choice");
+        final int firstDocumentedForm = firstIndex(user.asked, "documentation lists");
+        assertThat(firstDocumentedForm).as("forms %s", user.asked).isPositive();
+        assertThat(user.asked.subList(0, firstDocumentedForm)).allSatisfy(intro -> assertThat(intro)
+                .doesNotContain("Create-Archive", "Delete-Backup"));
+        final Catalogue catalogue = SourceNotes.catalogue(notes());
+        assertThat(catalogue.eventTypes()).allSatisfy(type -> assertThat(type.confirmed()).isTrue());
+        assertThat(catalogue.catchAll().confirmed()).isTrue();
+        assertThat(map(map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY))
+                .get(DocumentedTypes.DECISIONS)))
+                .containsEntry("Create-Archive", DocumentedTypes.FOUND)
+                .containsEntry("Delete-Backup", DocumentedTypes.KEEP);
+    }
+
+    @Test
+    void aDocumentedTypeLoggedUnderAnotherSpellingIsMergedWithoutAsking() {
+        final Map<String, Object> logIn = kvType("Authenticate-LogIn", "Authenticate", EventType.DOCUMENTATION,
+                "Log In");
+        logIn.put("description", "A user logged in (vendor)");
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"), logIn));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+
+        final List<String> statuses = confirmAll(user, Map.of());
+
+        assertThat(statuses).contains("documented_reconciled").doesNotContain("documented_step");
+        assertThat(String.valueOf(merged)).contains("Authenticate-LogIn is Authenticate-Logon",
+                "documented 'Log In', logged 'login'");
+        assertThat(user.asked).noneSatisfy(intro -> assertThat(intro).contains("LogIn"));
+        final Catalogue catalogue = SourceNotes.catalogue(notes());
+        assertThat(catalogue.eventTypes()).extracting(EventType::typeId)
+                .containsExactly("Authenticate-Logon", "Delete-Records");
+        assertThat(catalogue.eventTypes().getFirst().description()).isEqualTo("A user logged in (vendor)");
+    }
+
+    @Test
+    void theAgentsAlignmentIsTakenItsLooserMatchesPutToTheUserInOneForm() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                kvType("Delete-Purged", "Delete", EventType.DOCUMENTATION, "records purged"),
+                kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        final Map<String, Object> alignment = Map.of(
+                "same", List.of(Map.of("documented", "Delete-Purged", "sampled", "Delete-Records")),
+                "labels", List.of(Map.of("label", "Operator", "field", "user")),
+                "examples", List.of(Map.of("type_id", "Create-Archive", "text", kv("archive", "u9")),
+                        Map.of("type_id", "Create-Archive", "text", "action => archive   <-- the operation")));
+
+        final List<String> statuses = confirmAll(user, alignment);
+
+        assertThat(statuses).contains("documented_step");
+        assertThat(user.asked).filteredOn(intro -> intro.contains("under another name")).singleElement().asString()
+                .contains("Delete-Purged (documented) is Delete-Records");
+        final Map<String, Object> state = map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY));
+        assertThat(map(state.get(DocumentedTypes.MERGED))).containsEntry("Delete-Purged", "Delete-Records");
+        assertThat(list(state.get(DocumentedTypes.LABELS))).singleElement().satisfies(label -> assertThat(label)
+                .containsEntry("field", "user").containsEntry("in", "records"));
+        assertThat(list(map(state.get(DocumentedTypes.EXAMPLES)).get("Create-Archive")))
+                .extracting(example -> example.get("pristine"), example -> example.get("recognised"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(true, true),
+                        org.assertj.core.groups.Tuple.tuple(false, false));
+        assertThat(DocumentedTypes.checkedByExample(notes(), "Create-Archive")).isTrue();
+        assertThat(DocumentedTypes.labelFields(notes())).containsExactly("user");
+        assertThat(DocumentedTypes.pristineExamples(notes())).containsExactly(kv("archive", "u9"));
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).extracting(EventType::typeId)
+                .containsExactly("Authenticate-Logon", "Delete-Records", "Create-Archive");
+    }
+
+    @Test
+    void hundredsOfDocumentedTypesAreAskedOfInAFewFormsNeverOneAType() {
+        final List<Map<String, Object>> proposals = new ArrayList<>(List.of(
+                kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge")));
+        for (int n = 0; n < 150; n++) {
+            proposals.add(kvType("Delete-Code%03d".formatted(n), "Delete", EventType.DOCUMENTATION,
+                    "code%03d".formatted(n)));
+        }
+        propose(proposals);
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+
+        final List<String> statuses = confirmAll(user, Map.of());
+
+        assertThat(statuses).contains("documented_step");
+        assertThat(user.asked.stream().filter(intro -> intro.contains("150")).count()).isBetween(1L, 3L);
+        assertThat(user.asked.stream().filter(intro -> intro.contains("Delete-Code")).toList()).isEmpty();
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).hasSize(152);
+    }
+
+    private List<Object> merged = new ArrayList<>();
+
+    // Confirms until done: the documented step's alignment sent when asked; the statuses, in order.
+    private List<String> confirmAll(final Answering user, final Map<String, Object> alignment) {
+        final List<String> statuses = new ArrayList<>();
+        boolean aligned = false;
+        for (int round = 0; round < 40; round++) {
+            final Map<String, Object> args = new LinkedHashMap<>(confirm());
+            args.put("catch_all", Map.of("allow_unknown", "Kept as Unknown"));
+            if (!aligned && statuses.contains("documented_step")) {
+                args.put(DocumentedTypes.ALIGNMENT_ARG, alignment);
+                aligned = true;
+            }
+            final Map<String, Object> step = call(args, user.context());
+            statuses.add(String.valueOf(step.get("status")));            if (step.get(DocumentedTypes.MERGED) != null) {
+                merged.add(step.get(DocumentedTypes.MERGED));
+            }
+            if ("confirmed".equals(step.get("status"))) {
+                return statuses;
+            }
+        }
+        throw new AssertionError("Never confirmed: " + statuses);
+    }
+
+    private static int firstIndex(final List<String> asked, final String part) {
+        for (int n = 0; n < asked.size(); n++) {
+            if (asked.get(n).contains(part)) {
+                return n;
+            }
+        }
+        return -1;
+    }
+
+    private void propose(final List<Map<String, Object>> proposals) {
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "proposals", proposals), BuildToolCalls.context());
+        assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true);
+        assertThat(proposed).doesNotContainKey("question");
+        assertThat(proposed).doesNotContainKey("not_recorded");
+    }
+
+    private static Map<String, Object> confirm() {
+        return Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "confirm", true);
+    }
+
+    private static Map<String, Object> withArg(final String name, final Object value) {
+        final Map<String, Object> out = new LinkedHashMap<>(confirm());
+        out.put(name, value);
+        return out;
+    }
+
+    private static Map<String, Object> kvType(final String typeId,
+                                              final String eventDetail,
+                                              final String basis,
+                                              final String action) {
+        return proposal(typeId, eventDetail, basis, "action", action, "user");
+    }
+
+    private static Map<String, Object> jsonType(final String typeId,
+                                                final String eventDetail,
+                                                final String basis,
+                                                final String code) {
+        return proposal(typeId, eventDetail, basis, "code", code, "user");
+    }
+
+    private static Map<String, Object> proposal(final String typeId,
+                                                final String eventDetail,
+                                                final String basis,
+                                                final String field,
+                                                final String value,
+                                                final String userField) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("op", "add");
+        out.put("type_id", typeId);
+        out.put("title", typeId.replace('-', ' '));
+        out.put("description", "Test: " + typeId);
+        out.put("event_detail", eventDetail);
+        out.put("basis", basis);
+        out.put("confidence", "high");
+        out.put("placements", "Authenticate".equals(eventDetail)
+                ? List.of(Map.of("path", "Action", "value", "Logon"), Map.of("path", "User/Id", "field", userField))
+                : List.of(Map.of("path", "Object/Id", "field", userField)));
+        out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", field, "equals", value)), "names",
+                List.of())));
+        return out;
+    }
+
+    // Purge once, logins and logouts: the sample of the feed's newest stream.
+    private static String sample() {
+        return kv("login", "u1") + kv("logout", "u1") + kv("login", "u2") + kv("purge", "u0") + kv("logout", "u2");
+    }
+
+    private static String kv(final String action, final String user) {
+        return "time=2026-12-01T10:00:00Z action=" + action + " user=" + user + "\n";
+    }
+
+    private Map<String, Object> notes() {
+        return notesTool.notesOf(BUILD);
+    }
+
+    private Map<String, Object> call(final Map<String, Object> arguments, final ToolCallContext context) {
+        final String text = text(arguments, context);
+        assertThat(text).as("a JSON result").startsWith("{");
+        return BuildToolCalls.json(text);
+    }
+
+    private String text(final Map<String, Object> arguments, final ToolCallContext context) {
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CATALOGUE_EVENT_TYPES.id(),
+                JsonUtil.writeValueAsString(arguments,
+                false)), context).text();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> list(final Object value) {
+        return (List<Map<String, Object>>) value;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(final Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    private static EventSchema schema() {
+        try (final InputStream in = TestCatalogueDocumentedTypes.class.getResourceAsStream(
+                "event-logging-v4.1.0.xsd")) {
+            return EventSchema.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A user of Stroom AI's chat: each choice picked from its options, every other form accepted.
+    private static final class Answering implements UserQuestions {
+
+        private final BiFunction<String, List<String>, String> choose;
+        private final List<String> asked = new ArrayList<>();
+
+        private Answering(final BiFunction<String, List<String>, String> choose) {
+            this.choose = choose;
+        }
+
+        private ToolCallContext context() {
+            return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-3",
+                            new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                    .userQuestions(this)
+                    .build();
+        }
+
+        @Override
+        public boolean canAsk() {
+            return true;
+        }
+
+        @Override
+        public boolean canShow() {
+            return true;
+        }
+
+        @Override
+        public boolean show(final String toolName, final String callId, final String key, final String markdown) {
+            return true;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public ElicitResult ask(final String toolName,
+                                final String callId,
+                                final String intro,
+                                final Map<String, Object> form) {
+            asked.add(intro);
+            final Map<String, Object> properties = (Map<String, Object>) form.getOrDefault("properties", Map.of());
+            final Map<String, Object> answer = new LinkedHashMap<>();
+            properties.forEach((name, field) -> {
+                if (field instanceof final Map<?, ?> schema && schema.get("enum") instanceof final List<?> options) {
+                    answer.put(name, choose.apply(intro, options.stream().map(String::valueOf).toList()));
+                }
+            });
+            answer.putIfAbsent("value", true);
+            return new ElicitResult(ElicitResult.Action.ACCEPT, answer);
+        }
+    }
+}

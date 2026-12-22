@@ -26,7 +26,9 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueOrder;
+import stroom.ai.impl.tools.catalogue.CatalogueSample;
 import stroom.ai.impl.tools.catalogue.DocumentedMatches;
+import stroom.ai.impl.tools.catalogue.DocumentedReconcile;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
@@ -47,6 +49,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongSupplier;
@@ -73,6 +76,20 @@ final class DocumentedTypes {
     static final String KEY = "documented";
     /// The argument giving the user's answer in the chat, where no form could ask it.
     static final String ARG = "documented";
+    /// The argument giving the agent's alignment of the documentation with the confirmed event types.
+    static final String ALIGNMENT_ARG = "documented_alignment";
+    /// The documented types merged with confirmed ones, by TypeId: the confirmed one's TypeId.
+    static final String MERGED = "merged";
+    /// The documented types the agent has sent its alignment for, by TypeId.
+    static final String ALIGNED = "aligned";
+    /// The label-to-field lookup: each `label`, `field` and where the field is (`records`, `example` or neither).
+    static final String LABELS = "labels";
+    /// The documentation's examples, by TypeId: each `text`, `pristine`, `recognised` and `missing_fields`.
+    static final String EXAMPLES = "examples";
+    /// The question putting the agent's looser matches to the user.
+    static final String SAME_QUESTION = "Are these documented event types the confirmed ones named?";
+    static final String MERGE_OPTION = "Yes, the same event types (recommended)";
+    static final String APART_OPTION = "No, keep them apart";
     /// A registry row's documented event types found under it by another group's search.
     static final String REGISTRY_KEY = "documented_event_types";
     /// Each type's decision, by TypeId.
@@ -165,17 +182,16 @@ final class DocumentedTypes {
         this.registries = registries;
     }
 
-    /// The step before the catalogue's sets go to the user: the question put, a call's search made, or nothing
-    /// (every documented event type the sample has no record of decided, or none).
+    /// The search's step: the question put, a call's search made, or nothing (every documented event type the
+    /// sample has no record of decided, or none).
     ///
     /// @param calling The call.
     /// @param read    The records the catalogue was checked against, and how they were read.
-    /// @param check   The catalogue's check.
+    /// @param unseen  The documented event types still unmatched.
     /// @return The call's result, where something was asked, decided or searched; empty to go on.
     Optional<Map<String, Object>> step(final CatalogueEventTypesTool.Calling calling,
                                        final CatalogueReading.Records read,
-                                       final CatalogueCheckResult check) {
-        final List<EventType> unseen = unseen(calling.catalogue(), check);
+                                       final List<EventType> unseen) {
         if (unseen.isEmpty()) {
             return Optional.empty();
         }
@@ -201,6 +217,360 @@ final class DocumentedTypes {
             return Optional.of(further(calling, read, searching, state));
         }
         return Optional.of(search(calling, read, calling.catalogue(), searching, state, List.of()));
+    }
+
+    /// The documented step, once the sampled event types and the catch-all are confirmed: the documented event types
+    /// the sample has no record of laid beside the confirmed ones. Those logged under another spelling of their
+    /// documented value are merged with the confirmed type without asking ([DocumentedReconcile#exactMatches]); the
+    /// rest are laid out for the agent to align ([#ALIGNMENT_ARG]: the looser matches it proposes put to the user in
+    /// one form, the documentation's field labels aligned with record fields, and its examples read as the build's
+    /// parser reads records, a pristine one checked as a record of its type); then the feed is searched for those
+    /// still unmatched, which are kept or left out ([#step]).
+    ///
+    /// @param calling The call, with the catalogue and notes as they are now.
+    /// @param read    The records the catalogue was checked against, and how they were read.
+    /// @param check   The catalogue's check.
+    /// @return The call's result.
+    Map<String, Object> stage(final CatalogueEventTypesTool.Calling calling,
+                              final CatalogueReading.Records read,
+                              final CatalogueCheckResult check) {
+        final Map<String, Object> state = state(calling.notesNow());
+        final Set<String> heldIds = held(calling.catalogue(), check, calling.notesNow());
+        final List<EventType> confirmed = calling.catalogue().eventTypes().stream()
+                .filter(type -> type.confirmed() && !heldIds.contains(type.typeId()))
+                .toList();
+        List<EventType> unseen = heldTypes(calling.catalogue(), heldIds);
+        final List<DocumentedReconcile.Match> exact = DocumentedReconcile.exactMatches(unseen, confirmed,
+                read.sample());
+        final List<String> merged = new ArrayList<>();
+        CatalogueEventTypesTool.Calling now = calling;
+        if (!exact.isEmpty()) {
+            final Map<String, String> pairs = new LinkedHashMap<>();
+            exact.forEach(match -> {
+                pairs.put(match.documented(), match.sampled());
+                merged.add(match.said() + ": merged, " + match.sampled() + " takes the vendor's description; its "
+                           + "condition keeps the logged value");
+            });
+            now = merge(now, pairs, state);
+            unseen = heldTypes(now.catalogue(), heldIds);
+        }
+        final Set<String> alignedBefore = new LinkedHashSet<>(JsonValues.strings(state.get(ALIGNED)));
+        if (unseen.stream().anyMatch(type -> !alignedBefore.contains(type.typeId()))) {
+            final Map<String, Object> given = JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(now.call())
+                    .get(ALIGNMENT_ARG));
+            if (AbstractBuiltInTool.argsMap(now.call()).get(ALIGNMENT_ARG) == null) {
+                return alignmentAsked(now, read, unseen, confirmed, merged);
+            }
+            final Aligned aligned = align(now, read, unseen, given, state, merged);
+            if (aligned.result() != null) {
+                return aligned.result();
+            }
+            now = aligned.calling();
+            unseen = heldTypes(now.catalogue(), heldIds);
+        }
+        final Optional<Map<String, Object>> searched = step(now, read, unseen);
+        if (searched.isPresent()) {
+            final Map<String, Object> result = new LinkedHashMap<>(searched.get());
+            if (!merged.isEmpty()) {
+                result.put(MERGED, merged);
+            }
+            return result;
+        }
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_reconciled");
+        if (!merged.isEmpty()) {
+            result.put(MERGED, merged);
+        }
+        result.put(HINT, (merged.isEmpty()
+                ? ""
+                : "Tell the user which documented event types are confirmed ones by another name (merged). ")
+                         + "Every documented event type is reconciled, found, kept or left out: "
+                         + ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true puts those kept to the user, "
+                         + "their mappings inferred from the documentation.");
+        result.put("next", CatalogueEventTypesTool.next(now.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true), "puts what is left to the user"));
+        return result;
+    }
+
+    /// The documented event types held back from the catalogue's sets: those the sample has no record of
+    /// ([#unseen]), not confirmed, and not decided by the user yet (or being searched for).
+    ///
+    /// @param catalogue The catalogue.
+    /// @param check     Its check.
+    /// @param notes     The build's source notes, or null.
+    /// @return Their TypeIds.
+    static Set<String> held(final Catalogue catalogue,
+                            final CatalogueCheckResult check,
+                            final Map<String, Object> notes) {
+        final Map<String, Object> decisions = JsonValues.mapOrEmpty(state(notes).get(DECISIONS));
+        final Set<String> out = new LinkedHashSet<>();
+        unseen(catalogue, check).stream()
+                .filter(type -> !type.confirmed() && (decisions.get(type.typeId()) == null
+                                                      || SEARCHING.equals(decisions.get(type.typeId()))))
+                .forEach(type -> out.add(type.typeId()));
+        return out;
+    }
+
+    /// The result once the sampled event types and the catch-all are confirmed, documented event types left: the
+    /// next call starts the documented step.
+    ///
+    /// @param build        The build.
+    /// @param confirmedNow The event types this call confirmed.
+    /// @return The result.
+    static Map<String, Object> sampledConfirmed(final String build, final List<String> confirmedNow) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "sampled_confirmed");
+        if (!confirmedNow.isEmpty()) {
+            result.put("confirmed_now", confirmedNow);
+        }
+        result.put(HINT, "The sampled event types and the catch-all are confirmed. Documented event types the sample "
+                         + "has no record of are left: " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                         + " confirm=true lays them beside the confirmed ones (the documented step).");
+        result.put("next", CatalogueEventTypesTool.next(build, Map.of(CatalogueEventTypesTool.CONFIRM_ARG, true),
+                "starts the documented step"));
+        return result;
+    }
+
+    /// @param notes The build's source notes, or null.
+    /// @return The fields the label-to-field lookup names, in its order.
+    static List<String> labelFields(final Map<String, Object> notes) {
+        final List<String> out = new ArrayList<>();
+        JsonValues.maps(state(notes).get(LABELS)).forEach(entry -> {
+            final String field = JsonValues.text(entry.get("field"));
+            if (!field.isBlank() && !out.contains(field)) {
+                out.add(field);
+            }
+        });
+        return out;
+    }
+
+    /// @param notes The build's source notes, or null.
+    /// @return The texts of the documentation's pristine examples (each read as a record of the feed).
+    static List<String> pristineExamples(final Map<String, Object> notes) {
+        final List<String> out = new ArrayList<>();
+        JsonValues.mapOrEmpty(state(notes).get(EXAMPLES)).values().forEach(examples -> JsonValues.maps(examples)
+                .stream()
+                .filter(example -> Boolean.TRUE.equals(example.get("pristine")))
+                .forEach(example -> out.add(JsonValues.text(example.get("text")))));
+        return out;
+    }
+
+    /// @param notes  The build's source notes, or null.
+    /// @param typeId An event type's TypeId.
+    /// @return True when the documentation has a pristine example of it that its conditions recognise.
+    static boolean checkedByExample(final Map<String, Object> notes, final String typeId) {
+        return JsonValues.maps(JsonValues.mapOrEmpty(state(notes).get(EXAMPLES)).get(typeId)).stream()
+                .anyMatch(example -> Boolean.TRUE.equals(example.get("pristine"))
+                                     && Boolean.TRUE.equals(example.get("recognised")));
+    }
+
+    // The held types of a catalogue, in its order.
+    private static List<EventType> heldTypes(final Catalogue catalogue, final Set<String> held) {
+        return catalogue.eventTypes().stream().filter(type -> held.contains(type.typeId())).toList();
+    }
+
+    // Documented types merged with confirmed ones: each documented one taken out, the confirmed one taking its
+    // description (the vendor's), recorded.
+    private CatalogueEventTypesTool.Calling merge(final CatalogueEventTypesTool.Calling calling,
+                                                  final Map<String, String> pairs,
+                                                  final Map<String, Object> state) {
+        final Map<String, EventType> byId = new LinkedHashMap<>();
+        calling.catalogue().eventTypes().forEach(type -> byId.put(type.typeId(), type));
+        final List<EventType> types = new ArrayList<>();
+        for (final EventType type : calling.catalogue().eventTypes()) {
+            if (pairs.containsKey(type.typeId())) {
+                continue;
+            }
+            final String vendor = pairs.entrySet().stream()
+                    .filter(pair -> pair.getValue().equals(type.typeId()))
+                    .map(pair -> byId.get(pair.getKey()))
+                    .map(documented -> NullSafe.nonBlankStringElse(documented.description(), documented.title()))
+                    .filter(NullSafe::isNonBlankString)
+                    .findFirst()
+                    .orElse(null);
+            types.add(vendor == null
+                    ? type
+                    : type.withDescription(vendor));
+        }
+        final Map<String, Object> mergedBefore = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(MERGED)));
+        mergedBefore.putAll(pairs);
+        state.put(MERGED, mergedBefore);
+        final Catalogue catalogue = calling.catalogue().withEventTypes(types);
+        record(calling, catalogue, state);
+        return calling.with(notes.notesOf(calling.build()), catalogue);
+    }
+
+    // The documented types laid beside the confirmed ones, for the agent to align.
+    private Map<String, Object> alignmentAsked(final CatalogueEventTypesTool.Calling calling,
+                                               final CatalogueReading.Records read,
+                                               final List<EventType> unseen,
+                                               final List<EventType> confirmed,
+                                               final List<String> merged) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_step");
+        if (!merged.isEmpty()) {
+            result.put(MERGED, merged);
+        }
+        result.putAll(DocumentedReconcile.layout(unseen, confirmed, read.sample()));
+        result.put("confirmed", confirmed.stream().map(EventType::typeId).toList());
+        result.put(HINT, "The sampled event types are confirmed. " + unseen.size() + " documented event type(s) have "
+                         + "no record in the sample (documented: each with the sampled values closest to its "
+                         + "conditions'). Align the documentation with what the records hold, then call "
+                         + ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true " + ALIGNMENT_ARG + "={same: "
+                         + "[{documented, sampled}] for a documented type that is a confirmed one by another name "
+                         + "(put to the user in one form), labels: [{label, field}] for each field label the "
+                         + "documentation uses that a record field holds (by its values, then its name, then its "
+                         + "section: 'Subject: Account Name' -> SubjectUserName; record_fields), examples: [{type_id, "
+                         + "text}] for each example of a documented type the documentation gives (a raw line, or "
+                         + "what an annotated or reformatted one shows), read as the feed's records are}; {} where "
+                         + "there is nothing. The feed is then searched for those still unmatched.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true, ALIGNMENT_ARG, "<the alignment>"), "aligns them; then the feed is searched for the rest"));
+        return result;
+    }
+
+    // The agent's alignment taken: its looser matches put to the user in one form and merged if agreed, the labels
+    // and examples recorded (each example read as a record of the feed and checked); a result where the user must
+    // be asked in the chat.
+    private Aligned align(final CatalogueEventTypesTool.Calling calling,
+                          final CatalogueReading.Records read,
+                          final List<EventType> unseen,
+                          final Map<String, Object> given,
+                          final Map<String, Object> state,
+                          final List<String> merged) {
+        final Map<String, EventType> byId = new LinkedHashMap<>();
+        calling.catalogue().eventTypes().forEach(type -> byId.put(type.typeId().toLowerCase(Locale.ROOT), type));
+        final Map<String, String> same = new LinkedHashMap<>();
+        for (final Map<String, Object> pair : JsonValues.maps(given.get("same"))) {
+            final EventType documented = byId.get(JsonValues.text(pair.get("documented")).toLowerCase(Locale.ROOT));
+            final EventType sampled = byId.get(JsonValues.text(pair.get("sampled")).toLowerCase(Locale.ROOT));
+            if (documented == null || !unseen.contains(documented) || sampled == null || unseen.contains(sampled)) {
+                throw new ToolRefusal(ALIGNMENT_ARG + ".same pairs a documented event type with no record in the "
+                                      + "sample (documented) with a confirmed one: " + pair + " doesn't.");
+            }
+            same.put(documented.typeId(), sampled.typeId());
+        }
+        CatalogueEventTypesTool.Calling now = calling;
+        if (!same.isEmpty()) {
+            final Optional<Boolean> agreed = sameAgreed(calling, same);
+            if (agreed.isEmpty()) {
+                return new Aligned(calling, inChat(calling, SAME_QUESTION, sameMessage(same), same.keySet().stream()
+                        .map(byId::get).filter(Objects::nonNull).toList(), "merge or apart"));
+            }
+            if (agreed.get()) {
+                same.forEach((documented, sampled) -> merged.add(documented + " is " + sampled + ": merged, as the "
+                                                                + "user agreed"));
+                now = merge(now, same, state);
+            }
+        }
+        final List<Map<String, Object>> labels = new ArrayList<>();
+        final Set<String> recordFields = new LinkedHashSet<>(JsonValues.strings(DocumentedReconcile.layout(
+                List.of(), List.of(), read.sample()).get("record_fields")).stream()
+                .map(line -> line.contains(": ")
+                        ? line.substring(0, line.indexOf(": "))
+                        : line)
+                .toList());
+        final Map<String, Object> examples = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(EXAMPLES)));
+        final List<String> examplesSaid = new ArrayList<>();
+        final Set<String> exampleFields = new LinkedHashSet<>();
+        for (final Map<String, Object> example : JsonValues.maps(given.get(EXAMPLES))) {
+            final EventType type = byId.get(JsonValues.text(example.get("type_id")).toLowerCase(Locale.ROOT));
+            final String text = JsonValues.text(example.get("text"));
+            if (type == null || text.isBlank()) {
+                throw new ToolRefusal(ALIGNMENT_ARG + ".examples are each {type_id of a documented event type, "
+                                      + "text}: " + example + " isn't.");
+            }
+            final DocumentedReconcile.ExampleCheck checked = DocumentedReconcile.checkExample(type, exampleSample(
+                    read, text));
+            exampleFields.addAll(checked.fields());
+            final Map<String, Object> kept = new LinkedHashMap<>();
+            kept.put("text", text);
+            kept.put("pristine", checked.pristine());
+            kept.put("recognised", checked.recognised());
+            kept.put("missing_fields", checked.missingFields());
+            final List<Map<String, Object>> ofType = new ArrayList<>(JsonValues.maps(examples.get(type.typeId())));
+            ofType.add(kept);
+            examples.put(type.typeId(), ofType);
+            examplesSaid.add(type.typeId() + ": " + exampleSaid(checked));
+        }
+        for (final Map<String, Object> label : JsonValues.maps(given.get(LABELS))) {
+            final String field = JsonValues.text(label.get("field"));
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("label", JsonValues.text(label.get("label")));
+            entry.put("field", field);
+            entry.put("in", recordFields.contains(field)
+                    ? "records"
+                    : exampleFields.contains(field)
+                            ? "example"
+                            : "neither");
+            labels.add(entry);
+        }
+        final List<Map<String, Object>> lookup = new ArrayList<>(JsonValues.maps(state.get(LABELS)));
+        lookup.addAll(labels);
+        state.put(LABELS, lookup);
+        state.put(EXAMPLES, examples);
+        final Set<String> aligned = new LinkedHashSet<>(JsonValues.strings(state.get(ALIGNED)));
+        unseen.forEach(type -> aligned.add(type.typeId()));
+        state.put(ALIGNED, new ArrayList<>(aligned));
+        record(now, now.catalogue(), state);
+        now = now.with(notes.notesOf(now.build()), now.catalogue());
+        if (!examplesSaid.isEmpty()) {
+            merged.add("Examples: " + String.join("; ", examplesSaid));
+        }
+        return new Aligned(now, null);
+    }
+
+    // The user's answer to the agent's looser matches: one form for all; empty where it must be asked in the chat.
+    private Optional<Boolean> sameAgreed(final CatalogueEventTypesTool.Calling calling,
+                                         final Map<String, String> same) {
+        final Object given = AbstractBuiltInTool.argsMap(calling.call()).get(ARG);
+        if (given != null && consent.takesChatAnswer(calling.context(), ToolName.CATALOGUE_EVENT_TYPES.id(),
+                SAME_QUESTION)) {
+            final String plain = String.valueOf(given).strip().toLowerCase(Locale.ROOT);
+            if (!List.of("merge", "apart").contains(plain)) {
+                throw new ToolRefusal(ARG + " is the user's answer: merge or apart, not '" + given + "'.");
+            }
+            return Optional.of("merge".equals(plain));
+        }
+        final Optional<String> chosen = consent.choose(calling.call(), calling.context().formTitled(
+                "Documented types"), ToolName.CATALOGUE_EVENT_TYPES.id(), sameMessage(same), List.of(MERGE_OPTION,
+                APART_OPTION), SAME_QUESTION);
+        return chosen.map(MERGE_OPTION::equals);
+    }
+
+    private static String sameMessage(final Map<String, String> same) {
+        final List<String> lines = new ArrayList<>();
+        same.forEach((documented, sampled) -> lines.add(documented + " (documented) is " + sampled));
+        return "The documentation names " + same.size() + " event type(s) the sample holds under another name:\n"
+               + Consent.firstLines(lines, "the list in the chat") + "\nAre they the same event types?";
+    }
+
+    // An example read as the build reads its records; null where it can't be.
+    private static CatalogueSample exampleSample(final CatalogueReading.Records read,
+                                                 final String text) {
+        try {
+            return CatalogueSample.read(read.sample().reading(), List.of(
+                    text.endsWith("\n")
+                            ? text
+                            : text + "\n"), read.splitter(), read.sample().stringTruncateLength(),
+                    read.sample().variantField());
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Example not read as a record: {}", e.getMessage()));
+            return null;
+        }
+    }
+
+    private static String exampleSaid(final DocumentedReconcile.ExampleCheck checked) {
+        if (!checked.pristine()) {
+            return "not read as a record of the feed (annotated, reformatted or cut): take what it shows (field "
+                   + "names, values, structure); the type stays unverified without a pristine example";
+        }
+        return "read as a record of the feed: a check record (never seen data)" + (checked.recognised()
+                ? ", recognised by its conditions"
+                : ", NOT recognised by its conditions: correct them (op: change)") + (checked.missingFields()
+                .isEmpty()
+                ? ""
+                : "; its placements read fields it hasn't: " + String.join(", ", checked.missingFields()));
     }
 
     /// The documented event types of a catalogue no record of the check's has: `basis: documentation` or
@@ -1160,6 +1530,15 @@ final class DocumentedTypes {
     /// @param said  What was carried in, in words.
     /// @param notes The build's source notes now.
     record Carried(String said, Map<String, Object> notes) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The call after the agent's alignment, or the result asking the user in the chat.
+    private record Aligned(CatalogueEventTypesTool.Calling calling, Map<String, Object> result) {
 
     }
 }
