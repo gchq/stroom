@@ -193,10 +193,6 @@ class FieldMappingSections {
         this.xsltLookups = xsltLookups;
     }
 
-    /// Reads the user's choice for long values, said in the rows of the fields it cuts (set by injection; none in
-    /// tests that make this themselves).
-    ///
-    /// @param buildRecords The build records.
     /// Where the build's source notes are read for the suggested placements not applied (set by injection; none in
     /// tests that make the sections themselves).
     ///
@@ -206,6 +202,10 @@ class FieldMappingSections {
         this.sourceNotes = sourceNotes;
     }
 
+    /// Reads the user's choice for long values, said in the rows of the fields it cuts (set by injection; none in
+    /// tests that make this themselves).
+    ///
+    /// @param buildRecords The build records.
     @Inject
     void setBuildRecords(final Provider<BuildRecords> buildRecords) {
         this.buildRecords = buildRecords;
