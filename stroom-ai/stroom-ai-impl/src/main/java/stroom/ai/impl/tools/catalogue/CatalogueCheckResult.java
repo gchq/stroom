@@ -89,6 +89,18 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     /// The compact form's key for the objects the action elements may hold, each with its own leaves, and first what
     /// every object has: said once for the whole check.
     public static final String OBJECTS_ALL = "objects_all";
+    /// How an action element's line naming the objects it holds one of starts, the names following, then
+    /// [#OBJECTS_SAID_END].
+    public static final String ONE_OF_THE_OBJECTS = "one of the objects ";
+    /// How an element's line naming the objects it may hold one or more of says them, the names following, then
+    /// [#OBJECTS_SAID_END].
+    public static final String ONE_OR_MORE_OF_THE_OBJECTS = "one or more of the objects ";
+    /// How a line naming objects ends: their leaves are said in [#OBJECTS_ALL].
+    public static final String OBJECTS_SAID_END = " (each with its own leaves, in check." + OBJECTS_ALL + ")";
+    /// The key in [#OBJECTS_ALL] of what every object has.
+    public static final String EVERY_OBJECT = "(every object)";
+    /// What an object with nothing of its own has, in [#OBJECTS_ALL].
+    public static final String ONLY_WHAT_EVERY_OBJECT_HAS = "only what every object has";
     /// The key of an event type's Data fields to account for, in its typing.
     public static final String TO_ACCOUNT = "to_account";
     /// The most Data fields to account for the compact form lists whole: past it, the first [#DATA_FIELDS_CUT] and

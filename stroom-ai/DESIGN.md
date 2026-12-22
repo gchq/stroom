@@ -6533,8 +6533,9 @@ decided by the user; none on /mcp until its clients offer MCP sampling), a propo
 problem then:
 
 * **Looks** at each event type with Data fields not yet accounted for (`FocusedLooks`, one side call a type, at
-  most 40, in parallel): the type, its action element's children and objects, and the fields with fill and examples;
-  asked where each goes or "Data".
+  most 40, in parallel): the type, its action element's children and objects (each object by its name with its own
+  leaves, never "an object" or where the check says them), and the fields with fill and examples; asked where each goes
+  or "Data".
 * **Reviews** each drafted type (`FocusedJudge`): its action element, each field's placement or keeping (with the
   agent's reason), and what its meaning implies nothing writes. Its confident moves into typed elements are suggested;
   none where it recommends another action element (its paths are below that one), none to Data, none where the field already goes, none of a field the agent kept as Data (its decision, an undo
@@ -8942,6 +8943,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-22 | The focused look's question names each object the action element holds one of (`one of User, Group, ... (the element the action is on; each one's leaves below)`, then `- User: ...`), not "one of the objects ... (in check.objects_all)" and `- object User: ...`, as the review's action lines now do (decided by the user). Replayed on Haiku from eval case 60's rebuilt Add-Member question (50 answers each), the old wording answered the word `object` as the element (`Authorise/object`) in 32 and put the added members (`event.Target[]`) under `Authorise/User` in 15; naming them, 0 and 48. No answer for the Authenticate types changed (0 of 60). | Catalogue: looks |
 | 2026-12-22 | A side call's answer keeping a field out of a typed element in words (`none (time is written elsewhere for every event)`, `Data (noise)`, `keep as Data`) places nothing (`FocusedLooks.placed`), for the look and the review alike. It had been taken as a path, `EventDetail/Alert/none (...)`, and held back as a path the next key ran into, repeated in four catalogue results of an eval run. An element whose name starts so (DataSources) is still a path. | Catalogue: reviews |
 | 2026-12-22 | The placement review's action lines name each action element's objects (`one of Association, Banner, ...`), not "an object" with the list said once apart. Replayed on Haiku from chat 254's rebuilt Add-TeamMember question, the old wording gave a path with words that aren't element names in 9 of 120 answers (`Authorise/<object: User>`, `Authorise/User (the object being added)`), 5 of them confident; naming the objects gave 0 of 120 (Delete-MailItems 2 of 20 to 0 of 20). Rewording the reply formats' `<...>` slots with examples was also tried and not taken: its example leaked into the answers and raised confident moves about fourfold. | Catalogue: reviews |
 | 2026-12-22 | A review recommending another action element moves no field: its paths are below the element it recommends, and in the replays none applied below the type's own (each held back). Its question is listed under Worth a look; switched, the type is reviewed again below the new element (decided by the user) | Catalogue: reviews; TOOLS.md (catalogue_event_types) |

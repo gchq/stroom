@@ -63,6 +63,40 @@ class TestFocusedLooks {
     }
 
     @Test
+    void eachObjectIsNamedInTheQuestionNeverAsAnObjectOrWhereTheCheckSaysItsLeaves() {
+        // Said as "object" with its leaves in check.objects_all, a model answered the word for the element
+        // ('Authorise/object') and put a list's members in a different object.
+        final List<String> questions = new CopyOnWriteArrayList<>();
+        final StubSideCalls sideCalls = new StubSideCalls(question -> {
+            questions.add(question.user());
+            return placements("TargetUserName", "AddGroups/Group/Name");
+        });
+        final Map<String, String> objects = new LinkedHashMap<>();
+        objects.put(CatalogueCheckResult.EVERY_OBJECT, "Id, Name");
+        objects.put("User", "EmailAddress");
+        objects.put("Group", CatalogueCheckResult.ONLY_WHAT_EVERY_OBJECT_HAS);
+        final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(DATA, List.of(),
+                List.of(), "Authorise", List.of(
+                CatalogueCheckResult.ONE_OF_THE_OBJECTS + "User, Group" + CatalogueCheckResult.OBJECTS_SAID_END,
+                "AddGroups: Group/{Id, Name}; " + CatalogueCheckResult.ONE_OR_MORE_OF_THE_OBJECTS + "User"
+                + CatalogueCheckResult.OBJECTS_SAID_END), objects);
+
+        FocusedLooks.of(sideCalls, "build-objects", catalogue(type(TYPE_ID, "Authorise")),
+                check(TYPE_ID, toAccount)).orElseThrow();
+
+        assertThat(questions).singleElement().asString()
+                .contains("""
+                        whose children are:
+                        - one of User, Group (the element the action is on; each one's leaves below)
+                        - AddGroups: Group/{Id, Name}; one or more of User (each one's leaves below)
+                        - every one of the 2 elements above has: Id, Name
+                        - User: EmailAddress
+                        - Group: only what every one has
+                        """)
+                .doesNotContainIgnoringCase("object");
+    }
+
+    @Test
     void theFieldsStillOpenAreSaidToActOn() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK,
                 placements("TargetUserName", "AddGroups/Group/Name")));
@@ -370,11 +404,15 @@ class TestFocusedLooks {
 
     // A check whose typing gives the event type the Data fields to account for.
     private static CatalogueCheckResult check(final String typeId, final String detail, final List<String> data) {
-        final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(data, List.of(),
-                List.of(), detail, List.of("Outcome (Success, Description)", "Group (Name, Id)"), Map.of());
+        return check(typeId, new CatalogueCheckResult.DataToAccount(data, List.of(), List.of(), detail,
+                List.of("Outcome (Success, Description)", "Group (Name, Id)"), Map.of()));
+    }
+
+    // A check whose typing gives the event type the Data fields to account for as given.
+    private static CatalogueCheckResult check(final String typeId, final CatalogueCheckResult.DataToAccount toAccount) {
         return new CatalogueCheckResult(Map.of(), List.of(), CatalogueCheckResult.Uncatalogued.NONE,
                 CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(),
-                Map.of(typeId, new CatalogueCheckResult.Typing(0, data.size(), Map.of(), 0, toAccount)));
+                Map.of(typeId, new CatalogueCheckResult.Typing(0, toAccount.data().size(), Map.of(), 0, toAccount)));
     }
 
     // Side calls answering by the question's instructions (its system prompt's start), counting the calls.

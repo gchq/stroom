@@ -469,9 +469,21 @@ final class FocusedLooks {
         }
         out.append(". Its action element is EventDetail/").append(toAccount.detail())
                 .append(", whose children are:\n");
-        toAccount.elements().forEach(line -> out.append("- ").append(line).append('\n'));
-        toAccount.objects().forEach((name, leaves) -> out.append("- object ").append(name).append(": ")
-                .append(leaves).append('\n'));
+        toAccount.elements().forEach(line -> out.append("- ").append(elementSaid(line)).append('\n'));
+        // Each object by its name alone: said as "object" (and its leaves in check.objects_all), a model answered
+        // the word for the element ('Authorise/object'), or put a list's members in a different one.
+        final long named = toAccount.objects().keySet().stream()
+                .filter(name -> !CatalogueCheckResult.EVERY_OBJECT.equals(name))
+                .count();
+        toAccount.objects().forEach((name, leaves) -> out.append("- ")
+                .append(CatalogueCheckResult.EVERY_OBJECT.equals(name)
+                        ? "every one of the " + named + " elements above has"
+                        : name)
+                .append(": ")
+                .append(CatalogueCheckResult.ONLY_WHAT_EVERY_OBJECT_HAS.equals(leaves)
+                        ? "only what every one has"
+                        : leaves)
+                .append('\n'));
         out.append("\nThe actor (EventSource/User), the time and the device that logged the event are written "
                    + "elsewhere already; place only this event's own fields. A field can be placed by a map from its "
                    + "values to the element's values. A field with no element that fits stays as Data.\n\n"
@@ -488,6 +500,19 @@ final class FocusedLooks {
             lists.forEach(line -> out.append("- ").append(line).append('\n'));
         }
         return out.toString();
+    }
+
+    // An action element's child as the check says it, the objects it holds named without the word or where the
+    // check says their leaves (both said to the agent, not to the look).
+    private static String elementSaid(final String line) {
+        if (line.startsWith(CatalogueCheckResult.ONE_OF_THE_OBJECTS)
+            && line.endsWith(CatalogueCheckResult.OBJECTS_SAID_END)) {
+            return "one of " + line.substring(CatalogueCheckResult.ONE_OF_THE_OBJECTS.length(),
+                    line.length() - CatalogueCheckResult.OBJECTS_SAID_END.length())
+                   + " (the element the action is on; each one's leaves below)";
+        }
+        return line.replace(CatalogueCheckResult.ONE_OR_MORE_OF_THE_OBJECTS, "one or more of ")
+                .replace(CatalogueCheckResult.OBJECTS_SAID_END, " (each one's leaves below)");
     }
 
     private static List<String> fields(final CatalogueCheckResult.DataToAccount toAccount) {

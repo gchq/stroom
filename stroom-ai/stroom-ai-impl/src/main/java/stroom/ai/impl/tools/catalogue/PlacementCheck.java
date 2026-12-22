@@ -118,8 +118,6 @@ final class PlacementCheck {
     private static final List<String> BOOLEAN_VALUES = List.of("true", "false");
     // How deep the elements below an object are said in check.objects_all.
     private static final int OBJECT_DEPTH = 3;
-    // The key in check.objects_all of what every object has.
-    private static final String EVERY_OBJECT = "(every object)";
     // EventSource's objects listed (those partly written first), and the most leaves of each.
     private static final int SOURCE_GROUPS = 4;
     private static final int SOURCE_LEAVES_SHOWN = 8;
@@ -2222,7 +2220,7 @@ final class PlacementCheck {
             }
         }
         if (!objects.isEmpty()) {
-            out.addFirst("one of the objects " + objectsSaid(objects));
+            out.addFirst(CatalogueCheckResult.ONE_OF_THE_OBJECTS + objectsSaid(objects));
         }
         return out;
     }
@@ -2277,15 +2275,15 @@ final class PlacementCheck {
             parts.add(String.join(", ", nested));
         }
         if (!objects.isEmpty()) {
-            parts.add("one or more of the objects " + objectsSaid(objects));
+            parts.add(CatalogueCheckResult.ONE_OR_MORE_OF_THE_OBJECTS + objectsSaid(objects));
         }
         return String.join("; ", parts);
     }
 
     // Objects named once: each one's leaves are said once for the whole check, in check.objects_all.
     private String objectsSaid(final List<Child> objects) {
-        return String.join(", ", objects.stream().map(Child::name).toList()) + " (each with its own leaves, in check."
-               + CatalogueCheckResult.OBJECTS_ALL + ")";
+        return String.join(", ", objects.stream().map(Child::name).toList())
+               + CatalogueCheckResult.OBJECTS_SAID_END;
     }
 
     // The objects the action element may hold, each with its own leaves, and first what every one of them has
@@ -2312,7 +2310,7 @@ final class PlacementCheck {
                 name));
         final Map<String, String> out = new LinkedHashMap<>();
         if (!shared.isEmpty()) {
-            out.put(EVERY_OBJECT, described(objects.values().iterator().next(), shared::contains, Set.of(), kinds, 0));
+            out.put(CatalogueCheckResult.EVERY_OBJECT, described(objects.values().iterator().next(), shared::contains, Set.of(), kinds, 0));
         }
         final Set<String> sharedSet = Set.copyOf(shared);
         // The groups every object has (Classification, Groups, Permissions, Tags): left out below the first level too.
@@ -2323,7 +2321,7 @@ final class PlacementCheck {
         objects.forEach((name, decl) -> {
             final String own = described(decl, child -> !sharedSet.contains(child), sharedGroups, kinds, 0);
             out.put(name, own.isEmpty()
-                    ? "only what every object has"
+                    ? CatalogueCheckResult.ONLY_WHAT_EVERY_OBJECT_HAS
                     : own);
         });
         return out;
