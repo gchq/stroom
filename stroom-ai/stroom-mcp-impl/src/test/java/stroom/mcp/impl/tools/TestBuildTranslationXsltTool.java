@@ -1001,6 +1001,24 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void theSampleChecksProblemsAreSaidOnceInTheResultsProblems() {
+        // Said in both, a problem for each of 2,000 entries came to some 12,000 characters twice over.
+        final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("\"field\": \"user\"",
+                "\"field\": \"usr\""), Map.class);
+
+        final Map<String, Object> checked = world.call(tool, Map.of("mapping", mapping, "sample", CUT_HEAD));
+
+        assertThat(JsonValues.strings(checked.get("problems")))
+                .filteredOn(problem -> problem.contains("'usr'"))
+                .singleElement().asString()
+                .startsWith("sample: ");
+        final Map<String, Object> check = JsonValues.map(checked.get("sample_check"));
+        assertThat(check).doesNotContainKey("problems").containsKey("records");
+        assertThat(String.valueOf(check.get("problems_note"))).contains("the result's problems");
+        assertThat(JsonUtil.writeValueAsString(checked, false).split("'usr'", -1)).hasSize(2);
+    }
+
+    @Test
     void whatTheUserConfirmedFollowedWithNoChangesHeldSaysNoneAreHeld() {
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();

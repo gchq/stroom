@@ -9638,7 +9638,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   `xslt_path`, the code written to `/outputs/build_translation_xslt/<build or name>.xsl` in the session's workspace
   (not the whole XSLT on each call that didn't save, which spilled most results to file),
   whole as before where the session has no workspace; `problems`, `warnings` grouped, `events`),
-  `schema_version` (and `schema_version_settled`), `required_imports`, `sample_check` (`records`, `problems`,
+  `schema_version` (and `schema_version_settled`), `required_imports`, `sample_check` (`records`, `problems` when
+  there are none, else `problems_note`: its problems are in the result's `problems`, each starting `sample: `, said once;
   `warnings`, `fields_seen`, `not_checked`, `kept_unknown`, `note`; an XML 1.1 sample, as Stroom writes XML, is read as
   XML 1.1: read as 1.0, one holding `&#xc;` was "not XML a parser could read"), `changes_applied`, `changes_applied_to`,
   `changes_applied_to_one`, `source_notes_check`, `set_properties` and `set_properties_note` (JSON input: the JSON parser's `addRootObject`,
@@ -9771,6 +9772,9 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     line with its first Data names (`send_mail: … (16 fields, 23 Data: subject, sender, … 11 more)`; 12, else 6 or
     3, else counted only, as many as fit the room the warnings left; otherwise the saved result is re-read
     many times for which fields each rule kept as Data), `changes_applied` counted; problems, `saved` and `xslt` kept whole (`LargeResults`).
+    Still over once the rest is cut (a problem for each of 2,000 mapping entries: 71,000 characters), the problems
+    as a last resort: their first entries, as many as fit, then how many more the saved result holds and the jq
+    query reading them.
   * **Confirmed event types translated otherwise** (`agreeConfirmedChanged`, before the Unknown review;
     otherwise confirmed logoffs may go to Unknown and a confirmed Action Other become
     Logon, unsaid): `needs_review` with a table (`| Event type | Recognised by | You confirmed | Records | Now | Rule

@@ -177,6 +177,38 @@ class TestBuiltRulesTrim {
         assertThat(lines.getFirst()).startsWith("rule0: op = 'Send' (1 fields, 40 Data").doesNotContain("d11");
     }
 
+    @Test
+    void problemsStillPastTheLimitOnceTheRestIsCutAreGivenByTheirFirstEntriesAndCounted() {
+        // A problem for each of some 2,000 mapping entries came to 71,000 characters, all of it kept whole.
+        final ChatWorkspace chats = TestLargeResults.writable();
+        final List<String> problems = new ArrayList<>();
+        for (int i = 0; i < 2_000; i++) {
+            problems.add("[rule" + (i / 37) + "] EventDetail/Authenticate/Field" + i + ": 'Event/EventDetail/"
+                         + "Authenticate' has no child 'Field" + i + "'. Allowed here: ['Action', 'User', 'Data']");
+        }
+        final Map<String, Object> result = built(1);
+        result.put("ok", false);
+        result.put("problems", problems);
+        result.put("hint", "Fix the problems in the mapping (not the XSLT) and call again.");
+        assertThat(LargeResults.length(result)).isGreaterThan(LargeResults.WHOLE_RESULT_CHARS);
+
+        assertThat(BuiltRulesTrim.outlineIfLarge(CLIENT, Optional.of(new SessionWorkspace(chats, 1)), "acme-v1",
+                result, LargeResults.WHOLE_RESULT_CHARS)).isTrue();
+
+        assertThat(LargeResults.length(result)).isLessThanOrEqualTo(LargeResults.WHOLE_RESULT_CHARS);
+        final List<String> shown = JsonValues.strings(result.get("problems"));
+        assertThat(shown).hasSizeGreaterThan(10).startsWith(problems.get(0), problems.get(1));
+        final String more = shown.getLast();
+        assertThat(more).startsWith("(" + (2_001 - shown.size()) + " more in the saved file")
+                .contains("query='.problems[" + (shown.size() - 1) + ":][]'");
+        assertThat(JsonValues.strings(JsonValues.map(result.get(LargeResults.WHOLE_RESULT)).get("outlined")))
+                .contains("problems");
+        assertThat(result.get("hint")).isEqualTo("Fix the problems in the mapping (not the XSLT) and call again.");
+        final Map<?, ?> saved = JsonUtil.readValue(TestLargeResults.written(chats,
+                "/outputs/build_translation_xslt/acme-v1.json"), Map.class);
+        assertThat(saved.get("problems")).isEqualTo(problems);
+    }
+
     // The first rule's outline line, of a result of the rule repeated until it is past the limit.
     private static List<String> firstOutlined(final Map<String, Object> rule) {
         final ChatWorkspace chats = TestLargeResults.writable();

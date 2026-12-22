@@ -1585,6 +1585,18 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             b.result.put("ok", false);
             b.result.put("xslt", null);
         }
+        sampleProblemsOnce(check);
+    }
+
+    // The sample check's problems are said once, in the result's problems (each starting "sample: "): otherwise a
+    // long list of them is sent twice.
+    private static void sampleProblemsOnce(final Map<String, Object> check) {
+        if (JsonValues.strings(check.get("problems")).isEmpty()) {
+            return;
+        }
+        check.remove("problems");
+        check.put("problems_note", "The sample check's problems are in the result's problems, each starting "
+                                   + "'sample: '.");
     }
 
     // An Update's old/new lists written as a Data per property of each snapshot whatever the mapping says of them

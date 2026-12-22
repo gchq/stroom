@@ -43,6 +43,7 @@ final class BuiltRulesTrim {
     private static final String DATA = "/Data[";
     private static final String SAMPLE_CHECK = "sample_check";
     private static final String WARNINGS = "warnings";
+    private static final String PROBLEMS = "problems";
     private static final String EXAMPLE = " E.g. ";
     // The most characters of a warning, and of the changes applied, said in an outline.
     private static final int WARNING_CHARS = 400;
@@ -106,8 +107,9 @@ final class BuiltRulesTrim {
     /// for extractions that leave fields empty (some 430 characters each, most of it an example). Outlined: each rule
     /// in a line (its conditions, how many fields and Data it writes, and the first Data names, as many as the room
     /// allows); each warning without its example; the changes applied counted. The warnings are outlined first, so that
-    /// the room their examples took is left for the rules' Data names. The problems, the saved XSLT, the XSLT itself
-    /// when not saved, and what comes next kept whole.
+    /// the room their examples took is left for the rules' Data names. The saved XSLT, the XSLT itself when not saved,
+    /// and what comes next kept whole; the problems too, unless the result is still past the limit once the rest is
+    /// cut (a problem for each of 2,000 entries, say): then their first entries, as many as fit, and how many more.
     ///
     /// @param caller    Who called the tool.
     /// @param workspace The session's workspace, if it has one.
@@ -123,7 +125,7 @@ final class BuiltRulesTrim {
         return LargeResults.of(ToolName.BUILD_TRANSLATION_XSLT.id(), key)
                 .keep("saved", "xslt", "xslt_path", "xslt_chars", "field_mapping_needs", "schema_version",
                         "source_notes_check",
-                        "standing_instructions", "changes_applied_to", "events_note", "sample_check.problems")
+                        "standing_instructions", "changes_applied_to", "events_note")
                 .outline(WARNINGS, (value, room) -> withoutExamples(value))
                 .outline(EVENTS, BuiltRulesTrim::rulesInBrief)
                 .outline("changes_applied", (value, room) -> {
@@ -131,6 +133,9 @@ final class BuiltRulesTrim {
                     return changes.size() + " change(s) applied: " + LargeResults.head(String.join("; ",
                             changes), CHANGES_CHARS);
                 })
+                .cutTheRest()
+                // Still past the limit: the problems' first entries, then how many more the saved result holds.
+                .lastResort(PROBLEMS, LargeResults.firstEntries(PROBLEMS))
                 .apply(caller, workspace, result, limit);
     }
 
