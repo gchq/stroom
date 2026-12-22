@@ -25,10 +25,13 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
-/// The build each session is working on, so tools called without `build` fall back to it. A convenience only, kept in
-/// this node's memory per session (a chat, or an MCP session): a call it can't help is told to name the build, and the
-/// build itself is in Stroom.
+/// The build each session is working on, so tools called without `build` fall back to it; and the next steps' tools
+/// each session's agent has been told how to find when its tool list lacks them ([#firstNamed]). A convenience only,
+/// kept in this node's memory per session (a chat, or an MCP session): a call it can't help is told to name the build,
+/// and the build itself is in Stroom; another node tells the agent once more.
 @Singleton
 class BuildMemory {
 
@@ -39,6 +42,13 @@ class BuildMemory {
             new LinkedHashMap<>(16, 0.75F, true) {
                 @Override
                 protected boolean removeEldestEntry(final Map.Entry<String, String> eldest) {
+                    return size() > MAX_SESSIONS;
+                }
+            });
+    private final Map<String, Set<String>> named = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75F, true) {
+                @Override
+                protected boolean removeEldestEntry(final Map.Entry<String, Set<String>> eldest) {
                     return size() > MAX_SESSIONS;
                 }
             });
@@ -57,6 +67,19 @@ class BuildMemory {
         return session == null
                 ? Optional.empty()
                 : Optional.ofNullable(builds.get(key(session)));
+    }
+
+    /// Marks a tool as named as a next step in a session.
+    ///
+    /// @param session A session, or null.
+    /// @param tool    A tool's name.
+    /// @return True the first time the tool is named in the session (and always without a session): what to say if
+    /// it isn't in the agent's tool list is said then, not on every result naming it.
+    boolean firstNamed(final ToolSession session, final String tool) {
+        if (session == null) {
+            return true;
+        }
+        return named.computeIfAbsent(key(session), k -> ConcurrentHashMap.newKeySet()).add(tool);
     }
 
     private static String key(final ToolSession session) {

@@ -1079,9 +1079,12 @@ public class BuildPlan {
             final Object tool = JsonValues.map(next.get("call")) == null
                     ? null
                     : JsonValues.map(next.get("call")).get("tool");
-            if (tool != null) {
+            if (tool != null && memory.firstNamed(context == null
+                    ? null
+                    : context.session(), String.valueOf(tool))) {
                 // A tool such as create_pipeline can be hidden in a client's tool group, and an agent may then stop,
-                // or call activate_* names it makes up, each refused as not existing.
+                // or call activate_* names it makes up, each refused as not existing. Said the first time the
+                // session's results name the tool; the server instructions say it standing.
                 shown.put("if_missing", tool + " not in your tool list? Call the activate_* tool in your list whose "
                                         + "description names it, then " + tool + ". Only a name your list shows: "
                                         + "the names are your client's and a guessed one only fails. If none names "

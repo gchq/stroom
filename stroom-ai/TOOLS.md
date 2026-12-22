@@ -11845,8 +11845,9 @@ the user is away from (nothing needing agreement is done unattended).
   or running, an indexing pipeline not yet stepped, a hand-edited XSLT, the next version of a feed already translated,
   survey locations, reference feeds not yet loaded).
 * `withNext(context, build, result)` adds `next` (with `if_missing`, telling a client that hides tools behind
-  `activate_*` groups how to find it, not by calls to made-up `activate_*` names), `done: false` until promotion,
-  and `changed_by_user` with a note; a confirmation or review reply (a result with `status`) passes through untouched.
+  `activate_*` groups how to find it, not by calls to made-up `activate_*` names: only the first time the session's
+  results name that tool, `BuildMemory.firstNamed`, as the server instructions say it standing), `done: false` until
+  promotion, and `changed_by_user` with a note; a confirmation or review reply (a result with `status`) passes through untouched.
   `nextFor(context, ref, result)` does the same for the build a document is in, when the call named none (otherwise such
   results carry no `next`, and the agent loses its place). The plan is advice: it never fails a write.
 * `onboardingLabel(tool)` starts each step tool's description (`Onboarding step 5 of 15 (pipeline): `), so a client

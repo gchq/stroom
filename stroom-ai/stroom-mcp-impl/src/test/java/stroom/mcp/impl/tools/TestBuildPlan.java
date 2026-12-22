@@ -108,6 +108,32 @@ class TestBuildPlan {
     }
 
     @Test
+    void whatToDoWhenANextToolIsHiddenIsSaidOnceASessionForEachTool() {
+        final List<Map<String, Object>> steps = new ArrayList<>();
+        final BuildPlan once = new BuildPlan(facts, world.guard(), consent, new BuildMemory()) {
+            @Override
+            public Optional<Map<String, Object>> nextStep(final String build, final DocRef made) {
+                return Optional.of(steps.getLast());
+            }
+        };
+        steps.add(Map.of("step", "pipeline", "call", Map.of("tool", "create_pipeline", "arguments", Map.of())));
+
+        assertThat(nextOf(once.withNext(context(), "b", result("ok", true))))
+                .containsKey("if_missing");
+        // The same tool named again in the session: the next step alone.
+        assertThat(nextOf(once.withNext(context(), "b", result("ok", true))))
+                .doesNotContainKey("if_missing");
+        // Another tool is told of once too, and the first in another session.
+        steps.add(Map.of("step", "stepped", "call", Map.of("tool", "step_sample", "arguments", Map.of())));
+        assertThat(String.valueOf((nextOf(once.withNext(context(), "b", result("ok", true))))
+                .get("if_missing"))).startsWith("step_sample not in your tool list?");
+        steps.add(Map.of("step", "pipeline", "call", Map.of("tool", "create_pipeline", "arguments", Map.of())));
+        final ToolCallContext other = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "s2",
+                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client"))).build();
+        assertThat(nextOf(once.withNext(other, "b", result("ok", true)))).containsKey("if_missing");
+    }
+
+    @Test
     void theResultTellsTheAgentTheUserChangedTheName() {
         final Consent.Request request = Consent.Request.confirmation("create_feed", "Create feed", Map.of())
                 .withEditable("name", "Feed name", "FIREWALL-EDGE-V1.0");
@@ -548,6 +574,11 @@ class TestBuildPlan {
                 : "not agreed";
         facts.filters = filters;
         return plan.status("b", null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> nextOf(final Map<String, Object> result) {
+        return (Map<String, Object>) result.get("next");
     }
 
     private BuildPlan planWithNext(final Map<String, Object> next) {
