@@ -69,6 +69,7 @@ public class ElasticIndexTemplateService {
 
     private static final int HTTP_FORBIDDEN = 403;
     private static final int HTTP_NOT_FOUND = 404;
+    private static final String INDEX_NOT_FOUND_EXCEPTION = "index_not_found_exception";
 
     @Inject
     public ElasticIndexTemplateService() {
@@ -101,7 +102,9 @@ public class ElasticIndexTemplateService {
     /// Says whether an index name already stands for something on the cluster (a data stream, an index or an
     /// alias), and how many documents it holds. A cluster that refuses or answers unreadably gives
     /// [State#UNKNOWN], never [State#ABSENT]. So does a name Elasticsearch reads as more than one name, or as
-    /// another than it says ([#notOneName(String)]), whose answer can't say that nothing of that name exists.
+    /// another than it says ([#notOneName(String)]), whose answer can't say that nothing of that name exists. Only
+    /// Elasticsearch's own index-not-found answer gives [State#ABSENT]: any other HTTP 404, such as a reverse proxy's,
+    /// gives [State#UNKNOWN].
     ///
     /// @param indexName  An index name, as an indexing pipeline writes to it, or a pattern of them (`*` for any
     ///                   run of characters).
@@ -116,9 +119,9 @@ public class ElasticIndexTemplateService {
         }
         final ElasticGetResponse response = elasticGet.get("/_resolve/index/" + encode(indexName));
         if (!response.isSuccess()) {
-            return response.statusCode() == HTTP_NOT_FOUND
+            return isIndexNotFound(response)
                     ? Presence.absent()
-                    : Presence.unknown(errorMessage(response));
+                    : Presence.unknown(resolveFailureMessage(response));
         }
         final ResolvedNames names;
         try {
@@ -181,16 +184,17 @@ public class ElasticIndexTemplateService {
     /// @param cluster    The uuid of the cluster's Elastic Cluster doc, said in the answer.
     /// @param indexName  An Elastic Index doc's index name, which may be a pattern, an alias or a list.
     /// @param elasticGet Makes the GET requests to the cluster.
-    /// @return The concrete indices (none where the name stands for nothing), or why they aren't known.
+    /// @return The concrete indices (none where Elasticsearch itself says the name stands for nothing), or why they
+    ///         aren't known.
     /// @throws IOException If the cluster could not be reached at all.
     public ElasticIndexResolver.Resolved concreteIndices(final String cluster,
                                                          final String indexName,
                                                          final ElasticGet elasticGet) throws IOException {
         final ElasticGetResponse response = elasticGet.get("/_resolve/index/" + encode(indexName));
         if (!response.isSuccess()) {
-            return response.statusCode() == HTTP_NOT_FOUND
+            return isIndexNotFound(response)
                     ? ElasticIndexResolver.Resolved.of(cluster, List.of())
-                    : ElasticIndexResolver.Resolved.failed(errorMessage(response));
+                    : ElasticIndexResolver.Resolved.failed(resolveFailureMessage(response));
         }
         final List<String> indices = new ArrayList<>();
         final List<String> aliasDataStreams = new ArrayList<>();
@@ -241,9 +245,9 @@ public class ElasticIndexTemplateService {
         final ElasticGetResponse response = elasticGet.get("/_resolve/index/" + encode(indexName));
         if (!response.isSuccess()) {
             // A name that matches nothing is not a failure, the template is still found by pattern
-            return response.statusCode() == HTTP_NOT_FOUND
+            return isIndexNotFound(response)
                     ? new Resolved(null, null)
-                    : new Resolved(null, errorMessage(response));
+                    : new Resolved(null, resolveFailureMessage(response));
         }
 
         final Map<String, List<String>> candidates;
@@ -489,6 +493,31 @@ public class ElasticIndexTemplateService {
             case HTTP_NOT_FOUND -> Status.NOT_FOUND;
             default -> Status.ERROR;
         };
+    }
+
+    // Elasticsearch's own answer that nothing has the name. A 404 alone may come from something in front of the
+    // cluster, such as a reverse proxy, and says nothing of what the cluster holds.
+    private static boolean isIndexNotFound(final ElasticGetResponse response) {
+        if (response.statusCode() != HTTP_NOT_FOUND || NullSafe.isBlankString(response.body())) {
+            return false;
+        }
+        try {
+            final JsonNode error = JsonUtil.getMapper().readTree(response.body()).path("error");
+            return INDEX_NOT_FOUND_EXCEPTION.equals(stringOrNull(error.path("type")));
+        } catch (final JacksonException e) {
+            LOGGER.debug("HTTP 404 body is not JSON: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    // Why a _resolve/index request failed: a 404 that isn't Elasticsearch's index-not-found answer is said as such
+    private static String resolveFailureMessage(final ElasticGetResponse response) {
+        if (response.statusCode() == HTTP_NOT_FOUND) {
+            return LogUtil.message("The cluster answered HTTP {}, but not with Elasticsearch's index-not-found "
+                                   + "answer, so what the name stands for isn't known: {}",
+                    response.statusCode(), errorMessage(response));
+        }
+        return errorMessage(response);
     }
 
     // Elasticsearch's own reason, whole, as for want of privileges it names the privilege

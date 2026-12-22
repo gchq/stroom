@@ -50,6 +50,10 @@ class TestElasticIndexTemplateService {
                                                    + "action is granted by the cluster privileges "
                                                    + "[manage_index_templates,manage,all]";
 
+    private static final String PROXY_NOT_FOUND = """
+            <html><head><title>404 Not Found</title></head><body><center><h1>404 Not Found</h1></center>
+            <hr><center>nginx</center></body></html>""";
+
     private static final String KEYCLOAK_TEMPLATE = """
             {"index_patterns": ["ecs-keycloak-v1*"], "priority": 300,
              "composed_of": ["ecs@mappings", "org-ilm"],
@@ -218,6 +222,21 @@ class TestElasticIndexTemplateService {
         assertThat(response.getResolvedName()).isNull();
         assertThat(response.getIndexTemplate().getName()).isEqualTo("ecs-keycloak-v1");
         assertThat(elastic.calls()).doesNotContain("/ecs-keycloak-v1*/_settings/index.creation_date");
+    }
+
+    @Test
+    void testNothingResolves_a404NotFromElasticsearchIsSaid() throws IOException {
+        final FakeElastic elastic = new FakeElastic()
+                .respond("/_resolve/index/ecs-keycloak-v1", 404, PROXY_NOT_FOUND)
+                .ok("/_index_template", indexTemplates("ecs-keycloak-v1", KEYCLOAK_TEMPLATE))
+                .ok("/_component_template/ecs%40mappings", componentTemplate("ecs@mappings"))
+                .ok("/_component_template/org-ilm", componentTemplate("org-ilm"));
+
+        final ElasticIndexTemplatesResponse response = service.read("ecs-keycloak-v1", elastic);
+
+        assertThat(response.getResolvedName()).isNull();
+        assertThat(response.getResolveMessage()).contains("HTTP 404", "index-not-found");
+        assertThat(response.getIndexTemplate().getName()).isEqualTo("ecs-keycloak-v1");
     }
 
     @Test
@@ -556,6 +575,28 @@ class TestElasticIndexTemplateService {
     }
 
     @Test
+    void testPresence_unknownForA404NotFromElasticsearch() throws IOException {
+        // Only Elasticsearch's own index_not_found_exception says the name is absent: a 404 from something in front
+        // of the cluster, such as a reverse proxy, says nothing of what the cluster holds
+        final Map<String, String> bodies = Map.of(
+                "a proxy's page", PROXY_NOT_FOUND,
+                "no body", "",
+                "another error", """
+                        {"error": {"type": "resource_not_found_exception", "reason": "not here"}, "status": 404}""",
+                "JSON without an error type", "{\"message\": \"Not Found\"}");
+
+        for (final Map.Entry<String, String> entry : bodies.entrySet()) {
+            final FakeElastic elastic = new FakeElastic()
+                    .respond("/_resolve/index/ecs-acme-v1", 404, entry.getValue());
+
+            final Presence presence = service.presence("ecs-acme-v1", elastic);
+
+            assertThat(presence.state()).as(entry.getKey()).isEqualTo(State.UNKNOWN);
+            assertThat(presence.message()).as(entry.getKey()).contains("HTTP 404", "index-not-found");
+        }
+    }
+
+    @Test
     void testPresence_unknownWhenRefusedOrUnreadable() throws IOException {
         final FakeElastic refused = new FakeElastic()
                 .forbidden("/_resolve/index/ecs-acme-v1", FORBIDDEN_REASON);
@@ -655,6 +696,18 @@ class TestElasticIndexTemplateService {
     }
 
     @Test
+    void testConcreteIndices_failedForA404NotFromElasticsearch() throws IOException {
+        final FakeElastic elastic = new FakeElastic()
+                .respond("/_resolve/index/x-mail", 404, PROXY_NOT_FOUND);
+
+        final Resolved resolved = service.concreteIndices("c", "x-mail", elastic);
+
+        assertThat(resolved.resolved()).isFalse();
+        assertThat(resolved.failure()).contains("HTTP 404", "index-not-found");
+        assertThat(resolved.indices()).isEmpty();
+    }
+
+    @Test
     void testConcreteIndices_failedWhenRefusedOrUnreadable() throws IOException {
         final FakeElastic refused = new FakeElastic()
                 .forbidden("/_resolve/index/x-mail", FORBIDDEN_REASON);
@@ -708,7 +761,7 @@ class TestElasticIndexTemplateService {
                + status + "}";
     }
 
-    // Answers each endpoint as set up, and anything else as Elasticsearch answers an unknown one, 404
+    // Answers each endpoint as set up, and anything else as Elasticsearch answers a name it doesn't have, 404
     private static final class FakeElastic implements ElasticGet {
 
         private final Map<String, ElasticGetResponse> responses = new HashMap<>();
@@ -734,7 +787,8 @@ class TestElasticIndexTemplateService {
         @Override
         public ElasticGetResponse get(final String endpoint) {
             calls.add(endpoint);
-            return responses.getOrDefault(endpoint, new ElasticGetResponse(404, errorBody(404, "not set up")));
+            return responses.getOrDefault(endpoint, new ElasticGetResponse(404, """
+                    {"error": {"type": "index_not_found_exception", "reason": "no such index"}, "status": 404}"""));
         }
     }
 }
