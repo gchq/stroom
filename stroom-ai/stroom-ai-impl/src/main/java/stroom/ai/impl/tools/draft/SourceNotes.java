@@ -119,6 +119,13 @@ public final class SourceNotes {
     /// has ([DocumentedFields]). Put there by the draft's tool ([#withDocumentTexts]); never in the user's
     /// documentation.
     public static final String DOCUMENT_TEXTS = "document_texts";
+    /// The notes' key for the record fields the documentation's field labels were aligned with (the label-to-field
+    /// lookup of the catalogue's documented step): read for an event type no sampled record has ([DocumentedFields]).
+    /// Put there by the draft's tool ([#withDocumented]); never in the user's documentation.
+    public static final String DOCUMENTED_LABEL_FIELDS = "documented_label_fields";
+    /// The notes' key for the texts of the documentation's pristine examples (each read as a record of the feed in
+    /// the catalogue's documented step). Put there by the draft's tool ([#withDocumented]).
+    public static final String DOCUMENTED_EXAMPLES = "documented_examples";
     /// The key of a field dictionary entry giving the field's column, from 1, where the columns are read by position
     /// (a positional Data Splitter): the draft names that column by the entry's field.
     public static final String COLUMN = "column";
@@ -560,6 +567,23 @@ public final class SourceNotes {
         }
         final Map<String, Object> out = new LinkedHashMap<>(notes);
         out.put(DOCUMENT_TEXTS, List.copyOf(texts));
+        return out;
+    }
+
+    /// @param notes       The source notes, or null.
+    /// @param labelFields The record fields the documentation's labels were aligned with.
+    /// @param examples    The texts of the documentation's pristine examples.
+    /// @return A copy of the notes with them ([#DOCUMENTED_LABEL_FIELDS], [#DOCUMENTED_EXAMPLES]), or the notes as
+    /// they are where there are none or no notes.
+    public static Map<String, Object> withDocumented(final Map<String, Object> notes,
+                                                     final Collection<String> labelFields,
+                                                     final Collection<String> examples) {
+        if (notes == null || (labelFields.isEmpty() && examples.isEmpty())) {
+            return notes;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(notes);
+        out.put(DOCUMENTED_LABEL_FIELDS, List.copyOf(labelFields));
+        out.put(DOCUMENTED_EXAMPLES, List.copyOf(examples));
         return out;
     }
 

@@ -189,8 +189,9 @@ class TestCatalogueTranslation extends DraftFixtures {
                 way(eq("Operation", "UserLoggedIn")));
         logon.put("actor", "UserId");
         final Map<String, Object> notes = notes(List.of(logon, purge), true);
-        // The vendor's documentation: a dictionary entry, and an example event in a kept document.
-        notes.put("fields", List.of(Map.of("field", "Target.Id", "meaning", "The mailbox purged")));
+        // The vendor's documentation: a label aligned with a field (the documented step's lookup), and an example
+        // event in a kept document.
+        notes.put(SourceNotes.DOCUMENTED_LABEL_FIELDS, List.of("Target.Id"));
         notes.put(SourceNotes.DOCUMENT_TEXTS, List.of("Purge, for example: {\"Operation\": \"Purge\", \"Actor\": "
                                                       + "{\"Name\": \"admin@acme.example\"}}"));
 

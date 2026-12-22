@@ -30,9 +30,11 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The fields the build's vendor documentation has, by path as the records' fields are named: its field
-/// dictionary's (the source notes' `fields`), and each example event's (an XML element holding others, or a JSON
-/// object) found in the documents kept with the build ([SourceNotes#DOCUMENT_TEXTS]). A draft reads them for an event
+/// The fields the build's vendor documentation has, by path as the records' fields are named: those its field labels
+/// were aligned with in the catalogue's documented step ([SourceNotes#DOCUMENTED_LABEL_FIELDS]), and each example
+/// event's (an XML element holding others, or a JSON object) found in the documents kept with the build
+/// ([SourceNotes#DOCUMENT_TEXTS]) or given as a pristine example of a documented event type
+/// ([SourceNotes#DOCUMENTED_EXAMPLES]). A draft reads them for an event
 /// type no sampled record has, where the records can't say what its fields are.
 final class DocumentedFields {
 
@@ -62,14 +64,18 @@ final class DocumentedFields {
         if (notes == null) {
             return NONE;
         }
+        // The fields the documentation's labels were aligned with (the catalogue's documented step), not its field
+        // dictionary: a dictionary entry no label was aligned with may not be a field of the records at all.
         final Set<String> dictionary = new LinkedHashSet<>();
-        JsonValues.maps(notes.get("fields")).forEach(entry -> {
-            if (entry.get("field") instanceof final String field && !field.isBlank()) {
+        JsonValues.strings(notes.get(SourceNotes.DOCUMENTED_LABEL_FIELDS)).forEach(field -> {
+            if (!field.isBlank()) {
                 dictionary.add(field.strip());
             }
         });
         final Set<String> examples = new LinkedHashSet<>();
         JsonValues.strings(notes.get(SourceNotes.DOCUMENT_TEXTS)).forEach(text -> examples.addAll(exampleFields(
+                text)));
+        JsonValues.strings(notes.get(SourceNotes.DOCUMENTED_EXAMPLES)).forEach(text -> examples.addAll(exampleFields(
                 text)));
         return new DocumentedFields(List.copyOf(examples), List.copyOf(dictionary));
     }

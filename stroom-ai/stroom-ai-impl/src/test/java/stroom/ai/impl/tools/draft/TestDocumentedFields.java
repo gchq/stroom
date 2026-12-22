@@ -40,7 +40,7 @@ class TestDocumentedFields {
     void aNameIsReadAtItsPathInTheExampleWhereOnlyOnePathEndsInIt() {
         final DocumentedFields documented = DocumentedFields.of(Map.of(
                 SourceNotes.DOCUMENT_TEXTS, List.of(XML_DOC),
-                "fields", List.of(Map.of("field", "SubjectUserName", "meaning", "Who"))));
+                "documented_label_fields", List.of("SubjectUserName")));
 
         // Named as the records name an element in another namespace, or without its prefix.
         assertThat(documented.pathOf("UserData/LogFileCleared/SubjectUserName"))
@@ -52,11 +52,11 @@ class TestDocumentedFields {
     }
 
     @Test
-    void aJsonExampleAndTheDictionaryAlone() {
+    void aJsonExampleAndTheLabelLookup() {
         final DocumentedFields documented = DocumentedFields.of(Map.of(
                 SourceNotes.DOCUMENT_TEXTS, List.of("Example {not json} then {\"op\": \"Purge\", \"actor\": "
                                                     + "{\"name\": \"bob\", \"note\": \"a } in text\"}}"),
-                "fields", List.of(Map.of("field", "target.id", "meaning", "What"))));
+                "documented_label_fields", List.of("target.id")));
 
         assertThat(documented.pathOf("actor.name")).isEqualTo("actor.name");
         assertThat(documented.pathOf("name")).isEqualTo("actor.name");
@@ -66,12 +66,31 @@ class TestDocumentedFields {
 
     @Test
     void aNameEndingMoreThanOnePathIsNotGuessed() {
-        final DocumentedFields documented = DocumentedFields.of(Map.of("fields", List.of(
-                Map.of("field", "subject.name", "meaning", "Who"),
-                Map.of("field", "object.name", "meaning", "What"))));
+        final DocumentedFields documented = DocumentedFields.of(Map.of("documented_label_fields", List.of(
+                "subject.name", "object.name")));
 
         assertThat(documented.pathOf("name")).isNull();
         assertThat(DocumentedFields.of(null).isEmpty()).isTrue();
+    }
+
+    @Test
+    void theFieldDictionaryAloneIsNotReadButTheLabelLookupIs() {
+        final DocumentedFields dictionaryOnly = DocumentedFields.of(Map.of("fields", List.of(
+                Map.of("field", "target.id", "meaning", "What"))));
+        final DocumentedFields lookup = DocumentedFields.of(Map.of("documented_label_fields", List.of("target.id")));
+
+        // A dictionary entry no label of the documentation was aligned with is no field of an unseen type.
+        assertThat(dictionaryOnly.pathOf("target.id")).isNull();
+        assertThat(lookup.pathOf("target.id")).isEqualTo("target.id");
+        assertThat(lookup.pathOf("id")).isEqualTo("target.id");
+    }
+
+    @Test
+    void theAgentsPristineExamplesAreReadAsTheKeptDocumentsExamplesAre() {
+        final DocumentedFields documented = DocumentedFields.of(Map.of("documented_examples", List.of(
+                "{\"op\": \"Wipe\", \"actor\": {\"login\": \"eve\"}}")));
+
+        assertThat(documented.pathOf("login")).isEqualTo("actor.login");
     }
 
     @Test
