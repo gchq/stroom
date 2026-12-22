@@ -124,10 +124,15 @@ class TestMcpSessions extends AbstractAiIntegrationTest {
 
         final ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
-            // A call that changes something waits for alice to answer its form.
+            final Map<String, Object> createFeed = Map.of("build", "acme-busy-" + suffix,
+                    "name", "ACME-BUSY-" + suffix.toUpperCase());
+            // The form's detail is shown first (a needs_showing stop), as over /mcp every form's detail is...
+            final Reply shown = driver.call(alice.apiKey(), busy, requestIds.incrementAndGet(), "create_feed",
+                    createFeed);
+            assertThat(shown.toolText()).as(shown.toString()).contains("\"status\":\"needs_showing\"");
+            // ...and the same call made again waits for alice to answer its form.
             final Background call = driver.callInBackground(executor, alice.apiKey(), busy,
-                    requestIds.incrementAndGet(), "create_feed", Map.of("build", "acme-busy-" + suffix,
-                            "name", "ACME-BUSY-" + suffix.toUpperCase()));
+                    requestIds.incrementAndGet(), "create_feed", createFeed);
             final Map<String, Object> form = awaitForm(call);
 
             // Her only session has a call running, so a new one is refused, saying why.
