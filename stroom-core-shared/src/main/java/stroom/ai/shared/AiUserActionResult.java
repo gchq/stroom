@@ -62,6 +62,8 @@ public class AiUserActionResult {
     private final String createDictionaryName;
     @JsonProperty
     private final String createDictionaryWords;
+    @JsonProperty
+    private final boolean pending;
 
     /// @param done         True if the action was done.
     /// @param message      What happened, or why it was not done.
@@ -193,6 +195,42 @@ public class AiUserActionResult {
     ///                              dialog, or null.
     /// @param createDictionaryWords For a create_dictionary action, the words to give the new dictionary once
     ///                              created, one a line, or null.
+    public AiUserActionResult(final Boolean done,
+                              final String message,
+                              final DocRef openDocument,
+                              final String createQueryName,
+                              final String createQueryText,
+                              final String createDashboardName,
+                              final DashboardConfig createDashboardConfig,
+                              final AiCreateVisualisation createVisualisation,
+                              final List<AiCreateVisualisation> createVisualisations,
+                              final AiCreateExtraction createExtraction,
+                              final AiChangeExtraction changeExtraction,
+                              final ExplorerNode createDashboardFolder,
+                              final String createDictionaryName,
+                              final String createDictionaryWords) {
+        this(done, message, openDocument, createQueryName, createQueryText, createDashboardName,
+                createDashboardConfig, createVisualisation, createVisualisations, createExtraction, changeExtraction,
+                createDashboardFolder, createDictionaryName, createDictionaryWords, false);
+    }
+
+    /// @param done                  True if the action was done.
+    /// @param message               What happened, or why it was not done.
+    /// @param openDocument          A document for the browser to open, or null.
+    /// @param createQueryName       For a create_query action, the name to suggest, or null.
+    /// @param createQueryText       For a create_query action, the StroomQL of the new query, or null.
+    /// @param createDashboardName   For a create_dashboard action, the name to suggest, or null.
+    /// @param createDashboardConfig For a create_dashboard action, the new dashboard's settings, or null.
+    /// @param createVisualisation   For a create_visualisation action, what to create, or null.
+    /// @param createVisualisations  For a create_visualisations action, each chart to create, or null.
+    /// @param createExtraction      For a create_extraction_pipeline action, what would be written, or null.
+    /// @param changeExtraction      For a change_extraction_pipeline action, the change that would be written, or
+    ///                              null.
+    /// @param createDashboardFolder For a new dashboard, the folder to suggest, or null.
+    /// @param createDictionaryName  For a create_dictionary action, the name to suggest, or null.
+    /// @param createDictionaryWords For a create_dictionary action, the words, or null.
+    /// @param pending               True if the action was not done and its button can still be used, as the message
+    ///                              says why (e.g. a step to do first, or a drop not run yet).
     @JsonCreator
     public AiUserActionResult(@JsonProperty("done") final Boolean done,
                               @JsonProperty("message") final String message,
@@ -208,7 +246,8 @@ public class AiUserActionResult {
                               @JsonProperty("changeExtraction") final AiChangeExtraction changeExtraction,
                               @JsonProperty("createDashboardFolder") final ExplorerNode createDashboardFolder,
                               @JsonProperty("createDictionaryName") final String createDictionaryName,
-                              @JsonProperty("createDictionaryWords") final String createDictionaryWords) {
+                              @JsonProperty("createDictionaryWords") final String createDictionaryWords,
+                              @JsonProperty("pending") final Boolean pending) {
         this.done = Objects.requireNonNullElse(done, false);
         this.message = message;
         this.openDocument = openDocument;
@@ -223,6 +262,14 @@ public class AiUserActionResult {
         this.createDashboardFolder = createDashboardFolder;
         this.createDictionaryName = createDictionaryName;
         this.createDictionaryWords = createDictionaryWords;
+        this.pending = Objects.requireNonNullElse(pending, false);
+    }
+
+    /// @param message Why the action was not done, and what to do before using its button again.
+    /// @return The result of an action that was not done, whose button can still be used.
+    public static AiUserActionResult stillPending(final String message) {
+        return new AiUserActionResult(false, message, null, null, null, null, null, null, null, null, null, null, null,
+                null, true);
     }
 
     /// @param name   The name to suggest in Stroom's New Dashboard dialog.
@@ -336,6 +383,11 @@ public class AiUserActionResult {
 
     public AiChangeExtraction getChangeExtraction() {
         return changeExtraction;
+    }
+
+    /// @return True if the action was not done and its button can still be used: the message says why.
+    public boolean isPending() {
+        return pending;
     }
 
     /// @return For a create_dictionary action, the name to suggest in Stroom's New Dictionary dialog, or null.

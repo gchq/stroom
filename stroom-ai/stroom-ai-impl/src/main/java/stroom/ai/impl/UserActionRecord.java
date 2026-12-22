@@ -31,7 +31,9 @@ import java.util.Map;
 /// @param details   What Stroom knows about what the button affects, e.g. a filter's selection, or null.
 /// @param warning   Something the user should know before they click, written by Stroom, or null.
 /// @param filterId  The processor filter, for enabling and disabling filters.
-/// @param doc       The document the action is about (with its name as Stroom has it), or null.
+/// @param doc       The document the action is about (with its name as Stroom has it), or null. For an
+///                  Elasticsearch drop request, the Elastic Cluster it is for, when Stroom can tell, which its Done
+///                  button checks.
 /// @param request   An Elasticsearch request for the cluster admin, to show read-only, or the StroomQL of a query to
 ///                  create, or null.
 /// @param after     What should be done first: other actions' labels, or the server's conditions.

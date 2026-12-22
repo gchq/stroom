@@ -105,6 +105,38 @@ class TestUserActionLookupImpl {
     }
 
     @Test
+    void theClusterIsTheElasticIndexingFiltersClusterAsThePipelineSetsIt() {
+        final DocRef templateCluster = new DocRef("ElasticCluster", "22222222-0000-0000-0000-000000000001", "Test");
+        final DocRef cluster = new DocRef("ElasticCluster", "22222222-0000-0000-0000-000000000002", "Production");
+        pipelines.put(PARENT_UUID, PipelineDoc.builder()
+                .uuid(PARENT_UUID)
+                .name("Events to Elasticsearch")
+                .pipelineData(new PipelineDataBuilder()
+                        .addElement(PipelineDataUtil.createElement("elasticIndexingFilter", "ElasticIndexingFilter",
+                                null, null))
+                        .addElement(PipelineDataUtil.createElement("xsltFilter", "XSLTFilter", null, null))
+                        .addProperty(PipelineDataUtil.createProperty("elasticIndexingFilter", "cluster",
+                                templateCluster))
+                        .build())
+                .build());
+        pipelines.put(CHILD_UUID, PipelineDoc.builder()
+                .uuid(CHILD_UUID)
+                .name("TWITTER-Indexing-V1.0")
+                .parentPipeline(new DocRef(PipelineDoc.TYPE, PARENT_UUID))
+                .pipelineData(new PipelineDataBuilder()
+                        .addProperty(PipelineDataUtil.createProperty("elasticIndexingFilter", "cluster", cluster))
+                        .build())
+                .build());
+
+        assertThat(lookup.elasticClusters(new DocRef(PipelineDoc.TYPE, CHILD_UUID))).containsExactly(cluster);
+        assertThat(lookup.elasticClusters(new DocRef(PipelineDoc.TYPE, PARENT_UUID)))
+                .containsExactly(templateCluster);
+        // None the user may not see.
+        Mockito.when(securityContext.hasDocumentPermission(Mockito.any(), Mockito.any())).thenReturn(false);
+        assertThat(lookup.elasticClusters(new DocRef(PipelineDoc.TYPE, CHILD_UUID))).isEmpty();
+    }
+
+    @Test
     void aPipelineTheUserMayNotSeeHasNoIndexes() {
         pipelines.put(CHILD_UUID, PipelineDoc.builder()
                 .uuid(CHILD_UUID)

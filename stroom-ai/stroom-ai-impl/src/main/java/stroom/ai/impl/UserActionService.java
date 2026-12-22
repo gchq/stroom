@@ -17,6 +17,9 @@
 package stroom.ai.impl;
 
 import stroom.ai.api.AiService;
+import stroom.ai.api.ElasticIndexPresence;
+import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.UserActionRecord.CodeChange;
 import stroom.ai.impl.UserActionRecord.DashboardChange;
 import stroom.ai.impl.UserActionRecord.Status;
@@ -38,6 +41,7 @@ import stroom.ai.shared.AiWriteExtractionRequest;
 import stroom.ai.shared.AiWriteExtractionResult;
 import stroom.docref.DocRef;
 import stroom.processor.api.ProcessorFilterService;
+import stroom.search.elastic.shared.ElasticClusterDoc;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -111,6 +115,7 @@ public class UserActionService {
     private final VisualisationActions visualisationActions;
     private final ExtractionActions extractionActions;
     private final TimelineDashboards timelineDashboards;
+    private ElasticIndexPresence indexPresence;
 
     @Inject
     UserActionService(final AiService aiService,
@@ -133,6 +138,13 @@ public class UserActionService {
         this.visualisationActions = visualisationActions;
         this.extractionActions = extractionActions;
         this.timelineDashboards = timelineDashboards;
+    }
+
+    /// @param indexPresence Says whether an index name stands for anything on its cluster, as the user; none where
+    ///                      Stroom has no Elasticsearch module, when a drop's Done can't be checked.
+    @com.google.inject.Inject(optional = true)
+    void setIndexPresence(final ElasticIndexPresence indexPresence) {
+        this.indexPresence = indexPresence;
     }
 
     /// Does a user action, if it can still be done.
@@ -177,6 +189,12 @@ public class UserActionService {
         if (System.currentTimeMillis() > action.expiresMs()) {
             return new AiUserActionResult(false, "This button has expired. Ask again for an up-to-date one.", null);
         }
+        // The card greys a button out while a step of the card it says comes first isn't done; a click from
+        // elsewhere (an older page, another tab) is refused here too.
+        final List<String> notDone = UserActions.stepsNotDone(action, NullSafe.list(result.userActions()));
+        if (!notDone.isEmpty()) {
+            return AiUserActionResult.stillPending("Do first: " + String.join("; ", notDone) + ".");
+        }
         final Set<Integer> rejected;
         try {
             rejected = parseRejected(rejectedChanges);
@@ -205,7 +223,8 @@ public class UserActionService {
                     chatId, message, result, action, rejected);
             case UserActions.APPLY_DASHBOARD_CHANGE -> applyDashboardChange(chatId, message, result, action);
             case UserActions.CREATE_INSTRUCTIONS -> createInstructions(chatId, message, result, action, rejected);
-            // Only shown, for the cluster admin to copy. Stroom never runs these.
+            // Only shown, for the cluster admin to copy: Stroom never runs these, its Done only says it was run.
+            case UserActions.ELASTICSEARCH_REQUEST -> requestRun(chatId, message, result, action);
             default -> new AiUserActionResult(false, "Stroom does not run this action.", null);
         };
     }
@@ -991,6 +1010,76 @@ public class UserActionService {
                             + action.doc().getName() + "'.";
         aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, note);
         return new AiUserActionResult(true, done, null);
+    }
+
+    /// Marks an Elasticsearch request shown for the cluster admin to copy as run, when the user clicks its Done.
+    /// Stroom never runs the request. A drop (`DELETE <index>` or `DELETE _data_stream/<name>`) is only marked done
+    /// once the name stands for nothing on the cluster it is for, looked up as the user; until then it stays
+    /// pending, its outcome saying why, which the card shows beside the button. Any other request (an index template
+    /// committed or removed) is marked done without a check, as is a drop whose cluster Stroom can't tell.
+    private AiUserActionResult requestRun(final int chatId,
+                                          final AiChatMessage message,
+                                          final ToolResultRecord result,
+                                          final UserActionRecord action) {
+        final String name = UserActions.droppedName(action.request()).orElse(null);
+        final DocRef cluster = action.doc() != null && ElasticClusterDoc.TYPE.equals(action.doc().getType())
+                ? action.doc()
+                : null;
+        final String done;
+        if (name == null) {
+            done = "Done.";
+        } else if (cluster == null) {
+            done = "Done (not checked: Stroom can't tell which cluster '" + name + "' is on).";
+        } else {
+            final String on = " on cluster '" + NullSafe.nonBlankStringElse(cluster.getName(), cluster.getUuid())
+                              + "'";
+            final Presence presence = presence(cluster, name);
+            if (presence.state() == State.PRESENT) {
+                return notRunYet(chatId, message, result, action,
+                        "'" + name + "' still exists" + on + ": run the request, then click Done again.");
+            }
+            if (presence.state() != State.ABSENT) {
+                return notRunYet(chatId, message, result, action, "Couldn't check that '" + name
+                        + "' no longer exists" + on + ": " + NullSafe.nonBlankStringElse(
+                                NullSafe.get(presence.message(), String::strip), "no reason given")
+                        + ". Click Done again once it can be checked.");
+            }
+            done = "Done: '" + name + "' no longer exists" + on + ".";
+        }
+        if (update(message, result, action.withStatus(Status.DONE, done)) == null) {
+            return new AiUserActionResult(false, "This has already been done.", null);
+        }
+        auditLog.userAction(ToolSession.chat(chatId), action.action(), action.label(), done, true);
+        // So the model knows on its next turn (or now, if it is working).
+        aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, "(With a button in the chat) I said the "
+                + "Elasticsearch request '" + NullSafe.string(action.request()).lines().findFirst().orElse("")
+                + "' has been run. " + done);
+        return new AiUserActionResult(true, done, null);
+    }
+
+    // Keeps a request's button pending, with why it isn't done as its outcome, so the card shows it by the button
+    // however often it is drawn again.
+    private AiUserActionResult notRunYet(final int chatId,
+                                         final AiChatMessage message,
+                                         final ToolResultRecord result,
+                                         final UserActionRecord action,
+                                         final String why) {
+        update(message, result, action.withStatus(Status.PENDING, why));
+        auditLog.userAction(ToolSession.chat(chatId), action.action(), action.label(), why, false);
+        return AiUserActionResult.stillPending(why);
+    }
+
+    // What the name stands for on the cluster, as the user; unknown, with why, if it can't be looked up.
+    private Presence presence(final DocRef cluster, final String name) {
+        if (indexPresence == null) {
+            return Presence.unknown("this Stroom has no Elasticsearch module");
+        }
+        try {
+            return indexPresence.check(cluster, name);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Unable to look up '" + name + "' on " + cluster, e);
+            return Presence.unknown(e.getMessage());
+        }
     }
 
     /// Writes the result with the action changed, if the message has not changed since it was read.

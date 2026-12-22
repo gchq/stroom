@@ -235,49 +235,74 @@ final class UserActionsUi {
             return "Apply to dictionary";
         } else if (APPLY_DASHBOARD_CHANGE.equals(action)) {
             return "Apply to dashboard";
+        } else if (ELASTICSEARCH_REQUEST.equals(action)) {
+            // Stroom never runs it: the user says it has been run.
+            return "Done";
         }
         return "Do it";
     }
 
-    /// The steps a processor filter's button says to do first that aren't done yet, which it asks the user about
-    /// before it does anything (otherwise filters can be enabled before the index they write to
-    /// is dropped, the card's "Do first" passed over). A step that is another button of the card is left
-    /// out once that button has been used; a condition in words is always given, as Stroom can't tell whether it
-    /// holds.
+    /// The steps an action's button waits for: those its card says to do first that are the card's other buttons and
+    /// aren't done yet. The button is greyed out until there are none, and the server refuses it until then too.
     ///
-    /// @param action     The action.
-    /// @param after      What its card says to do first, in order: other buttons' labels, or conditions.
-    /// @param doneLabels The labels of the card's buttons that have been used.
-    /// @return The steps not done yet, in order: none if the action is not a processor filter's.
-    static List<String> stepsNotDone(final String action, final List<String> after, final Set<String> doneLabels) {
-        final List<String> notDone = new ArrayList<>();
-        if (!ENABLE_PROCESSOR_FILTER.equals(action) && !DISABLE_PROCESSOR_FILTER.equals(action)) {
-            return notDone;
-        }
+    /// @param after         What its card says to do first, in order: other buttons' labels, or conditions in words.
+    /// @param notDoneLabels The labels of the card's buttons that haven't been used (pending, failed or expired).
+    /// @return The steps it waits for, in order; none if it can be used.
+    static List<String> waitingFor(final List<String> after, final Set<String> notDoneLabels) {
+        final List<String> waiting = new ArrayList<>();
         for (final String step : NullSafe.list(after)) {
-            if (step != null && !step.isBlank() && !NullSafe.set(doneLabels).contains(step)) {
-                notDone.add(step.strip());
+            if (step != null && NullSafe.set(notDoneLabels).contains(step) && !waiting.contains(step)) {
+                waiting.add(step);
             }
         }
-        return notDone;
+        return waiting;
     }
 
-    /// @param action A processor filter's action.
-    /// @param steps  The steps not done yet ([#stepsNotDone(String, List, Set)]), not empty.
-    /// @return The question asked before the button does it.
-    static String doFirstQuestion(final String action, final List<String> steps) {
-        final boolean disable = DISABLE_PROCESSOR_FILTER.equals(action);
-        final List<String> said = new ArrayList<>();
-        for (final String step : steps) {
-            said.add(step.endsWith(".")
-                    ? step.substring(0, step.length() - 1)
-                    : step);
+    /// The steps an action's card says to do first that are conditions in words, not another button of the card.
+    /// Stroom can't tell whether they hold, so they are only shown, as a note, and never hold the button back.
+    ///
+    /// @param after      What its card says to do first, in order.
+    /// @param cardLabels The labels of all the card's buttons.
+    /// @return The conditions, in order, without their spaces round them; none if there are none.
+    static List<String> conditions(final List<String> after, final Set<String> cardLabels) {
+        final List<String> conditions = new ArrayList<>();
+        for (final String step : NullSafe.list(after)) {
+            if (step != null && !step.isBlank() && !NullSafe.set(cardLabels).contains(step)) {
+                conditions.add(step.strip());
+            }
         }
-        return (disable
-                ? "Before disabling: "
-                : "Before enabling: ") + String.join("; ", said) + ". " + (disable
-                ? "Disable"
-                : "Enable") + " anyway?";
+        return conditions;
+    }
+
+    /// @param action     The action.
+    /// @param conditions Its conditions in words ([#conditions(List, Set)]).
+    /// @return The note shown with it, e.g. `Before enabling: filter 183 has processed what the build processed
+    /// again.`, or null when there are no conditions.
+    static String beforeNote(final String action, final List<String> conditions) {
+        if (NullSafe.isEmptyCollection(conditions)) {
+            return null;
+        }
+        final List<String> said = new ArrayList<>();
+        for (final String condition : conditions) {
+            said.add(condition.endsWith(".")
+                    ? condition.substring(0, condition.length() - 1)
+                    : condition);
+        }
+        final String before;
+        if (ENABLE_PROCESSOR_FILTER.equals(action)) {
+            before = "Before enabling: ";
+        } else if (DISABLE_PROCESSOR_FILTER.equals(action)) {
+            before = "Before disabling: ";
+        } else {
+            before = "Before this: ";
+        }
+        return before + String.join("; ", said) + ".";
+    }
+
+    /// @param waiting The steps a button waits for ([#waitingFor(List, Set)]), not empty.
+    /// @return What its card says of them, and its greyed-out button's tooltip.
+    static String waitingText(final List<String> waiting) {
+        return "Do first: " + String.join("; ", waiting);
     }
 
     /// Quotes text as a StroomQL string, e.g. a Visualisation's name in a show clause.

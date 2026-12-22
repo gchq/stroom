@@ -54,30 +54,53 @@ class TestUserActionsUi {
     }
 
     @Test
-    void aProcessorFiltersButtonAsksFirstWhileItsStepsToDoFirstAreNotDone() {
-        // Otherwise filters may be enabled before the index they write to is dropped, the card's "Do first" passed
-        // over.
+    void aButtonWaitsForTheCardsOtherButtonsItSaysToDoFirstUntilTheyAreDone() {
+        // Otherwise filters may be enabled before the index they write to is dropped, or before the filter whose
+        // processing they wait for.
         final String request = "Elasticsearch request, for the cluster admin to copy";
-        final String otherButton = "Enable processor filter 167 on pipeline 'Azure-Audit-V1.0-EVENTS Messaging V1.0'";
-        final String condition = "filter 167 has processed what the build processed again";
+        final String otherButton = "Enable processor filter 183 on pipeline 'Azure-Audit-V1.0-EVENTS Messaging V1.0'";
+        final String condition = "filter 183 has processed what the build processed again";
         final List<String> after = List.of(request, otherButton, condition);
 
-        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.ENABLE_PROCESSOR_FILTER, after, Set.of()))
-                .containsExactly(request, otherButton, condition);
-        // Another button of the card, once used, is left out; a condition in words is always given.
-        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.ENABLE_PROCESSOR_FILTER, after, Set.of(otherButton)))
-                .containsExactly(request, condition);
-        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.DISABLE_PROCESSOR_FILTER, List.of(otherButton),
-                Set.of(otherButton))).isEmpty();
-        // Nothing to do first, or a button that isn't a processor filter's: nothing is asked.
-        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.ENABLE_PROCESSOR_FILTER, List.of(), Set.of())).isEmpty();
-        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.ENABLE_PROCESSOR_FILTER, null, null)).isEmpty();
-        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.OPEN_DOCUMENT, after, Set.of())).isEmpty();
+        assertThat(UserActionsUi.waitingFor(after, Set.of(request, otherButton)))
+                .containsExactly(request, otherButton);
+        // A button of the card once used no longer holds it back.
+        assertThat(UserActionsUi.waitingFor(after, Set.of(otherButton))).containsExactly(otherButton);
+        assertThat(UserActionsUi.waitingFor(after, Set.of())).isEmpty();
+        // A condition in words never holds it back, whatever else is pending.
+        assertThat(UserActionsUi.waitingFor(List.of(condition), Set.of(request))).isEmpty();
+        assertThat(UserActionsUi.waitingFor(null, null)).isEmpty();
+        // Said once, however often it is named.
+        assertThat(UserActionsUi.waitingFor(List.of(request, request), Set.of(request))).containsExactly(request);
 
-        assertThat(UserActionsUi.doFirstQuestion(UserActionsUi.ENABLE_PROCESSOR_FILTER, List.of(request, "it ran.")))
-                .isEqualTo("Before enabling: " + request + "; it ran. Enable anyway?");
-        assertThat(UserActionsUi.doFirstQuestion(UserActionsUi.DISABLE_PROCESSOR_FILTER, List.of(condition)))
-                .isEqualTo("Before disabling: " + condition + ". Disable anyway?");
+        assertThat(UserActionsUi.waitingText(List.of(request, otherButton)))
+                .isEqualTo("Do first: " + request + "; " + otherButton);
+    }
+
+    @Test
+    void stepsInWordsAreANoteNotAQuestion() {
+        final String request = "Elasticsearch request, for the cluster admin to copy";
+        final String condition = "filter 183 has processed what the build processed again";
+        final Set<String> cardLabels = Set.of(request, "Enable processor filter 182 on pipeline 'X'");
+
+        final List<String> conditions = UserActionsUi.conditions(List.of(request, " " + condition + " ", " "),
+                cardLabels);
+        assertThat(conditions).containsExactly(condition);
+        assertThat(UserActionsUi.beforeNote(UserActionsUi.ENABLE_PROCESSOR_FILTER, conditions))
+                .isEqualTo("Before enabling: " + condition + ".");
+        assertThat(UserActionsUi.beforeNote(UserActionsUi.DISABLE_PROCESSOR_FILTER, List.of("it ran.", "b")))
+                .isEqualTo("Before disabling: it ran; b.");
+        assertThat(UserActionsUi.beforeNote(UserActionsUi.OPEN_DOCUMENT, List.of("it ran")))
+                .isEqualTo("Before this: it ran.");
+        // None: no note.
+        assertThat(UserActionsUi.beforeNote(UserActionsUi.ENABLE_PROCESSOR_FILTER, List.of())).isNull();
+        assertThat(UserActionsUi.conditions(null, cardLabels)).isEmpty();
+    }
+
+    @Test
+    void anElasticsearchRequestsButtonSaysItIsDone() {
+        assertThat(UserActionsUi.buttonText(UserActionsUi.ELASTICSEARCH_REQUEST, "DELETE ecs-acme-v1"))
+                .isEqualTo("Done");
     }
 
     @Test

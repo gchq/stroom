@@ -2814,15 +2814,30 @@ public class AskStroomAiPresenter
         boolean waiting = false;
         final HtmlBuilder hb = new HtmlBuilder();
         final List<Consumer<HtmlBuilder>> rows = new ArrayList<>();
+        // The card's buttons by label, all of them and those not used yet: a button waits for those of the card it
+        // says to do first.
+        final Set<String> cardLabels = new HashSet<>();
+        final Set<String> notDoneLabels = new HashSet<>();
+        for (int i = 0; i < actions.size(); i++) {
+            final JSONObject action = actions.get(i).isObject();
+            final String label = action == null
+                    ? null
+                    : AiToolMessages.getString(action.toString(), "label");
+            if (label != null) {
+                cardLabels.add(label);
+                if (!"DONE".equals(AiToolMessages.getString(action.toString(), "status"))) {
+                    notDoneLabels.add(label);
+                }
+            }
+        }
         for (int i = 0; i < actions.size(); i++) {
             final JSONObject action = actions.get(i).isObject();
             if (action != null) {
                 final String json = action.toString();
                 final boolean pending = UserActionsUi.isPending(AiToolMessages.getString(json, "status"),
                         AiToolMessages.parseLong(AiToolMessages.getString(json, "expiresMs")), nowMs);
-                waiting |= pending && !UserActionsUi.ELASTICSEARCH_REQUEST.equals(
-                        AiToolMessages.getString(json, "action"));
-                rows.add(row -> userActionRow(row, msg.getId(), json, pending, nowMs));
+                waiting |= pending;
+                rows.add(row -> userActionRow(row, msg.getId(), json, pending, cardLabels, notDoneLabels));
             }
         }
         final boolean needsYou = waiting;
@@ -2859,7 +2874,8 @@ public class AskStroomAiPresenter
                                final int messageId,
                                final String json,
                                final boolean pending,
-                               final long nowMs) {
+                               final Set<String> cardLabels,
+                               final Set<String> notDoneLabels) {
         final String action = NullSafe.string(AiToolMessages.getString(json, "action"));
         final String status = NullSafe.string(AiToolMessages.getString(json, "status"));
         card.div(row -> {
@@ -2875,17 +2891,20 @@ public class AskStroomAiPresenter
             if (NullSafe.isNonBlankString(warning)) {
                 row.div(text -> text.append(warning), Attribute.className("ai-user-action-warning"));
             }
-            final JSONArray after = AiToolMessages.getArray(json, "after");
-            if (after != null && after.size() > 0) {
-                final List<String> items = new ArrayList<>();
-                for (int i = 0; i < after.size(); i++) {
-                    final JSONString item = after.get(i).isString();
-                    if (item != null) {
-                        items.add(item.stringValue());
-                    }
-                }
-                row.div(text -> text.append("Do first: " + String.join("; ", items)),
+            // The card's other buttons it waits for, and what it says to do first in words, as a note.
+            final List<String> after = stringList(AiToolMessages.getArray(json, "after"));
+            final List<String> waitingFor = pending
+                    ? UserActionsUi.waitingFor(after, notDoneLabels)
+                    : List.of();
+            if (!waitingFor.isEmpty()) {
+                row.div(text -> text.append(UserActionsUi.waitingText(waitingFor)),
                         Attribute.className("ai-user-action-after"));
+            }
+            final String beforeNote = pending
+                    ? UserActionsUi.beforeNote(action, UserActionsUi.conditions(after, cardLabels))
+                    : null;
+            if (beforeNote != null) {
+                row.div(text -> text.append(beforeNote), Attribute.className("ai-user-action-after"));
             }
             final String request = AiToolMessages.getString(json, "request");
             if (UserActionsUi.APPLY_CODE_CHANGE.equals(action)) {
@@ -2931,15 +2950,28 @@ public class AskStroomAiPresenter
                 row.elem(pre -> pre.code(code -> code.append(request),
                         Attribute.className("language-" + UserActionsUi.codeLanguage(action))), PRE);
             }
-            if (UserActionsUi.ELASTICSEARCH_REQUEST.equals(action)) {
-                // No button.
-                return;
-            } else if (pending) {
-                row.elem(UserActionsUi.buttonText(action, request), BUTTON,
-                        Attribute.className("allow-focus ai-approval-button ai-approval-button--approve"),
-                        new Attribute(USER_ACTION_MESSAGE_ATTRIBUTE, String.valueOf(messageId)),
-                        new Attribute(USER_ACTION_ID_ATTRIBUTE,
-                                NullSafe.string(AiToolMessages.getString(json, "id"))));
+            if (pending) {
+                final List<Attribute> attributes = new ArrayList<>();
+                attributes.add(Attribute.className("allow-focus ai-approval-button ai-approval-button--approve"));
+                attributes.add(new Attribute(USER_ACTION_MESSAGE_ATTRIBUTE, String.valueOf(messageId)));
+                attributes.add(new Attribute(USER_ACTION_ID_ATTRIBUTE,
+                        NullSafe.string(AiToolMessages.getString(json, "id"))));
+                if (!waitingFor.isEmpty()) {
+                    // Greyed out, still shown, until the steps it waits for are done.
+                    attributes.add(new Attribute("disabled", "disabled"));
+                    attributes.add(Attribute.title(UserActionsUi.waitingText(waitingFor)));
+                }
+                // An Elasticsearch request whose Done found it not run yet says so beside the button, which stays.
+                final String alert = UserActionsUi.ELASTICSEARCH_REQUEST.equals(action)
+                        ? AiToolMessages.getString(json, "outcome")
+                        : null;
+                row.div(line -> {
+                    line.elem(UserActionsUi.buttonText(action, request), BUTTON,
+                            attributes.toArray(new Attribute[0]));
+                    if (NullSafe.isNonBlankString(alert)) {
+                        line.span(alert, Attribute.className("ai-user-action-alert"));
+                    }
+                }, Attribute.className("ai-user-action-buttons"));
             } else {
                 row.div(text -> text.append(UserActionsUi.outcomeText(status,
                                 AiToolMessages.getString(json, "outcome"))),
@@ -3594,7 +3626,8 @@ public class AskStroomAiPresenter
     }
 
     private void onUserActionButton(final Element button, final int messageId, final String actionId) {
-        if (currentChat == null) {
+        // A button greyed out until the card's steps it waits for are done does nothing.
+        if (currentChat == null || button.hasAttribute("disabled")) {
             return;
         }
         final String action = AiToolMessages.getString(findUserAction(messageId, actionId), "action");
@@ -3627,38 +3660,7 @@ public class AskStroomAiPresenter
             onReviewNewInstructions(messageId, actionId);
             return;
         }
-        // A processor filter's button whose steps to do first aren't all done asks before it does anything.
-        final List<String> notDone = UserActionsUi.stepsNotDone(action,
-                stringList(AiToolMessages.getArray(findUserAction(messageId, actionId), "after")),
-                doneUserActionLabels(messageId));
-        if (!notDone.isEmpty()) {
-            ConfirmEvent.fire(this, UserActionsUi.doFirstQuestion(action, notDone), ok -> {
-                if (ok && currentChat != null) {
-                    doUserAction(button, messageId, actionId);
-                }
-            });
-            return;
-        }
         doUserAction(button, messageId, actionId);
-    }
-
-    // The labels of a card's buttons that have been used.
-    private Set<String> doneUserActionLabels(final int messageId) {
-        final Set<String> done = new HashSet<>();
-        final AiChatMessage msg = renderedMessages.get(messageId);
-        final JSONArray actions = msg == null
-                ? null
-                : AiToolMessages.getArray(msg.getMessage(), "userActions");
-        if (actions == null) {
-            return done;
-        }
-        for (int i = 0; i < actions.size(); i++) {
-            final JSONObject action = actions.get(i).isObject();
-            if (action != null && "DONE".equals(AiToolMessages.getString(action.toString(), "status"))) {
-                NullSafe.consume(AiToolMessages.getString(action.toString(), "label"), done::add);
-            }
-        }
-        return done;
     }
 
     // The strings of a JSON array, or none.
@@ -3736,6 +3738,17 @@ public class AskStroomAiPresenter
             if (result.getOpenDocument() != null) {
                 OpenDocumentEvent.fire(this, result.getOpenDocument(), true);
                 button.removeAttribute("disabled");
+                return;
+            }
+            if (result.isPending()) {
+                if (UserActionsUi.ELASTICSEARCH_REQUEST.equals(
+                        AiToolMessages.getString(findUserAction(messageId, actionId), "action"))) {
+                    // Not run yet, as the cluster says: said beside its Done, which can be used again.
+                    showUserActionStatus(messageId, actionId, "PENDING", result.getMessage());
+                } else {
+                    button.removeAttribute("disabled");
+                    AlertEvent.fireWarn(this, NullSafe.string(result.getMessage()), null);
+                }
                 return;
             }
             if (!result.isDone()) {

@@ -2308,6 +2308,21 @@
     margin-top: 4px;
 }
 
+/* A step's button, with anything said beside it (e.g. a drop's Done that found the index still there). */
+.ai-user-action-buttons {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ai-user-action-alert {
+    margin-top: 4px;
+    font-size: var(--ai-font-size--small);
+    color: #e65100;
+    word-break: break-word;
+}
+
 /* A proposed query or request, shown as the chat's code blocks are: the card isn't Markdown, so Stroom's own grey
    code colour would apply, at a small size, on the card's tint. Long queries wrap, as they are often one line. */
 .ai-user-action pre {

@@ -17,6 +17,9 @@
 package stroom.ai.impl;
 
 import stroom.ai.api.AiService;
+import stroom.ai.api.ElasticIndexPresence;
+import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.UserActionRecord.Status;
 import stroom.ai.impl.extraction.ExtractionActions;
 import stroom.ai.impl.extraction.ExtractionField;
@@ -70,6 +73,8 @@ class TestUserActionService {
     private static final DocRef FOLDER = new DocRef("Folder", "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d", "Acme");
     private static final DocRef AGENTS = new DocRef("Documentation", "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a",
             "AGENTS");
+    private static final DocRef CLUSTER = new DocRef("ElasticCluster", "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+            "Production");
     private static final String INSTRUCTIONS = "# Standing instructions\n\n- Times are UTC.\n";
 
     private final AiService aiService = Mockito.mock(AiService.class);
@@ -84,9 +89,11 @@ class TestUserActionService {
     private final UserActionService service = new UserActionService(aiService, aiDao, new UserActions(lookup),
             lookup, processorFilterService, auditLog, dashboardBuilder, visualisationActions, extractionActions,
             timelineDashboards);
+    private final ElasticIndexPresence indexPresence = Mockito.mock(ElasticIndexPresence.class);
 
     @BeforeEach
     void setUp() {
+        service.setIndexPresence(indexPresence);
         Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(false)));
         Mockito.when(lookup.find(PIPELINE)).thenReturn(Optional.of(PIPELINE));
         Mockito.when(aiDao.compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(), Mockito.anyString()))
@@ -195,16 +202,106 @@ class TestUserActionService {
     }
 
     @Test
-    void elasticsearchRequestsAreNeverRun() {
-        storeResult(UserActionRecord.builder()
-                .id("drop")
-                .action(UserActions.ELASTICSEARCH_REQUEST)
-                .label("Elasticsearch request")
-                .request("DELETE ecs-acme-v1")
-                .expiresMs(Long.MAX_VALUE)
-                .build());
+    void aDropsDoneIsOnlyDoneOnceTheClusterNoLongerHasTheName() {
+        final String stored = storeResult(drop("DELETE _data_stream/ecs-acme-v1", CLUSTER));
+        Mockito.when(indexPresence.check(CLUSTER, "ecs-acme-v1")).thenReturn(Presence.absent());
 
-        assertThat(service.doUserAction(CHAT, MESSAGE, "drop").isDone()).isFalse();
+        final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "drop");
+
+        // Stroom never runs it: it only looks the name up, as the user.
+        assertThat(result.isDone()).isTrue();
+        assertThat(result.isPending()).isFalse();
+        assertThat(result.getMessage()).isEqualTo("Done: 'ecs-acme-v1' no longer exists on cluster 'Production'.");
+        assertThat(written(stored)).singleElement().satisfies(action -> {
+            assertThat(action.status()).isEqualTo(Status.DONE);
+            assertThat(action.outcome()).isEqualTo(result.getMessage());
+        });
+        Mockito.verify(auditLog).userAction(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq("elasticsearch_request"),
+                Mockito.anyString(), Mockito.anyString(), Mockito.eq(true));
+        Mockito.verify(aiService).storeMessage(Mockito.eq(CHAT), Mockito.eq(AiMessageType.STEER_MESSAGE),
+                Mockito.contains("'DELETE _data_stream/ecs-acme-v1' has been run"));
+    }
+
+    @Test
+    void aDropStillOnTheClusterStaysPendingSayingSo() {
+        final String stored = storeResult(drop("DELETE ecs-acme-v1", CLUSTER));
+        Mockito.when(indexPresence.check(CLUSTER, "ecs-acme-v1")).thenReturn(new Presence(State.PRESENT, List.of(),
+                List.of("ecs-acme-v1"), List.of(), 12L, null));
+
+        final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "drop");
+
+        assertThat(result.isDone()).isFalse();
+        assertThat(result.isPending()).isTrue();
+        assertThat(result.getMessage())
+                .isEqualTo("'ecs-acme-v1' still exists on cluster 'Production': run the request, then click Done "
+                           + "again.");
+        // Kept with the button, so the card says it however often it is drawn, and the button can be used again.
+        assertThat(written(stored)).singleElement().satisfies(action -> {
+            assertThat(action.status()).isEqualTo(Status.PENDING);
+            assertThat(action.outcome()).isEqualTo(result.getMessage());
+        });
+        Mockito.verify(aiService, Mockito.never()).storeMessage(Mockito.anyInt(), Mockito.any(), Mockito.anyString());
+    }
+
+    @Test
+    void aDropThatCannotBeCheckedStaysPendingSayingWhy() {
+        storeResult(drop("DELETE ecs-acme-v1", CLUSTER));
+        Mockito.when(indexPresence.check(CLUSTER, "ecs-acme-v1"))
+                .thenReturn(Presence.unknown("Connection refused"));
+
+        final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "drop");
+
+        assertThat(result.isDone()).isFalse();
+        assertThat(result.isPending()).isTrue();
+        assertThat(result.getMessage()).isEqualTo("Couldn't check that 'ecs-acme-v1' no longer exists on cluster "
+                                                  + "'Production': Connection refused. Click Done again once it can "
+                                                  + "be checked.");
+    }
+
+    @Test
+    void aDropCannotBeCheckedWithoutAnElasticsearchModule() {
+        final UserActionService noElastic = new UserActionService(aiService, aiDao, new UserActions(lookup),
+                lookup, processorFilterService, auditLog, dashboardBuilder, visualisationActions, extractionActions,
+                timelineDashboards);
+        storeResult(drop("DELETE ecs-acme-v1", CLUSTER));
+
+        final AiUserActionResult result = noElastic.doUserAction(CHAT, MESSAGE, "drop");
+
+        assertThat(result.isPending()).isTrue();
+        assertThat(result.getMessage()).contains("this Stroom has no Elasticsearch module");
+    }
+
+    @Test
+    void aTemplatesRequestOrADropOfNoKnownClusterIsDoneWithoutACheck() {
+        storeResult(drop("PUT _index_template/ecs-acme-v1\n{}", null));
+        assertThat(service.doUserAction(CHAT, MESSAGE, "drop").getMessage()).isEqualTo("Done.");
+
+        storeResult(drop("DELETE ecs-acme-v1", null));
+        final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "drop");
+        assertThat(result.isDone()).isTrue();
+        assertThat(result.getMessage()).contains("not checked");
+        Mockito.verifyNoInteractions(indexPresence);
+    }
+
+    @Test
+    void aButtonIsRefusedWhileAStepOfItsCardThatComesFirstIsNotDone() {
+        final UserActionRecord drop = drop("DELETE ecs-acme-v1", CLUSTER);
+        final UserActionRecord enable = enable(Status.PENDING, Long.MAX_VALUE).copy()
+                .after(List.of(drop.label(), "the build's streams have been processed"))
+                .build();
+        storeResults(List.of(drop, enable));
+
+        final AiUserActionResult refused = service.doUserAction(CHAT, MESSAGE, "enable-31");
+
+        assertThat(refused.isDone()).isFalse();
+        assertThat(refused.isPending()).isTrue();
+        assertThat(refused.getMessage()).isEqualTo("Do first: " + drop.label() + ".");
+        Mockito.verifyNoInteractions(processorFilterService);
+
+        // Once the drop is done, the condition in words doesn't hold it back.
+        storeResults(List.of(drop.withStatus(Status.DONE, "Done."), enable));
+        assertThat(service.doUserAction(CHAT, MESSAGE, "enable-31").isDone()).isTrue();
+        Mockito.verify(processorFilterService).setEnabled(31, true);
     }
 
     @Test
@@ -1273,11 +1370,33 @@ class TestUserActionService {
     }
 
     private String storeResult(final UserActionRecord action) {
+        return storeResults(List.of(action));
+    }
+
+    private String storeResults(final List<UserActionRecord> actions) {
         final String json = JsonUtil.writeValueAsString(new ToolResultRecord("c1", "fastmcp__create_filter", false,
-                "created", null, 7, 1, List.of(action)), false);
+                "created", null, 7, 1, actions), false);
         Mockito.when(aiDao.getMessagesSince(CHAT, MESSAGE - 1)).thenReturn(List.of(
                 new AiChatMessage(MESSAGE, CHAT, 0L, AiMessageType.TOOL_RESULT, null, json, 1, null)));
         return json;
+    }
+
+    // The actions of the result as written over the stored one.
+    private List<UserActionRecord> written(final String stored) {
+        final ArgumentCaptor<String> written = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(aiDao).compareAndSetMessageText(Mockito.eq(MESSAGE), Mockito.eq(stored), written.capture());
+        return JsonUtil.readValue(written.getValue(), ToolResultRecord.class).userActions();
+    }
+
+    private static UserActionRecord drop(final String request, final DocRef cluster) {
+        return UserActionRecord.builder()
+                .id("drop")
+                .action(UserActions.ELASTICSEARCH_REQUEST)
+                .label("Elasticsearch request, for the cluster admin to copy")
+                .request(request)
+                .doc(cluster)
+                .expiresMs(Long.MAX_VALUE)
+                .build();
     }
 
     private static UserActionRecord enable(final Status status, final long expiresMs) {

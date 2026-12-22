@@ -86,6 +86,12 @@ public interface UserActionLookup {
     /// keeps none or the user may not view it.
     Set<String> formerElasticIndexNames(DocRef pipeline);
 
+    /// @param pipeline A pipeline.
+    /// @return The Elastic Clusters the pipeline (or a pipeline it inherits from) indexes into: the `cluster` of
+    /// its Elastic indexing filters, as the pipeline that is lowest in the chain sets it, and those of the Elastic
+    /// Index documents it names. None when it names none or the user may not view it.
+    Set<DocRef> elasticClusters(DocRef pipeline);
+
     /// @param query A StroomQL query.
     /// @return The data source the query reads, if it names one that exists and the user may use (Use permission,
     /// as running the query needs). Empty otherwise, with no difference between the cases.

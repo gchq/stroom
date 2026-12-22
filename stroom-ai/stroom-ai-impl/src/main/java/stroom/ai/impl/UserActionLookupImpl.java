@@ -62,6 +62,7 @@ public class UserActionLookupImpl implements UserActionLookup {
     // The element that writes to Elasticsearch, and its property naming the index it writes to.
     private static final String ELASTIC_INDEXING_FILTER = "ElasticIndexingFilter";
     private static final String INDEX_NAME_PROPERTY = "indexName";
+    private static final String CLUSTER_PROPERTY = "cluster";
 
     private final ProcessorFilterService processorFilterService;
     private final ExplorerNodeService explorerNodeService;
@@ -279,6 +280,48 @@ public class UserActionLookupImpl implements UserActionLookup {
             }
         });
         return names;
+    }
+
+    @Override
+    public Set<DocRef> elasticClusters(final DocRef pipeline) {
+        final Set<DocRef> clusters = new HashSet<>();
+        final Set<String> seen = new HashSet<>();
+        // Each element's type, and the cluster each element is given, nearest the pipeline first, as a pipeline sets
+        // what it inherits.
+        final Map<String, String> elementTypes = new HashMap<>();
+        final Map<String, DocRef> clusterProperties = new HashMap<>();
+        DocRef current = pipeline;
+        for (int depth = 0; current != null && depth < MAX_PIPELINE_DEPTH && seen.add(current.getUuid()); depth++) {
+            final PipelineDoc doc = read(current, PipelineDoc.TYPE, PipelineDoc.class);
+            if (doc == null) {
+                break;
+            }
+            for (final DocRef property : doc.getPropertyDocRefs()) {
+                if (ElasticIndexDoc.TYPE.equals(property.getType())) {
+                    NullSafe.consume(read(property, ElasticIndexDoc.TYPE, ElasticIndexDoc.class),
+                            index -> NullSafe.consume(index.getClusterRef(), clusters::add));
+                }
+            }
+            final PipelineData data = doc.getPipelineData();
+            if (data != null) {
+                for (final PipelineElement element : data.getAddedElements()) {
+                    elementTypes.putIfAbsent(element.getId(), element.getType());
+                }
+                for (final PipelineProperty property : data.getAddedProperties()) {
+                    if (CLUSTER_PROPERTY.equals(property.getName()) && property.getValue() != null
+                        && property.getValue().getEntity() != null) {
+                        clusterProperties.putIfAbsent(property.getElement(), property.getValue().getEntity());
+                    }
+                }
+            }
+            current = doc.getParentPipeline();
+        }
+        clusterProperties.forEach((element, cluster) -> {
+            if (ELASTIC_INDEXING_FILTER.equals(elementTypes.get(element))) {
+                clusters.add(cluster);
+            }
+        });
+        return clusters;
     }
 
     @Override

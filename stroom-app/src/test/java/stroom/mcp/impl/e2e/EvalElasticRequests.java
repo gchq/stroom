@@ -185,6 +185,11 @@ final class EvalElasticRequests {
         }
 
         @Override
+        public Set<DocRef> elasticClusters(final DocRef pipeline) {
+            return now.elasticClusters(pipeline);
+        }
+
+        @Override
         public Optional<ProcessorFilter> filter(final int id) {
             return now.filter(id);
         }

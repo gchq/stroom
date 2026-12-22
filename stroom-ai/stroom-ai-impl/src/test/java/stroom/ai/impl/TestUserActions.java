@@ -1107,6 +1107,119 @@ class TestUserActions {
         assertThat(userActions.recheck(action)).get().asString().contains("no longer exists");
     }
 
+    @Test
+    void aCardsActionsAreInTheOrderTheyAreToBeTaken() {
+        // As promote_build gave them: the second filter's button before the first's, which it waits for.
+        Mockito.when(lookup.filter(33)).thenReturn(Optional.of(filter(33, false)));
+        final Map<String, Object> drop = es("drop", "DELETE ecs-acme-v1");
+        final Map<String, Object> enable31 = new HashMap<>(enable("enable-31", 31));
+        enable31.put("after", List.of("drop", "enable-33", "filter 33 has processed what the build processed again"));
+        final Map<String, Object> enable33 = enable("enable-33", 33);
+
+        final List<UserActionRecord> actions = userActions.check(List.of(drop, enable31, enable33), NOW);
+
+        assertThat(actions).extracting(UserActionRecord::id).containsExactly("drop", "enable-33", "enable-31");
+        // Each still says what comes first, by label.
+        assertThat(actions.get(2).after()).containsExactly(
+                "Elasticsearch request, for the cluster admin to copy",
+                "Enable processor filter 33 on pipeline 'Acme-Events'",
+                "filter 33 has processed what the build processed again");
+    }
+
+    @Test
+    void actionsThatCannotBeOrderedStayInTheOrderGiven() {
+        final UserActionRecord a = action("a", "A", List.of("B"));
+        final UserActionRecord b = action("b", "B", List.of("A"));
+        final UserActionRecord c = action("c", "C", List.of("not on the card"));
+        final UserActionRecord d = action("d", "D", List.of());
+
+        // Each says the other comes first: the first given goes first.
+        assertThat(UserActions.inStepOrder(List.of(a, b, c, d))).containsExactly(a, b, c, d);
+        assertThat(UserActions.inStepOrder(List.of(c, d))).containsExactly(c, d);
+        // Otherwise stable: only what must move moves.
+        final UserActionRecord e = action("e", "E", List.of("D"));
+        assertThat(UserActions.inStepOrder(List.of(e, c, d))).containsExactly(c, d, e);
+        assertThat(UserActions.inStepOrder(List.of())).isEmpty();
+        assertThat(UserActions.inStepOrder(null)).isEmpty();
+    }
+
+    @Test
+    void aButtonWaitsForTheCardsOtherButtonsItSaysComeFirst() {
+        final UserActionRecord drop = action("drop", "Drop", List.of());
+        final UserActionRecord drop2 = action("drop-2", "Drop", List.of());
+        final UserActionRecord enable = action("enable", "Enable", List.of("Drop", "it has processed"));
+
+        assertThat(UserActions.stepsNotDone(enable, List.of(drop, drop2, enable))).containsExactly("Drop");
+        // Every button of that label must be done; a condition in words never holds it back.
+        assertThat(UserActions.stepsNotDone(enable, List.of(drop.withStatus(Status.DONE, "Done."), drop2, enable)))
+                .containsExactly("Drop");
+        assertThat(UserActions.stepsNotDone(enable, List.of(drop.withStatus(Status.DONE, "Done."),
+                drop2.withStatus(Status.DONE, "Done."), enable))).isEmpty();
+        // A failed step is not done.
+        assertThat(UserActions.stepsNotDone(enable, List.of(drop.withStatus(Status.FAILED, "No."), enable)))
+                .containsExactly("Drop");
+        assertThat(UserActions.stepsNotDone(drop, List.of(drop, enable))).isEmpty();
+    }
+
+    @Test
+    void aDropRequestSaysWhatItDrops() {
+        assertThat(UserActions.droppedName("DELETE ecs-acme-v1")).contains("ecs-acme-v1");
+        assertThat(UserActions.droppedName(" DELETE _data_stream/ecs-acme-v1 ")).contains("ecs-acme-v1");
+        assertThat(UserActions.droppedName("DELETE _index_template/ecs-acme-v1")).isEmpty();
+        assertThat(UserActions.droppedName("PUT _index_template/ecs-acme-v1\n{}")).isEmpty();
+        assertThat(UserActions.droppedName("DELETE ecs-acme-v1\nDELETE other")).isEmpty();
+        assertThat(UserActions.droppedName(null)).isEmpty();
+    }
+
+    @Test
+    void aDropCarriesTheClusterOfThePipelineThatWritesToIt() {
+        final DocRef cluster = new DocRef("ElasticCluster", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        final DocRef named = new DocRef("ElasticCluster", cluster.getUuid(), "Production");
+        Mockito.when(lookup.elasticClusters(new DocRef("Pipeline", PIPELINE_UUID))).thenReturn(Set.of(cluster));
+        Mockito.when(lookup.find(cluster)).thenReturn(Optional.of(named));
+
+        assertThat(userActions.check(withPipeline(es("drop", "DELETE _data_stream/ecs-acme-v1")), NOW))
+                .filteredOn(action -> action.id().equals("drop"))
+                .singleElement()
+                .satisfies(action -> {
+                    assertThat(action.doc()).isEqualTo(named);
+                    assertThat(action.doc().getName()).isEqualTo("Production");
+                });
+        // Stroom's own drop, naming its pipeline.
+        final Map<String, Object> builtIn = new HashMap<>(es("drop-index", "DELETE ecs-acme-v1"));
+        builtIn.put("doc", doc("Pipeline", PIPELINE_UUID, "Acme-Events"));
+        assertThat(userActions.check(null, List.of(builtIn), NOW))
+                .singleElement()
+                .satisfies(action -> assertThat(action.doc()).isEqualTo(named));
+        // A template's request is not checked on a cluster.
+        assertThat(userActions.check(withPipeline(es("t", "PUT _index_template/ecs-acme-v1\n{}")), NOW))
+                .filteredOn(action -> action.id().equals("t"))
+                .singleElement()
+                .satisfies(action -> assertThat(action.doc()).isNull());
+    }
+
+    @Test
+    void aDropWhosePipelinesNameSeveralClustersCarriesNone() {
+        Mockito.when(lookup.elasticClusters(new DocRef("Pipeline", PIPELINE_UUID))).thenReturn(Set.of(
+                new DocRef("ElasticCluster", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+                new DocRef("ElasticCluster", "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee")));
+
+        assertThat(userActions.check(withPipeline(es("drop", "DELETE ecs-acme-v1")), NOW))
+                .filteredOn(action -> action.id().equals("drop"))
+                .singleElement()
+                .satisfies(action -> assertThat(action.doc()).isNull());
+    }
+
+    private static UserActionRecord action(final String id, final String label, final List<String> after) {
+        return UserActionRecord.builder()
+                .id(id)
+                .action(UserActions.OPEN_DOCUMENT)
+                .label(label)
+                .after(after)
+                .expiresMs(NOW + 1)
+                .build();
+    }
+
     private static ProcessorFilter filter(final int id, final boolean enabled) {
         return ProcessorFilter.builder()
                 .id(id)

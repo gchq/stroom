@@ -76,6 +76,10 @@ import java.util.regex.Pattern;
 ///
 /// The model can neither make nor click a button: only the user's click does anything, and it is checked
 /// again then.
+///
+/// A card's actions are kept in the order they are to be taken ([#inStepOrder(List)]): each after the card's
+/// actions it says come first. A button is only usable once those are done ([#stepsNotDone(UserActionRecord, List)]);
+/// an Elasticsearch request's Done says it was run, a drop's only once the cluster it is for no longer has the name.
 public class UserActions {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UserActions.class);
@@ -379,7 +383,96 @@ public class UserActions {
                     .outcome(null)
                     .build());
         }
-        return List.copyOf(result);
+        return inStepOrder(result);
+    }
+
+    /// Orders a card's actions so that each comes after the card's actions it says come first (those whose labels
+    /// are in its `after`), as the user takes them, otherwise in the order given. Actions that each say, directly or
+    /// through others, that the other comes first can't be ordered so, and stay in the order given.
+    ///
+    /// @param actions A card's actions, in the order given.
+    /// @return The same actions, in the order they are to be taken.
+    public static List<UserActionRecord> inStepOrder(final List<UserActionRecord> actions) {
+        final List<UserActionRecord> remaining = new ArrayList<>(NullSafe.list(actions));
+        final List<UserActionRecord> ordered = new ArrayList<>();
+        while (!remaining.isEmpty()) {
+            UserActionRecord next = remaining.getFirst();
+            for (final UserActionRecord candidate : remaining) {
+                if (isReady(candidate, ordered, actions)) {
+                    next = candidate;
+                    break;
+                }
+            }
+            remaining.remove(next);
+            ordered.add(next);
+        }
+        return List.copyOf(ordered);
+    }
+
+    /// The steps that must be done before an action's button can be used: the card's other actions whose labels
+    /// are in its `after`, and which are not done yet. A condition in words (not another action's label) is only
+    /// shown, as Stroom can't tell whether it holds, so it never holds a button back.
+    ///
+    /// @param action The action.
+    /// @param card   All the actions on its card, itself included.
+    /// @return The labels of the steps not done yet, in the order its `after` gives them; empty if there are none.
+    public static List<String> stepsNotDone(final UserActionRecord action, final List<UserActionRecord> card) {
+        final List<String> notDone = new ArrayList<>();
+        for (final UserActionRecord other : firstSteps(action, card)) {
+            if (other.status() != Status.DONE && !notDone.contains(other.label())) {
+                notDone.add(other.label());
+            }
+        }
+        final List<String> inOrder = new ArrayList<>();
+        for (final String step : NullSafe.list(action.after())) {
+            if (notDone.contains(step) && !inOrder.contains(step)) {
+                inOrder.add(step);
+            }
+        }
+        return inOrder;
+    }
+
+    // True if each action an action says comes first is ordered already, or says (directly or through others) that
+    // it comes after the action, so the two can't be ordered.
+    private static boolean isReady(final UserActionRecord action,
+                                   final List<UserActionRecord> ordered,
+                                   final List<UserActionRecord> card) {
+        for (final UserActionRecord first : firstSteps(action, card)) {
+            if (!ordered.contains(first) && !comesAfter(first, action, card, new ArrayList<>())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // True if an action says, directly or through others, that another comes first.
+    private static boolean comesAfter(final UserActionRecord action,
+                                      final UserActionRecord other,
+                                      final List<UserActionRecord> card,
+                                      final List<UserActionRecord> seen) {
+        if (seen.contains(action)) {
+            return false;
+        }
+        seen.add(action);
+        for (final UserActionRecord first : firstSteps(action, card)) {
+            if (first.equals(other) || comesAfter(first, other, card, seen)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The card's other actions that an action says come first: those whose labels are in its after.
+    private static List<UserActionRecord> firstSteps(final UserActionRecord action,
+                                                     final List<UserActionRecord> card) {
+        final List<String> after = NullSafe.list(action.after());
+        final List<UserActionRecord> first = new ArrayList<>();
+        for (final UserActionRecord other : NullSafe.list(card)) {
+            if (!Objects.equals(other.id(), action.id()) && after.contains(other.label())) {
+                first.add(other);
+            }
+        }
+        return first;
     }
 
     /// Checks that an action on a filter can still be done, as it may have changed since the button was shown.
@@ -1114,18 +1207,22 @@ public class UserActions {
                                                             final boolean builtIn,
                                                             final long expiresMs) {
         final String request = string(map.get("request"));
+        // The pipelines the request may be for: the one it gives as its doc, and, for another server's, any another
+        // action names.
+        final Set<DocRef> candidates = new HashSet<>();
+        if (!builtIn) {
+            candidates.addAll(pipelines);
+        }
+        final DocRef doc = docRef(map.get("doc"));
+        if (doc != null && PipelineDoc.TYPE.equals(doc.getType())) {
+            candidates.add(doc);
+        }
         final String problem;
         if (builtIn) {
             // Stroom's own tools write the request from the build's own state, naming no pipeline beside it (e.g.
             // propose_index_template's commit), so only its shape is checked.
             problem = elasticsearchShapeProblem(request);
         } else {
-            // The pipeline the request is for, if it says, as well as any another action names.
-            final Set<DocRef> candidates = new HashSet<>(pipelines);
-            final DocRef doc = docRef(map.get("doc"));
-            if (doc != null && PipelineDoc.TYPE.equals(doc.getType())) {
-                candidates.add(doc);
-            }
             problem = elasticsearchProblem(request, candidates);
         }
         if (problem != null) {
@@ -1150,8 +1247,50 @@ public class UserActions {
                         ? null
                         : truncate(summary, MAX_DETAILS_CHARS))
                 .request(request.strip())
+                .doc(droppedName(request)
+                        .map(name -> dropCluster(name, candidates))
+                        .orElse(null))
                 .expiresMs(expiresMs)
                 .build());
+    }
+
+    /// @param request An Elasticsearch request, as shown for the cluster admin.
+    /// @return The index or data stream a drop request (`DELETE <index>` or `DELETE _data_stream/<name>`) drops;
+    /// empty for any other request, e.g. an index template's.
+    public static Optional<String> droppedName(final String request) {
+        final String stripped = NullSafe.string(request).strip();
+        if (stripped.lines().count() != 1) {
+            return Optional.empty();
+        }
+        final Matcher dataStream = DELETE_DATA_STREAM.matcher(stripped);
+        if (dataStream.matches()) {
+            return Optional.of(dataStream.group(1));
+        }
+        final Matcher index = DELETE_INDEX.matcher(stripped);
+        return index.matches()
+                ? Optional.of(index.group(1))
+                : Optional.empty();
+    }
+
+    // The Elastic Cluster a drop is for: that of the pipelines that write (or wrote) to the name it drops, when they
+    // name one between them; else null, as Stroom can't tell which.
+    private DocRef dropCluster(final String name, final Set<DocRef> pipelines) {
+        final Set<DocRef> clusters = new HashSet<>();
+        for (final DocRef pipeline : pipelines) {
+            final Set<String> names = new HashSet<>(lookup.elasticIndexNames(pipeline));
+            names.addAll(lookup.formerElasticIndexNames(pipeline));
+            if (names.stream().anyMatch(index -> namesIndex(index, name))) {
+                for (final DocRef cluster : NullSafe.set(lookup.elasticClusters(pipeline))) {
+                    clusters.add(new DocRef(cluster.getType(), cluster.getUuid()));
+                }
+            }
+        }
+        if (clusters.size() != 1) {
+            return null;
+        }
+        final DocRef cluster = clusters.iterator().next();
+        // With its name as Stroom has it, to say which cluster in the card and when Done is clicked.
+        return lookup.find(cluster).orElse(cluster);
     }
 
     /// @return Why the request is not one of the shapes Stroom shows, or null if it is one.

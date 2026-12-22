@@ -4437,8 +4437,8 @@ folder, Edit to tag, Delete to remove) and the guard's come on top.
   buttons. The model can neither make nor click one. Labels are written by Stroom from its own state; each is checked
   again on click, works once, expires after 24 h, and is audited. Kinds include enabling or disabling a processor
   filter, opening a document, an Elasticsearch request for the cluster admin to copy (one of four simple shapes: a
-  template committed or removed, one index or data stream dropped; never run by Stroom, and never a button), and the
-  apply and create actions above. Those that create documents or change editors are accepted only from Stroom's own
+  template committed or removed, one index or data stream dropped; never run by Stroom: its _Done_ says it was run),
+  and the apply and create actions above. Those that create documents or change editors are accepted only from Stroom's own
   tools. A trusted MCP server's `structuredContent.user_actions` are shown too. An Elasticsearch request from
   Stroom's own tools is checked for its shape only and shown with the tool's summary (Stroom's text); another
   server's must also name an index of a pipeline the result names (its `doc`, which Stroom's own tools give too),
@@ -4448,10 +4448,31 @@ folder, Edit to tag, Delete to remove) and the guard's come on top.
   not shown is logged; a `Do first` naming one not shown says its summary, not its id (seen 2026-12-01: the commit
   request of an agreed template, the drop requests and `delete_first` were all dropped, the agent having been told a
   button was below).
-* A processor filter's _Enable_ or _Disable_ whose `Do first` isn't all done asks first (2026-12-18): "Before
-  enabling: <steps>. Enable anyway?", and does it only on OK. A step that is another button of the card is left out
-  once that button has been used; an Elasticsearch request (never a button) and a condition in words are always
-  listed (`UserActionsUi.stepsNotDone`, in the client: the card has every button's label and status).
+* A card's steps are taken in sequence. The server records a card's actions in the order they are to be taken
+  (`UserActions.inStepOrder`, when it checks them, so the card, a re-render and the model all see one order): each
+  after the card's actions whose labels are in its `after`, otherwise as given; actions that say, directly or
+  through others, that each other comes first, and `after` entries that are no action's label, leave the given
+  order. A button is greyed out (still shown, its tooltip and a `Do first:` line naming them) while a step in its
+  `after` that is the label of another action on the card isn't DONE (every action of that label, as two drop
+  requests share one); the server refuses the click then too (`UserActions.stepsNotDone`, checked in
+  `UserActionService.doUserAction` for every kind, answering `AiUserActionResult.stillPending`). A step in words
+  (no action's label, e.g. "filter 183 has processed what the build processed again") never holds a button back:
+  it is a plain note, "Before enabling: …." (`UserActionsUi.conditions`, `beforeNote`). There is no
+  "Enable anyway?" question. The client gates the generic buttons (filters, Elasticsearch requests, open and
+  create); the special rows (code, query, dictionary, dashboard and documentation changes, instructions) come from
+  Stroom's own propose tools, which give no `after`, and the server refuses them like any other.
+* An Elasticsearch request's _Done_ asks the server to mark it done (`UserActionService.requestRun`). A drop
+  (`DELETE <index>` or `DELETE _data_stream/<name>`) is only DONE once `ElasticIndexPresence` says the name is
+  ABSENT on the cluster it is for, looked up as the user ("Done: 'x' no longer exists on cluster 'c'."). PRESENT
+  ("'x' still exists on cluster 'c': run the request, then click Done again.") or UNKNOWN ("Couldn't check that 'x'
+  no longer exists on cluster 'c': <why>. …") leave it PENDING with that text as its outcome, which the card shows
+  in an alert label beside the button, still usable, however often the card is drawn. The cluster is the action's
+  `doc` (an `ElasticCluster`), set when the action is checked: the cluster of the pipelines the request may be
+  for (its own `doc` pipeline, and for another server's, those the result names) that write or wrote to the name
+  (`UserActionLookup.elasticClusters`: the Elastic indexing filter's `cluster` as the pipeline lowest in the
+  chain sets it, and the Elastic Index docs it names), when they name exactly one. A template's request, or a drop
+  whose cluster Stroom can't tell, is marked done on the click without a check, saying so. Either way the model is
+  told with a steer message, as for a filter's button.
 
 ### Workspace files
 
@@ -8970,6 +8991,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-22 | A card's steps are taken in sequence (decided by the user; seen after promote_build: Enable on filter 182 asked "Before enabling: Elasticsearch request …; Enable processor filter 183 …; filter 183 has processed what the build processed again. Enable anyway?", as the drop had no button so was never done, and 182 was shown before 183, which it waits for). The server keeps a card's actions in the order they are to be taken (`UserActions.inStepOrder`; generic, not promotion's). An Elasticsearch request has a _Done_ button; a drop's Done checks the cluster, as the user (`ElasticIndexPresence`), and stays pending with an alert beside the button while the name still exists or can't be checked; the action carries its cluster as `doc`. A button waits, greyed out, for the card's other buttons its `after` names until they are done, the server refusing it until then too; steps in words are a plain "Before enabling: …" note. The "Enable anyway?" question (2026-12-18) is gone. | Code the agent proposes (user actions) |
 | 2026-12-22 | Earlier tool calls' arguments are no longer shortened to fit the context window; the placeholder, its note, the refusal of a call sending it and the step summary's line about it are gone (decided by the user). Root cause analysis: 7 false claims in 6 Haiku chats (246, 251, 253, 254, 255, 258) that the agent had sent invented arguments, with the bare key and with the note alike; every one while a tool was called in rounds, its earlier calls shortened 2 to 4 steps back; none in 157 requests where only other tools' calls were shortened; the checks they caused cost about 16 requests (~1.6M input tokens). Replaying 561 requests of Haiku chats 240-258 offline with the real shortening: total input within -0.05% to +0.08% whether or not arguments are shortened (result removal takes up the slack), summaries within 2, the second-latest result removed a few dozen more times (1-3 of them read again in the real chats). Keeping only the latest tool's calls whole still left 6-18 requests with a shortened call to a tool called again within 3 steps. A placeholder was also longer than arguments of 300-450 characters. | Context management |
 | 2026-12-22 | The step summary's request says a call whose arguments are shown as `argumentsShortenedByTheChat` was made with them in full, so the summary doesn't report them as a mistake (decided by the user). A summary recorded the chat's own shortening as arguments the agent had invented, after the agent had said so itself. Replayed on Haiku with the real input: 3 of 3 summaries claimed invented arguments before, 1 of 3 after (that one following the agent's own claim in its input). The shortening placeholder is unchanged (decided by the user). | Context: step summaries |
 | 2026-12-22 | No Mapping reason column in the Events documentation's field tables (decided by the user: tried in testing, it added little). A constant TypeId's From again says the event type and what recognises it. The reasons the build records stay where they were: `kept_as_data` in the source notes' catalogue, where placements came from in its confirmation marks, the user's answers in the build record. | Catalogue: confirms; documentation |
