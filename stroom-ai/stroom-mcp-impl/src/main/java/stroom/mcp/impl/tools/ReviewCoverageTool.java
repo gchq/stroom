@@ -65,6 +65,7 @@ import jakarta.inject.Provider;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -121,6 +122,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
     static final int EXACT_LIMIT = 200;
     /// The most raw streams named of the Error streams older code wrote.
     static final int OLDER_RAWS_SAID = 20;
+    /// The most Events streams read for the records of the event types kept from the vendor documentation unseen.
+    static final int KEPT_UNSEEN_STREAMS = 200;
     /// The most records stepped for the Events a follow-on pipeline is checked against.
     static final int FOLLOW_ON_RECORDS = 200;
     static final String CANCELLED = "Reading was stopped: the call was cancelled.";
@@ -146,6 +149,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
     private Provider<SourceTypeGroups> groupsProvider;
     // Tells Events made before their pipeline's code last changed; none in tests that make the tool themselves.
     private Provider<EventsFreshness> freshnessProvider;
+    // Reads the source notes beside a promoted pipeline; none in tests that make the tool themselves.
+    private Provider<CatalogueNotes> notesProvider;
 
     @Inject
     ReviewCoverageTool(final DocumentAccess documentAccess,
@@ -180,6 +185,12 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         this.groupsProvider = groups;
     }
 
+    /// @param notes Reads the source notes beside a promoted pipeline.
+    @Inject
+    void setCatalogueNotes(final Provider<CatalogueNotes> notes) {
+        this.notesProvider = notes;
+    }
+
     /// @param freshness Tells Events made before their pipeline's code last changed.
     @Inject
     void setFreshness(final Provider<EventsFreshness> freshness) {
@@ -207,7 +218,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                              + "feed, a source type group's pipeline is judged against its group's source types "
                              + "(another group's left to that group's pipeline, other_groups; the rest passed over, "
                              + "not missed) and the records it passed over are counted from the raw streams it "
-                             + "processed; a whole translation is "
+                             + "processed; event types kept from the vendor documentation with no record seen are "
+                             + "said with their records since promotion (kept_unseen); a whole translation is "
                              + "judged against the build's scope, and the source type values its survey didn't see "
                              + "are reported (unseen_source_types: suggest surveying the feed again). Source types "
                              + "the registry lacks, in the kinds missed, are added to the build's registry as new; "
@@ -568,6 +580,7 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
             }
         }
         cappedCounts(result, logged.capped());
+        keptUnseen(result, pipeline, pipelineDoc, zone);
         if (request.followOn()) {
             followOn(context, request, pipeline, kept, groups, affected, affectedList, anyEvents, more, result);
         }
@@ -634,6 +647,58 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                     .append(judged.said().get("registry")).append(").");
         }
         result.put("tell_user", said.toString());
+    }
+
+    // The event types kept from the vendor documentation with no record seen when they were catalogued (the notes
+    // beside the promoted pipeline say which): each one's events in the pipeline's Events streams created since the
+    // pipeline last changed (its promotion), "none yet" or "first seen <time>, N records", the newest
+    // KEPT_UNSEEN_STREAMS streams read.
+    private void keptUnseen(final Map<String, Object> result,
+                            final DocRef pipeline,
+                            final PipelineDoc pipelineDoc,
+                            final ToolTimeZone zone) {
+        if (notesProvider == null) {
+            return;
+        }
+        final Map<String, String> kept = DocumentedTypes.keptUnseenSaid(notesProvider.get().notesReadBeside(
+                pipeline));
+        if (kept.isEmpty()) {
+            return;
+        }
+        final long sinceMs = Objects.requireNonNullElse(pipelineDoc.getUpdateTimeMs(), 0L);
+        final CoverageReads.TypesSeen seen = reads.typesSeen(pipeline, sinceMs, kept.keySet(), KEPT_UNSEEN_STREAMS);
+        result.put("kept_unseen", keptUnseenSaid(kept.keySet(), seen, iso(sinceMs, zone), zone));
+    }
+
+    /// Each event type kept from the vendor documentation with no record seen, said with its events since promotion.
+    ///
+    /// @param typeIds The types' TypeIds.
+    /// @param seen    Their events seen in the Events streams since promotion.
+    /// @param since   When the pipeline was promoted (last changed), as the user reads times; null if unknown.
+    /// @param zone    The user's time zone.
+    /// @return `types` (each TypeId's "none yet" or "first seen <time>, N records") and `read` (the streams read).
+    static Map<String, Object> keptUnseenSaid(final Collection<String> typeIds,
+                                              final CoverageReads.TypesSeen seen,
+                                              final String since,
+                                              final ToolTimeZone zone) {
+        final Map<String, Object> types = new LinkedHashMap<>();
+        for (final String typeId : typeIds) {
+            final CoverageReads.Seen one = seen.seen().get(typeId);
+            types.put(typeId, one == null
+                    ? "none yet"
+                    : "first seen " + iso(one.firstMs(), zone) + ", " + one.records() + " record(s)");
+        }
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("types", types);
+        out.put("read", seen.read() + " Events stream(s) created since " + (since == null
+                ? "the pipeline was promoted"
+                : since + ", when the pipeline was promoted (last changed)") + (seen.whole()
+                ? ", all of them"
+                : ", the newest " + seen.read() + " of more: a type said as none yet may have records in older ones"));
+        out.put("note", "Event types kept from the vendor documentation with no record seen when they were "
+                        + "catalogued, and their records since: tell the user which have turned up (their rules were "
+                        + "mapped from the documentation, so check one of each in the Events).");
+        return out;
     }
 
     // Whether an XSLT logs the records its catch-all rule takes (XsltGenerator#CAUGHT).

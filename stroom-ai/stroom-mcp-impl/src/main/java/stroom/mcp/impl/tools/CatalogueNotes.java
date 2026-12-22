@@ -429,6 +429,13 @@ class CatalogueNotes {
         }
     }
 
+    /// @param pipeline A pipeline (or feed) outside any build.
+    /// @return The notes of the source notes doc beside it ([#notesBeside]); empty when there is none.
+    Map<String, Object> notesReadBeside(final DocRef pipeline) {
+        return notesBeside(pipeline).map(ref -> NullSafe.map(SourceNotes.readNotes(documentWrites.text(ref))))
+                .orElse(Map.of());
+    }
+
     /// @param text  A notes doc's text.
     /// @param block The notes block to hold.
     /// @return The text with that block in place of its own, or after it when it has none.

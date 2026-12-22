@@ -78,6 +78,8 @@ class CoverageReads {
     static final int MAX_WRITTEN_MARKERS = 1_000;
     /// The most raw streams kept for each source type value a whole translation logged as not seen in its survey.
     static final int UNSEEN_SOURCE_TYPE_STREAMS = 20;
+    // An event's TypeId element, in any namespace prefix.
+    private static final Pattern TYPE_ID = Pattern.compile("<(?:\\w+:)?TypeId>([^<]*)</(?:\\w+:)?TypeId>");
     private static final Pattern LOGGED = Pattern.compile(
             "(?:No event mapping matched record |Kept as Unknown by rule '(.*)': record "
             + "|Caught by rule '(.*)': record )(\\d+)(?: \\((.*)\\))?\\s*$");
@@ -334,6 +336,71 @@ class CoverageReads {
             }
         }
         return new SampledUnknown(kinds, examples, raws);
+    }
+
+    /// The events of some event types (by TypeId) in a pipeline's Events streams created since a time, newest first, up
+    /// to so many streams: each type's records counted, and when it was first seen (the create time of the oldest
+    /// stream read holding it).
+    ///
+    /// @param pipeline The pipeline.
+    /// @param sinceMs  The time, in epoch milliseconds; streams created before it are not read.
+    /// @param typeIds  The TypeIds.
+    /// @param streams  The most streams to read.
+    /// @return What was seen.
+    TypesSeen typesSeen(final DocRef pipeline,
+                        final long sinceMs,
+                        final Collection<String> typeIds,
+                        final int streams) {
+        final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND)
+                .addDocRefTerm(MetaFields.PIPELINE, Condition.IS_DOC_REF, pipeline)
+                .addTextTerm(MetaFields.TYPE, Condition.EQUALS, StreamTypeNames.EVENTS)
+                .addDateTerm(MetaFields.CREATE_TIME, Condition.GREATER_THAN_OR_EQUAL_TO, StreamProcessing.iso(sinceMs))
+                .build();
+        final ResultPage<MetaRow> page = streamReader.find(expression, streams + 1, true);
+        final List<MetaRow> found = rows(page);
+        final Map<String, Seen> seen = new LinkedHashMap<>();
+        int read = 0;
+        for (final MetaRow row : found.subList(0, Math.min(streams, found.size()))) {
+            final Meta meta = row.getMeta();
+            if (meta.getStatus() == Status.DELETED) {
+                continue;
+            }
+            try {
+                final StreamReader.Fetched first = streamReader.fetch(meta.getId(), 0, null);
+                final long parts = first.totalItems() == null || first.totalItems() == 0
+                        ? 1
+                        : first.totalItems();
+                final Map<String, Integer> counted = new LinkedHashMap<>(typeIdsIn(NullSafe.string(first.data()),
+                        typeIds));
+                for (long i = 1; i < parts; i++) {
+                    typeIdsIn(NullSafe.string(streamReader.fetch(meta.getId(), i, null).data()), typeIds)
+                            .forEach((typeId, count) -> counted.merge(typeId, count, Integer::sum));
+                }
+                counted.forEach((typeId, count) -> seen.merge(typeId, new Seen(count, meta.getCreateMs()),
+                        (was, now) -> new Seen(was.records() + now.records(), Math.min(was.firstMs(),
+                                now.firstMs()))));
+                read++;
+            } catch (final RuntimeException e) {
+                // An Events stream Stroom can't read: the others still read, and the reading said to be partial.
+                LOGGER.debug(() -> LogUtil.message("Unable to read Events stream {}", meta.getId()), e);
+            }
+        }
+        return new TypesSeen(seen, read, found.size() <= streams && read == found.size());
+    }
+
+    /// @param data    Events XML (a part of an Events stream).
+    /// @param typeIds The TypeIds looked for.
+    /// @return The events of each TypeId the text holds, by TypeId; none for one it doesn't.
+    static Map<String, Integer> typeIdsIn(final String data, final Collection<String> typeIds) {
+        final Map<String, Integer> out = new LinkedHashMap<>();
+        final Matcher found = TYPE_ID.matcher(data);
+        while (found.find()) {
+            final String typeId = found.group(1).strip().replace("&amp;", "&");
+            if (typeIds.contains(typeId)) {
+                out.merge(typeId, 1, Integer::sum);
+            }
+        }
+        return out;
     }
 
     /// The events kept as Unknown in a part of an Events stream, counted by kind, an example of each kept.
@@ -627,6 +694,23 @@ class CoverageReads {
     /// @param kinds    How many of each kind, in the order first seen.
     /// @param examples An example of each kind: `events_stream`, `raw_stream`, `values`.
     /// @param raws     The raw streams they came from.
+    /// The events of some event types seen in a pipeline's Events streams ([#typesSeen]).
+    ///
+    /// @param seen  Each type seen, by TypeId; a type not seen is absent.
+    /// @param read  The Events streams read.
+    /// @param whole True if every Events stream created since the time was read.
+    record TypesSeen(Map<String, Seen> seen, int read, boolean whole) {
+
+    }
+
+    /// One event type's events seen.
+    ///
+    /// @param records The events.
+    /// @param firstMs The create time of the oldest Events stream read holding one, in epoch milliseconds.
+    record Seen(int records, long firstMs) {
+
+    }
+
     record SampledUnknown(Map<UnknownKind, Integer> kinds,
                           Map<UnknownKind, Map<String, Object>> examples,
                           Set<Long> raws) {

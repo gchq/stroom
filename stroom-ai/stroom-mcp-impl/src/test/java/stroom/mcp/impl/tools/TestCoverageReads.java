@@ -64,6 +64,42 @@ class TestCoverageReads {
     private final CallProgress progress = CallProgress.of(new SteppingWorld().context());
 
     @Test
+    void theEventsOfTheTypesLookedForAreCountedAndTheOldestStreamHoldingThemSaid() {
+        final String events = "<Events xmlns=\"event-logging:3\"><Event><EventDetail><TypeId>Clear-AuditLog</TypeId>"
+                              + "</EventDetail></Event><Event><EventDetail><TypeId>Authenticate-Logon</TypeId>"
+                              + "</EventDetail></Event></Events>";
+        Mockito.when(streamReader.find(any(), anyInt(), anyBoolean())).thenReturn(new ResultPage<>(List.of(
+                new MetaRow(Meta.builder().id(21L).createMs(2_000L).build(), null, Map.of()),
+                new MetaRow(Meta.builder().id(20L).createMs(1_000L).build(), null, Map.of()))));
+        Mockito.when(streamReader.fetch(anyLong(), anyLong(), Mockito.isNull())).thenReturn(new StreamReader.Fetched(
+                "ACME", "Events", events, true, 1L, List.of(), List.of()));
+
+        final CoverageReads.TypesSeen seen = reads.typesSeen(PIPELINE, 500L, List.of("Clear-AuditLog",
+                "Delete-Backup"), 10);
+
+        assertThat(seen.seen()).containsExactly(Map.entry("Clear-AuditLog", new CoverageReads.Seen(2, 1_000L)));
+        assertThat(seen.read()).isEqualTo(2);
+        assertThat(seen.whole()).isTrue();
+        assertThat(CoverageReads.typeIdsIn("<evt:TypeId> Clear-AuditLog </evt:TypeId><TypeId>Other</TypeId>",
+                List.of("Clear-AuditLog"))).containsExactly(Map.entry("Clear-AuditLog", 1));
+    }
+
+    @Test
+    void moreStreamsThanReadSinceTheTimeLeaveTheReadingPartial() {
+        Mockito.when(streamReader.find(any(), anyInt(), anyBoolean())).thenReturn(new ResultPage<>(List.of(
+                new MetaRow(Meta.builder().id(22L).createMs(3_000L).build(), null, Map.of()),
+                new MetaRow(Meta.builder().id(21L).createMs(2_000L).build(), null, Map.of()))));
+        Mockito.when(streamReader.fetch(anyLong(), anyLong(), Mockito.isNull())).thenReturn(new StreamReader.Fetched(
+                "ACME", "Events", "<Events/>", true, 1L, List.of(), List.of()));
+
+        final CoverageReads.TypesSeen seen = reads.typesSeen(PIPELINE, 0L, List.of("Clear-AuditLog"), 1);
+
+        assertThat(seen.seen()).isEmpty();
+        assertThat(seen.read()).isEqualTo(1);
+        assertThat(seen.whole()).isFalse();
+    }
+
+    @Test
     void missedRecordsComeFromTheErrorStreamsOfTheRawStreamsTheyWereIn() throws Exception {
         final List<CoverageReads.ErrorStream> errors = List.of(
                 new CoverageReads.ErrorStream(10, 3L, 1L, Map.of("Warning Count", "2")),

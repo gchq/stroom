@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.validation.EventStreams;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
@@ -226,6 +227,58 @@ class TestReviewCoverageTool {
                 new SteppingWorld().context()));
 
         assertThat(said).contains("Pipeline 'Acme-Events' has processed nothing yet");
+    }
+
+    @Test
+    void anEventTypeKeptFromTheDocumentationIsSaidWithItsRecordsSincePromotion() {
+        Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
+                List.of(new CoverageReads.ErrorStream(10, 3L, 1_790_000_000_000L, Map.of())), null));
+        Mockito.when(documentAccess.read(any(DocRef.class), Mockito.eq(PipelineDoc.class))).thenReturn(Optional.of(
+                PipelineDoc.builder().uuid("ev").name("Acme-Events").updateTimeMs(1_790_000_000_000L).build()));
+        final CatalogueNotes notes = Mockito.mock(CatalogueNotes.class);
+        Mockito.when(notes.notesReadBeside(any())).thenReturn(keptFromTheDocumentation("Clear-AuditLog",
+                "Delete-Backup"));
+        tool.setCatalogueNotes(() -> notes);
+        Mockito.when(reads.typesSeen(any(), Mockito.eq(1_790_000_000_000L), any(), Mockito.eq(
+                ReviewCoverageTool.KEPT_UNSEEN_STREAMS))).thenReturn(new CoverageReads.TypesSeen(Map.of(
+                "Clear-AuditLog", new CoverageReads.Seen(3, 1_790_000_100_000L)), 4, true));
+
+        final Map<String, Object> result = tool.review(new SteppingWorld().context(), new ReviewCoverageTool.Request(
+                "ev", null, 500, List.of(), false, null, List.of()));
+
+        final Map<?, ?> kept = (Map<?, ?>) result.get("kept_unseen");
+        assertThat(kept.get("types")).isEqualTo(Map.of(
+                "Clear-AuditLog", "first seen 2026-09-21T14:15:00Z, 3 record(s)",
+                "Delete-Backup", "none yet"));
+        assertThat((String) kept.get("read")).isEqualTo("4 Events stream(s) created since 2026-09-21T14:13:20Z, "
+                                                        + "when the pipeline was promoted (last changed), all of "
+                                                        + "them");
+    }
+
+    @Test
+    void aPartialReadingSaysATypeNoneYetMayHaveRecordsInOlderStreams() {
+        final Map<String, Object> said = ReviewCoverageTool.keptUnseenSaid(List.of("Clear-AuditLog"),
+                new CoverageReads.TypesSeen(Map.of(), 200, false), null, ToolTimeZone.UTC);
+
+        assertThat(said.get("types")).isEqualTo(Map.of("Clear-AuditLog", "none yet"));
+        assertThat((String) said.get("read")).isEqualTo("200 Events stream(s) created since the pipeline was "
+                                                        + "promoted, the newest 200 of more: a type said as none "
+                                                        + "yet may have records in older ones");
+    }
+
+    @Test
+    void aPipelineWithNoTypeKeptFromTheDocumentationSaysNothingOfThem() {
+        Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
+                List.of(new CoverageReads.ErrorStream(10, 3L, 1_790_000_000_000L, Map.of())), null));
+        final CatalogueNotes notes = Mockito.mock(CatalogueNotes.class);
+        Mockito.when(notes.notesReadBeside(any())).thenReturn(Map.of());
+        tool.setCatalogueNotes(() -> notes);
+
+        final Map<String, Object> result = tool.review(new SteppingWorld().context(), new ReviewCoverageTool.Request(
+                "ev", null, 500, List.of(), false, null, List.of()));
+
+        assertThat(result).doesNotContainKey("kept_unseen");
+        Mockito.verify(reads, Mockito.never()).typesSeen(any(), anyLong(), any(), anyInt());
     }
 
     @Test
@@ -654,5 +707,28 @@ class TestReviewCoverageTool {
 
     static MetaRow events(final long id, final String feed) {
         return new MetaRow(Meta.builder().id(id).feedName(feed).build(), null, Map.of());
+    }
+
+    // Source notes whose catalogue holds the event types, from the vendor documentation, kept with no record seen.
+    private static Map<String, Object> keptFromTheDocumentation(final String... typeIds) {
+        final List<Map<String, Object>> types = new ArrayList<>();
+        final Map<String, Object> decisions = new LinkedHashMap<>();
+        for (final String typeId : typeIds) {
+            final Map<String, Object> type = new LinkedHashMap<>();
+            type.put("type_id", typeId);
+            type.put("title", typeId);
+            type.put("description", "A documented event.");
+            type.put("event_detail", "Delete");
+            type.put("basis", "documentation");
+            type.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "EventID", "equals",
+                    typeId)), "names", List.of())));
+            types.add(type);
+            decisions.put(typeId, DocumentedTypes.KEEP);
+        }
+        final Map<String, Object> notes = new LinkedHashMap<>();
+        notes.put("event_types", types);
+        notes.put(RecordSourceNotesTool.CONFIRMING, Map.of(DocumentedTypes.KEY, Map.of(DocumentedTypes.DECISIONS,
+                decisions)));
+        return notes;
     }
 }
