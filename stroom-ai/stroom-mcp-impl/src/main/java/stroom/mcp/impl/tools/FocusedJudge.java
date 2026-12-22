@@ -222,7 +222,7 @@ final class FocusedJudge {
             for (final Map<?, ?> field : confidentFields(verdict)) {
                 final String to = FocusedLooks.pathOf(field.get("should_be"));
                 final String name = String.valueOf(field.get("field"));
-                if (to.isBlank() || DATA.equalsIgnoreCase(to) || "null".equals(to) || to.equals(now.get(name))
+                if (!FocusedLooks.placed(to) || to.equals(now.get(name))
                     || (type.keptAsData() != null && type.keptAsData().containsKey(name))) {
                     continue;
                 }
@@ -766,7 +766,7 @@ final class FocusedJudge {
         for (final Map<?, ?> field : confidentFields(verdict)) {
             final String to = FocusedLooks.pathOf(field.get("should_be"));
             final String name = String.valueOf(field.get("field"));
-            if (!to.isBlank() && !DATA.equalsIgnoreCase(to) && !to.equals(now.get(name))) {
+            if (FocusedLooks.placed(to) && !to.equals(now.get(name))) {
                 out.add(typeId + ": " + field.get("field") + " -> " + field.get("should_be") + " (" + field.get("why")
                         + ")");
             }

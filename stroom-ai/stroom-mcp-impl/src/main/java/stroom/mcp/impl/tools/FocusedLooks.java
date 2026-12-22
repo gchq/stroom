@@ -53,7 +53,10 @@ final class FocusedLooks {
     // The most of the fields still open said in one result.
     private static final int MOST_OPEN_SAID = 60;
     private static final int MOST_ANSWER_TOKENS = 2_000;
-    private static final String DATA = "Data";
+    // An answer that places nothing, said in words: Data, none, null, nothing, n/a, keep or leave, alone or with
+    // more said after it ("none (time is written elsewhere for every event)"); never an element's name (DataSources).
+    private static final Pattern PLACES_NOTHING = Pattern.compile(
+            "(?is)^(?:data|none|null|nothing|n/a|keep|leave)(?![\\w/]).*");
     private static final Pattern FIELD = Pattern.compile("^(.+?) \\(\\d+/\\d+");
     private static final Pattern DETAIL_PREFIX = Pattern.compile("^EventDetail/[A-Za-z]+/");
     private static final String EVENT_PREFIX = "event.";
@@ -254,9 +257,11 @@ final class FocusedLooks {
         return List.of(placement);
     }
 
-    // Whether a path the look gives places its field (not Data, not nothing).
-    private static boolean placed(final String path) {
-        return !path.isBlank() && !DATA.equalsIgnoreCase(path) && !"null".equals(path);
+    /// @param path Where a side call places a field, as [#pathOf] gives it.
+    /// @return Whether it places the field: not blank, and not an answer keeping it out of a typed element ("Data",
+    ///         "none (time is written elsewhere)", "keep as Data"), which would otherwise be taken as a path.
+    static boolean placed(final String path) {
+        return !path.isBlank() && !PLACES_NOTHING.matcher(path).matches();
     }
 
     // A group over the list's items, the element written once per item holding each key placed (a key's path given

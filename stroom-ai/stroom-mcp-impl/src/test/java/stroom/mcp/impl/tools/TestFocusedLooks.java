@@ -279,6 +279,14 @@ class TestFocusedLooks {
     }
 
     @Test
+    void aLookAnsweringNoneInWordsPlacesNothing() {
+        assertThat(FocusedLooks.asPlacements("Time", "none (time is written elsewhere for every event)")).isEmpty();
+        assertThat(FocusedLooks.asPlacements("Noise", "Data (noise)")).isEmpty();
+        assertThat(FocusedLooks.asPlacements("Sources", "DataSources/DataSource")).containsExactly(
+                Map.of("path", "DataSources/DataSource", "field", "Sources"));
+    }
+
+    @Test
     void aPathIsSaidBelowTheActionElement() {
         assertThat(FocusedLooks.pathOf("EventDetail/Authenticate/Outcome/Success")).isEqualTo("Outcome/Success");
         assertThat(FocusedLooks.pathOf(Map.of("path", " Outcome/Reason "))).isEqualTo("Outcome/Reason");

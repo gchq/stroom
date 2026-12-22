@@ -58,6 +58,25 @@ class TestFocusedJudge {
             + "\"it worked\", \"confidence\": \"high\"}]}";
 
     @Test
+    void anAnswerKeepingAFieldOutOfATypedElementInWordsIsNoMove() {
+        // "none (...)" had been taken as a path, EventDetail/<element>/none (...), and held back with a misleading
+        // reason; an element whose name starts so (DataSources) is still one.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"action_element\": {\"verdict\": "
+                + "\"ok\", \"should_be\": \"\", \"why\": \"\"}, \"fields\": ["
+                + "{\"field\": \"Time\", \"should_be\": \"none (time is written elsewhere for every event)\", "
+                + "\"why\": \"x\", \"confidence\": \"high\"}, "
+                + "{\"field\": \"Noise\", \"should_be\": \"Data (noise)\", \"why\": \"x\", "
+                + "\"confidence\": \"high\"}, "
+                + "{\"field\": \"Kept\", \"should_be\": \"keep as Data\", \"why\": \"x\", "
+                + "\"confidence\": \"high\"}, "
+                + "{\"field\": \"Sources\", \"should_be\": \"DataSources/DataSource\", \"why\": \"x\", "
+                + "\"confidence\": \"high\"}], \"missing\": []}"));
+
+        assertThat(FocusedJudge.moves(sideCalls, "build-none-words", catalogue(), check(), null).get(TYPE_ID))
+                .containsExactly(Map.of("path", "DataSources/DataSource", "field", "Sources"));
+    }
+
+    @Test
     void aReviewRecommendingAnotherActionElementMovesNothing() {
         // Its paths are below the element it recommends: below the type's own they never apply.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, VERDICT));
