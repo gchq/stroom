@@ -239,6 +239,76 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void aRepeatCallOnABuildPromotedInThisChatSaysWhatWasPromotedAndWhen() {
+        // An agent unsure the approval was given calls again: told the build is promoted, not refused for a catalogue
+        // its moved copy no longer shows (which sent it rebuilding the pipeline).
+        exists("System/Feeds/Acme");
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Events", "p");
+        listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
+        final SessionWorkspace workspace = memoryWorkspace();
+        final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
+        final Map<String, Object> shown = docs.call(tool, inChat(UserQuestions.NONE, workspace),
+                DocumentationWorld.args(args(destinations, null)));
+        final Map<String, Object> promoted = docs.call(tool, inChat(BuildToolCalls.user(Map.of("value", true)),
+                workspace), DocumentationWorld.args(args(destinations, shown.get("review_id"))));
+        assertThat(promoted).containsEntry("status", "needs_showing");
+        // What the promotion left: the survey, kept on purpose, in a build started from an existing pipeline.
+        docs.facts.docs.clear();
+        listed(doc(DocumentationDoc.TYPE, "s", "ACME - Survey", null));
+        docs.facts.keptAtPromotion = Set.of("s");
+        docs.facts.startFrom = Map.of("choice", ExistingTranslations.EXISTING, "pipeline", Map.of("name",
+                "ACME-V1.0-Events", "uuid", "p0"));
+        docs.facts.catalogued = false;
+
+        final Map<String, Object> again = docs.call(tool, inChat(UserQuestions.NONE, workspace),
+                DocumentationWorld.args(args(destinations, shown.get("review_id"))));
+
+        assertThat(again).containsEntry("status", PromoteBuildTool.ALREADY_PROMOTED).containsEntry("build", BUILD);
+        assertThat(String.valueOf(again.get("promoted_at"))).startsWith("2026-10-22T00:00:00").endsWith("(UTC)");
+        assertThat(again.get("promoted")).asList()
+                .containsExactly("ACME-Events (Pipeline) moved to System/Feeds/Acme");
+        assertThat(again.get("left_in_workspace")).asList().containsExactly("ACME - Survey (Documentation)");
+        assertThat(String.valueOf(again.get("next"))).contains("is already promoted", "build_status build=bb")
+                .doesNotContain("catalogue");
+    }
+
+    @Test
+    void aBuildHoldingOnlyWhatItsPromotionKeptIsSaidToBePromotedInAnotherSession() {
+        // No promotion kept in this session (another chat): what the build holds still says it was promoted.
+        listed(doc(DocumentationDoc.TYPE, "s", "ACME - Survey", null));
+        docs.facts.keptAtPromotion = Set.of("s");
+        docs.facts.startFrom = Map.of("choice", ExistingTranslations.EXISTING, "pipeline", Map.of("name",
+                "ACME-V1.0-Events", "uuid", "p0"));
+        docs.facts.catalogued = false;
+
+        final Map<String, Object> again = docs.call(tool, BuildToolCalls.context(), DocumentationWorld.args(Map.of(
+                "build", BUILD)));
+
+        assertThat(again).containsEntry("status", PromoteBuildTool.ALREADY_PROMOTED)
+                .doesNotContainKey("promoted_at").doesNotContainKey("promoted");
+        assertThat(String.valueOf(again.get("next"))).contains("is already promoted", "build_status build=bb");
+    }
+
+    @Test
+    void aNewVersionMadeInAPromotedBuildOrAKeptDocumentGivenAFolderGoesToTheReview() {
+        // A promoted build changed again (a new version copied into it) is promoted again as any build is.
+        exists("System/Feeds/Acme");
+        listed(doc(DocumentationDoc.TYPE, "s", "ACME - Survey", null), doc(PipelineDoc.TYPE, "ev",
+                "ACME-V1.1-Events", "Events"));
+        docs.facts.keptAtPromotion = Set.of("s");
+
+        assertThat(review(Map.of("Pipeline", "System/Feeds/Acme", "s", "keep"))).containsKey("layout");
+
+        // Only what was kept, one of its documents now given a folder: promoted as asked, not said to be done.
+        docs.facts.docs.clear();
+        listed(doc(DocumentationDoc.TYPE, "k", "ACME extra notes", null));
+        docs.facts.keptAtPromotion = Set.of("k");
+        assertThat(docs.call(tool, BuildToolCalls.context(), DocumentationWorld.args(Map.of("build", BUILD,
+                "destinations", Map.of("Feed", "System/Feeds/Acme", "k", "System/Feeds/Acme")))))
+                .containsEntry("status", "needs_review");
+    }
+
+    @Test
     void aCopyOfAHandWrittenTranslationDescribedInPlaceIsHeldForItsCatalogue() {
         // The same test as the start question's. Its original keeps a mapping
         // read back from its own XSLT (described in place), which is still hand-written.

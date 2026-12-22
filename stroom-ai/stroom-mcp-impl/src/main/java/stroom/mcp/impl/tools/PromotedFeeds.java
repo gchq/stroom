@@ -23,18 +23,21 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /// The feeds a promotion gave new filters, kept in the session's workspace (the chat's, or the MCP session's), so
 /// `build_status` can say how they are selected once the build is promoted and its record gone: a feed selected by two
 /// pipelines' filters, or by no enabled one, and the old filters' tasks still open. Only what the promotion made is
 /// kept; how the feeds are selected is read live each time. A session without a workspace keeps nothing, and only the
-/// promotion's own result says it.
+/// promotion's own result says it. When the build was promoted and what moved are kept too, so a repeat
+/// `promote_build` can say it is already promoted.
 final class PromotedFeeds {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PromotedFeeds.class);
@@ -45,6 +48,10 @@ final class PromotedFeeds {
     private static final String BLOCK = "promoted feeds";
     private static final String STREAM_TYPE = "stream_type";
     private static final String FEEDS = "feeds";
+    // What the session keeps the last promotion under: when, and what it moved or wrote back.
+    private static final String PROMOTION = "promotion";
+    private static final String AT = "at";
+    private static final String DOCUMENTS = "documents";
 
     private PromotedFeeds() {
         // Static only.
@@ -102,6 +109,44 @@ final class PromotedFeeds {
         return out;
     }
 
+    /// Keeps when the build was promoted and what was moved or written back, replacing what an earlier promotion
+    /// of the same build kept.
+    ///
+    /// @param context   The call's context.
+    /// @param build     The build promoted.
+    /// @param at        When.
+    /// @param documents What was moved or written back, each said in a line.
+    static void rememberPromotion(final ToolCallContext context,
+                                  final String build,
+                                  final Instant at,
+                                  final List<String> documents) {
+        final Map<String, String> kept = new LinkedHashMap<>();
+        kept.put(AT, at.toString());
+        kept.put(DOCUMENTS, ToolJson.dumpsCompact(documents));
+        UnsavedChoices.remember(context, PromotionReview.shownTarget(build), PROMOTION, kept);
+    }
+
+    /// @param context The call's context.
+    /// @param build   A build.
+    /// @return Its last promotion in this session; empty if it wasn't promoted here (or the session keeps nothing).
+    static Optional<Promotion> promotion(final ToolCallContext context, final String build) {
+        final Map<String, String> kept = UnsavedChoices.recalled(context, PromotionReview.shownTarget(build),
+                PROMOTION);
+        if (kept.get(AT) == null) {
+            return Optional.empty();
+        }
+        try {
+            final List<String> documents = new ArrayList<>();
+            if (kept.get(DOCUMENTS) != null && ToolJson.loads(kept.get(DOCUMENTS)) instanceof final List<?> said) {
+                said.forEach(line -> documents.add(String.valueOf(line)));
+            }
+            return Optional.of(new Promotion(Instant.parse(kept.get(AT)), documents));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Promotion of {} not read: {}", build, e.getMessage()));
+            return Optional.empty();
+        }
+    }
+
     /// @param promoted   The feeds a promotion gave new filters.
     /// @param switchOver Reads how they are selected.
     /// @return How they are selected now, as [PromotionSwitchOver#selectionReport] says it.
@@ -125,6 +170,18 @@ final class PromotedFeeds {
     /// @param streamType The stream type it selects.
     /// @param feeds      The feeds it selects.
     record Promoted(int filterId, String streamType, List<String> feeds) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A build's last promotion in the session.
+    ///
+    /// @param at        When.
+    /// @param documents What was moved or written back, each said in a line.
+    record Promotion(Instant at, List<String> documents) {
 
     }
 }

@@ -4771,6 +4771,15 @@ After approval and before anything is written back or moved
 (`SourceTypeGroups.toOriginals`), every module of the build imports the originals its working copies are written back
 over (imports rewritten by text, in the code and the kept mapping) and the registry names the originals.
 
+A build already promoted, holding nothing since but what its promotion left there on purpose (each document
+`kept_at_promotion` and unchanged, none given a folder now), or none at all where this session promoted it, isn't
+promoted or refused again (`alreadyPromoted`, checked before anything else, a pending doc included): the result is
+`status: already_promoted` with `build`, `promoted_at` and `promoted` (each document moved or written back, as
+`PromotedFeeds.rememberPromotion` kept them in the session's workspace; in another session neither is known),
+`left_in_workspace`, and `next`: tell the user it is promoted, call build_status for the next step; only a new version
+made in the build since is promoted again. A build changed again after promotion (a new version copied in) goes to the
+review as any build does.
+
 Promotes a build out of the workspace in two calls. The first works out the whole layout and returns it without
 changing anything (`status: needs_review`, a `layout` tree from `PromotionLayout.promotionTree`, and a `review_id`,
 the first 12 hex characters of the tree's SHA-256). The agent shows the tree in the chat and, in the same turn,

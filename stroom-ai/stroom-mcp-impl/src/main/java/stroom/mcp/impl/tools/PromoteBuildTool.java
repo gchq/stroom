@@ -90,6 +90,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     private static final String KEEP = "keep";
     // The status of the result once promoted: content for the user to see as it is.
     private static final String NEEDS_SHOWING = "needs_showing";
+    // The status of a repeat call on a build promoted with nothing new in it since.
+    static final String ALREADY_PROMOTED = "already_promoted";
     // What the chat remembers of the latest layout shown for a build: its review id.
     private static final String LAYOUT_SHOWN = "layout shown";
     private static final String REVIEW_ID = "review_id";
@@ -346,12 +348,18 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (build == null) {
             return JsonResults.refused("Give build: the build's name, as start_onboarding or start_build named it.");
         }
-        // Not promoted with a doc unwritten (an agent may say the documentation is done with nothing written).
-        final Optional<String> undocumented = pendingDocs.warning(context.session());
-        if (undocumented.isPresent()) {
-            return JsonResults.refused(undocumented.get());
-        }
         try {
+            // Promoted already with nothing new in it since: said so, rather than refused for what it no longer holds
+            // (an agent unsure the approval was given calls again, and a refusal sends it rebuilding).
+            final Optional<Map<String, Object>> promoted = alreadyPromoted(call, context, build);
+            if (promoted.isPresent()) {
+                return JsonResults.of(promoted.get());
+            }
+            // Not promoted with a doc unwritten (an agent may say the documentation is done with nothing written).
+            final Optional<String> undocumented = pendingDocs.warning(context.session());
+            if (undocumented.isPresent()) {
+                return JsonResults.refused(undocumented.get());
+            }
             final Map<String, Object> result = promote(call, context, build);
             return UserActionEntries.withActions(JsonResults.of(result), result);
         } catch (final ToolRefusal | PipelineUnreadableException e) {
@@ -839,6 +847,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         done.removeIf(leftSaid::contains);
         final Map<String, Object> result = promoted(context, build, plan, folders, asPromoted, done, warnings,
                 filters, followOnFilters, keeps, !predecessors.isEmpty());
+        PromotedFeeds.rememberPromotion(context, build, history.now(), promotedDocuments(plan));
         final List<String> selection = PromotedFeeds.remember(context, build, processing, filters,
                 switchOverProvider == null
                         ? null
@@ -859,6 +868,71 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             result.put("follow_on_filters_passed_over", followed.passedOver());
         }
         return result;
+    }
+
+    // A build promoted, with nothing in it since but what its promotion left there on purpose (its survey, say):
+    // what was promoted, and when where this session promoted it. Empty for a build holding anything new (a new
+    // version made since goes through the review as any build does), one a destination names a kept document of to
+    // promote now, and one neither promoted here nor holding anything kept at promotion.
+    private Optional<Map<String, Object>> alreadyPromoted(final ToolCall call,
+                                                          final ToolCallContext context,
+                                                          final String build) {
+        final Optional<PromotedFeeds.Promotion> promotion = PromotedFeeds.promotion(context, build);
+        final List<Map<String, Object>> docs = facts.buildDocs(build);
+        final Set<String> kept = facts.keptAtPromotion(build);
+        if (docs.isEmpty() && promotion.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, String> destinations = destinations(call);
+        final boolean nothingNew = docs.stream()
+                .map(doc -> String.valueOf(doc.get("uuid")))
+                .allMatch(uuid -> kept.contains(uuid) && keptStill(destinations, uuid));
+        if (!nothingNew) {
+            return Optional.empty();
+        }
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", ALREADY_PROMOTED);
+        out.put("build", build);
+        promotion.ifPresent(done -> {
+            final ToolTimeZone zone = UserTimeZones.preference(context);
+            out.put("promoted_at", zone.dateTime(done.at()) + " (" + zone.label() + ")");
+            if (!done.documents().isEmpty()) {
+                out.put("promoted", done.documents());
+            }
+        });
+        final List<String> left = docs.stream()
+                .map(doc -> doc.get("name") + " (" + doc.get("type") + ")")
+                .toList();
+        if (!left.isEmpty()) {
+            out.put("left_in_workspace", left);
+        }
+        out.put("next", "Build '" + build + "' is already promoted" + (promotion.isPresent()
+                ? " (promoted_at, as promoted lists)"
+                : "") + ": nothing new is in it to promote, so this call changed nothing and nothing needs "
+                        + "approving, rebuilding or copying again. Tell the user it is promoted, then call "
+                        + "build_status build=" + build + " for the next step. Only a new version made in the build "
+                        + "since (copy_pipeline) is promoted again.");
+        return Optional.of(out);
+    }
+
+    // Whether a document kept at promotion stays kept: no destination given for it, or 'keep'.
+    private static boolean keptStill(final Map<String, String> destinations, final String uuid) {
+        return !destinations.containsKey(uuid)
+               || KEEP.equals(NullSafe.string(destinations.get(uuid)).strip().toLowerCase(Locale.ROOT));
+    }
+
+    // What a promotion moved or wrote back, each in a line, as the session keeps it for a repeat call.
+    private static List<String> promotedDocuments(final List<PromotionLayout.Step> plan) {
+        final List<String> out = new ArrayList<>();
+        for (final PromotionLayout.Step step : plan) {
+            final String doc = step.doc().get("name") + " (" + step.doc().get("type") + ")";
+            if (PromotionLayout.MOVE.equals(step.action())) {
+                out.add(doc + " moved to " + step.target());
+            } else if (PromotionLayout.WRITE_BACK.equals(step.action())) {
+                out.add(doc + " written back over its original");
+            }
+        }
+        return out;
     }
 
     // An aggregated feed's shared modules among the build's XSLTs (its common module and helpers, by their marks),
