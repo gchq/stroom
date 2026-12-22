@@ -33,6 +33,8 @@ public class DownloadChatViewImpl extends ViewImpl implements DownloadChatView {
     CustomCheckBox includeDataContexts;
     @UiField
     CustomCheckBox includeActivity;
+    @UiField
+    CustomCheckBox includeDebugDetail;
 
     @Inject
     public DownloadChatViewImpl(final Binder binder) {
@@ -57,6 +59,11 @@ public class DownloadChatViewImpl extends ViewImpl implements DownloadChatView {
     @Override
     public boolean isIncludeActivity() {
         return includeActivity.getValue();
+    }
+
+    @Override
+    public boolean isIncludeDebugDetail() {
+        return includeDebugDetail.getValue();
     }
 
     public interface Binder extends UiBinder<Widget, DownloadChatViewImpl> {

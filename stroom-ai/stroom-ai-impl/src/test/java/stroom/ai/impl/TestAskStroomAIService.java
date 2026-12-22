@@ -43,6 +43,7 @@ import stroom.ai.shared.AskStroomAiResponse;
 import stroom.ai.shared.CompactAiChatRequest;
 import stroom.ai.shared.DashboardTableContext;
 import stroom.ai.shared.DeleteAiMemoryRequest;
+import stroom.ai.shared.DownloadChatHistoryRequest;
 import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.GeneralTableContext;
 import stroom.ai.shared.QueryTableContext;
@@ -58,10 +59,12 @@ import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.impl.QueryService;
 import stroom.query.shared.QuerySearchRequest;
+import stroom.resource.api.ResourceStore;
 import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
 import stroom.util.servlet.HttpServletRequestHolder;
 import stroom.util.shared.PermissionException;
+import stroom.util.shared.ResourceKey;
 import stroom.util.shared.UserRef;
 
 import org.jooq.exception.DataAccessException;
@@ -729,6 +732,77 @@ class TestAskStroomAIService {
         // One the run has already picked up, or not in the chat, isn't changed.
         assertThat(service().sendSteerNow(1, 10)).isFalse();
         Mockito.verify(aiService, Mockito.times(2)).verifyOwnership(1);
+    }
+
+    @Test
+    void testDownloadChatHistory_withDebugDetailHasTheRequestDetailAndSummariesAsStored(@TempDir final Path dir)
+            throws IOException {
+        final ResourceStore resourceStore = resourceStore(dir);
+        Mockito.when(aiService.getChat(1)).thenReturn(chat);
+        Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
+                message(1, AiMessageType.USER_MESSAGE, "Onboard the Azure feed"),
+                message(2, AiMessageType.TOOL_CALL, "{\"callId\":\"c1\",\"tool\":\"record_source_types\","
+                                                    + "\"arguments\":\"{}\"}"),
+                message(3, AiMessageType.ELICITATION, JsonUtil.writeValueAsString(
+                        TestFormAnswers.groupForm(ElicitationRecord.Status.ACCEPTED,
+                                TestFormAnswers.groupAnswer("Messaging"), "c1#form:group-1a"), false)),
+                message(4, AiMessageType.TOOL_RESULT, "{\"callId\":\"c1\",\"tool\":\"record_source_types\","
+                                                      + "\"error\":false,\"text\":\"Recorded the group.\"}"),
+                message(5, AiMessageType.DEBUG_DETAIL, "#### Summary of 6 earlier step(s), in their place"),
+                message(6, AiMessageType.AI_RESPONSE, "Recorded Messaging.")));
+        final AskStroomAIService service = serviceForDownload(resourceStore);
+
+        final String withDetail = Files.readString(resourceStore.getTempFile(service.downloadChatHistory(
+                new DownloadChatHistoryRequest(1, false, false, true)).getResourceKey()));
+        final String without = Files.readString(resourceStore.getTempFile(service.downloadChatHistory(
+                new DownloadChatHistoryRequest(1, false, false, false)).getResourceKey()));
+
+        // Debug detail comes with the activity it is detail of, and the form with its answer.
+        assertThat(withDetail)
+                .contains("**Request detail**")
+                .contains("#### Summary of 6 earlier step(s), in their place")
+                .contains("record_source_types")
+                .contains("Recorded the group.")
+                .contains("Answer: ExchangeOnline; MicrosoftTeams")
+                .contains("Recorded Messaging.");
+        assertThat(without)
+                .doesNotContain("Request detail")
+                .doesNotContain("Summary of 6 earlier step(s)")
+                .doesNotContain("Recorded the group.")
+                .contains("Answer: ExchangeOnline; MicrosoftTeams")
+                .contains("Recorded Messaging.");
+        Mockito.verify(aiService, Mockito.times(2)).verifyOwnership(1);
+    }
+
+    @Test
+    void testDownloadChatHistory_isRefusedToAnotherUser(@TempDir final Path dir) {
+        final ResourceStore resourceStore = resourceStore(dir);
+        Mockito.doThrow(new PermissionException(null, "Not yours")).when(aiService).verifyOwnership(1);
+
+        assertThatThrownBy(() -> serviceForDownload(resourceStore).downloadChatHistory(
+                new DownloadChatHistoryRequest(1, false, true, true))).isInstanceOf(PermissionException.class);
+        Mockito.verifyNoInteractions(resourceStore);
+        Mockito.verify(aiService, Mockito.never()).getMessages(1);
+    }
+
+    // With a resource store to write downloads to.
+    private AskStroomAIService serviceForDownload(final ResourceStore resourceStore) {
+        return new AskStroomAIService(aiService, null, null, null, null, resourceStore, null, () -> null, null, null,
+                null, null, null, null, null, runManager, runDao, null, null, contextAssembler, null, compactor, null,
+                toolApprovalService, Mockito.mock(AiAuditLog.class), aiDao, AiConfig::new, securityContext,
+                () -> mcpElicitations, chatTitler, null,
+                backgroundTasks, null, null, tabSnapshots, new HttpServletRequestHolder());
+    }
+
+    // A resource store writing each download to a file of its own in the folder.
+    private static ResourceStore resourceStore(final Path dir) {
+        final ResourceStore resourceStore = Mockito.mock(ResourceStore.class);
+        final AtomicInteger next = new AtomicInteger();
+        Mockito.when(resourceStore.createTempFile(Mockito.anyString())).thenAnswer(invocation ->
+                new ResourceKey(String.valueOf(next.incrementAndGet()), invocation.getArgument(0)));
+        Mockito.when(resourceStore.getTempFile(Mockito.any())).thenAnswer(invocation ->
+                dir.resolve(invocation.<ResourceKey>getArgument(0).getKey() + ".md"));
+        return resourceStore;
     }
 
     @Test

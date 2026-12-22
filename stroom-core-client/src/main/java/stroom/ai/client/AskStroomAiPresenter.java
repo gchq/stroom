@@ -7146,7 +7146,8 @@ public class AskStroomAiPresenter
                         final DownloadChatHistoryRequest request = new DownloadChatHistoryRequest(
                                 currentChat.getId(),
                                 dlPresenter.isIncludeDataContexts(),
-                                dlPresenter.isIncludeActivity());
+                                dlPresenter.isIncludeActivity(),
+                                dlPresenter.isIncludeDebugDetail());
                         askStroomAiClient.downloadChatHistory(request,
                                 result -> ExportFileCompleteUtil.onSuccess(locationManager, this, result),
                                 error -> showError(error, "Failed to download chat history", null),

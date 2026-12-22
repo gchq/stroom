@@ -34,14 +34,18 @@ public class DownloadChatHistoryRequest {
     private final boolean includeDataContexts;
     @JsonProperty
     private final boolean includeActivity;
+    @JsonProperty
+    private final boolean includeDebugDetail;
 
     @JsonCreator
     public DownloadChatHistoryRequest(@JsonProperty("chatId") final Integer chatId,
                                       @JsonProperty("includeDataContexts") final Boolean includeDataContexts,
-                                      @JsonProperty("includeActivity") final Boolean includeActivity) {
+                                      @JsonProperty("includeActivity") final Boolean includeActivity,
+                                      @JsonProperty("includeDebugDetail") final Boolean includeDebugDetail) {
         this.chatId = Objects.requireNonNullElse(chatId, 0);
         this.includeDataContexts = Objects.requireNonNullElse(includeDataContexts, false);
         this.includeActivity = Objects.requireNonNullElse(includeActivity, false);
+        this.includeDebugDetail = Objects.requireNonNullElse(includeDebugDetail, false);
     }
 
     public int getChatId() {
@@ -61,5 +65,12 @@ public class DownloadChatHistoryRequest {
      */
     public boolean isIncludeActivity() {
         return includeActivity;
+    }
+
+    /// @return True if the chat's debug detail is included too: the request detail of each question and each summary
+    /// of earlier steps, as stored (DEBUG_DETAIL messages), with the model's reasoning, its tool calls and their
+    /// results as [#isIncludeActivity] gives them.
+    public boolean isIncludeDebugDetail() {
+        return includeDebugDetail;
     }
 }

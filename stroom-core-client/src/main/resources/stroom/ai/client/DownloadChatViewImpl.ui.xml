@@ -14,5 +14,10 @@
                                     identity="downloadChatIncludeActivity"
                                     label="Include thinking and tool activity"/>
         </form:FormGroup>
+        <form:FormGroup>
+            <tickbox:CustomCheckBox ui:field="includeDebugDetail"
+                                    identity="downloadChatIncludeDebugDetail"
+                                    label="Include debug detail (request detail and summaries of earlier steps, with the tool activity)"/>
+        </form:FormGroup>
     </g:FlowPanel>
 </ui:UiBinder>

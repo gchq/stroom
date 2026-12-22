@@ -2758,18 +2758,28 @@ public class AskStroomAIService {
     // Chat history download
     // ---------------------------------------------------------------------
 
+    /// Writes the chat as a Markdown file to download: its questions and answers, its forms with their answers, and
+    /// as the request asks, the data attached to it, the model's activity (reasoning, tool calls and their results)
+    /// and its debug detail (each question's request detail and each summary of earlier steps). Only the chat's owner
+    /// may download it.
+    ///
+    /// @param request The chat, and what to include.
+    /// @return The file to download.
     public ResourceGeneration downloadChatHistory(final DownloadChatHistoryRequest request) {
         final int chatId = request.getChatId();
         aiService.verifyOwnership(chatId);
 
         final boolean includeDataContexts = request.isIncludeDataContexts();
-        final boolean includeActivity = request.isIncludeActivity();
+        final boolean includeDebugDetail = request.isIncludeDebugDetail();
+        // Debug detail is read with the activity it is detail of.
+        final boolean includeActivity = request.isIncludeActivity() || includeDebugDetail;
 
         final AiChat chat = aiService.getChat(chatId);
         final List<AiChatMessage> messages = aiService.getMessages(chatId);
 
         LOGGER.debug(() -> "downloadChatHistory: chatId=" + chatId
                            + " includeDataContexts=" + includeDataContexts
+                           + " includeDebugDetail=" + includeDebugDetail
                            + " messageCount=" + messages.size());
 
         final String title = chat != null && chat.getTitle() != null
@@ -2835,10 +2845,16 @@ public class AskStroomAIService {
                         }
                         label = "**Data Context**";
                         break;
+                    case DEBUG_DETAIL:
+                        // A question's request detail, or a summary of earlier steps, as stored.
+                        if (!includeDebugDetail) {
+                            continue;
+                        }
+                        label = "**Request detail**";
+                        break;
                     default:
-                        // WORKING, DASHBOARD_DATA, QUERY_DATA, TABLE_DATA, DEBUG_DETAIL and the rest are
-                        // always omitted (the actual table data lives in the attachment file store; debug
-                        // detail is only for in-UI inspection).
+                        // WORKING, DASHBOARD_DATA, QUERY_DATA, TABLE_DATA and the rest are always omitted (the
+                        // actual table data lives in the attachment file store).
                         continue;
                 }
 

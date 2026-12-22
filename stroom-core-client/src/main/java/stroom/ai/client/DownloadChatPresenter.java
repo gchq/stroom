@@ -40,10 +40,19 @@ public class DownloadChatPresenter extends MyPresenterWidget<DownloadChatPresent
         return getView().isIncludeActivity();
     }
 
+    /// @return True if the user wants the chat's debug detail in the download (request detail and summaries of
+    /// earlier steps, with the tool activity they are detail of).
+    public boolean isIncludeDebugDetail() {
+        return getView().isIncludeDebugDetail();
+    }
+
     public interface DownloadChatView extends View, Focus {
 
         boolean isIncludeDataContexts();
 
         boolean isIncludeActivity();
+
+        /// @return True if the debug detail box is ticked.
+        boolean isIncludeDebugDetail();
     }
 }
