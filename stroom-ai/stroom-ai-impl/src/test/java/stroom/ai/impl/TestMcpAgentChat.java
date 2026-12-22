@@ -2112,6 +2112,33 @@ class TestMcpAgentChat {
     }
 
     @Test
+    void aSummaryKeepsTheUsersAnswerInAToolsFormWordForWord() {
+        // A tool's form's answer was only in its result, cut for the summary, which then said the agent had
+        // proposed what the user chose, and the agent asked again.
+        Mockito.when(aiDao.getMessagesOfTypes(Mockito.eq(7),
+                Mockito.argThat(types -> types != null && types.contains(AiMessageType.ELICITATION))))
+                .thenReturn(List.of(
+                TestFormAnswers.message(1, AiMessageType.USER_MESSAGE, "onboard it"),
+                TestFormAnswers.form(2, TestFormAnswers.groupForm(ElicitationRecord.Status.ACCEPTED,
+                        TestFormAnswers.groupAnswer("Messaging"), "call-2#form:group-1a"))));
+        final List<ChatRequest> requests = new ArrayList<>();
+        estimateByStep(100);
+
+        agentChat.chat(summarisingModel(requests, 16, () -> "You proposed ExchangeOnline and MicrosoftTeams."), null,
+                7, messages, searchToolset(), 99, new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0,
+                new ContextBudget(1_375, 80));
+
+        final List<ChatRequest> summaries = requests.stream().filter(TestMcpAgentChat::isSummaryRequest).toList();
+        assertThat(((UserMessage) summaries.getFirst().messages().get(1)).singleText())
+                .contains(FormAnswers.SUMMARY_INPUT_INTRO + "\n- " + TestFormAnswers.GROUP_LINE);
+        assertThat(requests.getLast().messages()).filteredOn(UserMessage.class::isInstance)
+                .extracting(m -> ((UserMessage) m).singleText())
+                .containsOnlyOnce(ConversationShortening.TURN_SUMMARY_NOTE
+                                  + "\nYou proposed ExchangeOnline and MicrosoftTeams.\n\n"
+                                  + FormAnswers.SUMMARY_INTRO + "\n- " + TestFormAnswers.GROUP_LINE);
+    }
+
+    @Test
     void aRunCarryingOnFromTheStoredStepsPutsBackTheSummaryRatherThanWritingItAgain() {
         // A run must not stop for each form a tool asks the user to fill in and carry on in a new run from the
         // question's stored steps, which summarises every step so far again, a minute or so after each form.

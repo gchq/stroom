@@ -39,7 +39,8 @@ import java.util.Set;
 /// results and call arguments shortened, earlier steps put briefly in a note, or put in a note holding a summary
 /// of them (the summary itself is written by the model, in [McpAgentChat]). Each changes the conversation in
 /// place; every call and result stays stored, for read_turn. A removed tool result's placeholder names the
-/// workspace file that holds it (see [#shortenToolResults]).
+/// workspace file that holds it (see [#shortenToolResults]). The user's answers in any tool's forms are kept word for
+/// word through each of these (see [FormAnswers]).
 final class ConversationShortening {
 
     /// How many of the latest tool results are kept as they are when the conversation is getting too large.
@@ -98,6 +99,19 @@ final class ConversationShortening {
     /// [#SUMMARY_INPUT_MAX_CHARS]. What the summary so far kept for reference isn't given, as that is kept as it
     /// is.
     static String turnSummaryInput(final List<ChatMessage> conversation, final int keptFrom) {
+        return turnSummaryInput(conversation, keptFrom, FormAnswers.NONE);
+    }
+
+    /// As [#turnSummaryInput(List, int)], with the user's answers in the forms of the steps first, word for word,
+    /// however far into a result they are (see [FormAnswers]).
+    ///
+    /// @param conversation The conversation.
+    /// @param keptFrom     The index of the first step left as it is.
+    /// @param answers      The answers in the turn's forms.
+    /// @return What is given to be summarised.
+    static String turnSummaryInput(final List<ChatMessage> conversation,
+                                   final int keptFrom,
+                                   final FormAnswers answers) {
         final StringBuilder soFar = new StringBuilder();
         final List<String> parts = new ArrayList<>();
         for (int i = 0; i < keptFrom; i++) {
@@ -123,9 +137,10 @@ final class ConversationShortening {
                           + "\n\n");
             }
         }
-        final String start = soFar.isEmpty()
+        final String start = (soFar.isEmpty()
                 ? ""
-                : "Summary so far:\n" + soFar + "\n\n";
+                : "Summary so far:\n" + soFar + "\n\n")
+                             + FormAnswers.forSummaryInput(FormAnswers.before(conversation, keptFrom, answers));
         // The latest steps that fit, as the summary so far stands for what came before them.
         final Deque<String> since = new ArrayDeque<>();
         int length = start.length();
@@ -150,7 +165,22 @@ final class ConversationShortening {
     /// @param summary      The summary.
     /// @return How many steps were put in the summary.
     static int withTurnSummary(final List<ChatMessage> conversation, final int keptFrom, final String summary) {
-        return withNote(conversation, keptFrom, turnSummaryNote(conversation, keptFrom, summary));
+        return withTurnSummary(conversation, keptFrom, summary, FormAnswers.NONE);
+    }
+
+    /// As [#withTurnSummary(List, int, String)], the note keeping the user's answers in the forms of the steps word
+    /// for word (see [FormAnswers]).
+    ///
+    /// @param conversation The conversation, changed in place.
+    /// @param keptFrom     The index of the first step left as it is.
+    /// @param summary      The summary.
+    /// @param answers      The answers in the turn's forms.
+    /// @return How many steps were put in the summary.
+    static int withTurnSummary(final List<ChatMessage> conversation,
+                               final int keptFrom,
+                               final String summary,
+                               final FormAnswers answers) {
+        return withNote(conversation, keptFrom, turnSummaryNote(conversation, keptFrom, summary, answers));
     }
 
     /// @param conversation The conversation.
@@ -159,7 +189,21 @@ final class ConversationShortening {
     /// @return The note that holds the summary in place of the steps before `keptFrom`, with the results they read
     /// for reference.
     static String turnSummaryNote(final List<ChatMessage> conversation, final int keptFrom, final String summary) {
+        return turnSummaryNote(conversation, keptFrom, summary, FormAnswers.NONE);
+    }
+
+    /// @param conversation The conversation.
+    /// @param keptFrom     The index of the first step left as it is.
+    /// @param summary      The summary.
+    /// @param answers      The answers in the turn's forms.
+    /// @return The note that holds the summary in place of the steps before `keptFrom`: the summary, the user's
+    /// answers in the forms of the steps word for word (see [FormAnswers]), then the results they read for reference.
+    static String turnSummaryNote(final List<ChatMessage> conversation,
+                                  final int keptFrom,
+                                  final String summary,
+                                  final FormAnswers answers) {
         return TURN_SUMMARY_NOTE + "\n" + summary
+               + FormAnswers.toKeep(FormAnswers.before(conversation, keptFrom, answers))
                + ReferenceResults.toKeep(ReferenceResults.before(conversation, keptFrom));
     }
 
@@ -223,10 +267,23 @@ final class ConversationShortening {
     /// @param removed      Saves a removed result that no workspace file holds yet.
     /// @return How many parts were shortened, or 0 if there was nothing more to shorten.
     static int shrink(final List<ChatMessage> conversation, final RemovedResults removed) {
-        final int shortened = shrinkKeepingSteps(conversation, removed);
+        return shrink(conversation, removed, FormAnswers.NONE);
+    }
+
+    /// As [#shrink(List, RemovedResults)], keeping the user's answers in the forms of a call whose result is removed,
+    /// or whose step is put in a note, word for word (see [FormAnswers]).
+    ///
+    /// @param conversation The conversation, changed in place.
+    /// @param removed      Saves a removed result that no workspace file holds yet.
+    /// @param answers      The answers in the turn's forms.
+    /// @return How many parts were shortened, or 0 if there was nothing more to shorten.
+    static int shrink(final List<ChatMessage> conversation,
+                      final RemovedResults removed,
+                      final FormAnswers answers) {
+        final int shortened = shrinkKeepingSteps(conversation, removed, answers);
         return shortened > 0
                 ? shortened
-                : collapseEarlierSteps(conversation, 1);
+                : collapseEarlierSteps(conversation, 1, answers);
     }
 
     /// As [#shrink], without its last step: the earlier steps are kept, with their results shortened.
@@ -235,15 +292,28 @@ final class ConversationShortening {
     /// @param removed      Saves a removed result that no workspace file holds yet.
     /// @return How many parts were shortened, or 0 if there was nothing more to shorten that way.
     static int shrinkKeepingSteps(final List<ChatMessage> conversation, final RemovedResults removed) {
-        int shortened = shortenToolResults(conversation, RECENT_RESULTS_KEPT, true, removed);
+        return shrinkKeepingSteps(conversation, removed, FormAnswers.NONE);
+    }
+
+    /// As [#shrinkKeepingSteps(List, RemovedResults)], keeping the user's answers in the forms of a call whose result
+    /// is removed word for word (see [FormAnswers]).
+    ///
+    /// @param conversation The conversation, changed in place.
+    /// @param removed      Saves a removed result that no workspace file holds yet.
+    /// @param answers      The answers in the turn's forms.
+    /// @return How many parts were shortened, or 0 if there was nothing more to shorten that way.
+    static int shrinkKeepingSteps(final List<ChatMessage> conversation,
+                                  final RemovedResults removed,
+                                  final FormAnswers answers) {
+        int shortened = shortenToolResults(conversation, RECENT_RESULTS_KEPT, true, removed, answers);
         if (shortened == 0) {
             shortened = shortenToolCallArguments(conversation, 1);
         }
         if (shortened == 0) {
-            shortened = shortenToolResults(conversation, 1, true, removed);
+            shortened = shortenToolResults(conversation, 1, true, removed, answers);
         }
         if (shortened == 0) {
-            shortened = shortenToolResults(conversation, 1, false, removed);
+            shortened = shortenToolResults(conversation, 1, false, removed, answers);
         }
         return shortened;
     }
@@ -291,6 +361,19 @@ final class ConversationShortening {
     /// @param keepSteps    How many of the latest steps to leave as they are.
     /// @return How many steps were put in notes.
     static int collapseEarlierSteps(final List<ChatMessage> conversation, final int keepSteps) {
+        return collapseEarlierSteps(conversation, keepSteps, FormAnswers.NONE);
+    }
+
+    /// As [#collapseEarlierSteps(List, int)], each call's line followed by the user's answers in its forms, word for
+    /// word (see [FormAnswers]).
+    ///
+    /// @param conversation The conversation, changed in place.
+    /// @param keepSteps    How many of the latest steps to leave as they are.
+    /// @param answers      The answers in the turn's forms.
+    /// @return How many steps were put in notes.
+    static int collapseEarlierSteps(final List<ChatMessage> conversation,
+                                    final int keepSteps,
+                                    final FormAnswers answers) {
         final List<Integer> steps = stepIndexes(conversation);
         if (steps.size() <= keepSteps) {
             return 0;
@@ -329,6 +412,9 @@ final class ConversationShortening {
                         .append(oneLine(request.arguments(), COLLAPSED_LINE_CHARS)).append(") → ")
                         .append(oneLine(results.getOrDefault(request.id(), "no result"), COLLAPSED_LINE_CHARS))
                         .append('\n');
+                for (final String line : answers.forCall(request.id())) {
+                    note.append(FormAnswers.COLLAPSED_START).append(line).append('\n');
+                }
             }
             collapsed++;
         }
@@ -375,6 +461,23 @@ final class ConversationShortening {
                                   final int keep,
                                   final boolean spareReference,
                                   final RemovedResults removed) {
+        return shortenToolResults(conversation, keep, spareReference, removed, FormAnswers.NONE);
+    }
+
+    /// As [#shortenToolResults(List, int, boolean, RemovedResults)], a removed result's placeholder keeping the user's
+    /// answers in its call's forms word for word (see [FormAnswers]).
+    ///
+    /// @param conversation   The conversation, changed in place.
+    /// @param keep           How many of the latest tool results to leave as they are.
+    /// @param spareReference True to leave the results read for reference as they are.
+    /// @param removed        Saves a removed result that no workspace file holds yet.
+    /// @param answers        The answers in the turn's forms.
+    /// @return How many results were shortened.
+    static int shortenToolResults(final List<ChatMessage> conversation,
+                                  final int keep,
+                                  final boolean spareReference,
+                                  final RemovedResults removed,
+                                  final FormAnswers answers) {
         final List<Integer> steps = stepIndexes(conversation);
         // The results after the latest step are its own.
         final int latestStepResultsFrom = steps.isEmpty()
@@ -399,7 +502,7 @@ final class ConversationShortening {
                 final String path = ToolOutputs.savedPath(text)
                         .orElseGet(() -> removed.save(result));
                 conversation.set(index, ToolExecutionResultMessage.from(result.id(), result.toolName(),
-                        removedResult(path)));
+                        removedResult(path) + FormAnswers.forResult(answers.forCall(result.id()))));
                 shortened++;
             }
         }

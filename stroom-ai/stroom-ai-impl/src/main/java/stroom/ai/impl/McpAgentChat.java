@@ -563,7 +563,7 @@ class McpAgentChat {
                                   + "making room and carrying on");
                 run.conversation.add(UserMessage.from(CUT_OFF_NOTE));
                 usageTracker.recordShortened(chatId, ConversationShortening.shrink(run.conversation,
-                        removedResults(run)));
+                        removedResults(run), formAnswers(chatId)));
             }
             return true;
         }
@@ -1192,7 +1192,7 @@ class McpAgentChat {
                 final OptionalLong size = usageTracker.recordOverflow(chatId, conversation, tools, e,
                         NullSafe.getOrElse(modelDoc, OpenAIModelDoc::getMaxContextWindowTokens, 0));
                 // At least one more step, as the estimate was wrong, then as many as the corrected estimate needs.
-                final int shortened = ConversationShortening.shrink(conversation, removed);
+                final int shortened = ConversationShortening.shrink(conversation, removed, formAnswers(chatId));
                 if (shortened == 0) {
                     throw e;
                 }
@@ -1221,24 +1221,26 @@ class McpAgentChat {
                              final StringBuilder debugLog,
                              final ConversationShortening.RemovedResults removed) {
         boolean summaryTried = false;
+        // Read from the store only if something is shortened.
+        final FormAnswers answers = formAnswers(chatId);
         if (budget.isOver(usageTracker.estimateCautiously(chatId, conversation, tools))) {
             summaryTried = summariseEarlierSteps(chatModel, modelDoc, conversation, chatId, workingMessageId, false,
-                    debugLog);
+                    debugLog, answers);
         }
         int shortened = 0;
         while (budget.isOver(usageTracker.estimateCautiously(chatId, conversation, tools))) {
-            int step = ConversationShortening.shrinkKeepingSteps(conversation, removed);
+            int step = ConversationShortening.shrinkKeepingSteps(conversation, removed, answers);
             // A summary loses less than putting each earlier step as a line or two. It is tried once at most, so a
             // model that can't write one isn't asked again and again.
             if (step == 0 && !summaryTried) {
                 summaryTried = true;
                 if (summariseEarlierSteps(chatModel, modelDoc, conversation, chatId, workingMessageId, true,
-                        debugLog)) {
+                        debugLog, answers)) {
                     continue;
                 }
             }
             if (step == 0) {
-                step = ConversationShortening.collapseEarlierSteps(conversation, 1);
+                step = ConversationShortening.collapseEarlierSteps(conversation, 1, answers);
             }
             if (step == 0) {
                 break;
@@ -1259,8 +1261,9 @@ class McpAgentChat {
     /// agent reads them again and again until it hits the step limit. A summary that can't be written leaves the
     /// conversation as it was, to be made smaller as before. The run can be stopped while the summary is being written.
     ///
-    /// @param needed True if nothing else is left to shorten, so [#SUMMARY_MIN_STEPS] steps are enough even
-    ///               since an earlier summary, rather than [#SUMMARY_MIN_STEPS_AGAIN].
+    /// @param needed  True if nothing else is left to shorten, so [#SUMMARY_MIN_STEPS] steps are enough even
+    ///                since an earlier summary, rather than [#SUMMARY_MIN_STEPS_AGAIN].
+    /// @param answers The user's answers in the turn's forms, kept word for word with the summary.
     /// @return True if the steps were summarised.
     /// @throws TaskTerminatedException If the run was stopped while the summary was being written.
     private boolean summariseEarlierSteps(final ChatModel chatModel,
@@ -1269,7 +1272,8 @@ class McpAgentChat {
                                           final int chatId,
                                           final int workingMessageId,
                                           final boolean needed,
-                                          final StringBuilder debugLog) {
+                                          final StringBuilder debugLog,
+                                          final FormAnswers answers) {
         final List<Integer> steps = ConversationShortening.stepIndexes(conversation);
         final boolean summarisedBefore = conversation.stream()
                 .anyMatch(message -> ConversationShortening.isNote(message, ConversationShortening.TURN_SUMMARY_NOTE));
@@ -1284,7 +1288,7 @@ class McpAgentChat {
         try {
             final ChatRequest request = ChatRequest.builder()
                     .messages(SystemMessage.from(TURN_SUMMARY_PROMPT),
-                            UserMessage.from(ConversationShortening.turnSummaryInput(conversation, keptFrom)))
+                            UserMessage.from(ConversationShortening.turnSummaryInput(conversation, keptFrom, answers)))
                     .build();
             final String summary = modelStreamer.callUnseen(chatModel, streamingModel(modelDoc), request, chatId,
                             McpAgentChat::isCancelled)
@@ -1293,7 +1297,8 @@ class McpAgentChat {
             if (NullSafe.isBlankString(summary)) {
                 throw new IllegalStateException("the model gave an empty summary");
             }
-            final String note = ConversationShortening.turnSummaryNote(conversation, keptFrom, summary.strip());
+            final String note = ConversationShortening.turnSummaryNote(conversation, keptFrom, summary.strip(),
+                    answers);
             turnSummaries.remember(chatId, conversation, keptFrom, note);
             final int summarised = ConversationShortening.withNote(conversation, keptFrom, note);
             LOGGER.info(() -> LogUtil.message("Summarised {} earlier step(s) of chatId={} to keep within the "
@@ -1374,6 +1379,20 @@ class McpAgentChat {
         } catch (final RuntimeException e) {
             LOGGER.warn(() -> "Unable to store the model's reasoning for chatId=" + chatId, e);
         }
+    }
+
+    /// @param chatId The chat.
+    /// @return The user's answers in the forms of the question being answered (see [FormAnswers]), read from the
+    /// store when first needed: the forms and the questions, and the tool calls only where a form has no call id.
+    private FormAnswers formAnswers(final int chatId) {
+        return FormAnswers.lazy(() -> {
+            final List<AiChatMessage> forms = aiDao.getMessagesOfTypes(chatId,
+                    Set.of(AiMessageType.USER_MESSAGE, AiMessageType.ELICITATION));
+            return FormAnswers.needsCalls(forms)
+                    ? aiDao.getMessagesOfTypes(chatId,
+                    Set.of(AiMessageType.USER_MESSAGE, AiMessageType.ELICITATION, AiMessageType.TOOL_CALL))
+                    : forms;
+        });
     }
 
     // Saves the run's tool results removed to make room, that no workspace file holds yet.

@@ -17,6 +17,8 @@
 package stroom.ai.impl.tools.chat;
 
 import stroom.ai.api.AiService;
+import stroom.ai.impl.FormAnswers;
+import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -128,6 +130,10 @@ public class ReadTurnTool extends AbstractBuiltInTool {
                             .append(")\n");
                 }
             }
+            case ELICITATION -> McpElicitations.read(message)
+                    .filter(FormAnswers::isKept)
+                    .ifPresent(form -> sb.append("\nThe user answered a form: ")
+                            .append(FormAnswers.line(form, Integer.MAX_VALUE)).append('\n'));
             default -> {
                 // Not part of what the model saw.
             }

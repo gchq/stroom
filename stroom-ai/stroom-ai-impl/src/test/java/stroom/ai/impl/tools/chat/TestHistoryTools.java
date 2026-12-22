@@ -17,18 +17,23 @@
 package stroom.ai.impl.tools.chat;
 
 import stroom.ai.api.AiService;
+import stroom.ai.impl.ElicitationRecord;
+import stroom.ai.impl.ElicitationRecord.Status;
+import stroom.ai.impl.FormAnswers;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolName;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
+import stroom.util.json.JsonUtil;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,6 +72,27 @@ class TestHistoryTools {
                 .contains("(The full result is in the workspace file /outputs/turn-10/call-11.txt)")
                 .contains("Answer:\nThere were 42 errors on fw1.")
                 .doesNotContain("secret debug");
+    }
+
+    @Test
+    void testReadTurn_givesTheWholeAnswerOfEachFormAnswered() {
+        // A kept answer is cut at FormAnswers.VALUE_MAX_CHARS and says read_turn shows it whole.
+        final String corrections = "c".repeat(FormAnswers.VALUE_MAX_CHARS + 500);
+        final Map<String, Object> schema = Map.of("type", "object", "title", "Suggested placements",
+                "properties", Map.of("text", Map.of("type", "string", "title", "Your corrections")));
+        Mockito.when(aiService.getMessages(3)).thenReturn(List.of(
+                message(40, AiMessageType.USER_MESSAGE, "Onboard it", 40),
+                message(41, AiMessageType.ELICITATION, JsonUtil.writeValueAsString(new ElicitationRecord(
+                        ElicitationRecord.KIND, Status.ACCEPTED, "Stroom AI", "catalogue_event_types", "Check these",
+                        schema, 0L, Map.of("text", corrections), "c1#form:placements-1a"), false), 40),
+                message(42, AiMessageType.ELICITATION, JsonUtil.writeValueAsString(new ElicitationRecord(
+                        ElicitationRecord.KIND, Status.CANCELLED, "Stroom AI", "catalogue_event_types", "Check these",
+                        schema, 0L, null, "c2#form:placements-1a"), false), 40)));
+
+        assertThat(readTurn.execute(request("{}"), ToolCalls.inChat(3)).text())
+                .contains("The user answered a form: Suggested placements (catalogue_event_types): Your corrections = "
+                          + corrections)
+                .containsOnlyOnce("The user answered a form");
     }
 
     @Test

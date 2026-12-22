@@ -16,6 +16,8 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.ElicitationRecord.Status;
+import stroom.ai.shared.AiMessageType;
 import stroom.util.json.JsonUtil;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
@@ -250,6 +252,112 @@ class TestConversationShortening {
         assertThat(((ToolExecutionResultMessage) conversation.get(4)).text()).isEqualTo("z".repeat(1_000));
         // Nothing more to shorten.
         assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isZero();
+    }
+
+    @Test
+    void aToolsFormAnswerSurvivesItsResultBeingRemovedAndItsStepPutInANote() {
+        // Only ask_user's results were the user's answers: a form asked by any other tool had its answer only in
+        // that tool's result, which was removed as any other, and the agent took the user's choice for its own.
+        final String result = "Recorded the source types. ".repeat(40) + "The user chose in the form: "
+                              + "ExchangeOnline, MicrosoftTeams as Messaging. Don't ask them again.";
+        final List<ChatMessage> conversation = new ArrayList<>(List.of(
+                UserMessage.from("q"),
+                AiMessage.from("Recording", List.of(request("call-2", "{}", "record_source_types"))),
+                ToolExecutionResultMessage.from("call-2", "record_source_types", result),
+                AiMessage.from(List.of(request("3", "{}"))),
+                ToolExecutionResultMessage.from("3", "t", "y".repeat(1_000)),
+                AiMessage.from(List.of(request("4", "{}"))),
+                ToolExecutionResultMessage.from("4", "t", "z".repeat(1_000))));
+        final FormAnswers answers = groupAnswered("call-2");
+
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES, answers)).isEqualTo(1);
+
+        assertThat(((ToolExecutionResultMessage) conversation.get(2)).text())
+                .startsWith(ConversationShortening.REMOVED_RESULT_START)
+                .endsWith(FormAnswers.RESULT_INTRO + "\n- " + TestFormAnswers.GROUP_LINE);
+        assertThat(((ToolExecutionResultMessage) conversation.get(4)).text())
+                .doesNotContain(FormAnswers.RESULT_INTRO);
+
+        // Down to the earlier steps put in a note.
+        while (ConversationShortening.shrink(conversation, NO_FILES, answers) > 0) {
+            // Shortened a step at a time.
+        }
+        assertThat(((UserMessage) conversation.get(1)).singleText())
+                .startsWith(ConversationShortening.COLLAPSED_STEPS_NOTE)
+                .contains("\n" + FormAnswers.COLLAPSED_START + TestFormAnswers.GROUP_LINE + "\n");
+    }
+
+    @Test
+    void aSummaryKeepsTheFormAnswersOfItsStepsWordForWordThroughALaterSummary() {
+        final List<ChatMessage> conversation = new ArrayList<>(List.of(UserMessage.from("q")));
+        for (int n = 1; n <= 8; n++) {
+            conversation.add(AiMessage.from("Step " + n, List.of(request("call-" + n, "{}", "record_source_types"))));
+            // The choice is well past where each result is cut for the summary.
+            conversation.add(ToolExecutionResultMessage.from("call-" + n, "record_source_types",
+                    "r".repeat(ConversationShortening.SUMMARY_PART_CHARS) + " The user chose " + n));
+        }
+        final FormAnswers answers = groupAnswered("call-2");
+
+        final String input = ConversationShortening.turnSummaryInput(conversation, stepIndex(conversation, 5),
+                answers);
+        assertThat(input).startsWith(FormAnswers.SUMMARY_INPUT_INTRO + "\n- " + TestFormAnswers.GROUP_LINE
+                                     + "\n\nSteps since:");
+
+        ConversationShortening.withTurnSummary(conversation, stepIndex(conversation, 5),
+                "The user chose all five source types.", answers);
+        final String first = ((UserMessage) conversation.get(1)).singleText();
+        assertThat(first).isEqualTo(ConversationShortening.TURN_SUMMARY_NOTE
+                                    + "\nThe user chose all five source types.\n\n" + FormAnswers.SUMMARY_INTRO
+                                    + "\n- " + TestFormAnswers.GROUP_LINE);
+        // The summary so far given to the next summary is the summary alone: the answers are given apart.
+        assertThat(ReferenceResults.withoutKept(first.substring(ConversationShortening.TURN_SUMMARY_NOTE.length())))
+                .isEqualTo("The user chose all five source types.");
+
+        // A later summary, with no store to read the answers from, keeps those the first kept.
+        ConversationShortening.withTurnSummary(conversation, stepIndex(conversation, 7), "Later.");
+        assertThat(((UserMessage) conversation.get(1)).singleText())
+                .isEqualTo(ConversationShortening.TURN_SUMMARY_NOTE + "\nLater.\n\n" + FormAnswers.SUMMARY_INTRO
+                           + "\n- " + TestFormAnswers.GROUP_LINE);
+    }
+
+    @Test
+    void theFormAnswersASummaryKeepsTakeNoneOfTheRoomForWhatWasReadForReference() {
+        final List<ChatMessage> conversation = new ArrayList<>(List.of(UserMessage.from("q")));
+        conversation.add(AiMessage.from("Recording", List.of(request("call-1", "{}", "record_source_types"))));
+        conversation.add(ToolExecutionResultMessage.from("call-1", "record_source_types", "Recorded."));
+        // Four reference reads of 5,000 characters fill what a summary keeps for reference: three fit.
+        for (int n = 2; n <= 5; n++) {
+            conversation.add(AiMessage.from(List.of(request("call-" + n, "{}", "read_document"))));
+            conversation.add(ToolExecutionResultMessage.from("call-" + n, "read_document",
+                    String.valueOf(n).repeat(5_000)));
+        }
+        conversation.add(AiMessage.from(List.of(request("call-6", "{}"))));
+        final int keptFrom = conversation.size() - 1;
+
+        final String note = ConversationShortening.turnSummaryNote(conversation, keptFrom, "Summary.",
+                groupAnswered("call-1"));
+
+        assertThat(ReferenceResults.before(conversation, keptFrom)).hasSize(3);
+        assertThat(note).contains(FormAnswers.SUMMARY_INTRO + "\n- " + TestFormAnswers.GROUP_LINE + "\n\n"
+                                  + ReferenceResults.KEPT_INTRO);
+        assertThat(note.substring(note.indexOf(ReferenceResults.KEPT_INTRO)))
+                .contains("5".repeat(5_000), "4".repeat(5_000), "3".repeat(5_000))
+                .doesNotContain("2".repeat(5_000));
+    }
+
+    // record_source_types' group form answered in the given call: ExchangeOnline and MicrosoftTeams, as Messaging.
+    private static FormAnswers groupAnswered(final String callId) {
+        return FormAnswers.of(List.of(
+                TestFormAnswers.message(1, AiMessageType.USER_MESSAGE, "onboard it"),
+                TestFormAnswers.form(2, TestFormAnswers.groupForm(Status.ACCEPTED,
+                        TestFormAnswers.groupAnswer("Messaging"), callId + "#form:group-1a"))));
+    }
+
+    private static int stepIndex(final List<ChatMessage> conversation, final int step) {
+        return conversation.indexOf(conversation.stream()
+                .filter(m -> m instanceof final AiMessage ai && ("Step " + step).equals(ai.text()))
+                .findFirst()
+                .orElseThrow());
     }
 
     private static ToolExecutionRequest request(final String id, final String arguments) {

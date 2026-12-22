@@ -49,7 +49,9 @@ final class ReferenceResults {
             ToolName.DESCRIBE_DATA_SOURCE.id());
     /// The tools whose results are the user's answers (otherwise ask_user's answers are shortened three calls later, as
     /// other results are, and the agent reads 300 KB of history back to find what the user had chosen). They are kept
-    /// as the results read for reference are, and never shortened on their own.
+    /// as the results read for reference are, and never shortened on their own. The answers in any tool's forms,
+    /// ask_user's among them, are also kept apart from these, word for word and outside [#KEPT_MAX_CHARS] (see
+    /// [FormAnswers]).
     static final Set<String> ANSWER_TOOLS = Set.of(ToolName.ASK_USER.id());
     /// The most characters a result can have to be kept for reference: a larger one (e.g. a whole XSLT) is
     /// shortened as other results are.
@@ -127,11 +129,16 @@ final class ReferenceResults {
     }
 
     /// @param summaryNote What a summary's note says.
-    /// @return It without the results it keeps for reference.
+    /// @return It without the results it keeps for reference, and without the user's form answers it keeps (see
+    /// [FormAnswers]).
     static String withoutKept(final String summaryNote) {
         final int kept = summaryNote.indexOf(KEPT_INTRO);
-        return (kept >= 0
-                ? summaryNote.substring(0, kept)
+        final int answers = FormAnswers.startIn(summaryNote);
+        final int end = kept >= 0 && answers >= 0
+                ? Math.min(kept, answers)
+                : Math.max(kept, answers);
+        return (end >= 0
+                ? summaryNote.substring(0, end)
                 : summaryNote).strip();
     }
 
