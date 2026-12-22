@@ -4,20 +4,20 @@
              xmlns:tickbox="urn:import:stroom.widget.tickbox.client.view"
              xmlns:form="urn:import:stroom.widget.form.client">
     <g:FlowPanel styleName="max form">
-        <form:FormGroup>
+        <form:FormGroup helpText="Adds the data attached to the chat as context: the tables, dashboards and query results the questions were asked about.">
             <tickbox:CustomCheckBox ui:field="includeDataContexts"
                                     identity="downloadChatIncludeDataContexts"
-                                    label="Include data contexts (table/dashboard/query data attached to the chat)"/>
+                                    label="Include data contexts"/>
         </form:FormGroup>
-        <form:FormGroup>
+        <form:FormGroup helpText="Adds the model's thinking, each tool call it made with its arguments, and each tool's result.">
             <tickbox:CustomCheckBox ui:field="includeActivity"
                                     identity="downloadChatIncludeActivity"
-                                    label="Include thinking and tool activity"/>
+                                    label="Include tool activity"/>
         </form:FormGroup>
-        <form:FormGroup>
+        <form:FormGroup helpText="Adds each question's request detail and each summary of earlier steps the chat wrote when it neared the model's context limit, with the form answers kept beside it. Includes the tool activity too, as the detail is about it.">
             <tickbox:CustomCheckBox ui:field="includeDebugDetail"
                                     identity="downloadChatIncludeDebugDetail"
-                                    label="Include debug detail (request detail and summaries of earlier steps, with the tool activity)"/>
+                                    label="Include debug detail"/>
         </form:FormGroup>
     </g:FlowPanel>
 </ui:UiBinder>
