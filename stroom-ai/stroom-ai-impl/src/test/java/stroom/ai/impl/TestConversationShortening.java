@@ -213,6 +213,16 @@ class TestConversationShortening {
     }
 
     @Test
+    void summaryPromptSaysCallsWithShortenedArgumentsWereMadeInFull() {
+        // Read as the call's own, the chat's shortening was summarised as arguments the model had invented.
+        assertThat(McpAgentChat.TURN_SUMMARY_PROMPT)
+                .contains("'" + ConversationShortening.SHORTENED_ARGUMENTS_KEY + "'")
+                .contains("the call was made with them in full")
+                .contains("don't report them as a mistake")
+                .doesNotContain("%s");
+    }
+
+    @Test
     void shrinkTakesTheLeastLossyStepFirstAndKeepsTheLatestStep() {
         final List<ChatMessage> conversation = new ArrayList<>(List.of(
                 UserMessage.from("q"),
