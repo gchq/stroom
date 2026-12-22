@@ -347,10 +347,17 @@ part, the agent asks again). Never cut either (otherwise a draft's meta_headers 
 to 3 of 7): a part the result's own hint, next or notes name by its key (a key with an underscore, `meta_headers`),
 unless the tool outlines that part itself or it would take half the room or more (`LargeResults.namedInInstructions`;
 every outlining tool checked by TestOutlinesKeepWhatTheAgentActsOn, for /mcp and the chat). Stroom AI's chat, a result within the limit, no workspace or a
-failed write: the result whole, as before. Test clients read an outlined result back whole (`WholeResults`).
+failed write: the result whole, as before (a failed write logged at WARN with its reason). Test clients read an
+outlined result back whole (`WholeResults`).
 `fetch_events` reads of a stream are outlined the same way (`FetchEventsOutline`). A result nothing in which can be
 shortened (all of it what the agent acts on) is given whole, still with `whole_result` first, saying plainly so: it
 is past the client's limit, so the client shows only its start, and the note there says where Stroom saved it.
+
+**Large results logged** (`LargeResultLog`, from `ToolCallGuard.run`, which every call goes through, in the chat and
+over /mcp alike): a result past 100,000 characters (`LargeResultLog.LOGGED_PAST_CHARS`) as it goes back is logged at
+INFO with the tool, the caller's kind, its size (and that of its structured content, sent beside the text over /mcp),
+whether it was outlined (the parts outlined or cut and where it was saved), saved but given whole, or neither, and
+its ten largest top-level parts by their characters as JSON, the largest first.
 
 **Large results, in Stroom AI's chat** (`ToolOutputs`, `LargeResults.chatOutline`; otherwise an agent may make 60
 workspace calls fishing out a draft's notes, a catalogue check's problems, unplaced fields and typing, and

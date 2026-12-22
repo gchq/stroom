@@ -179,7 +179,8 @@ public class ToolCallGuard {
         this.clock = clock;
     }
 
-    /// Makes a call through the guard.
+    /// Makes a call through the guard. A result past [LargeResultLog#LOGGED_PAST_CHARS] characters is logged
+    /// ([LargeResultLog]).
     ///
     /// @param tool    The tool.
     /// @param call    The call, as the model made it.
@@ -231,7 +232,9 @@ public class ToolCallGuard {
                     ? result
                     : withRepeatNote(result, note);
         }
-        return withNotes(noted, read.notes());
+        final ToolResult out = withNotes(noted, read.notes());
+        LargeResultLog.logIfLarge(name, context.caller(), out);
+        return out;
     }
 
     // Counts an identical successful read in the run, the count starting again in a new run, after any write, and

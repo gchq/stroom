@@ -405,7 +405,9 @@ public final class LargeResults {
             workspace.get().write(WorkspacePath.parse(path), readable(value, textsAsLines), null);
             return true;
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("A large result wasn't saved to {}: {}", path, e.getMessage()), e);
+            // Given whole all the same, as without a workspace: said, as the client may then show only its start.
+            LOGGER.warn(() -> LogUtil.message("A large result wasn't saved to {}, so it is given whole: {}", path,
+                    e.getMessage()), e);
             return false;
         }
     }
