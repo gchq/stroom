@@ -287,43 +287,6 @@ final class MappingSampleCheck {
     /// @param samples  The sample's texts.
     /// @param splitter The Data Splitter spec, or null.
     /// @return The warnings.
-    // The fields read only by the rules named (none of their records in the sample): not by the common entries, any
-    // other rule, or a condition, drop rule or extraction.
-    private static Set<String> readOnlyByRules(final TranslationMapping mapping, final List<String> rules) {
-        if (rules.isEmpty()) {
-            return Set.of();
-        }
-        final Set<String> theirs = new HashSet<>();
-        final Set<String> others = new HashSet<>();
-        FieldGroup.everyEntry(mapping.common()).forEach(entry -> others.addAll(fieldsOf(entry)));
-        for (final EventRule rule : mapping.events()) {
-            final Set<String> into = rules.contains(rule.name())
-                    ? theirs
-                    : others;
-            FieldGroup.everyEntry(rule.fields()).forEach(entry -> into.addAll(fieldsOf(entry)));
-            rule.when().forEach(condition -> others.add(condition.field()));
-        }
-        mapping.dropWhen().forEach(drop -> drop.when().forEach(condition -> others.add(condition.field())));
-        mapping.extract().forEach(extraction -> others.add(extraction.field()));
-        theirs.removeAll(others);
-        return theirs;
-    }
-
-    // The input fields an entry reads by name.
-    private static List<String> fieldsOf(final FieldMapping entry) {
-        final List<String> out = new ArrayList<>();
-        if (entry.field() != null && !entry.field().isBlank()) {
-            out.add(entry.field());
-        }
-        if (entry.anyOf() != null) {
-            out.addAll(entry.anyOf());
-        }
-        if (entry.join() != null) {
-            out.addAll(entry.join());
-        }
-        return out;
-    }
-
     static List<String> checkXPaths(final TranslationMapping mapping,
                                     final List<String> samples,
                                     final SplitterSpec splitter) {
@@ -596,6 +559,42 @@ final class MappingSampleCheck {
                 extraction.flags(), extraction.names());
     }
 
+    // The fields read only by the rules named (none of their records in the sample): not by the common entries, any
+    // other rule, or a condition, drop rule or extraction.
+    private static Set<String> readOnlyByRules(final TranslationMapping mapping, final List<String> rules) {
+        if (rules.isEmpty()) {
+            return Set.of();
+        }
+        final Set<String> theirs = new HashSet<>();
+        final Set<String> others = new HashSet<>();
+        FieldGroup.everyEntry(mapping.common()).forEach(entry -> others.addAll(fieldsOf(entry)));
+        for (final EventRule rule : mapping.events()) {
+            final Set<String> into = rules.contains(rule.name())
+                    ? theirs
+                    : others;
+            FieldGroup.everyEntry(rule.fields()).forEach(entry -> into.addAll(fieldsOf(entry)));
+            rule.when().forEach(condition -> others.add(condition.field()));
+        }
+        mapping.dropWhen().forEach(drop -> drop.when().forEach(condition -> others.add(condition.field())));
+        mapping.extract().forEach(extraction -> others.add(extraction.field()));
+        theirs.removeAll(others);
+        return theirs;
+    }
+
+    // The input fields an entry reads by name.
+    private static List<String> fieldsOf(final FieldMapping entry) {
+        final List<String> out = new ArrayList<>();
+        if (entry.field() != null && !entry.field().isBlank()) {
+            out.add(entry.field());
+        }
+        if (entry.anyOf() != null) {
+            out.addAll(entry.anyOf());
+        }
+        if (entry.join() != null) {
+            out.addAll(entry.join());
+        }
+        return out;
+    }
 
     // --------------------------------------------------------------------------------
 

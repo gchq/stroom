@@ -179,6 +179,30 @@ class TestCatalogueDocumentedStage {
     }
 
     @Test
+    void anExampleOfAConfirmedSampledTypeIsRefusedAsTheSamePairsAre() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 20 && !"documented_step".equals(step.get("status")); round++) {
+            final Map<String, Object> args = new LinkedHashMap<>(confirm());
+            args.put("catch_all", Map.of("allow_unknown", "Kept as Unknown"));
+            step = call(args, user.context());
+        }
+        assertThat(step).containsEntry("status", "documented_step");
+        final Map<String, Object> args = new LinkedHashMap<>(confirm());
+        args.put(DocumentedTypes.ALIGNMENT_ARG, Map.of("examples", List.of(Map.of("type_id", "Authenticate-Logon",
+                "text", kv("login", "u1")))));
+
+        final String refused = text(args, user.context());
+
+        assertThat(refused).contains("examples are each {type_id of a documented event type with no "
+                                                     + "record in the sample, text}");
+        // Nothing of the alignment kept.
+        assertThat(DocumentedTypes.pristineExamples(notes())).isEmpty();
+    }
+
+    @Test
     void hundredsOfDocumentedTypesAreAskedOfInAFewFormsNeverOneAType() {
         final List<Map<String, Object>> proposals = new ArrayList<>(List.of(
                 kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
@@ -212,7 +236,8 @@ class TestCatalogueDocumentedStage {
                 aligned = true;
             }
             final Map<String, Object> step = call(args, user.context());
-            statuses.add(String.valueOf(step.get("status")));            if (step.get(DocumentedTypes.MERGED) != null) {
+            statuses.add(String.valueOf(step.get("status")));
+            if (step.get(DocumentedTypes.MERGED) != null) {
                 merged.add(step.get(DocumentedTypes.MERGED));
             }
             if ("confirmed".equals(step.get("status"))) {

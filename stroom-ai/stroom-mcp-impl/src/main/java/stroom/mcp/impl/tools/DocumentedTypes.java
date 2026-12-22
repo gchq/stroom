@@ -500,9 +500,9 @@ final class DocumentedTypes {
         for (final Map<String, Object> example : JsonValues.maps(given.get(EXAMPLES))) {
             final EventType type = byId.get(JsonValues.text(example.get("type_id")).toLowerCase(Locale.ROOT));
             final String text = JsonValues.text(example.get("text"));
-            if (type == null || text.isBlank()) {
-                throw new ToolRefusal(ALIGNMENT_ARG + ".examples are each {type_id of a documented event type, "
-                                      + "text}: " + example + " isn't.");
+            if (type == null || !unseen.contains(type) || text.isBlank()) {
+                throw new ToolRefusal(ALIGNMENT_ARG + ".examples are each {type_id of a documented event type with no "
+                                      + "record in the sample, text}: " + example + " isn't.");
             }
             final DocumentedReconcile.ExampleCheck checked = DocumentedReconcile.checkExample(type, exampleSample(
                     read, text));

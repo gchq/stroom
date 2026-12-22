@@ -85,6 +85,22 @@ class TestCoverageReads {
     }
 
     @Test
+    void aStreamOfMorePartsThanTheCapLeavesTheReadingPartial() {
+        Mockito.when(streamReader.find(any(), anyInt(), anyBoolean())).thenReturn(new ResultPage<>(List.of(
+                new MetaRow(Meta.builder().id(21L).createMs(2_000L).build(), null, Map.of()))));
+        Mockito.when(streamReader.fetch(anyLong(), anyLong(), Mockito.isNull())).thenReturn(new StreamReader.Fetched(
+                "ACME", "Events", "<Events><Event><EventDetail><TypeId>Clear-AuditLog</TypeId></EventDetail></Event>"
+                                  + "</Events>", true, 5_000L, List.of(), List.of()));
+
+        final CoverageReads.TypesSeen seen = reads.typesSeen(PIPELINE, 0L, List.of("Clear-AuditLog"), 10);
+
+        // The parts read up to the cap counted, and the reading said to be partial.
+        assertThat(seen.seen()).containsExactly(Map.entry("Clear-AuditLog", new CoverageReads.Seen(2_000, 2_000L)));
+        assertThat(seen.whole()).isFalse();
+        Mockito.verify(streamReader, Mockito.times(2_000)).fetch(anyLong(), anyLong(), Mockito.isNull());
+    }
+
+    @Test
     void moreStreamsThanReadSinceTheTimeLeaveTheReadingPartial() {
         Mockito.when(streamReader.find(any(), anyInt(), anyBoolean())).thenReturn(new ResultPage<>(List.of(
                 new MetaRow(Meta.builder().id(22L).createMs(3_000L).build(), null, Map.of()),
