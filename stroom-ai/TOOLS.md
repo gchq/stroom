@@ -6744,7 +6744,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   that a group's member is the action element's User and the group AddGroups/Group, its name at Group/Name). The
   look's placements and the
   review's confident moves into typed elements (none to Data, none of a field the agent kept as Data, none from a
-  review recommending another action element, its question listed under Worth a look instead) are applied
+  review recommending another action element, its question listed under Worth a look instead; none to a path outside
+  the action element, EventTime, EventSource or EventDetail's other children, nor to a path with words after it,
+  `EventTime/TimeCreated (outside the action element)` say: `FocusedLooks.placed`) are applied
   after the agent's own, a change a placement; a placement into an element that takes set values (true or false, a
   listed value) with no map gets one asked of a side call and is held back without one, said in `held_back` with why
   (a map's values strings, covering every value the field holds in the type's records, else a default); the review's confident true or false
@@ -6754,7 +6756,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   the check finds a problem in is held back (the one its `placement '<path>'` names, else the type's suggestions),
   never the agent's own proposal (a path holding a placeholder, `Authorise/<object> User` say, is refused by the
   mapping's own check saying so: `holds a placeholder, '<object>', not a schema element's name`, the same refusal an
-  agent's own entry gets). `applied_by_review`: `about` (undo by a change: placements
+  agent's own entry gets; a path with words after it, `holds words after the path`, not the JSON quoting error
+  `the next key ran into its string`). `applied_by_review`: `about` (undo by a change: placements
   `[{path, remove: true}]`, or kept_as_data with why; one applied is never applied again in the build, kept in the
   confirmation's `applied_for_agent` as `<TypeId> <path>`), `applied` and `held_back` (with the problem), `to_check`
   and `not_applied` (with the vetting's reason), and `not_vetted` (the vetting couldn't be had for them, or its

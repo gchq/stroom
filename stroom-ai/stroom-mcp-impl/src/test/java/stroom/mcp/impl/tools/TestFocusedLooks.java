@@ -332,6 +332,27 @@ class TestFocusedLooks {
     }
 
     @Test
+    void aPathOutsideTheActionElementOrWithWordsAfterItPlacesNothing() {
+        // A review answered "EventTime/TimeCreated (outside the action element)" for the time field: taken as a path
+        // below the action element, it was held back as a JSON key run into the path's string.
+        assertThat(FocusedLooks.asPlacements("event.@timestamp", "EventTime/TimeCreated (outside the action element)"))
+                .isEmpty();
+        assertThat(FocusedLooks.asPlacements("event.@timestamp", "EventTime/TimeCreated")).isEmpty();
+        assertThat(FocusedLooks.asPlacements("user", "EventSource/User/Id")).isEmpty();
+        assertThat(FocusedLooks.asPlacements("type", "EventDetail/TypeId")).isEmpty();
+        assertThat(FocusedLooks.asPlacements("reason", "Outcome/Reason (when it failed)")).isEmpty();
+        assertThat(FocusedLooks.placed("EventTime/TimeCreated (outside the action element)")).isFalse();
+        // Below the action element, as before; an element whose name starts as one outside does too.
+        assertThat(FocusedLooks.asPlacements("reason", "EventDetail/Search/Outcome/Reason")).containsExactly(
+                Map.of("path", "Outcome/Reason", "field", "reason"));
+        assertThat(FocusedLooks.placed("Outcome/Data[@Name='a b']")).isTrue();
+        assertThat(FocusedLooks.placed("EventTimes/Value")).isTrue();
+        // A list's key placed outside the action element is left out of the group.
+        assertThat(FocusedLooks.asPlacements("event.Target", Map.of("each", "User", "fields",
+                Map.of("ID", "EventSource/User/Id")))).isEmpty();
+    }
+
+    @Test
     void aPathIsSaidBelowTheActionElement() {
         assertThat(FocusedLooks.pathOf("EventDetail/Authenticate/Outcome/Success")).isEqualTo("Outcome/Success");
         assertThat(FocusedLooks.pathOf(Map.of("path", " Outcome/Reason "))).isEqualTo("Outcome/Reason");

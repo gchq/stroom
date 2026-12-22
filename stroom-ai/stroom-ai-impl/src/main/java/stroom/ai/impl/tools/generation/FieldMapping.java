@@ -156,6 +156,9 @@ public record FieldMapping(String path,
     // A stream meta attribute's name, as stroom:meta reads it.
     private static final Pattern META_NAME = Pattern.compile("[A-Za-z][\\w-]*");
     private static final Pattern SPILLED = Pattern.compile("[^\\w/@.-]", Pattern.UNICODE_CHARACTER_CLASS);
+    // Words said after a path, a remark rather than a key run into it: "EventTime/TimeCreated (outside the action
+    // element)".
+    private static final Pattern WORDS_AFTER = Pattern.compile("\\s+[^\":{}]*");
     // A template's placeholder in a path, e.g. '<object>' or '<that element>'.
     private static final Pattern PLACEHOLDER = Pattern.compile("<[^<>/\"]+>");
 
@@ -509,6 +512,12 @@ public record FieldMapping(String path,
             // E.g. 'EventDetail/View/User/Id**,xpath:': the call's JSON runs the next key into the path's string, and a
             // reply saying only "give exactly one of" would be about a field whose xpath is inside its path.
             final String before = path.substring(0, spilled.start());
+            if (WORDS_AFTER.matcher(path.substring(spilled.start())).matches()) {
+                return "path " + ToolText.repr(path) + " holds words after the path (from "
+                       + ToolText.repr(path.substring(spilled.start()).strip()) + " on): give the element's path "
+                       + "alone, with nothing after it (e.g. {\"path\": \"" + before + "\"}), and say any remark "
+                       + "in the reason, not the path";
+            }
             return "path " + ToolText.repr(path) + " holds more than a path (from " + ToolText.repr(spilled.group())
                    + " on): the next key ran into its string. Close the path's string and give the input as a key of "
                    + "its own, e.g. {\"path\": \"" + before + "\", \"xpath\": \"<the xpath>\"}";

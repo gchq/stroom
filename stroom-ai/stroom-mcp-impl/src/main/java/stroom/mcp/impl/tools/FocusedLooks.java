@@ -59,6 +59,13 @@ final class FocusedLooks {
             "(?is)^(?:data|none|null|nothing|n/a|keep|leave)(?![\\w/]).*");
     private static final Pattern FIELD = Pattern.compile("^(.+?) \\(\\d+/\\d+");
     private static final Pattern DETAIL_PREFIX = Pattern.compile("^EventDetail/[A-Za-z]+/");
+    // A path outside the action element, the event's own parts written elsewhere for every event (its time, its
+    // source) or EventDetail's other children: never a placement below the action element.
+    private static final Pattern OUTSIDE_ACTION = Pattern.compile(
+            "(?i)^/?(?:Event/|EventTime|EventSource|EventDetail|EventChain)(?![\\w]).*");
+    // Words after a path, outside any [predicate]: "EventTime/TimeCreated (outside the action element)".
+    private static final Pattern COMMENTARY = Pattern.compile("\\s");
+    private static final Pattern PREDICATE = Pattern.compile("\\[[^\\]]*]");
     private static final String EVENT_PREFIX = "event.";
     private static final String PLACEMENTS = "placements";
     private static final String LISTS = "lists";
@@ -265,10 +272,16 @@ final class FocusedLooks {
     }
 
     /// @param path Where a side call places a field, as [#pathOf] gives it.
-    /// @return Whether it places the field: not blank, and not an answer keeping it out of a typed element ("Data",
-    ///         "none (time is written elsewhere)", "keep as Data"), which would otherwise be taken as a path.
+    /// @return Whether it places the field below the action element: not blank; not an answer keeping it out of a
+    ///         typed element ("Data", "none (time is written elsewhere)", "keep as Data"), which would otherwise be
+    ///         taken as a path; not a path outside the action element ("EventTime/TimeCreated", "EventSource/User/Id":
+    ///         written elsewhere for every event); and not a path with words said after it ("EventTime/TimeCreated
+    ///         (outside the action element)"), whose words may qualify or undo it.
     static boolean placed(final String path) {
-        return !path.isBlank() && !PLACES_NOTHING.matcher(path).matches();
+        return !path.isBlank()
+               && !PLACES_NOTHING.matcher(path).matches()
+               && !OUTSIDE_ACTION.matcher(path).matches()
+               && !COMMENTARY.matcher(PREDICATE.matcher(path).replaceAll("")).find();
     }
 
     // A group over the list's items, the element written once per item holding each key placed (a key's path given
