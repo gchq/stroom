@@ -156,6 +156,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     static final String FEED_GENERATOR_ARG = "feed_generator";
     // The user's answers about the feed's modules edited by hand, kept until the group is saved.
     private static final String MODULE_EDIT_CHOSEN = "module hand edit chosen";
+    // How the changes held unsaved for an XSLT are said.
+    private static final String HELD_UNSAVED = "Changes not saved are held for this XSLT: ";
 
     // The answers suggested when the mapping translates event types the user confirmed otherwise.
     private static final String KEEP_CHANGE = "Keep the mapping's change";
@@ -582,7 +584,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             b.sent = null;
             throw e;
         } catch (final ToolRefusal e) {
-            throw withEventSourceSaid(e, b);
+            throw withChangesKept(withEventSourceSaid(e, b), b);
+        } catch (final PatternTimeoutException e) {
+            // A pattern of the agent's took too long on the sample: refused, as any refusal, saying what is kept.
+            throw withChangesKept(new ToolRefusal(e.getMessage()), b);
         } finally {
             // Only a mapping that parses: otherwise changes that leave an entry with no source are refused, yet kept as
             // the mapping later changes merge into, so the agent's next changes (written against the mapping before
@@ -730,6 +735,21 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             return refusal;
         }
         return new ToolRefusal(refusal.getMessage() + " Of the EventSource answers: " + String.join(" ", lines));
+    }
+
+    // A refusal of a mapping that parsed, kept unsaved all the same (build): what the next changes= apply to, as a
+    // result that fails says it in next_changes_apply_to, and this call's changes kept in it, unless already said.
+    private static ToolRefusal withChangesKept(final ToolRefusal refusal, final Build b) {
+        if (b.sent == null || b.mapping == null || b.saved != null) {
+            return refusal;
+        }
+        final String message = NullSafe.string(refusal.getMessage());
+        final boolean listed = b.applied == null || b.applied.isEmpty() || message.contains(HELD_UNSAVED);
+        return new ToolRefusal(message + (listed
+                ? ""
+                : " This call's changes are kept, not saved: " + String.join("; ", b.applied) + ".")
+                               + " Next changes apply to: " + nextChangesBase(b.request,
+                TranslationBuilds.ON_THE_DRAFT.equals(b.basedOn)));
     }
 
     // A question round after the EventSource check (a review, the user's answer to follow): what the check said of
@@ -2228,7 +2248,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (!now && !b.baseUnsaved) {
             return "";
         }
-        return "Changes not saved are held for this XSLT: " + (now
+        return HELD_UNSAVED + (now
                 ? "this call's (unsaved_changes)" + (b.baseUnsaved
                         ? " and those an earlier call left unsaved"
                         : "")

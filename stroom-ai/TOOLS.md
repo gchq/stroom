@@ -9784,7 +9784,9 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     themselves, written under the action element of a confirmed event type, is passed over, as the confirmed
     catalogue's check noted it already (otherwise 70 notes for 14 fields over 5 rules, say).
   * **After a failed build**, `next_changes_apply_to` says what the next `changes=` start from: this call's mapping,
-    kept for its uuid or build and name, not the draft or the saved XSLT; or nothing, without either.
+    kept for its uuid or build and name, not the draft or the saved XSLT; or nothing, without either. A refusal of a
+    mapping that parsed (a pattern that took too long too) keeps it the same way, and says so in its text: this
+    call's changes kept, not saved, and `Next changes apply to: ...`.
   * **Unknown agreed per rule** (`agreeUnknown`). A rule kept as Unknown (`allow_unknown`) is put to the user with
     the sample records it catches: first `needs_review` with `show_user` (markdown, per rule: how many records,
     what they hold, what their values suggest instead) and a `review_id`; Stroom AI's chat shows it itself (another

@@ -957,6 +957,47 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void aRefusedBuildSaysItsChangesAreKeptAndWhatTheNextChangesApplyTo() {
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build",
+                "acme-v1", "name", "N", "sample", LOGONS));
+        final String uuid = String.valueOf(((Map<?, ?>) saved.get("saved")).get("uuid"));
+        // The Device's only element removed, with no form to ask the user for it: refused.
+        final Map<String, Object> changes = Map.of("common", List.of(Map.of("path", "EventSource/Device/HostName",
+                "remove", true)));
+
+        final Map<String, Object> refused = world.call(tool, Map.of("uuid", uuid, "changes", changes, "sample",
+                LOGONS));
+
+        assertThat((String) refused.get("error")).as("%s", refused)
+                .contains("This call's changes are kept, not saved:", "EventSource/Device/HostName",
+                        "Next changes apply to: this call's mapping (with any changes it applied), kept for XSLT "
+                        + uuid);
+        assertThat(SentMappings.sent(world.context(), uuid)).isPresent();
+    }
+
+    @Test
+    void aBuildWhosePatternTakesTooLongIsRefusedSayingItsChangesAreKeptAndWhatTheNextChangesApplyTo() {
+        final String words = "the quarterly results for the regional sales team and the auditors please review "
+                             + "attached";
+        final String sample = "time,action,user,result,sid,host\n"
+                              + "2026-09-28T10:00:00.000Z,login,alice,ok," + words + ",ws01\n";
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build",
+                "acme-v1", "name", "N", "sample", LOGONS));
+        final String uuid = String.valueOf(((Map<?, ?>) saved.get("saved")).get("uuid"));
+        // An extraction whose regex backtracks for far longer than the check's time limit on the sample's text.
+        final Map<String, Object> changes = Map.of("extract", List.of(Map.of("field", "sid", "regex",
+                "^(\\w+?\\s?)*?:\\s*(.*?)$", "names", List.of("prefix", "rest"))));
+
+        final Map<String, Object> refused = world.call(tool, Map.of("uuid", uuid, "changes", changes, "sample",
+                sample));
+
+        assertThat((String) refused.get("error")).as("%s", refused)
+                .contains("took too long to match", "This call's changes are kept, not saved:",
+                        "Next changes apply to: this call's mapping (with any changes it applied), kept for XSLT "
+                        + uuid);
+    }
+
+    @Test
     void whatTheUserConfirmedFollowedWithNoChangesHeldSaysNoneAreHeld() {
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();
