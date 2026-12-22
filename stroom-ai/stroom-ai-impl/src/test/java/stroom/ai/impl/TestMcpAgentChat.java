@@ -653,30 +653,6 @@ class TestMcpAgentChat {
     }
 
     @Test
-    void aCallSendingAnEarlierCallsShortenedArgumentsIsNotRunAndSaysWhy() {
-        // write_documentation called again with {"argumentsShortenedByTheChat": "..."}, the note its earlier call's
-        // arguments were shortened to, must not be told only that it lacks its build.
-        final McpSyncClient client = Mockito.mock(McpSyncClient.class);
-        final McpToolset toolset = toolset(client, searchTool());
-        final StubToolCallingModel model = new StubToolCallingModel(
-                AiMessage.from(List.of(ToolExecutionRequest.builder()
-                        .id("1")
-                        .name("search")
-                        .arguments("{\"" + ConversationShortening.SHORTENED_ARGUMENTS_KEY
-                                    + "\": \"{\\\"query\\\": \\\"err…\"}")
-                        .build())),
-                AiMessage.from("I'll send them in full."));
-
-        agentChat.chat(model, null, 7, messages, toolset, 99,
-                new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0, ContextBudget.UNKNOWN);
-
-        Mockito.verify(client, Mockito.never()).callTool(Mockito.any(CallToolRequest.class));
-        assertThat(lastToolResult(model.requests.get(1))).isEqualTo(McpAgentChat.SHORTENED_ARGUMENTS_SENT);
-        assertThat(McpAgentChat.sendsShortenedArguments("{\"query\": \"argumentsShortenedByTheChat\"}")).isFalse();
-        assertThat(McpAgentChat.sendsShortenedArguments("not json")).isFalse();
-    }
-
-    @Test
     void callingAToolInAGroupThatIsOffTurnsTheGroupOnToCallItAgain() {
         final McpToolset toolset = toolset(Mockito.mock(McpSyncClient.class), namedTool("pipeline_create"),
                 namedTool("pipeline_step"), namedTool("index_create"), namedTool("index_status"));
@@ -2044,10 +2020,10 @@ class TestMcpAgentChat {
                 new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0, ContextBudget.UNKNOWN);
 
         assertThat(response.aiMessage().text()).isEqualTo("done");
-        // The fourth call is made again after each of shrink's steps: earlier results shortened, then the calls'
-        // arguments, then all but the latest result, then the earlier steps put in a note.
-        assertThat(requests).hasSize(8);
-        Mockito.verify(usageTracker, Mockito.times(4)).recordOverflow(Mockito.eq(7), Mockito.anyList(),
+        // The fourth call is made again after each of shrink's steps: earlier results shortened, then all but the
+        // latest result, then the earlier steps put in a note.
+        assertThat(requests).hasSize(7);
+        Mockito.verify(usageTracker, Mockito.times(3)).recordOverflow(Mockito.eq(7), Mockito.anyList(),
                 Mockito.any(), Mockito.any(), Mockito.anyInt());
         final List<ChatMessage> last = requests.getLast().messages();
         // The latest step is kept as it was, so the model carries on from it.

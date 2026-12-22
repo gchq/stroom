@@ -3845,8 +3845,7 @@ sequenceDiagram
   unattended runs make only read-only calls, and nothing that needs the user is asked.
 * **The loop** (`McpAgentChat.chatWithTools`): per step, fit the context, call the model (streamed through
   `ModelStreamer` when a streaming model is available), then for each tool call check, in order: offered (a call to
-  a tool whose group is off turns the group on, and the model is told to call again), shortened arguments (a call
-  sent with an earlier call's shortened arguments is refused), tool policy, consent (`ToolConsent.decide`: RUN, DENY
+  a tool whose group is off turns the group on, and the model is told to call again), tool policy, consent (`ToolConsent.decide`: RUN, DENY
   or ASK). On the last step no tools are offered and the model sums up; the user is told to reply "continue".
 * **Replies that only announce more work** (`UnfinishedReplies`) aren't taken as the answer: they are shown as
   interim words and the model is told to make the call, at most twice in a row (seen in testing: the run ended on
@@ -4646,8 +4645,8 @@ the assembled messages, so they see what is sent.
   stopped chats are left out by the query itself, so that holds across nodes and restarts. Several nodes compact a
   chat at most once: one run per chat, and the run does nothing if the chat's last message has changed.
 * **Within a question** (`McpAgentChat.fitToBudget`): earlier steps (all but the latest four) are summarised in their
-  place by the model, then results and arguments are shortened in stages. On an overflow error the run shrinks and
-  retries.
+  place by the model, then results are shortened in stages. Tool calls' arguments are never shortened. On an overflow
+  error the run shrinks and retries.
 * **Tool groups** (`BuiltInToolGroups`); see [Tool registry](#tool-registry-groups-and-server-instructions).
 * **Summaries stream** (`ModelStreamer.callUnseen`), with a 60k input cap. Blocking summary calls had hit the 60s read
   timeout. _Stop_ ends summaries in a run and during compaction.
@@ -8971,6 +8970,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-22 | Earlier tool calls' arguments are no longer shortened to fit the context window; the placeholder, its note, the refusal of a call sending it and the step summary's line about it are gone (decided by the user). Root cause analysis: 7 false claims in 6 Haiku chats (246, 251, 253, 254, 255, 258) that the agent had sent invented arguments, with the bare key and with the note alike; every one while a tool was called in rounds, its earlier calls shortened 2 to 4 steps back; none in 157 requests where only other tools' calls were shortened; the checks they caused cost about 16 requests (~1.6M input tokens). Replaying 561 requests of Haiku chats 240-258 offline with the real shortening: total input within -0.05% to +0.08% whether or not arguments are shortened (result removal takes up the slack), summaries within 2, the second-latest result removed a few dozen more times (1-3 of them read again in the real chats). Keeping only the latest tool's calls whole still left 6-18 requests with a shortened call to a tool called again within 3 steps. A placeholder was also longer than arguments of 300-450 characters. | Context management |
 | 2026-12-22 | The step summary's request says a call whose arguments are shown as `argumentsShortenedByTheChat` was made with them in full, so the summary doesn't report them as a mistake (decided by the user). A summary recorded the chat's own shortening as arguments the agent had invented, after the agent had said so itself. Replayed on Haiku with the real input: 3 of 3 summaries claimed invented arguments before, 1 of 3 after (that one following the agent's own claim in its input). The shortening placeholder is unchanged (decided by the user). | Context: step summaries |
 | 2026-12-22 | No Mapping reason column in the Events documentation's field tables (decided by the user: tried in testing, it added little). A constant TypeId's From again says the event type and what recognises it. The reasons the build records stay where they were: `kept_as_data` in the source notes' catalogue, where placements came from in its confirmation marks, the user's answers in the build record. | Catalogue: confirms; documentation |
 | 2026-12-22 | The Events documentation no longer lists "Kept as Data, no reason given" under each event type (decided by the user: it added little and bloated the documentation; in testing it also listed fields the table above showed as Data, fields read as pairs, and fields written by the common parts). `UnaccountedData` and the confirmation's `data_unaccounted` are gone; those fields stay out of the chat too, the agent reading them in the check's `to_account`. "Suggested, not applied" is unchanged. | Catalogue: confirms; documentation |

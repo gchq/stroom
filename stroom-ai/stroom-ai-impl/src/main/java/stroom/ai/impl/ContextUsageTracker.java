@@ -319,7 +319,7 @@ public class ContextUsageTracker {
     /// `ConversationShortening#shrink`), so the context meter can say what it sends is less than the chat holds.
     ///
     /// @param chatId The chat.
-    /// @param parts  How many parts (tool results, tool call arguments or earlier steps) were shortened.
+    /// @param parts  How many parts (tool results or earlier steps) were shortened.
     public void recordShortened(final int chatId, final int parts) {
         if (parts > 0) {
             shortenedParts.merge(chatId, parts, Integer::sum);

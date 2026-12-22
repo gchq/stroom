@@ -18,7 +18,6 @@ package stroom.ai.impl;
 
 import stroom.ai.impl.ElicitationRecord.Status;
 import stroom.ai.shared.AiMessageType;
-import stroom.util.json.JsonUtil;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
@@ -29,7 +28,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -213,16 +211,6 @@ class TestConversationShortening {
     }
 
     @Test
-    void summaryPromptSaysCallsWithShortenedArgumentsWereMadeInFull() {
-        // Read as the call's own, the chat's shortening was summarised as arguments the model had invented.
-        assertThat(McpAgentChat.TURN_SUMMARY_PROMPT)
-                .contains("'" + ConversationShortening.SHORTENED_ARGUMENTS_KEY + "'")
-                .contains("the call was made with them in full")
-                .contains("don't report them as a mistake")
-                .doesNotContain("%s");
-    }
-
-    @Test
     void shrinkTakesTheLeastLossyStepFirstAndKeepsTheLatestStep() {
         final List<ChatMessage> conversation = new ArrayList<>(List.of(
                 UserMessage.from("q"),
@@ -236,21 +224,13 @@ class TestConversationShortening {
 
         // 1: results but the latest two.
         assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
-        // 2: the arguments of all but the latest step, still as JSON.
+        // 2: results but the latest.
         assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
-        final String arguments = ((AiMessage) conversation.get(1)).toolExecutionRequests().getFirst().arguments();
-        // Said plainly as the chat's doing: read as the model's own, a model took it for a parameter it had sent
-        // wrongly and spent its steps checking its earlier calls.
-        assertThat(JsonUtil.readValue(arguments, Map.class))
-                .containsKey("argumentsShortenedByTheChat")
-                .containsEntry("note", "These arguments were shortened by the chat to save space in the context "
-                                       + "window, not by you: the call was made with them in full (read_turn shows "
-                                       + "them). Never send this note as a call's arguments.");
-        assertThat(((AiMessage) conversation.get(6)).toolExecutionRequests().getFirst().arguments())
-                .hasSizeGreaterThan(1_000);
-        // 3: results but the latest.
-        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
-        // 4: the earlier steps, next to each other, put in one note, before what the user said.
+        // The earlier step's arguments are never shortened: shown altered, a model took them for arguments it had
+        // sent wrongly and spent its steps checking its earlier calls.
+        assertThat(((AiMessage) conversation.get(1)).toolExecutionRequests().getFirst().arguments())
+                .isEqualTo("{\"code\":\"" + "c".repeat(1_000) + "\"}");
+        // 3: the earlier steps, next to each other, put in one note, before what the user said.
         assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(2);
         assertThat(conversation).hasSize(5);
         assertThat(((UserMessage) conversation.get(1)).singleText())

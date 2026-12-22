@@ -16,7 +16,6 @@
 
 package stroom.ai.impl;
 
-import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
@@ -30,13 +29,12 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /// Makes a run's conversation smaller when it is getting too large for the model's context window: earlier tool
-/// results and call arguments shortened, earlier steps put briefly in a note, or put in a note holding a summary
+/// results shortened, earlier steps put briefly in a note, or put in a note holding a summary
 /// of them (the summary itself is written by the model, in [McpAgentChat]). Each changes the conversation in
 /// place; every call and result stays stored, for read_turn. A removed tool result's placeholder names the
 /// workspace file that holds it (see [#shortenToolResults]). The user's answers in any tool's forms are kept word for
@@ -48,15 +46,6 @@ final class ConversationShortening {
 
     /// Tool results shorter than this are never shortened.
     static final int SHORTENED_MIN_CHARS = 300;
-    /// Put in place of the arguments of an earlier tool call that have been shortened, with how they started.
-    static final String SHORTENED_ARGUMENTS_KEY = "argumentsShortenedByTheChat";
-    /// The key of the note beside shortened arguments, saying the chat shortened them.
-    static final String SHORTENED_NOTE_KEY = "note";
-    /// Said beside shortened arguments: read as the model's own, they were taken for a parameter it had sent wrongly.
-    static final String SHORTENED_NOTE = "These arguments were shortened by the chat to save space in the context "
-                                         + "window, not by you: the call was made with them in full (read_turn "
-                                         + "shows them). Never send this note as a call's arguments.";
-    static final int SHORTENED_PREVIEW_CHARS = 200;
     /// The most characters of each part of an earlier step put in a note.
     static final int COLLAPSED_LINE_CHARS = 160;
     static final String COLLAPSED_STEPS_NOTE = "[Earlier steps of your answer, put briefly to save space in the "
@@ -254,11 +243,12 @@ final class ConversationShortening {
     ///
     /// 1. earlier tool results, keeping the latest [#RECENT_RESULTS_KEPT] and those read for reference (see
     ///    [ReferenceResults#isReference]);
-    /// 2. the arguments of earlier steps' tool calls (e.g. whole code proposed), keeping the latest step's;
-    /// 3. earlier tool results, keeping only the latest and those read for reference;
-    /// 4. earlier tool results read for reference, keeping only the latest result (the user's answers, e.g.
+    /// 2. earlier tool results, keeping only the latest and those read for reference;
+    /// 3. earlier tool results read for reference, keeping only the latest result (the user's answers, e.g.
     ///    ask_user's, are never shortened this way: see [ReferenceResults#ANSWER_TOOLS]);
-    /// 5. earlier steps, each put as a line or two in a note.
+    /// 4. earlier steps, each put as a line or two in a note.
+    ///
+    /// Tool calls' arguments are never shortened: shown altered, a model takes them for arguments it sent wrongly.
     ///
     /// The latest step, and all its results, are always kept, so the model can carry on from it: it hasn't read
     /// them yet.
@@ -307,49 +297,10 @@ final class ConversationShortening {
                                   final FormAnswers answers) {
         int shortened = shortenToolResults(conversation, RECENT_RESULTS_KEPT, true, removed, answers);
         if (shortened == 0) {
-            shortened = shortenToolCallArguments(conversation, 1);
-        }
-        if (shortened == 0) {
             shortened = shortenToolResults(conversation, 1, true, removed, answers);
         }
         if (shortened == 0) {
             shortened = shortenToolResults(conversation, 1, false, removed, answers);
-        }
-        return shortened;
-    }
-
-    /// Replaces long arguments of earlier steps' tool calls with a short note of how they started. The arguments
-    /// stay valid JSON, as some model servers read them.
-    ///
-    /// @param conversation The conversation, changed in place.
-    /// @param keepSteps    How many of the latest steps to leave as they are.
-    /// @return How many calls' arguments were shortened.
-    static int shortenToolCallArguments(final List<ChatMessage> conversation, final int keepSteps) {
-        final List<Integer> steps = stepIndexes(conversation);
-        int shortened = 0;
-        for (int i = 0; i < steps.size() - keepSteps; i++) {
-            final int index = steps.get(i);
-            final AiMessage step = (AiMessage) conversation.get(index);
-            boolean changed = false;
-            final List<ToolExecutionRequest> requests = new ArrayList<>();
-            for (final ToolExecutionRequest request : step.toolExecutionRequests()) {
-                final String arguments = NullSafe.string(request.arguments());
-                if (arguments.length() > SHORTENED_MIN_CHARS && !arguments.contains(SHORTENED_ARGUMENTS_KEY)) {
-                    requests.add(request.toBuilder()
-                            .arguments(JsonUtil.writeValueAsString(shortened(arguments), false))
-                            .build());
-                    changed = true;
-                    shortened++;
-                } else {
-                    requests.add(request);
-                }
-            }
-            if (changed) {
-                conversation.set(index, AiMessage.builder()
-                        .text(step.text())
-                        .toolExecutionRequests(requests)
-                        .build());
-            }
         }
         return shortened;
     }
@@ -521,14 +472,6 @@ final class ConversationShortening {
     /// @return True if it is the placeholder of a removed result ([#removedResult(String)]).
     static boolean isRemoved(final String text) {
         return text != null && text.startsWith(REMOVED_RESULT_START);
-    }
-
-    // An earlier call's arguments as shortened: the note saying the chat shortened them, then how they started.
-    private static Map<String, String> shortened(final String arguments) {
-        final Map<String, String> out = new LinkedHashMap<>();
-        out.put(SHORTENED_NOTE_KEY, SHORTENED_NOTE);
-        out.put(SHORTENED_ARGUMENTS_KEY, truncate(arguments, SHORTENED_PREVIEW_CHARS));
-        return out;
     }
 
     private static String truncate(final String text, final int limit) {
