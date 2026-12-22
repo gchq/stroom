@@ -19,12 +19,15 @@ package stroom.mcp.impl.tools;
 import stroom.ai.api.ElasticIgnoredFields;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
+import stroom.ai.api.ElasticIndexTemplates;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.query.IndexSearches;
 import stroom.ai.impl.tools.query.IndexSearches.Found;
 import stroom.ai.impl.tools.query.IndexSearches.Probe;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader.Fetched;
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.TableComponentSettings;
@@ -43,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,6 +56,8 @@ import static org.mockito.ArgumentMatchers.anyLong;
 /// verify_index: the build's verification dashboard, confirmed by the user, and the test searches through it (the
 /// checks themselves are [TestIndexChecks]').
 class TestVerifyIndexTool {
+
+    private static final DocRef INDEX = new DocRef(ElasticIndexDoc.TYPE, "i");
 
     private final IndexingWorld world = new IndexingWorld();
     private final IndexSearches indexSearches = Mockito.mock(IndexSearches.class);
@@ -117,15 +123,12 @@ class TestVerifyIndexTool {
 
     @Test
     void aFieldTheEventsHoldButNoIndexedDocumentDoesIsSaidToCheckTheXslt() {
-        // Elasticsearch maps a field once a document holding a value for it is indexed: one no document holds, even
-        // unindexed, is one the indexing XSLT didn't write, which reindexing or waiting doesn't change.
-        final ElasticIgnoredFields reader = Mockito.mock(ElasticIgnoredFields.class);
-        Mockito.when(reader.read(any())).thenReturn(new ElasticIgnoredFields.Result(3, 0, List.of(), false, "{}"));
-        final DocRef index = new DocRef(ElasticIndexDoc.TYPE, "i");
-        final Map<String, List<String>> lacking = Map.of("ACME - Indexing", List.of("user.role"));
-
-        final String said = VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1",
-                VerifyIndexTool.heldUnindexed(reader, index, List.of(6L)));
+        // Under dynamic true, Elasticsearch maps a field once a document holding a value for it is indexed: one no
+        // document holds, even unindexed, is one the indexing XSLT didn't write, which reindexing or waiting doesn't
+        // change.
+        final String said = VerifyIndexTool.lackingSaid(Map.of("ACME - Indexing", List.of("user.role")),
+                "ecs-acme-v1", VerifyIndexTool.heldUnindexed(noneIgnored(), INDEX, List.of(6L)),
+                mapping("{\"dynamic\": true, \"properties\": {}}"));
 
         assertThat(said).startsWith("The index ecs-acme-v1 has no field user.role (written by 'ACME - Indexing'): "
                                     + "the Events hold values for them, but no indexed document does")
@@ -134,19 +137,52 @@ class TestVerifyIndexTool {
     }
 
     @Test
+    void aFieldUnderDynamicFalseIsSaidToBeAddedToTheTemplateNotToCheckTheXslt() {
+        // Under dynamic false (a plan's template without the ECS component) a written field is kept in _source, not
+        // mapped, and _ignored doesn't name it: the XSLT may well write it.
+        for (final String dynamic : List.of("false", "\"runtime\"", "\"strict\"")) {
+            final String said = VerifyIndexTool.lackingSaid(Map.of("ACME - Indexing", List.of("user.role")),
+                    "ecs-acme-v1", VerifyIndexTool.heldUnindexed(noneIgnored(), INDEX, List.of(6L)),
+                    mapping("{\"dynamic\": " + dynamic + ", \"properties\": {}}"));
+
+            assertThat(said).as(dynamic).contains("the index template doesn't map them")
+                    .contains("add them to the index template")
+                    .doesNotContain("indexing XSLT's source");
+        }
+    }
+
+    @Test
+    void aFieldUnderADynamicObjectFollowsTheObjectNotTheRoot() {
+        // The root dynamic false, user.changes mapped dynamically: a name below it is mapped as it arrives.
+        final TemplateMappings.Mapping mapping = mapping("{\"dynamic\": false, \"properties\": {\"user\": "
+                                                          + "{\"properties\": {\"changes\": {\"type\": \"object\", "
+                                                          + "\"dynamic\": true, \"properties\": {}}}}}}");
+        final Map<String, List<String>> lacking = new LinkedHashMap<>();
+        lacking.put("ACME - Indexing", List.of("user.changes.Mail", "user.role"));
+
+        final String said = VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1",
+                VerifyIndexTool.heldUnindexed(noneIgnored(), INDEX, List.of(6L)), mapping);
+
+        assertThat(said).startsWith("The index ecs-acme-v1 has no field user.changes.Mail (written by 'ACME - "
+                                    + "Indexing'): the Events hold values for them, but no indexed document does")
+                .contains("has no field user.role (written by 'ACME - Indexing'): the index template doesn't map "
+                          + "them");
+    }
+
+    @Test
     void aFieldDocumentsHoldUnindexedKeepsTheReindexAdvice() {
         final ElasticIgnoredFields reader = Mockito.mock(ElasticIgnoredFields.class);
         Mockito.when(reader.read(any())).thenReturn(new ElasticIgnoredFields.Result(3, 3, List.of(
                 new ElasticIgnoredFields.Field("user.role", 3, ElasticIgnoredFields.Cause.PAST_FIELD_LIMIT, null)),
                 false, "{}"));
-        final DocRef index = new DocRef(ElasticIndexDoc.TYPE, "i");
         final Map<String, List<String>> lacking = new LinkedHashMap<>();
         lacking.put("ACME - Indexing", List.of("user.role", "user.team"));
 
         final String said = VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1",
-                VerifyIndexTool.heldUnindexed(reader, index, List.of(6L)));
+                VerifyIndexTool.heldUnindexed(reader, INDEX, List.of(6L)), mapping("{\"properties\": {}}"));
 
-        // user.team, held by no document, is the XSLT's to write; user.role, held unindexed, needs the reindex.
+        // user.team, held by no document under dynamic mapping (the default), is the XSLT's to write; user.role,
+        // held unindexed, needs the reindex.
         assertThat(said).startsWith("The index ecs-acme-v1 has no field user.team (written by 'ACME - Indexing'): "
                                     + "the Events hold values for them, but no indexed document does")
                 .contains("has no field user.role (written by 'ACME - Indexing'): Stroom doesn't list them")
@@ -154,23 +190,65 @@ class TestVerifyIndexTool {
     }
 
     @Test
-    void whereNoDocumentCanBeReadTheAdviceCoversBoth() {
-        // A Lucene index (its doc lists the fields it indexes), no reader, a read that fails or names too many: as
-        // before.
+    void whereTheDocumentsOrTheTemplateCantBeReadTheAdviceCoversBoth() {
+        // No reader, a read that fails or names too many, or no template known: as before.
         final ElasticIgnoredFields failing = Mockito.mock(ElasticIgnoredFields.class);
         Mockito.when(failing.read(any())).thenThrow(new ElasticIgnoredFields.Refusal(
                 ElasticIgnoredFields.Reason.FAILED, "unreachable"));
         final ElasticIgnoredFields many = Mockito.mock(ElasticIgnoredFields.class);
         Mockito.when(many.read(any())).thenReturn(new ElasticIgnoredFields.Result(3, 3, List.of(), true, "{}"));
-        final DocRef index = new DocRef(ElasticIndexDoc.TYPE, "i");
         final Map<String, List<String>> lacking = Map.of("ACME - Indexing", List.of("user.role"));
+        final String before = IndexFields.missingFieldsSaid(lacking, "ecs-acme-v1");
 
-        assertThat(VerifyIndexTool.heldUnindexed(failing, index, List.of(6L))).isNull();
-        assertThat(VerifyIndexTool.heldUnindexed(many, index, List.of(6L))).isNull();
-        assertThat(VerifyIndexTool.heldUnindexed(null, index, List.of(6L))).isNull();
-        assertThat(VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1", null))
-                .isEqualTo(IndexFields.missingFieldsSaid(lacking, "ecs-acme-v1"))
+        assertThat(VerifyIndexTool.heldUnindexed(failing, INDEX, List.of(6L))).isNull();
+        assertThat(VerifyIndexTool.heldUnindexed(many, INDEX, List.of(6L))).isNull();
+        assertThat(VerifyIndexTool.heldUnindexed(null, INDEX, List.of(6L))).isNull();
+        assertThat(VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1", null, mapping("{\"dynamic\": true}")))
+                .isEqualTo(before)
                 .contains("check again in a minute or two");
+        assertThat(VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1", Set.of(), null)).isEqualTo(before);
+    }
+
+    @Test
+    void theTemplatesMappingIsReadFromTheClusterWithItsComponents() {
+        final ElasticIndexTemplates reader = Mockito.mock(ElasticIndexTemplates.class);
+        Mockito.when(reader.read(INDEX)).thenReturn(new ElasticIndexTemplates.IndexTemplates("ecs-acme-v1", null,
+                null, new ElasticIndexTemplates.IndexTemplate(ElasticIndexTemplates.Status.OK, "acme",
+                "{\"index_patterns\": [\"ecs-acme-v1*\"], \"composed_of\": [\"acme@settings\"], \"template\": "
+                + "{\"mappings\": {\"properties\": {}}}}", List.of(), null),
+                List.of(new ElasticIndexTemplates.ComponentTemplate("acme@settings", ElasticIndexTemplates.Status.OK,
+                        "{\"template\": {\"mappings\": {\"dynamic\": false}}}", null))));
+
+        assertThat(VerifyIndexTool.clusterMapping(reader, INDEX).dynamicFor("user.role")).isEqualTo("false");
+        // A component not read: its dynamic setting isn't known.
+        Mockito.when(reader.read(INDEX)).thenReturn(new ElasticIndexTemplates.IndexTemplates("ecs-acme-v1", null,
+                null, new ElasticIndexTemplates.IndexTemplate(ElasticIndexTemplates.Status.OK, "acme",
+                "{\"composed_of\": [\"acme@settings\"], \"template\": {\"mappings\": {}}}", List.of(), null),
+                List.of(new ElasticIndexTemplates.ComponentTemplate("acme@settings",
+                        ElasticIndexTemplates.Status.FORBIDDEN, null, "no privilege"))));
+        assertThat(VerifyIndexTool.clusterMapping(reader, INDEX)).isNull();
+        assertThat(VerifyIndexTool.clusterMapping(null, INDEX)).isNull();
+    }
+
+    @Test
+    void theAgreedTemplatesMappingIsReadFromWhatTheUserAgreed() {
+        final Map<String, Object> agreed = Map.of("dev_tools", "PUT _index_template/acme\n{\"index_patterns\": "
+                                                               + "[\"ecs-acme-v1*\"], \"template\": {\"mappings\": "
+                                                               + "{\"dynamic\": \"strict\"}}}");
+
+        assertThat(VerifyIndexTool.agreedMapping(agreed).dynamicFor("user.role")).isEqualTo("strict");
+        assertThat(VerifyIndexTool.agreedMapping(Map.of("dev_tools", "not a template"))).isNull();
+    }
+
+    private static ElasticIgnoredFields noneIgnored() {
+        final ElasticIgnoredFields reader = Mockito.mock(ElasticIgnoredFields.class);
+        Mockito.when(reader.read(any())).thenReturn(new ElasticIgnoredFields.Result(3, 0, List.of(), false, "{}"));
+        return reader;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static TemplateMappings.Mapping mapping(final String mappings) {
+        return TemplateMappings.readMapping((Map<String, Object>) ToolJson.loads(mappings));
     }
 
     @Test

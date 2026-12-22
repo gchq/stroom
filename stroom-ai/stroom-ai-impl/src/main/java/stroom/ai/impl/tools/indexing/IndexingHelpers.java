@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.indexing;
 
 import stroom.ai.impl.tools.Globs;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -472,10 +473,30 @@ public final class IndexingHelpers {
         return "The index" + (JsonValues.truthy(indexName)
                 ? " " + indexName
                 : "") + " has no field " + String.join("; ", said) + ": the Events hold values for them, but no "
-               + "indexed document does (Elasticsearch maps a field once a document holding a value for it is "
-               + "indexed, and none left one unindexed), so reindexing or waiting won't add them. Check the indexing "
+               + "indexed document does (the index template maps them dynamically, so Elasticsearch would have mapped "
+               + "each from the first document holding a value, and none left one unindexed), so reindexing or "
+               + "waiting won't add them. Check the indexing "
                + "XSLT's source for each (the Events path it reads, and when it writes it), tell the user what it "
                + "lacks, then call again once it is fixed and the Events indexed again.";
+    }
+
+    /// @param missing   The fields each pipeline writes for the Events that the index doesn't have, under the index
+    ///                  template's dynamic false, runtime or strict, by pipeline.
+    /// @param indexName The index's name, or null.
+    /// @return What the agent tells the user about them: the template doesn't map them, so however the indexing XSLT
+    ///         writes them, documents keep them in _source only (or are rejected); add them to the template, then
+    ///         reindex.
+    public static String notMappedSaid(final Map<String, List<String>> missing, final String indexName) {
+        final List<String> said = new ArrayList<>();
+        missing.forEach((pipeline, fields) -> said.add(String.join(", ", fields) + " (written by '" + pipeline
+                                                       + "')"));
+        return "The index" + (JsonValues.truthy(indexName)
+                ? " " + indexName
+                : "") + " has no field " + String.join("; ", said) + ": the index template doesn't map them and "
+               + "doesn't map new fields dynamically (dynamic false, runtime or strict), so documents keep them in "
+               + "_source only, not searchable (or, under strict, are rejected). Tell the user, and ask them to add "
+               + "them to the index template (" + ToolName.CHECK_INDEX_TEMPLATE.id() + "), have it committed, then "
+               + "reindex. Then call again.";
     }
 
     /// A needs_components reply while the example is composed of component templates not given: the fields an index

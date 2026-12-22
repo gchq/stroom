@@ -20,6 +20,7 @@ import stroom.ai.api.ElasticIgnoredFields;
 import stroom.ai.api.ElasticIndexPresence;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
+import stroom.ai.api.ElasticIndexTemplates;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolArgs;
@@ -34,12 +35,16 @@ import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.IndexTemplates;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
+import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.query.IndexSearches;
 import stroom.ai.impl.tools.query.IndexSearches.Found;
 import stroom.ai.impl.tools.query.MisleadingSearches;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamSummaries;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.ai.shared.AiToolCategory;
@@ -122,6 +127,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     private Provider<EventsFreshness> freshnessProvider;
     // Reads the fields Elasticsearch dropped from an index's documents; none in tests that make the tool themselves.
     private ElasticIgnoredFields ignoredFields;
+    // Reads the index template that applies to an index; none in tests that make the tool themselves.
+    private ElasticIndexTemplates indexTemplates;
     // Says whether an index name stands for anything on its cluster; none where Stroom has no Elasticsearch module.
     private ElasticIndexPresence indexPresence;
 
@@ -168,6 +175,13 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     @com.google.inject.Inject(optional = true)
     void setIgnoredFields(final ElasticIgnoredFields ignoredFields) {
         this.ignoredFields = ignoredFields;
+    }
+
+    /// @param indexTemplates Reads the index template that applies to an Elastic Index doc's index; none where Stroom
+    ///                       has no Elasticsearch module.
+    @com.google.inject.Inject(optional = true)
+    void setIndexTemplates(final ElasticIndexTemplates indexTemplates) {
+        this.indexTemplates = indexTemplates;
     }
 
     /// @param indexPresence Says whether an index name stands for anything on its cluster; none where Stroom has no
@@ -756,43 +770,147 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         check.put("check", "every field the pipeline writes for these Events is in the index");
         check.put("missing", lacking);
         check.put("pass", false);
-        check.put("next", lackingSaid(lacking, NullSafe.nonBlankStringElse(index.indexName(), index.name()),
-                index.elastic() == null
-                        ? null
-                        : heldUnindexed(ignoredFields, source, streamIds)));
+        check.put("next", index.elastic() == null
+                ? IndexFields.missingFieldsSaid(lacking, NullSafe.nonBlankStringElse(index.indexName(), index.name()))
+                : lackingSaid(lacking, NullSafe.nonBlankStringElse(index.indexName(), index.name()),
+                        heldUnindexed(ignoredFields, source, streamIds), appliedMapping(source, pipelineUuid)));
         ((List<Map<String, Object>>) found.get("checks")).add(check);
         found.put("passed", false);
     }
 
-    /// What the agent tells the user of the fields the pipeline writes for these Events that the index doesn't list,
-    /// by whether any indexed document holds them: on Elasticsearch, which maps a field once a document holding a
-    /// value for it is indexed, a field no document left unindexed is held by none, and reindexing or waiting won't
-    /// add it (the indexing XSLT doesn't write it from these Events); one documents hold unindexed needs the reindex.
+    /// What the agent tells the user of the fields the pipeline writes for these Events that an Elasticsearch index
+    /// doesn't list, each by whether any indexed document holds it and how the index's template maps a field it
+    /// doesn't name:
+    /// - held by documents but left unindexed (their `_ignored`): reindex, as before;
+    /// - under dynamic true (the field's nearest object's setting, else the root's), held by none: Elasticsearch
+    ///   would have mapped it from the first document holding a value, so the indexing XSLT doesn't write it, and
+    ///   reindexing or waiting won't add it;
+    /// - under dynamic false, runtime or strict: the template doesn't map it, so documents keep it in _source only
+    ///   (or are rejected), however the XSLT writes it: add it to the template, then reindex;
+    /// - where the documents or the template can't be read: reindex or check again, as before.
     ///
     /// @param lacking       The fields the index lacks, by the pipeline writing them.
     /// @param indexName     The index's name.
     /// @param heldUnindexed The fields the streams' documents hold that Elasticsearch left unindexed; null where that
-    ///                      isn't known (a Lucene index, whose doc lists the fields it indexes, or a read that failed).
+    ///                      isn't known.
+    /// @param mapping       The mapping of the index template that applies to the index; null where it isn't known.
     /// @return The advice.
     static String lackingSaid(final Map<String, List<String>> lacking,
                               final String indexName,
-                              final Set<String> heldUnindexed) {
-        if (heldUnindexed == null) {
-            return IndexFields.missingFieldsSaid(lacking, indexName);
-        }
-        final Map<String, List<String>> held = new LinkedHashMap<>();
-        final Map<String, List<String>> none = new LinkedHashMap<>();
-        lacking.forEach((pipeline, fields) -> fields.forEach(field -> (heldUnindexed.contains(field)
-                ? held
-                : none).computeIfAbsent(pipeline, key -> new ArrayList<>()).add(field)));
+                              final Set<String> heldUnindexed,
+                              final TemplateMappings.Mapping mapping) {
+        final Map<String, List<String>> unwritten = new LinkedHashMap<>();
+        final Map<String, List<String>> unmapped = new LinkedHashMap<>();
+        final Map<String, List<String>> rest = new LinkedHashMap<>();
+        lacking.forEach((pipeline, fields) -> fields.forEach(field -> {
+            final Map<String, List<String>> to;
+            if (heldUnindexed == null || mapping == null || heldUnindexed.contains(field)) {
+                to = rest;
+            } else {
+                to = switch (mapping.dynamicFor(field)) {
+                    case "true" -> unwritten;
+                    case "false", "runtime", "strict" -> unmapped;
+                    default -> rest;
+                };
+            }
+            to.computeIfAbsent(pipeline, key -> new ArrayList<>()).add(field);
+        }));
         final List<String> said = new ArrayList<>();
-        if (!none.isEmpty()) {
-            said.add(IndexingHelpers.notInDocumentsSaid(none, indexName));
+        if (!unwritten.isEmpty()) {
+            said.add(IndexingHelpers.notInDocumentsSaid(unwritten, indexName));
         }
-        if (!held.isEmpty()) {
-            said.add(IndexFields.missingFieldsSaid(held, indexName));
+        if (!unmapped.isEmpty()) {
+            said.add(IndexingHelpers.notMappedSaid(unmapped, indexName));
+        }
+        if (!rest.isEmpty()) {
+            said.add(IndexFields.missingFieldsSaid(rest, indexName));
         }
         return String.join(" ", said);
+    }
+
+    // The mapping of the index template that applies to the index: the one on the cluster, else the one agreed with
+    // the user for the indexing pipeline; null where neither can be read whole.
+    private TemplateMappings.Mapping appliedMapping(final DocRef source, final String pipelineUuid) {
+        final TemplateMappings.Mapping onCluster = clusterMapping(indexTemplates, source);
+        if (onCluster != null) {
+            return onCluster;
+        }
+        try {
+            return documentAccess.read(new DocRef(PipelineDoc.TYPE, pipelineUuid), PipelineDoc.class)
+                    .flatMap(pipeline -> KeptMapping.readAgreedTemplate(pipeline.getDescription()))
+                    .map(VerifyIndexTool::agreedMapping)
+                    .orElse(null);
+        } catch (final ToolTimeoutException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    /// @param reader The reader of the templates on the cluster, or null where Stroom has none.
+    /// @param index  The Elastic Index doc.
+    /// @return The mapping of the index template that applies to its index, with its component templates; null where
+    ///         it, or a component it is composed of, can't be read.
+    static TemplateMappings.Mapping clusterMapping(final ElasticIndexTemplates reader, final DocRef index) {
+        if (reader == null || index == null) {
+            return null;
+        }
+        try {
+            final ElasticIndexTemplates.IndexTemplates read = reader.read(index);
+            final ElasticIndexTemplates.IndexTemplate template = read == null
+                    ? null
+                    : read.indexTemplate();
+            if (template == null || template.status() != ElasticIndexTemplates.Status.OK
+                || NullSafe.isBlankString(template.body())) {
+                return null;
+            }
+            final Map<String, Map<String, Object>> components = new LinkedHashMap<>();
+            for (final ElasticIndexTemplates.ComponentTemplate component : read.componentTemplates()) {
+                if (component.status() == ElasticIndexTemplates.Status.OK && component.body() != null
+                    && JsonValues.map(ToolJson.loads(component.body())) instanceof final Map<String, Object> body) {
+                    components.put(component.name(), body);
+                }
+            }
+            return composedMapping(JsonValues.map(ToolJson.loads(template.body())), components);
+        } catch (final ToolTimeoutException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    /// @param agreed The index template agreed with the user, as kept with the indexing pipeline.
+    /// @return Its mapping, with the component templates kept with it; null where it can't be read whole.
+    static TemplateMappings.Mapping agreedMapping(final Map<String, Object> agreed) {
+        try {
+            final IndexTemplates.NamedTemplate parsed = IndexTemplates.parseTemplate(String.valueOf(
+                    agreed.get("dev_tools")));
+            final Map<String, Map<String, Object>> components = IndexTemplates.parseComponentTemplates(
+                    JsonValues.strings(agreed.get(TemplateReviews.COMPONENT_REQUESTS)));
+            return parsed == null
+                    ? null
+                    : composedMapping(parsed.body(), components);
+        } catch (final IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    // A template's mapping composed with its components; null where it has none or a component isn't given (whose
+    // dynamic settings aren't known).
+    private static TemplateMappings.Mapping composedMapping(final Map<String, Object> body,
+                                                            final Map<String, Map<String, Object>> components) {
+        if (body == null) {
+            return null;
+        }
+        final Map<String, Object> put = body.get("index_template") instanceof final Map<?, ?> inner
+                ? JsonValues.map(inner)
+                : body;
+        final TemplateMappings.Composed composed = TemplateMappings.compose(put, components);
+        if (!composed.missing().isEmpty()) {
+            return null;
+        }
+        return TemplateMappings.readMapping(JsonValues.mapAt(JsonValues.mapAt(composed.body(), "template"),
+                "mappings"));
     }
 
     /// The fields the streams' documents hold that Elasticsearch left unindexed (their `_ignored`).

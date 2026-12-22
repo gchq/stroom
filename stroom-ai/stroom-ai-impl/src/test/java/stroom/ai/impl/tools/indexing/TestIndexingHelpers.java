@@ -198,6 +198,16 @@ class TestIndexingHelpers {
     }
 
     @Test
+    void aFieldTheTemplateDoesntMapIsSaidToBeAddedToIt() {
+        final String said = IndexingHelpers.notMappedSaid(Map.of("Web - Indexing", List.of("user.role")), "web-v1");
+        assertThat(said).startsWith("The index web-v1 has no field user.role (written by 'Web - Indexing'): the "
+                                    + "index template doesn't map them")
+                .contains("add them to the index template")
+                .contains("reindex")
+                .doesNotContain("indexing XSLT");
+    }
+
+    @Test
     void aPipelinesIndexNameWritesToTheIndexItsDocNames() {
         assertThat(IndexingHelpers.writesToIndex("foo-v1", "foo-v1")).isTrue();
         assertThat(IndexingHelpers.writesToIndex("foo-v10", "foo-v1")).isFalse();
