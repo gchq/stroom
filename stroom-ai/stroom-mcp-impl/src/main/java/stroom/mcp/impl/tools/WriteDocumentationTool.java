@@ -120,6 +120,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     // Asks how far the documentation's sample goes past its limits; none in tests that make the tool themselves (the
     // sample then stops at them).
     private DocumentationSampling sampling;
+    // Names the build's test feeds; none in tests that make the tool themselves (no test feed is then refused).
+    private Provider<BuildTestFeeds> testFeeds;
 
     @Inject
     WriteDocumentationTool(final BuildDocumentation docs,
@@ -167,6 +169,16 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     @Inject
     void setSampling(final DocumentationSampling sampling) {
         this.sampling = sampling;
+    }
+
+    /// Where the build's test feeds are named (set by injection; [BuildTestFeeds]), so documentation naming one is
+    /// refused: a test feed is never promoted, and the promoted documentation would name a feed production doesn't
+    /// have.
+    ///
+    /// @param testFeeds Names a build's test feeds and the feeds it works from.
+    @Inject
+    void setTestFeeds(final Provider<BuildTestFeeds> testFeeds) {
+        this.testFeeds = testFeeds;
     }
 
     @Override
@@ -411,6 +423,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                                   + "stroom://guide");
         }
         refuseBrokenLinks(body);
+        refuseTestFeedsNamed(build, body);
         // A new doc's is 'Created'; an update needs its own line (checked below).
         final String change = NullSafe.string(rawArg(call, CHANGE_ARG)).strip();
         final String layout = stringArg(call, FIELD_MAPPING_LAYOUT_ARG);
@@ -1013,6 +1026,24 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                                   + "out, and call again.");
         }
         return out.toString();
+    }
+
+    // Documentation naming the build's test feed: refused, as the feed is never promoted (it is tidied up after
+    // promotion) and the documentation, promoted, would name a feed production doesn't have.
+    private void refuseTestFeedsNamed(final String build, final String body) {
+        if (testFeeds == null) {
+            return;
+        }
+        final BuildTestFeeds feeds = testFeeds.get();
+        final List<String> named = BuildTestFeeds.named(body, feeds.names(build));
+        if (!named.isEmpty()) {
+            throw new ToolRefusal("The documentation names the build's test feed" + (named.size() == 1
+                    ? ""
+                    : "s") + " '" + String.join("', '", named) + "', which is never promoted (it is tidied up "
+                                  + "after promotion), so production has no such feed. Name "
+                                  + BuildTestFeeds.nameInstead(feeds.productionFeeds(build)) + " instead, then "
+                                  + "call again. Nothing was written.");
+        }
     }
 
     // Links to documents the user can't open, such as a feed's UUID typed by hand with a digit doubled, a broken link

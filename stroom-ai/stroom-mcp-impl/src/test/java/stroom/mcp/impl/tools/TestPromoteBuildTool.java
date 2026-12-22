@@ -2325,6 +2325,35 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void aPromotedDocumentationNamingTheBuildsTestFeedIsWarnedOfRightAboveTheApproval() {
+        // The test feed is never promoted and is tidied up after promotion: documentation promoted naming it names a
+        // feed production doesn't have.
+        final Map<String, Object> destinations = buildWithTestData();
+        world.docs.put("d", ((DocumentationDoc) world.docs.get("d")).copy()
+                .data("# ACME-Events\n\nIt reads the Events of acme-mcp-test.").build());
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true)).showingTables();
+
+        final Map<String, Object> promoted = docs.call(tool, user.chatContext(), DocumentationWorld.args(args(
+                destinations, null)));
+
+        assertThat(user.chat().getFirst()).containsIgnoringCase("Documentation 'ACME-Events' names the build's test "
+                                                                + "feed 'ACME-MCP-TEST', which isn't promoted")
+                .contains("write_documentation to name the production feed the pipeline reads instead");
+        assertThat(asList(promoted.get("promoted_with_warnings"))).singleElement().asString()
+                .contains("'ACME-MCP-TEST'");
+    }
+
+    @Test
+    void aPromotedDocumentationNamingNoTestFeedIsNotWarnedOf() {
+        // Names that only start with the test feed's, or the production feed's own, are not the test feed.
+        final Map<String, Object> destinations = buildWithTestData();
+        world.docs.put("d", ((DocumentationDoc) world.docs.get("d")).copy()
+                .data("# ACME-Events\n\nIt reads ACME, not ACME-MCP-TESTING.").build());
+
+        assertThat(String.valueOf(review(destinations))).doesNotContain("names the build's test feed");
+    }
+
+    @Test
     void overMcpTheLayoutStopsTheCallOnceThenTheSameCallAsksItsApproval() {
         final Map<String, Object> destinations = buildWithTestData();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));

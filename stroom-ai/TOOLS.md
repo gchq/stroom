@@ -4800,7 +4800,9 @@ review as any build does.
 
 Promotes a build out of the workspace. Where forms can be shown, in one call: it works out the whole layout and shows
 it (`PromotionReview.layoutShown`: the tree from `PromotionLayout.promotionTree` in a code block) with the approval's
-details (build, document count, folders, role locations, warnings, processing after promotion, inheritance, pipeline
+details (build, document count, folders, role locations, warnings (among them each promoted Documentation doc whose
+text still names one of the build's test feeds, `BuildTestFeeds.named`: production won't have that feed),
+processing after promotion, inheritance, pipeline
 and index changes, feed streams, the switch-over, follow-on filters, what isn't promoted, and each tidy-up item, a line
 each) right above the one-line approval form (`Consent.showFirst`, then `Consent.require`), and asks it in the same
 call; in Stroom AI's chat the details go in the chat above the form, over /mcp the call answers `needs_showing` once
@@ -10523,7 +10525,11 @@ hold such markup, e.g. mail bodies' HTML, an XSLT fragment and a CDATA section i
 * **Large, outside Stroom** (`DocumentationOutline`; e.g. sections of 73k–88k): `field_mapping` (or
   `reference_maps`) given by size and headings, written to the doc as generated, saved whole a line an entry to
   `/outputs/write_documentation/<build>.json`.
-* **Refuses**: no `build`; empty markdown; a pipeline's markdown (not an evaluation's) with no Conformance or Open
+* **Refuses**: no `build`; empty markdown; markdown naming one of the build's test feeds (`BuildTestFeeds`: found as
+  promotion finds them, named as the tools name one, `-MCP-TEST`, or recorded as the Events output of the feeds the
+  build works from; matched by the whole name in any case), as a test feed is never promoted and is tidied up after
+  promotion: the refusal says to name the production feed the pipeline reads (by name where the build works from
+  existing feeds) instead; a pipeline's markdown (not an evaluation's) with no Conformance or Open
   items heading, at any level (`WriteDocumentationTool.REQUIRED_SECTIONS`: otherwise markdown sent again without
   them replaces the body held for the description rounds, and what they said is lost; but markdown with no heading at
   all, a placeholder such as 'unused' sent in a description round, is set aside for the markdown held, said in

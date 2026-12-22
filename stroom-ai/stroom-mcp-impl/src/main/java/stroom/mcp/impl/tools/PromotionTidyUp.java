@@ -161,17 +161,8 @@ class PromotionTidyUp {
                          final Set<String> unused) {
         final Set<String> out = new LinkedHashSet<>();
         for (final Map<String, Object> doc : docs) {
-            final String uuid = String.valueOf(doc.get("uuid"));
-            if (!FeedDoc.TYPE.equals(doc.get("type")) || doc.get("working_copy_of") != null) {
-                continue;
-            }
-            final Map<String, Object> entry = records.entry(build, uuid);
-            final boolean named = String.valueOf(doc.get("name")).toUpperCase(Locale.ROOT)
-                    .endsWith(OutputFeeds.TEST_FEED);
-            final boolean recorded = entry.get(BuildFeeds.OUTPUT_FOR) != null
-                                     && entry.get(BuildFeeds.GROUP_OUTPUT) == null;
-            if (named || recorded) {
-                out.add(uuid);
+            if (BuildTestFeeds.isTestFeed(records, build, doc)) {
+                out.add(String.valueOf(doc.get("uuid")));
             }
         }
         final Set<String> indexes = new LinkedHashSet<>();

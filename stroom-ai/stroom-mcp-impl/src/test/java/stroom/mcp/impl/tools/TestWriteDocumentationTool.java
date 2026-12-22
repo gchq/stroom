@@ -133,6 +133,34 @@ class TestWriteDocumentationTool {
     }
 
     @Test
+    void documentationNamingTheBuildsTestFeedIsRefusedBeforeAnythingIsWritten() {
+        // The test feed is never promoted and is tidied up after promotion: documentation naming it, promoted, would
+        // name a feed production doesn't have.
+        final BuildTestFeeds testFeeds = Mockito.mock(BuildTestFeeds.class);
+        Mockito.when(testFeeds.names(BUILD)).thenReturn(List.of("ACME-MCP-TEST"));
+        Mockito.when(testFeeds.productionFeeds(BUILD)).thenReturn(List.of("ACME"));
+        tool.setTestFeeds(() -> testFeeds);
+        world.pipeline(BUILD, "Acme", "p");
+        Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("translation",
+                Map.of("mapping", Map.of()))));
+        Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
+                .thenReturn("The generated section.");
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
+                "markdown", "# Acme\n\n" + SECTIONS + "## Purpose and data\n\nThe Events of Acme-MCP-Test.\n",
+                "stream_ids", List.of(5)));
+
+        assertThat(world.refusal(tool, context, DocumentationWorld.args(args)))
+                .startsWith("The documentation names the build's test feed 'ACME-MCP-TEST', which is never promoted")
+                .contains("Name the production feed the pipeline reads ('ACME') instead", "Nothing was written.");
+        assertThat(world.world.created).noneMatch(made -> made.startsWith(DocumentationDoc.TYPE + ":"));
+
+        // Naming the production feed, or a longer name starting with the test feed's, is written.
+        args.put("markdown", "# Acme\n\n" + SECTIONS + "## Purpose and data\n\nThe Events of ACME, not of "
+                             + "ACME-MCP-TESTING.\n");
+        assertThat(world.call(tool, context, DocumentationWorld.args(args))).containsEntry("written", "created");
+    }
+
+    @Test
     void aLinkToADocumentThatDoesNotExistIsRefusedBeforeAnythingIsWritten() {
         // A feed's UUID typed by hand with a digit doubled would leave its link broken in documentation bound for
         // production.

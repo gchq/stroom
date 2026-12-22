@@ -366,6 +366,42 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
     }
 
+    // The promoted Documentation docs whose text names one of the build's test feeds, each said as a warning: a test
+    // feed is never promoted (it is tidied up after promotion), so production has no feed of that name.
+    private List<String> testFeedsNamed(final List<Map<String, Object>> docs,
+                                        final List<PromotionLayout.Step> plan,
+                                        final Set<String> testDocs,
+                                        final List<String> sources) {
+        final List<String> testFeedNames = docs.stream()
+                .filter(doc -> FeedDoc.TYPE.equals(doc.get("type")))
+                .filter(doc -> testDocs.contains(String.valueOf(doc.get("uuid"))))
+                .map(doc -> String.valueOf(doc.get("name")))
+                .toList();
+        if (testFeedNames.isEmpty()) {
+            return List.of();
+        }
+        final List<String> said = new ArrayList<>();
+        for (final PromotionLayout.Step step : plan) {
+            final Map<String, Object> doc = step.doc();
+            if (!DocumentationDoc.TYPE.equals(doc.get("type"))
+                || !(PromotionLayout.MOVE.equals(step.action()) || PromotionLayout.WRITE_BACK.equals(step.action()))) {
+                continue;
+            }
+            final DocRef ref = new DocRef(DocumentationDoc.TYPE, String.valueOf(doc.get("uuid")));
+            final String text = documentAccess.read(ref, DocumentationDoc.class)
+                    .map(BuildRecords::bodyText)
+                    .orElse("");
+            final List<String> named = BuildTestFeeds.named(text, testFeedNames);
+            if (!named.isEmpty()) {
+                said.add("Documentation '" + doc.get("name") + "' names the build's test feed '"
+                         + String.join("', '", named) + "', which isn't promoted (it is tidied up after "
+                         + "promotion): write_documentation to name " + BuildTestFeeds.nameInstead(sources)
+                         + " instead");
+            }
+        }
+        return said;
+    }
+
     private Map<String, Object> promote(final ToolCall call, final ToolCallContext context, final String build) {
         final Map<String, String> destinations = destinations(call);
         final Object reviewed = argsMap(call).get(REVIEWED_ARG);
@@ -491,6 +527,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<String> volumes = volumesSaid(processing, UserTimeZones.preference(context));
         final List<String> followOnSaid = followOns.stream().map(PromotionProcessing.FollowOn::said).toList();
         final List<String> warnings = new ArrayList<>(facts.buildChecks(docs));
+        warnings.addAll(testFeedsNamed(docs, plan, testFeeds, sources));
         final List<String> leftOut = moving.isEmpty()
                 ? List.of()
                 : promotionProcessing.leftOut(buildFeeds);
