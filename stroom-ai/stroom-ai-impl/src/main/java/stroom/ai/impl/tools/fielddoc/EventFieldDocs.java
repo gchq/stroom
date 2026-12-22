@@ -388,7 +388,9 @@ public final class EventFieldDocs {
         if (sample.sampled()) {
             head.add("Sample values");
         }
-        head.add(REASON_HEAD);
+        if (c.reasons().shown()) {
+            head.add(REASON_HEAD);
+        }
         final List<FieldKey> common = new ArrayList<>();
         if (!c.rules().isEmpty()) {
             final Map<FieldKey, FieldMapping> first = c.effective().get(c.rules().getFirst().name());
@@ -799,7 +801,7 @@ public final class EventFieldDocs {
         final Map<String, String> reasons = new LinkedHashMap<>();
         byRule.forEach((rule, theirs) -> reasons.put(rule, reasonOf(c, rule, theirs,
                 c.effective().get(rule).get(theirs))));
-        cells.add(combined(reasons, c.rules().size()));
+        withReason(c, cells, combined(reasons, c.rules().size()));
         return FieldDocs.row(cells);
     }
 
@@ -826,7 +828,7 @@ public final class EventFieldDocs {
                     ? "\n(several per event)"
                     : ""));
         }
-        cells.add(reason);
+        withReason(c, cells, reason);
         return FieldDocs.row(cells);
     }
 
@@ -877,11 +879,11 @@ public final class EventFieldDocs {
                     : ""));
         }
         if (typeReason != null) {
-            cells.add(typeReason);
+            withReason(c, cells, typeReason);
         } else {
             final Map<String, String> reasons = new LinkedHashMap<>();
             members.forEach(m -> reasons.put(m.name(), reasonOf(c, m.name(), m.key(), m.entry())));
-            cells.add(combined(reasons, grouped));
+            withReason(c, cells, combined(reasons, grouped));
         }
         return FieldDocs.row(cells);
     }
@@ -975,6 +977,14 @@ public final class EventFieldDocs {
         return String.join("; ", said);
     }
 
+    // The cells with the Mapping reason last, where the tables have the column.
+    private static List<String> withReason(final Context c, final List<String> cells, final String reason) {
+        if (c.reasons().shown()) {
+            cells.add(reason);
+        }
+        return cells;
+    }
+
     // The Mapping reason of a row of every rule (a common field): every rule's own.
     private static String commonReason(final Context c, final FieldKey key) {
         final Map<String, String> reasons = new LinkedHashMap<>();
@@ -1062,10 +1072,12 @@ public final class EventFieldDocs {
                 ? "Every event carries these. From is the mapping; Sample values are what the sample's events were "
                   + "written, " + sample.total() + " events in all."
                 : "Every event carries these; From is the mapping.", ""));
-        lines.addAll(sample.sampled()
-                ? List.of("| XPath | Description | From | Sample values | " + REASON_HEAD + " |",
-                        "| --- | --- | --- | --- | --- |")
-                : List.of("| XPath | Description | From | " + REASON_HEAD + " |", "| --- | --- | --- | --- |"));
+        final List<String> head = new ArrayList<>(List.of("XPath", "Description", "From"));
+        if (sample.sampled()) {
+            head.add("Sample values");
+        }
+        withReason(c, head, REASON_HEAD);
+        lines.addAll(FieldDocs.head(head));
         final List<FieldKey> keys = new ArrayList<>(sources.keySet());
         keys.sort(Comparator.comparing(entries::get, c.order()));
         for (final FieldKey k : keys) {
@@ -1090,7 +1102,8 @@ public final class EventFieldDocs {
                     reasonOf(c, rule, k, c.effective().get(rule).get(k))));
             final String reason = combined(reasons, c.rules().size());
             if (!sample.sampled()) {
-                lines.add(FieldDocs.row("`" + xpath + "`", description, fromText, reason));
+                lines.add(FieldDocs.row(withReason(c, new ArrayList<>(List.of("`" + xpath + "`", description,
+                        fromText)), reason)));
                 continue;
             }
             final List<String> kinds = new ArrayList<>(new LinkedHashSet<>(values.values().stream()
@@ -1109,7 +1122,8 @@ public final class EventFieldDocs {
             if (multi.contains(k)) {
                 shown += "\n(several per event)";
             }
-            lines.add(FieldDocs.row("`" + xpath + "`", description, fromText, shown, reason));
+            lines.add(FieldDocs.row(withReason(c, new ArrayList<>(List.of("`" + xpath + "`", description, fromText,
+                    shown)), reason)));
         }
         final Set<FieldKey> unmapped = new TreeSet<>(Comparator.comparing(FieldKey::path)
                 .thenComparing(k -> k.name() == null
@@ -1117,10 +1131,12 @@ public final class EventFieldDocs {
                         : "\u0001" + k.name()));
         seen.keySet().stream().filter(k -> !sources.containsKey(k)).forEach(unmapped::add);
         for (final FieldKey k : unmapped) {
-            lines.add(FieldDocs.row("`" + k.path() + (k.name() != null && !k.name().isEmpty()
-                            ? "[@Name=" + ToolText.repr(k.name()) + "]/@Value"
-                            : "") + "`", "", NOT_MAPPED,
-                    FieldDocs.shown(new ArrayList<>(seen.get(k).keySet()), true), ""));
+            final String path = "`" + k.path() + (k.name() != null && !k.name().isEmpty()
+                    ? "[@Name=" + ToolText.repr(k.name()) + "]/@Value"
+                    : "") + "`";
+            final List<String> cells = new ArrayList<>(List.of(path, "", NOT_MAPPED,
+                    FieldDocs.shown(new ArrayList<>(seen.get(k).keySet()), true)));
+            lines.add(FieldDocs.row(withReason(c, cells, "")));
         }
         return lines;
     }
@@ -1133,11 +1149,13 @@ public final class EventFieldDocs {
                   + "each EventDetail element as path <- from = a sampled value."
                 : "One row per rule: its conditions and what it writes, each EventDetail element as path <- from.",
                 ""));
-        lines.addAll(sample.sampled()
-                ? List.of("| Rule | TypeId | Description | Events | EventDetail | " + REASON_HEAD + " |",
-                        "| --- | --- | --- | --- | --- | --- |")
-                : List.of("| Rule | TypeId | Description | EventDetail | " + REASON_HEAD + " |",
-                        "| --- | --- | --- | --- | --- |"));
+        final List<String> head = new ArrayList<>(List.of("Rule", "TypeId", "Description"));
+        if (sample.sampled()) {
+            head.add("Events");
+        }
+        head.add("EventDetail");
+        withReason(c, head, REASON_HEAD);
+        lines.addAll(FieldDocs.head(head));
         for (final EventRule rule : c.mapping().events()) {
             if (rule.drop()) {
                 final String conditions = FieldDocs.conditionsText(rule.when());
@@ -1149,7 +1167,7 @@ public final class EventFieldDocs {
                     cells.add("0");
                 }
                 cells.add("");
-                cells.add("");
+                withReason(c, cells, "");
                 lines.add(FieldDocs.row(cells));
                 continue;
             }
@@ -1258,7 +1276,7 @@ public final class EventFieldDocs {
                     : events.size() + " of " + sample.total());
         }
         cells.add(String.join("\n", detailLines));
-        cells.add(String.join("\n", reasonLines));
+        withReason(c, cells, String.join("\n", reasonLines));
         return FieldDocs.row(cells);
     }
 

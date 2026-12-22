@@ -2155,8 +2155,11 @@ class TestBuildTranslationXsltTool {
         assertThat((String) result.get("field_mapping_needs")).contains("write_documentation makes the section");
         Mockito.verify(world.stepping, Mockito.never()).outputs(any(), any(), any(), anyString(), any(), anyInt());
 
-        world.call(tool, Map.of("mapping", good(), "stream_ids", List.of(5), "pipeline_uuid", "p", "field_mapping",
-                true));
+        final Map<String, Object> shown = world.call(tool, Map.of("mapping", good(), "stream_ids", List.of(5),
+                "pipeline_uuid", "p", "field_mapping", true));
+        // The agent's table has no Mapping reason column: nothing in it the agent needs.
+        assertThat((String) shown.get("field_mapping")).contains("| XPath | Description | From |")
+                .doesNotContain("Mapping reason");
         // A preview: 50 records unless asked.
         Mockito.verify(world.stepping).outputs(any(), any(), any(), anyString(), any(), eq(50));
     }

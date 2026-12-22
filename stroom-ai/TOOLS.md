@@ -10557,7 +10557,9 @@ hold such markup, e.g. mail bodies' HTML, an XSLT fragment and a CDATA section i
     placement applied for the agent, `applied_for_agent` / `applied_origin`, on rows at or below its path); and the
     user's choices: the zone for times with none, the time or date taken from the stream, EventSource values answered
     (where the row still reads them), optional values added, a system name for each source type, the domain split off
-    (or kept on) users' Ids. A TypeId or Description each event type writes as a constant is described by the
+    (or kept on) users' Ids. build_translation_xslt's `field_mapping` result has no Mapping reason column
+    (`MappingReasons.OMITTED`): the agent reads it, and the TypeId's recognising rule is in its section's first line.
+    A TypeId or Description each event type writes as a constant is described by the
     tool, never asked of the agent (`The event type, Send-Mail.`, `What a Send-Mail event is, in words: ...`;
     a description is kept one per path, so otherwise the first type's "The event type: View-MailItems"
     would be all eight types'); one read from the record is still asked. The Data a `pair` entry writes for each pair

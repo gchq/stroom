@@ -558,6 +558,21 @@ class TestEventFieldDocs {
     }
 
     @Test
+    void omittedReasonsLeaveEveryTableWithoutTheColumn() {
+        // The tables as the agent reads them: no Mapping reason column, each row as many cells as its head.
+        for (final String layout : List.of(FieldDocs.BY_EVENT_TYPE, FieldDocs.COMPACT)) {
+            final String text = EventFieldDocs.fieldMappingMarkdown(reasonsMapping(), SCHEMA, null, layout, null,
+                    Map.of(), Map.of(), MappingReasons.OMITTED);
+
+            assertThat(text).doesNotContain("Mapping reason").contains("| XPath | Description | From |");
+            assertThat(text.lines().filter(line -> line.startsWith("| `EventDetail/TypeId`")))
+                    .allMatch(line -> line.startsWith("| `EventDetail/TypeId` | ") && !line.contains("Recognised"));
+            assertThat(text.lines().filter(line -> line.startsWith("| `EventTime/TimeCreated`")).findFirst()
+                    .orElseThrow().split(" \\| ", -1)).hasSize(3);
+        }
+    }
+
+    @Test
     void theLongValueNotesStayInTheDescription() {
         final String text = EventFieldDocs.fieldMappingMarkdown(reasonsMapping(), SCHEMA, null,
                 FieldDocs.BY_EVENT_TYPE, null, Map.of("event.Subject", "Cut where longer."), Map.of(),
