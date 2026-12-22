@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticIgnoredFields;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -111,6 +113,64 @@ class TestVerifyIndexTool {
     // A user who agrees in every form.
     private ToolCallContext agreeing() {
         return world.forms(question -> Map.of("value", true));
+    }
+
+    @Test
+    void aFieldTheEventsHoldButNoIndexedDocumentDoesIsSaidToCheckTheXslt() {
+        // Elasticsearch maps a field once a document holding a value for it is indexed: one no document holds, even
+        // unindexed, is one the indexing XSLT didn't write, which reindexing or waiting doesn't change.
+        final ElasticIgnoredFields reader = Mockito.mock(ElasticIgnoredFields.class);
+        Mockito.when(reader.read(any())).thenReturn(new ElasticIgnoredFields.Result(3, 0, List.of(), false, "{}"));
+        final DocRef index = new DocRef(ElasticIndexDoc.TYPE, "i");
+        final Map<String, List<String>> lacking = Map.of("ACME - Indexing", List.of("user.role"));
+
+        final String said = VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1",
+                VerifyIndexTool.heldUnindexed(reader, index, List.of(6L)));
+
+        assertThat(said).startsWith("The index ecs-acme-v1 has no field user.role (written by 'ACME - Indexing'): "
+                                    + "the Events hold values for them, but no indexed document does")
+                .contains("Check the indexing XSLT's source")
+                .doesNotContain("minute or two");
+    }
+
+    @Test
+    void aFieldDocumentsHoldUnindexedKeepsTheReindexAdvice() {
+        final ElasticIgnoredFields reader = Mockito.mock(ElasticIgnoredFields.class);
+        Mockito.when(reader.read(any())).thenReturn(new ElasticIgnoredFields.Result(3, 3, List.of(
+                new ElasticIgnoredFields.Field("user.role", 3, ElasticIgnoredFields.Cause.PAST_FIELD_LIMIT, null)),
+                false, "{}"));
+        final DocRef index = new DocRef(ElasticIndexDoc.TYPE, "i");
+        final Map<String, List<String>> lacking = new LinkedHashMap<>();
+        lacking.put("ACME - Indexing", List.of("user.role", "user.team"));
+
+        final String said = VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1",
+                VerifyIndexTool.heldUnindexed(reader, index, List.of(6L)));
+
+        // user.team, held by no document, is the XSLT's to write; user.role, held unindexed, needs the reindex.
+        assertThat(said).startsWith("The index ecs-acme-v1 has no field user.team (written by 'ACME - Indexing'): "
+                                    + "the Events hold values for them, but no indexed document does")
+                .contains("has no field user.role (written by 'ACME - Indexing'): Stroom doesn't list them")
+                .contains("reindex");
+    }
+
+    @Test
+    void whereNoDocumentCanBeReadTheAdviceCoversBoth() {
+        // A Lucene index (its doc lists the fields it indexes), no reader, a read that fails or names too many: as
+        // before.
+        final ElasticIgnoredFields failing = Mockito.mock(ElasticIgnoredFields.class);
+        Mockito.when(failing.read(any())).thenThrow(new ElasticIgnoredFields.Refusal(
+                ElasticIgnoredFields.Reason.FAILED, "unreachable"));
+        final ElasticIgnoredFields many = Mockito.mock(ElasticIgnoredFields.class);
+        Mockito.when(many.read(any())).thenReturn(new ElasticIgnoredFields.Result(3, 3, List.of(), true, "{}"));
+        final DocRef index = new DocRef(ElasticIndexDoc.TYPE, "i");
+        final Map<String, List<String>> lacking = Map.of("ACME - Indexing", List.of("user.role"));
+
+        assertThat(VerifyIndexTool.heldUnindexed(failing, index, List.of(6L))).isNull();
+        assertThat(VerifyIndexTool.heldUnindexed(many, index, List.of(6L))).isNull();
+        assertThat(VerifyIndexTool.heldUnindexed(null, index, List.of(6L))).isNull();
+        assertThat(VerifyIndexTool.lackingSaid(lacking, "ecs-acme-v1", null))
+                .isEqualTo(IndexFields.missingFieldsSaid(lacking, "ecs-acme-v1"))
+                .contains("check again in a minute or two");
     }
 
     @Test

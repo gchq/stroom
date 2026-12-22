@@ -187,6 +187,17 @@ class TestIndexingHelpers {
     }
 
     @Test
+    void aFieldNoIndexedDocumentHoldsIsSaidToCheckTheXsltsSource() {
+        final String said = IndexingHelpers.notInDocumentsSaid(Map.of("Web - Indexing", List.of("user.role")),
+                "web-v1");
+        assertThat(said).startsWith("The index web-v1 has no field user.role (written by 'Web - Indexing'): the "
+                                    + "Events hold values for them, but no indexed document does")
+                .contains("Check the indexing XSLT's source")
+                .doesNotContain("minute or two")
+                .doesNotContain("ask them to either reindex");
+    }
+
+    @Test
     void aPipelinesIndexNameWritesToTheIndexItsDocNames() {
         assertThat(IndexingHelpers.writesToIndex("foo-v1", "foo-v1")).isTrue();
         assertThat(IndexingHelpers.writesToIndex("foo-v10", "foo-v1")).isFalse();

@@ -11624,7 +11624,12 @@ searched and is the hit's, matching on the hit's other columns when stepping num
 alone, every record was numbered 1). The stepped document is read as the XML version it declares (otherwise
 an Elasticsearch indexing XSLT's XML 1.1 output holding `&#xc;` is read as XML 1.0, giving "no
 document", so the check fails). With `pipeline_uuid`, a field the pipeline's plan writes for these Events that
-the index lacks fails the run. On Elasticsearch, `dropped_fields` (`DroppedFields`, read through the core
+the index lacks fails the run. Its `next` depends on whether indexed documents hold it: on Elasticsearch, which maps a
+field once a document holding a value for it is indexed, one the streams' documents don't hold even unindexed (their
+`_ignored`, read through `ElasticIgnoredFields`) is held by none, so the Events hold values the indexing XSLT didn't
+write: check the XSLT's source for it, not reindex or wait (`VerifyIndexTool.lackingSaid`); one documents hold
+unindexed, a Lucene index's (its doc lists the fields it indexes), or one whose documents can't be read keeps the advice
+to reindex or check again in a minute or two. On Elasticsearch, `dropped_fields` (`DroppedFields`, read through the core
 `ElasticIgnoredFields`, as the user) lists the fields Elasticsearch left unindexed in the streams' documents (their
 `_ignored`): each with how many documents dropped it, why (a type clash, a keyword past `ignore_above`, or a name past
 the field limit, from the field's mapping) and the fix (map its type explicitly in the plan; raise `ignore_above`;

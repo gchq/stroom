@@ -756,10 +756,73 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         check.put("check", "every field the pipeline writes for these Events is in the index");
         check.put("missing", lacking);
         check.put("pass", false);
-        check.put("next", IndexFields.missingFieldsSaid(lacking, NullSafe.nonBlankStringElse(index.indexName(),
-                index.name())));
+        check.put("next", lackingSaid(lacking, NullSafe.nonBlankStringElse(index.indexName(), index.name()),
+                index.elastic() == null
+                        ? null
+                        : heldUnindexed(ignoredFields, source, streamIds)));
         ((List<Map<String, Object>>) found.get("checks")).add(check);
         found.put("passed", false);
+    }
+
+    /// What the agent tells the user of the fields the pipeline writes for these Events that the index doesn't list,
+    /// by whether any indexed document holds them: on Elasticsearch, which maps a field once a document holding a
+    /// value for it is indexed, a field no document left unindexed is held by none, and reindexing or waiting won't
+    /// add it (the indexing XSLT doesn't write it from these Events); one documents hold unindexed needs the reindex.
+    ///
+    /// @param lacking       The fields the index lacks, by the pipeline writing them.
+    /// @param indexName     The index's name.
+    /// @param heldUnindexed The fields the streams' documents hold that Elasticsearch left unindexed; null where that
+    ///                      isn't known (a Lucene index, whose doc lists the fields it indexes, or a read that failed).
+    /// @return The advice.
+    static String lackingSaid(final Map<String, List<String>> lacking,
+                              final String indexName,
+                              final Set<String> heldUnindexed) {
+        if (heldUnindexed == null) {
+            return IndexFields.missingFieldsSaid(lacking, indexName);
+        }
+        final Map<String, List<String>> held = new LinkedHashMap<>();
+        final Map<String, List<String>> none = new LinkedHashMap<>();
+        lacking.forEach((pipeline, fields) -> fields.forEach(field -> (heldUnindexed.contains(field)
+                ? held
+                : none).computeIfAbsent(pipeline, key -> new ArrayList<>()).add(field)));
+        final List<String> said = new ArrayList<>();
+        if (!none.isEmpty()) {
+            said.add(IndexingHelpers.notInDocumentsSaid(none, indexName));
+        }
+        if (!held.isEmpty()) {
+            said.add(IndexFields.missingFieldsSaid(held, indexName));
+        }
+        return String.join(" ", said);
+    }
+
+    /// The fields the streams' documents hold that Elasticsearch left unindexed (their `_ignored`).
+    ///
+    /// @param reader    The reader, or null where Stroom has none.
+    /// @param index     The Elastic Index doc.
+    /// @param streamIds The streams.
+    /// @return Their names; null where they can't be read.
+    static Set<String> heldUnindexed(final ElasticIgnoredFields reader,
+                                     final DocRef index,
+                                     final List<Long> streamIds) {
+        if (reader == null || index == null) {
+            return null;
+        }
+        try {
+            final ElasticIgnoredFields.Result result = reader.read(ElasticIgnoredFields.Request.ofStreams(index,
+                    streamIds));
+            if (result.more()) {
+                // Past the most names given: one not among them may still be held.
+                return null;
+            }
+            final Set<String> names = new LinkedHashSet<>();
+            result.fields().forEach(field -> names.add(field.name()));
+            return names;
+        } catch (final ToolTimeoutException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            // Not known: the advice covers both.
+            return null;
+        }
     }
 
     // The fields Elasticsearch dropped from the streams' documents (their _ignored): a finding, failing only for a

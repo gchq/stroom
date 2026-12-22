@@ -460,6 +460,24 @@ public final class IndexingHelpers {
                + "list a field that was only just indexed). Then call again.";
     }
 
+    /// @param missing   The fields each pipeline writes for the Events that the index doesn't have and no indexed
+    ///                  document holds, by pipeline.
+    /// @param indexName The index's name, or null.
+    /// @return What the agent tells the user about them: the Events hold values for them, but the indexing XSLT
+    ///         doesn't write them into any document, so reindexing or waiting won't add them.
+    public static String notInDocumentsSaid(final Map<String, List<String>> missing, final String indexName) {
+        final List<String> said = new ArrayList<>();
+        missing.forEach((pipeline, fields) -> said.add(String.join(", ", fields) + " (written by '" + pipeline
+                                                       + "')"));
+        return "The index" + (JsonValues.truthy(indexName)
+                ? " " + indexName
+                : "") + " has no field " + String.join("; ", said) + ": the Events hold values for them, but no "
+               + "indexed document does (Elasticsearch maps a field once a document holding a value for it is "
+               + "indexed, and none left one unindexed), so reindexing or waiting won't add them. Check the indexing "
+               + "XSLT's source for each (the Events path it reads, and when it writes it), tell the user what it "
+               + "lacks, then call again once it is fixed and the Events indexed again.";
+    }
+
     /// A needs_components reply while the example is composed of component templates not given: the fields an index
     /// template maps are those of it and every component together, and the tools don't read Elasticsearch, so they
     /// can't see them otherwise. Elastic's ecs@mappings is known here; those the user can't give (without) are let go.
