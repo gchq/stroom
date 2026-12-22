@@ -19,8 +19,10 @@ package stroom.ai.client;
 import stroom.ai.client.DownloadChatPresenter.DownloadChatView;
 import stroom.widget.tickbox.client.view.CustomCheckBox;
 
+import com.google.gwt.event.logical.shared.ValueChangeEvent;
 import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
+import com.google.gwt.uibinder.client.UiHandler;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
 import com.gwtplatform.mvp.client.ViewImpl;
@@ -35,6 +37,9 @@ public class DownloadChatViewImpl extends ViewImpl implements DownloadChatView {
     CustomCheckBox includeActivity;
     @UiField
     CustomCheckBox includeDebugDetail;
+
+    // The tool activity box's own value, given back when debug detail, which includes it, is unticked.
+    private boolean activityChosen;
 
     @Inject
     public DownloadChatViewImpl(final Binder binder) {
@@ -64,6 +69,23 @@ public class DownloadChatViewImpl extends ViewImpl implements DownloadChatView {
     @Override
     public boolean isIncludeDebugDetail() {
         return includeDebugDetail.getValue();
+    }
+
+    /// Debug detail includes the tool activity: ticked, it ticks the tool activity box and greys it out; unticked,
+    /// it gives the box back as it was.
+    ///
+    /// @param event The change.
+    @SuppressWarnings("unused")
+    @UiHandler("includeDebugDetail")
+    public void onIncludeDebugDetail(final ValueChangeEvent<Boolean> event) {
+        if (Boolean.TRUE.equals(event.getValue())) {
+            activityChosen = includeActivity.getValue();
+            includeActivity.setValue(true);
+            includeActivity.setEnabled(false);
+        } else {
+            includeActivity.setValue(activityChosen);
+            includeActivity.setEnabled(true);
+        }
     }
 
     public interface Binder extends UiBinder<Widget, DownloadChatViewImpl> {
