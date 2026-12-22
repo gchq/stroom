@@ -75,8 +75,10 @@ class TestDoubtedPlacements {
                                                            + "doubtful |", "| `Logon` | level \\| odd | "
                                                                            + "Outcome/Description | Doubtful |");
         assertThat(DoubtedPlacements.message(1)).doesNotContain("|", "**");
-        assertThat(DoubtedPlacements.answers(3)).containsExactly("Apply all 3 (recommended)", "Give corrections",
-                "Leave them as Data");
+        assertThat(DoubtedPlacements.answers(3)).containsExactly("Apply all 3 (recommended)", "Leave them as Data",
+                "Give corrections");
+        // Giving corrections shows the box they're typed in.
+        assertThat(DoubtedPlacements.CORRECTIONS_BOX.option()).isEqualTo(DoubtedPlacements.CORRECTIONS);
     }
 
     @SafeVarargs

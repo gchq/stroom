@@ -3970,8 +3970,9 @@ class TestCatalogueEventTypesTool {
         final String message = user.shown().getLast();
         assertThat(message).doesNotContain("|", "**");
         assertThat(message.length()).isLessThan(250);
-        assertThat(FormFields.offered(map(map(user.schemas().getLast().get("properties")).get(DoubtedPlacements.ARG))))
-                .containsExactly("Apply it (recommended)", "Give corrections", "Leave them as Data");
+        // Giving corrections last, showing the box: no "Another answer".
+        assertThat(options(map(map(user.schemas().getLast().get("properties")).get(DoubtedPlacements.ARG))))
+                .containsExactly("Apply it (recommended)", "Leave them as Data", "Give corrections");
         // Asked once: confirmed again, no form.
         final int forms = user.shown().size();
         assertThat(call(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("status",
@@ -4037,6 +4038,56 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void theCorrectionsTypedInTheBoxGiveCorrectionsShowsGoToTheAgent() {
+        final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+        // The real clock: the table shown first (needs_showing), the form follows on the call made again.
+        now.set(System.currentTimeMillis());
+        final BuildToolCalls.FormUser user = user(Map.of("value", true, "amendments", "Accept all 1 event types",
+                DoubtedPlacements.ARG, DoubtedPlacements.CORRECTIONS, DoubtedPlacements.ARG + Consent.TYPED_SUFFIX,
+                "Keep level as Data"));
+
+        final Map<String, Object> corrected = confirmUntilCorrections(user);
+
+        assertThat(corrected).containsEntry("status", CatalogueEventTypesTool.NEEDS_CORRECTIONS)
+                .containsEntry("user_wrote", "Keep level as Data");
+        assertThat(String.valueOf(corrected.get("hint"))).contains("without putting the placements to them again in "
+                                                                   + "a form");
+        // The box is the one "Give corrections" shows, required for it: no separate "Another answer".
+        final Map<?, ?> properties = map(user.schemas().getLast().get("properties"));
+        assertThat(options(map(properties.get(DoubtedPlacements.ARG))))
+                .containsExactly("Apply it (recommended)", "Leave them as Data", "Give corrections");
+        assertThat(map(map(properties.get(DoubtedPlacements.ARG + Consent.TYPED_SUFFIX)).get(Consent.TYPED_FOR)))
+                .containsEntry("options", List.of(DoubtedPlacements.CORRECTIONS))
+                .containsEntry("required_for", List.of(DoubtedPlacements.CORRECTIONS));
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+    }
+
+    @Test
+    void giveCorrectionsWithNothingTypedAppliesNoneAndAsksTheAgentToAskInOneQuestion() {
+        // Otherwise the empty box stood for the default, applying them all.
+        final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+        now.set(System.currentTimeMillis());
+        final BuildToolCalls.FormUser user = user(Map.of("value", true, "amendments", "Accept all 1 event types",
+                DoubtedPlacements.ARG, DoubtedPlacements.CORRECTIONS));
+
+        final Map<String, Object> corrected = confirmUntilCorrections(user);
+
+        assertThat(corrected).containsEntry("status", CatalogueEventTypesTool.NEEDS_CORRECTIONS)
+                .doesNotContainKey("user_wrote");
+        assertThat(String.valueOf(corrected.get("hint"))).contains("didn't say which", "in one short question",
+                "not a form going through each placement");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+    }
+
+    @Test
     void withoutFormsTheDoubtedPlacementsAreShownForReviewAndAppliedOnceTheUserAgrees() {
         final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
         call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
@@ -4097,6 +4148,13 @@ class TestCatalogueEventTypesTool {
                 .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "NoSuchElement/Name"));
         assertThat(FieldMappingSections.suggestedNotApplied(notes()).get("Authenticate-Logon")).singleElement()
                 .asString().startsWith("login -> NoSuchElement/Name (Unsure; not applied: ");
+    }
+
+    // Every option of a form's choice, the last (the one showing the box) included.
+    private static List<String> options(final Map<?, ?> field) {
+        return ((List<?>) field.get("oneOf")).stream()
+                .map(option -> String.valueOf(((Map<?, ?>) option).get("const")))
+                .toList();
     }
 
     // confirm=true until the user's corrections to the doubted placements come back, or the catalogue is confirmed.

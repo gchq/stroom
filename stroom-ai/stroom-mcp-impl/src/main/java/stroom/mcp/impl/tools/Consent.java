@@ -1339,7 +1339,7 @@ public class Consent {
         final Map<String, Object> properties = new LinkedHashMap<>();
         // The answers suggested as options, the last showing a box for the user's own (never a box standing alone under
         // the options).
-        ownAnswerChoice(properties, "answer", heading(question), suggested, another, true);
+        ownAnswerChoice(properties, "answer", heading(question), suggested, another, true, false);
         final Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("required", List.of("answer"));
@@ -1352,7 +1352,7 @@ public class Consent {
         }
         final ElicitResult answer = asked.get();
         final String given = answer.action() == ElicitResult.Action.ACCEPT
-                ? ownAnswer(NullSafe.map(answer.content()), "answer", another.option())
+                ? ownAnswer(NullSafe.map(answer.content()), "answer", another.option(), false)
                 : null;
         auditLogProvider.get().processed(context.session(), null, "answer", action + ": " + heading(question),
                 NullSafe.isBlankString(given)
@@ -1876,7 +1876,7 @@ public class Consent {
                     // The answers as options (buttons in Stroom AI's chat), the last showing a box for the user's own
                     // words (never a box standing alone under them). One the user must give.
                     ownAnswerChoice(properties, name, editable.title(), editable.suggested(),
-                            new Another(ANOTHER_ANSWER, editable.placeholderShown()), !editable.proposed().isEmpty());
+                            editable.anotherShown(), !editable.proposed().isEmpty(), editable.another() != null);
                     required.add(name);
                     return;
                 }
@@ -1919,7 +1919,7 @@ public class Consent {
     private static Map<String, String> settled(final Map<String, Editable> editable, final Map<String, Object> answer) {
         final Map<String, String> settled = new LinkedHashMap<>();
         editable.forEach((name, value) -> settled.put(name, NullSafe.nonBlankStringElse(value.isSuggested()
-                ? ownAnswer(answer, name, ANOTHER_ANSWER)
+                ? ownAnswer(answer, name, value.anotherShown().option(), value.another() != null)
                 : NullSafe.trim(answer.get(name) == null
                         ? null
                         : String.valueOf(answer.get(name))), value.proposed())));
@@ -1928,13 +1928,15 @@ public class Consent {
 
     // A question offering answers to choose, put in a form's properties: a choice of the answers and, last,
     // [#ANOTHER_ANSWER], which shows the box for the user's own words under it ([#TYPED_FOR]), as the EventSource
-    // forms' "Another value" does; the first answer chosen to start, unless none is chosen for the user.
+    // forms' "Another value" does; the first answer chosen to start, unless none is chosen for the user. Where the
+    // box is required for its option, it says so (required_for), so a client can't send the option with it empty.
     private static void ownAnswerChoice(final Map<String, Object> properties,
                                         final String key,
                                         final String title,
                                         final List<String> answers,
                                         final Another another,
-                                        final boolean firstChosen) {
+                                        final boolean firstChosen,
+                                        final boolean typedRequired) {
         final List<String> options = new ArrayList<>(answers);
         options.remove(another.option());
         options.add(another.option());
@@ -1953,20 +1955,30 @@ public class Consent {
         final Map<String, Object> typedFor = new LinkedHashMap<>();
         typedFor.put("field", key);
         typedFor.put("options", List.of(another.option()));
+        if (typedRequired) {
+            typedFor.put("required_for", List.of(another.option()));
+        }
         typed.put(TYPED_FOR, typedFor);
         properties.put(key + TYPED_SUFFIX, typed);
     }
 
     // The answer to a question of [#ownAnswerChoice]: the user's own words where they chose its last option (or
     // chose nothing and typed), else the answer chosen, which a client showing the choice as a text box may hold the
-    // user's own words in; null for none.
-    private static String ownAnswer(final Map<String, Object> content, final String key, final String another) {
+    // user's own words in; null for none. Where the last option is an answer of its own (Give corrections, say), it
+    // chosen with its box empty is that option, never none (which may stand for the proposal).
+    private static String ownAnswer(final Map<String, Object> content,
+                                    final String key,
+                                    final String another,
+                                    final boolean anotherAnswers) {
         final String chosen = NullSafe.trim(NullSafe.get(content.get(key), String::valueOf));
         final String typed = NullSafe.trim(NullSafe.get(content.get(key + TYPED_SUFFIX), String::valueOf));
         if (another.equals(chosen) || NullSafe.isBlankString(chosen)) {
-            return NullSafe.isBlankString(typed)
-                    ? null
-                    : typed;
+            if (NullSafe.isNonBlankString(typed)) {
+                return typed;
+            }
+            return anotherAnswers && another.equals(chosen)
+                    ? chosen
+                    : null;
         }
         return chosen;
     }
@@ -2112,15 +2124,31 @@ public class Consent {
     /// @param suggested The answers offered to choose (buttons in Stroom AI's chat), with a box under them for the
     ///                  user's own words; empty if the proposal fills the field, to accept or change.
     /// @param placeholder Its field's placeholder ([FormPlaceholders]); null for one made from its proposal and title.
-    public record Editable(String title, String proposed, List<String> suggested, String placeholder) {
+    /// @param another     The option of the answers suggested that shows the box for the user's own words, its box
+    ///                    required when it is chosen (e.g. `Give corrections`); null for [#ANOTHER_ANSWER], its box
+    ///                    showing the placeholder.
+    public record Editable(String title, String proposed, List<String> suggested, String placeholder,
+                           Another another) {
 
         /// @param title       Its field's title.
         /// @param proposed    The tool's proposal, or empty for none.
         /// @param suggested   The answers offered to choose, or empty.
         /// @param placeholder Its field's placeholder, or null.
+        /// @param another     The option showing the box for the user's own words, or null for [#ANOTHER_ANSWER].
         public Editable {
             proposed = NullSafe.string(proposed);
             suggested = List.copyOf(NullSafe.list(suggested));
+        }
+
+        /// A value whose box for the user's own words is under [#ANOTHER_ANSWER].
+        ///
+        /// @param title       Its field's title.
+        /// @param proposed    The tool's proposal, or empty for none.
+        /// @param suggested   The answers offered to choose, or empty.
+        /// @param placeholder Its field's placeholder, or null.
+        public Editable(final String title, final String proposed, final List<String> suggested,
+                        final String placeholder) {
+            this(title, proposed, suggested, placeholder, null);
         }
 
         /// A value whose field's placeholder is made from its proposal and title.
@@ -2154,6 +2182,14 @@ public class Consent {
         /// @return True if answers are offered to choose, with a box for the user's own words.
         public boolean isSuggested() {
             return !suggested.isEmpty();
+        }
+
+        /// @return The option of the answers suggested showing the box for the user's own words: as given, else
+        /// [#ANOTHER_ANSWER] with [#placeholderShown()].
+        public Another anotherShown() {
+            return another != null
+                    ? another
+                    : new Another(ANOTHER_ANSWER, placeholderShown());
         }
     }
 
@@ -2525,6 +2561,25 @@ public class Consent {
                     shownByTable);
         }
 
+        /// @param key       The value's key, e.g. `suggested_placements`.
+        /// @param title     Its field's title, the question.
+        /// @param suggested The answers offered to choose, in the order shown, e.g. `Apply all 3 (recommended)`.
+        /// @param another   The answer that shows the box for the user's own words, shown last whether or not among
+        ///                  those suggested, e.g. `Give corrections`: in place of [Consent#ANOTHER_ANSWER], its box
+        ///                  required when it is chosen.
+        /// @return This request, with the value answered in its form by choosing one of the answers, or `another`
+        /// and typing the user's own words, which [Consent#edited] gives (`another`'s option where the box came
+        /// back empty all the same).
+        public Request withSuggested(final String key,
+                                     final String title,
+                                     final List<String> suggested,
+                                     final Another another) {
+            final Map<String, Editable> more = new LinkedHashMap<>(editable);
+            more.put(key, new Editable(title, "", suggested, null, another));
+            return new Request(kind, action, summary, details, more, documents, binding, options, questions,
+                    shownByTable);
+        }
+
         /// @param key         The value's key, as given to [#withEditable] or [#withSuggested].
         /// @param placeholder Its field's placeholder ([FormPlaceholders]), e.g. `Rename Send-Send to Send-Mail (your
         ///                    changes)`.
@@ -2535,7 +2590,7 @@ public class Consent {
                 return this;
             }
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
-            more.put(key, new Editable(was.title(), was.proposed(), was.suggested(), placeholder));
+            more.put(key, new Editable(was.title(), was.proposed(), was.suggested(), placeholder, was.another()));
             return new Request(kind, action, summary, details, more, documents, binding, options, questions,
                     shownByTable);
         }

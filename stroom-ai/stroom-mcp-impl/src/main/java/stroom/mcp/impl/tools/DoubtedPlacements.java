@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -62,8 +63,11 @@ final class DoubtedPlacements {
     static final String LEAVE = "leave";
     /// The form's question.
     static final String QUESTION = "Suggested placements in the table above?";
-    /// The answer asking for corrections in the user's own words.
+    /// The answer asking for corrections in the user's own words: it shows the box they type them in.
     static final String CORRECTIONS = "Give corrections";
+    /// The answer showing the box for the user's corrections, its box required when it is chosen.
+    static final Consent.Another CORRECTIONS_BOX = new Consent.Another(CORRECTIONS, FormPlaceholders.of(
+            "Keep the first as Data, apply the rest", "your corrections"));
     /// The answer leaving them as Data.
     static final String LEAVE_AS_DATA = "Leave them as Data";
 
@@ -171,14 +175,14 @@ final class DoubtedPlacements {
     static String message(final int count) {
         return (count == 1
                 ? "Apply the suggested placement"
-                : "Apply the " + count + " suggested placements") + " in the table above, give corrections, or "
-               + "leave them as Data";
+                : "Apply the " + count + " suggested placements") + " in the table above, leave them as Data, or "
+               + "give corrections";
     }
 
     /// @param count How many are open.
-    /// @return The form's answers, applying them first.
+    /// @return The form's answers, applying them first, giving corrections ([#CORRECTIONS_BOX]) last.
     static List<String> answers(final int count) {
-        return List.of(applyAll(count), CORRECTIONS, LEAVE_AS_DATA);
+        return List.of(applyAll(count), LEAVE_AS_DATA, CORRECTIONS);
     }
 
     /// @param confirming The confirmation's marks.

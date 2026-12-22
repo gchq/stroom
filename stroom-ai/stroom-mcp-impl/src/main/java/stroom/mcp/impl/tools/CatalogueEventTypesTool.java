@@ -3048,7 +3048,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final Consent.Request request = Consent.Request.confirmation(ToolName.CATALOGUE_EVENT_TYPES.id(),
                             asking.message(), Map.of())
                     .withSuggested(DoubtedPlacements.ARG, DoubtedPlacements.QUESTION,
-                            DoubtedPlacements.answers(open.size()))
+                            DoubtedPlacements.answers(open.size()), DoubtedPlacements.CORRECTIONS_BOX)
                     .boundTo(table);
             try {
                 consent.require(calling.call(), context.formTitled("Suggested placements"), request);
@@ -3087,7 +3087,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             || answer.toLowerCase(Locale.ROOT).startsWith("apply all") || Consent.acceptsAsIs(answer)) {
             return appliedDoubted(calling, catalogue, check, open, marks);
         }
-        // Their corrections, for the agent to act on; "Give corrections" alone, or nothing, says none.
+        // Their corrections, as typed in the box "Give corrections" shows, for the agent to act on; "Give corrections"
+        // with nothing typed (a client not requiring the box), or nothing, says none.
         final String wrote = answer.isEmpty() || answer.equalsIgnoreCase(DoubtedPlacements.CORRECTIONS)
                 ? null
                 : answer;
@@ -3209,12 +3210,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         result.put("catalogue", compact(catalogue));
         result.put(HINT, why + (wrote == null
                 ? "The user chose to give corrections to the suggested placements but didn't say which: ask them in "
-                  + "the chat. "
+                  + "the chat, in one short question (which to change, and how), not a form going through each "
+                  + "placement. "
                 : "The user's corrections to the suggested placements are in user_wrote. ")
-                         + "Act on them: send each placement they keep as its change (proposals op: change, "
-                         + "placements, as given), and keep each they don't as Data with why (kept_as_data); the "
-                         + "event types you change are put to them again, and any suggested placement still open is "
-                         + "asked about again.");
+                         + "Act on what they wrote, without putting the placements to them again in a form: send "
+                         + "each placement they keep as its change (proposals op: change, placements, as given), and "
+                         + "keep each they don't as Data with why (kept_as_data); the event types you change are put "
+                         + "to them again, and any suggested placement still open is asked about again.");
         result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<their corrections>"), "checks them; then "
                                                                                              + "confirm=true"));
         return result;

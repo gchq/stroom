@@ -440,6 +440,52 @@ class TestConsent {
                 null)).context(), request)).hasMessageContaining("did not agree");
     }
 
+    // The suggested placements' question: "Give corrections" itself shows the box, required for it, with no separate
+    // "Another answer".
+    @Test
+    @SuppressWarnings("unchecked")
+    void anAnswerGivenAsTheOneShowingTheBoxShowsItRequiredInPlaceOfAnotherAnswer() {
+        final Consent.Another corrections = new Consent.Another("Give corrections", "Keep it as Data (your "
+                                                                                    + "corrections)");
+        final Consent.Request request = Consent.Request.confirmation("catalogue_event_types",
+                "Apply the 2 suggested placements", Map.of()).withSuggested("placements",
+                "Suggested placements in the table above?", List.of("Apply all 2 (recommended)",
+                        "Give corrections", "Leave them as Data"), corrections);
+        final Questions typed = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                Map.of("placements", "Give corrections", "placements" + Consent.TYPED_SUFFIX,
+                        " Keep level as Data ")));
+        final ToolCallContext own = typed.context();
+
+        consent.require(CALL, own, request);
+
+        final Map<String, Object> properties = asMap(typed.forms.getFirst().get("properties"));
+        final Map<String, Object> field = asMap(properties.get("placements"));
+        assertThat((List<Map<String, Object>>) field.get("oneOf")).extracting(option -> option.get("const"))
+                .containsExactly("Apply all 2 (recommended)", "Leave them as Data", "Give corrections");
+        final Map<String, Object> box = asMap(properties.get("placements" + Consent.TYPED_SUFFIX));
+        assertThat(box).containsEntry("title", "Give corrections")
+                .containsEntry(Consent.PLACEHOLDER, "Keep it as Data (your corrections)");
+        assertThat(asMap(box.get(Consent.TYPED_FOR))).containsEntry("field", "placements")
+                .containsEntry("options", List.of("Give corrections"))
+                .containsEntry("required_for", List.of("Give corrections"));
+        // Their words, as typed in its box.
+        assertThat(consent.edited(own, "placements", "Apply all 2 (recommended)")).isEqualTo("Keep level as Data");
+
+        // Chosen with the box empty all the same: the option itself, never the proposal standing for none.
+        final Questions empty = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                Map.of("placements", "Give corrections")));
+        final ToolCallContext none = empty.context();
+        consent.require(CALL, none, request);
+        assertThat(consent.edited(none, "placements", "Apply all 2 (recommended)")).isEqualTo("Give corrections");
+
+        // Another answer chosen: as chosen.
+        final Questions left = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                Map.of("placements", "Leave them as Data")));
+        final ToolCallContext leaving = left.context();
+        consent.require(CALL, leaving, request);
+        assertThat(consent.edited(leaving, "placements", "Apply all 2 (recommended)")).isEqualTo("Leave them as Data");
+    }
+
     @Test
     void eachFormACallAsksHasAnIdOfItsOwn() {
         // In a chat the call is made again once a form is answered: a confirmation and then a choice are told apart.

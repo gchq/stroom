@@ -6569,11 +6569,15 @@ done only then (`BuildFacts.catalogued(build, docs)`). Without forms: `needs_rev
 `status: confirmed`, the look's placements the vetting doubted that weren't applied, and whose event type neither
 places their field nor keeps it as Data by now, are put to the user in one form, titled "Suggested placements": the
 table (`Event type | Field | Suggested element | Why it's doubtful`) shown first (`needs_showing`), the form's
-answers `Apply all N (recommended)` (also an empty answer), `Give corrections` (typed words) and `Leave them as
-Data`. Applied, each goes through the check as a proposal does, over the catalogue as it stands; one the check
+answers `Apply all N (recommended)` (also an empty answer), `Leave them as Data` and, last, `Give corrections`,
+which shows the box the user types them in (required for it, in place of a separate `Another answer`;
+`Consent.Request.withSuggested(key, title, answers, Another)`). Chosen with the box empty all the same, it applies
+none: `needs_corrections` with no `user_wrote`, the agent told to ask in the chat in one short question, not a form
+going through each placement. Applied, each goes through the check as a proposal does, over the catalogue as it stands; one the check
 refuses, or that would leave an element the schema requires empty or filled in only some records, is not applied.
 The `confirmed` result's `suggested_placements` says `applied`, `not_applied` (with why) or `left_as_data`; the
-event types changed stay confirmed. Corrections give `status: needs_corrections` (`user_wrote`, the placements
+event types changed stay confirmed. Corrections give `status: needs_corrections` (`user_wrote`, the agent told to act on them without putting the
+placements to the user again in a form; the placements
 with their changes) for the agent to act on (op: change placements, or kept_as_data); a repeat call with nothing
 sent says them again. Each answer is kept in the confirmation's `placements_to_check`, so the form is asked once.
 Without forms: `needs_review` with the table and a `review_id`, answered with `confirm=true reviewed=<review_id>
