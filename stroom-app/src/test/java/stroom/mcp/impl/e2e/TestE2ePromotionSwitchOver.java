@@ -138,8 +138,8 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
         final Promoted promoted = promote(shared, "dormvpn-v1-1", List.of(shared.feedA().getName(),
                 shared.feedB().getName()));
 
-        assertThat(String.valueOf(promoted.review().get("hint"))).contains("only the data received from promotion "
-                                                                           + "on, so those are not processed");
+        assertThat(promoted.review()).as("shown above the approval form")
+                .contains("only the data received from promotion on. Existing streams are not processed");
         final List<Map<String, Object>> made = list(promoted.result(), "processing_filters");
         assertThat(made).singleElement().satisfies(filter -> assertThat(filter).containsKey("reads_from")
                 .doesNotContainKeys("reads_whole", "reads_from_feeds"));

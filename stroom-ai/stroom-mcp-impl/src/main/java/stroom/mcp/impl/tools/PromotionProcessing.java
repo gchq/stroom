@@ -57,7 +57,7 @@ class PromotionProcessing {
     static final String BUILD_FILTERS_RUNNING = "disable_first";
     /// What every filter promotion makes reads, as the approval says it.
     static final String FROM_PROMOTION = "only the data received from promotion on. Existing streams are not "
-                                         + "processed: the user adds processor filters to process them";
+                                         + "processed: add processor filters to process them";
 
     private final ProcessorFilterWrites filterWrites;
     private final StreamProcessing streamProcessing;
@@ -570,7 +570,7 @@ class PromotionProcessing {
     /// @return What is said of it.
     static String fromSaid(final String from) {
         return "streams created from " + from + " on (data received from promotion on; existing streams are not "
-               + "processed: adding processor filters for them is the user's)";
+               + "processed: add processor filters for them if you want them processed)";
     }
 
     /// The condition on a promoted filter's feeds: each feed by reference (`Feed is <feed>`, so Stroom tracks it as the

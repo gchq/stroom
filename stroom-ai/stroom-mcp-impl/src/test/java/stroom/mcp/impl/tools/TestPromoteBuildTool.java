@@ -1933,7 +1933,7 @@ class TestPromoteBuildTool {
                 .doesNotContain("a dormant feed's history too");
         assertThat(shown.get("processing_after_promotion")).asList().last().asString()
                 .isEqualTo("Each new filter reads only the data received from promotion on. Existing streams are not "
-                           + "processed: the user adds processor filters to process them");
+                           + "processed: add processor filters to process them");
         assertThat(String.valueOf(later.get(PromotionReview.FEED_STREAMS))).contains("121 streams");
         assertThat(later.get("review_id")).isEqualTo(shown.get("review_id"));
         assertThat(PromotionReview.shownDigest(later)).isEqualTo(PromotionReview.shownDigest(shown));
@@ -2118,7 +2118,7 @@ class TestPromoteBuildTool {
 
         assertThat(String.valueOf(approvalForm(destinations, shown.get("review_id"))))
                 .contains("new filters read=only the data received from promotion on. Existing streams are not "
-                          + "processed: the user adds processor filters to process them")
+                          + "processed: add processor filters to process them")
                 .doesNotContain("Which streams");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
