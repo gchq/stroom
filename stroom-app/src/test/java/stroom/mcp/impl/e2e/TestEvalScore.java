@@ -1568,6 +1568,30 @@ class TestEvalScore {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void heldBackRecordsAreScoredByTheEventsWrittenOfThem() {
+        final Map<String, Object> entry = Map.of("name", "1102", "events", 1, "forbidden_types", List.of("Unknown"),
+                "schema_valid", true, "holds_values", List.of("dadmin", "CORP"));
+        final String good = "<Events xmlns=\"event-logging:3\"><Event><EventSource><User><Id>dadmin</Id>"
+                            + "<Domain>CORP</Domain></User></EventSource><EventDetail><TypeId>Clear-AuditLog</TypeId>"
+                            + "<Delete><Data Name=\"EventID\" Value=\"1102\"/></Delete></EventDetail></Event></Events>";
+        final String unknown = "<Events xmlns=\"event-logging:3\"><Event><EventDetail><TypeId>Unknown</TypeId>"
+                               + "<Unknown><Data Name=\"EventID\" Value=\"1102\"/></Unknown></EventDetail></Event>"
+                               + "</Events>";
+        final EvalScore passed = new EvalScore("c");
+        passed.scoreHeldBack(entry, List.of(good), List.of(true));
+        final EvalScore failed = new EvalScore("c");
+        failed.scoreHeldBack(entry, List.of(unknown), List.of(false));
+
+        assertThat((List<String>) passed.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) failed.toMap().get("problems")).containsExactly(
+                "held back 1102: no forbidden type: written as [Unknown]",
+                "held back 1102: valid: 1 event(s) invalid against the schema",
+                "held back 1102: holds dadmin: no event holds it",
+                "held back 1102: holds CORP: no event holds it");
+    }
+
+    @Test
     void theDocumentationLacksEachPatternNamed() {
         final Map<String, Object> evalCase = expecting(Map.of("documentation", Map.of("lacks",
                 List.of("\\(no sample record reaches (this rule|these rules)\\)"))));

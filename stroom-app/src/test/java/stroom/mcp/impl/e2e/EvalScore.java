@@ -1942,6 +1942,54 @@ final class EvalScore {
         return field.replaceFirst("^.*[.>/]", "");
     }
 
+    /// Scores the events the finished translation wrote of the case's held-back records (`expected.held_back`: one
+    /// entry, or a list of them, each of records never shown to the agent, of an event type the sample has none of):
+    /// `events`, how many; `forbidden_types`, types none may be (Unknown); `schema_valid`, each valid; `holds_values`,
+    /// texts each must hold somewhere (an element's text or an attribute's value).
+    ///
+    /// @param entry    One held-back entry.
+    /// @param records  The Events records written of its records.
+    /// @param validity Each record's validity against the schema, in order.
+    @SuppressWarnings("unchecked")
+    void scoreHeldBack(final Map<String, Object> entry, final List<String> records, final List<Boolean> validity) {
+        final String name = "held back " + String.valueOf(entry.getOrDefault("name", "records"));
+        final List<Element> read = events(records);
+        if (entry.get("events") instanceof final Number wanted) {
+            runCheck(name + ": " + wanted + " event(s)", read.size() == wanted.intValue(), read.size()
+                    + " event(s) written, not " + wanted);
+        }
+        final Set<String> forbidden = new TreeSet<>(strings(entry.get("forbidden_types")));
+        final Set<String> types = new TreeSet<>();
+        read.forEach(event -> types.addAll(eventTypes(event)));
+        forbidden.retainAll(types);
+        runCheck(name + ": no forbidden type", forbidden.isEmpty(), "written as " + forbidden);
+        if (Boolean.TRUE.equals(entry.get("schema_valid"))) {
+            final long invalid = validity.stream().filter(valid -> !valid).count();
+            runCheck(name + ": valid", invalid == 0 && !validity.isEmpty(), validity.isEmpty()
+                    ? "no events to validate"
+                    : invalid + " event(s) invalid against the schema");
+        }
+        for (final String value : strings(entry.get("holds_values"))) {
+            final boolean held = read.stream().anyMatch(event -> holdsValue(event, value));
+            runCheck(name + ": holds " + value, held, "no event holds it");
+        }
+    }
+
+    // Whether an element, or any below it, holds the value as its text or an attribute's.
+    private static boolean holdsValue(final Element element, final String value) {
+        final NamedNodeMap attributes = element.getAttributes();
+        for (int i = 0; i < attributes.getLength(); i++) {
+            if (value.equals(attributes.item(i).getNodeValue())) {
+                return true;
+            }
+        }
+        final List<Element> below = children(element);
+        if (below.isEmpty()) {
+            return value.equals(NullSafe.string(element.getTextContent()).strip());
+        }
+        return below.stream().anyMatch(child -> holdsValue(child, value));
+    }
+
     /// Scores the build's documentation against the case's `expected.documentation`: `lacks`, each a regular
     /// expression found nowhere in it (e.g. a rule section saying no sample record reaches it, for rare records the
     /// build's sample holds); and `sections`, each a heading the documentation must have (at any level, as

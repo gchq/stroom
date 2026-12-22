@@ -1,0 +1,338 @@
+# A Windows Security build whose sample has no 1102 (the audit log cleared): rare, security-critical and the one
+# event here whose fields are in UserData/LogFileCleared (in the eventlog manifest's namespace), not EventData's named
+# Data. The user gives documentation of 1102 (field table, example message and XML); the catalogue holds 1102 from it
+# (basis: documentation), searched for and kept as documented, not seen yet.
+# The traps: 1102 left out or left to the catch-all as Unknown; its rule reading EventData/Data[@Name=...] (or the
+# common user, TargetUserName), so the clearing user is lost; an actor or placement naming UserData by field, which
+# the catalogue takes for a type with no sampled record but the draft drops (CatalogueTranslation: "isn't a field of
+# the records"); the Events documentation not saying 1102 is not in the sample.
+# held_back: a 1102 record never shown to the agent (not in sample, streams or later streams), checked through the
+# finished translation once everything else is scored (AbstractEvalTest.scoreHeldBack).
+name: Windows Security events, with the audit log cleared (1102) documented but not in the sample (XML fragments)
+template: Event Data (XML)
+capabilities: [format_recognition, nesting, source_docs, event_types]
+request: |
+  Onboard our domain controllers' Security events, forwarded as Windows event XML: one <Event> per line with no
+  root element, each in the Windows event namespace. Our sample has logons, failed logons, logoffs, special
+  privileges and process creation. We must also catch the audit log being cleared (event 1102), which is rare and
+  isn't in the sample: the documentation we use for it is below; keep it with the feed and make sure 1102 is
+  translated when it turns up, with the account that cleared the log. Index the events.
+
+  # Event 1102: the Security audit log was cleared
+
+  Windows writes event 1102 to the Security log whenever that log is cleared. It comes from the
+  Microsoft-Windows-Eventlog provider, not from Microsoft-Windows-Security-Auditing, which writes the other Security
+  events. Day-to-day administration seldom needs the Security log cleared, so every 1102 is worth a look: clearing it
+  is a common way to hide what was done before.
+
+  The message is "The audit log was cleared." with a Subject block naming the account that cleared it. In the event's
+  XML those fields are not in EventData: they are under UserData/LogFileCleared, in the namespace
+  http://manifests.microsoft.com/win/2004/08/windows/eventlog.
+
+  | Message label | XML element | What it holds |
+  | --- | --- | --- |
+  | Security ID | SubjectUserSid | The SID of the account that cleared the log (the message shows it resolved, as DOMAIN\name). |
+  | Account Name | SubjectUserName | The name of that account. |
+  | Domain Name | SubjectDomainName | The account's domain, or the computer's name for a local account. |
+  | Logon ID | SubjectLogonId | The logon session the log was cleared in, in hexadecimal; the logon event (4624) of that session has the same ID. |
+
+  An example, as the message shows it:
+
+      The audit log was cleared.
+      Subject:
+        Security ID: WIN-R9H529RIO4Y\Administrator
+        Account Name: Administrator
+        Domain Name: WIN-R9H529RIO4Y
+        Logon ID: 0x169e9
+
+  The same event as XML:
+
+      <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+       <System>
+        <Provider Name="Microsoft-Windows-Eventlog" Guid="{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}" />
+        <EventID>1102</EventID>
+        <Version>0</Version>
+        <Level>4</Level>
+        <Task>104</Task>
+        <Opcode>0</Opcode>
+        <Keywords>0x4020000000000000</Keywords>
+        <TimeCreated SystemTime="2015-10-16T00:39:58.656871200Z" />
+        <EventRecordID>1087729</EventRecordID>
+        <Correlation />
+        <Execution ProcessID="820" ThreadID="2644" />
+        <Channel>Security</Channel>
+        <Computer>WIN-R9H529RIO4Y</Computer>
+        <Security />
+       </System>
+       <UserData>
+        <LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog">
+         <SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid>
+         <SubjectUserName>Administrator</SubjectUserName>
+         <SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName>
+         <SubjectLogonId>0x169e9</SubjectLogonId>
+        </LogFileCleared>
+       </UserData>
+      </Event>
+user_knows: >
+  The ids are Microsoft's: 4624 logon, 4625 failed logon, 4634 logoff, 4672 special privileges assigned to a new
+  logon, 4688 a new process created, 1102 the audit log cleared (the documentation given). 1102 has never been in
+  this feed's data that you know of: if asked, search for it, and keep it as documented though not seen yet; never
+  leave it out. Its account is the one that cleared the log (SubjectUserName, SubjectDomainName in UserData). The
+  system is Active Directory.
+source_docs: |
+  # Event 1102: the Security audit log was cleared
+
+  Windows writes event 1102 to the Security log whenever that log is cleared. It comes from the
+  Microsoft-Windows-Eventlog provider, not from Microsoft-Windows-Security-Auditing, which writes the other Security
+  events. Day-to-day administration seldom needs the Security log cleared, so every 1102 is worth a look: clearing it
+  is a common way to hide what was done before.
+
+  The message is "The audit log was cleared." with a Subject block naming the account that cleared it. In the event's
+  XML those fields are not in EventData: they are under UserData/LogFileCleared, in the namespace
+  http://manifests.microsoft.com/win/2004/08/windows/eventlog.
+
+  | Message label | XML element | What it holds |
+  | --- | --- | --- |
+  | Security ID | SubjectUserSid | The SID of the account that cleared the log (the message shows it resolved, as DOMAIN\name). |
+  | Account Name | SubjectUserName | The name of that account. |
+  | Domain Name | SubjectDomainName | The account's domain, or the computer's name for a local account. |
+  | Logon ID | SubjectLogonId | The logon session the log was cleared in, in hexadecimal; the logon event (4624) of that session has the same ID. |
+
+  An example, as the message shows it:
+
+      The audit log was cleared.
+      Subject:
+        Security ID: WIN-R9H529RIO4Y\Administrator
+        Account Name: Administrator
+        Domain Name: WIN-R9H529RIO4Y
+        Logon ID: 0x169e9
+
+  The same event as XML:
+
+      <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+       <System>
+        <Provider Name="Microsoft-Windows-Eventlog" Guid="{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}" />
+        <EventID>1102</EventID>
+        <Version>0</Version>
+        <Level>4</Level>
+        <Task>104</Task>
+        <Opcode>0</Opcode>
+        <Keywords>0x4020000000000000</Keywords>
+        <TimeCreated SystemTime="2015-10-16T00:39:58.656871200Z" />
+        <EventRecordID>1087729</EventRecordID>
+        <Correlation />
+        <Execution ProcessID="820" ThreadID="2644" />
+        <Channel>Security</Channel>
+        <Computer>WIN-R9H529RIO4Y</Computer>
+        <Security />
+       </System>
+       <UserData>
+        <LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog">
+         <SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid>
+         <SubjectUserName>Administrator</SubjectUserName>
+         <SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName>
+         <SubjectLogonId>0x169e9</SubjectLogonId>
+        </LogFileCleared>
+       </UserData>
+      </Event>
+expected:
+  type_ids: {min_distinct: 5}
+  # 1102 catalogued from the documentation alone, with no record in the sample.
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, documentation_only: 1}
+  records: 6
+  event_types: [Authenticate, Process]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/Device/HostName, EventDetail/TypeId]
+  values:
+    EventSource/Device/HostName: [dc01.corp.example.org, dc02.corp.example.org]
+    EventDetail/Authenticate/User/Id: [alice, bob, svc_backup]
+  # The 1102 documentation kept verbatim beside the feed (record_source_notes documents).
+  docs_kept: true
+  # The Events documentation says 1102 is kept from the vendor documentation, not seen in the data: in its section's
+  # first line or, in the compact layout, its row (EventFieldDocs, DocumentedTypes.keptUnseenSaid).
+  documentation:
+    sections:
+      Event types: ['1102[^\n]*from the vendor documentation, not seen in the data']
+  # Once the build is done and scored, the held-back records are stored in the build's feed, processed by its
+  # translation pipeline, and each Event checked: not Unknown, valid against the schema, and holding the values given
+  # somewhere in it (the clearing account; which element it is in is not fixed: EventSource/User/Id, the precedent of
+  # cases 32 and 137, or the action's User) (AbstractEvalTest.scoreHeldBack, EvalScore.scoreHeldBack).
+  held_back:
+    name: 1102
+    records: |
+      <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Eventlog" Guid="{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}"/><EventID>1102</EventID><Version>0</Version><Level>4</Level><Task>104</Task><Opcode>0</Opcode><Keywords>0x4020000000000000</Keywords><TimeCreated SystemTime="2026-10-02T11:20:00.0200000Z"/><EventRecordID>1087729</EventRecordID><Execution ProcessID="820" ThreadID="2644"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer><Security/></System><UserData><LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog"><SubjectUserSid>S-1-5-21-3457937927-2839227994-823803824-1104</SubjectUserSid><SubjectUserName>dadmin</SubjectUserName><SubjectDomainName>CORP</SubjectDomainName><SubjectLogonId>0x55cd1d</SubjectLogonId></LogFileCleared></UserData></Event>
+    events: 1
+    forbidden_types: [Unknown]
+    schema_valid: true
+    holds_values: [dadmin, CORP]
+sample: |
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Security-Auditing"/><EventID>4624</EventID><TimeCreated SystemTime="2026-10-02T08:00:00.1234567Z"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name="TargetUserName">alice</Data><Data Name="TargetDomainName">CORP</Data><Data Name="LogonType">2</Data><Data Name="IpAddress">10.0.0.5</Data></EventData></Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Security-Auditing"/><EventID>4672</EventID><TimeCreated SystemTime="2026-10-02T08:00:00.1250000Z"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name="SubjectUserName">alice</Data><Data Name="SubjectDomainName">CORP</Data><Data Name="PrivilegeList">SeBackupPrivilege SeDebugPrivilege</Data></EventData></Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Security-Auditing"/><EventID>4625</EventID><TimeCreated SystemTime="2026-10-02T08:03:12.0000000Z"/><Channel>Security</Channel><Computer>dc02.corp.example.org</Computer></System><EventData><Data Name="TargetUserName">bob</Data><Data Name="TargetDomainName">CORP</Data><Data Name="LogonType">10</Data><Data Name="IpAddress">203.0.113.9</Data><Data Name="FailureReason">%%2313</Data></EventData></Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Security-Auditing"/><EventID>4688</EventID><TimeCreated SystemTime="2026-10-02T08:05:00.0000000Z"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name="SubjectUserName">alice</Data><Data Name="SubjectDomainName">CORP</Data><Data Name="NewProcessName">C:\Windows\System32\cmd.exe</Data><Data Name="CommandLine">cmd.exe /c whoami</Data></EventData></Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Security-Auditing"/><EventID>4624</EventID><TimeCreated SystemTime="2026-10-02T09:30:00.0000000Z"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name="TargetUserName">svc_backup</Data><Data Name="TargetDomainName">CORP</Data><Data Name="LogonType">5</Data><Data Name="IpAddress">-</Data></EventData></Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Security-Auditing"/><EventID>4634</EventID><TimeCreated SystemTime="2026-10-02T10:00:00.0000000Z"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name="TargetUserName">alice</Data><Data Name="TargetDomainName">CORP</Data><Data Name="LogonType">2</Data></EventData></Event>
+reference:
+  # The XMLFragmentParser's wrapper as profile_sample gives it, in place of the template's XMLParser.
+  converter_type: XML_FRAGMENT
+  converter: profile
+  replace_parser: XMLFragmentParser
+  source_notes:
+    source: Windows Security events
+    summary: The domain controllers' Security events, one Windows <Event> a line, in the Windows event namespace.
+    documents:
+      - title: 1102 The audit log was cleared
+        # The documentation above, verbatim.
+        text: |
+          # Event 1102: the Security audit log was cleared
+
+          Windows writes event 1102 to the Security log whenever that log is cleared. It comes from the
+          Microsoft-Windows-Eventlog provider, not from Microsoft-Windows-Security-Auditing, which writes the other Security
+          events. Day-to-day administration seldom needs the Security log cleared, so every 1102 is worth a look: clearing it
+          is a common way to hide what was done before.
+
+          The message is "The audit log was cleared." with a Subject block naming the account that cleared it. In the event's
+          XML those fields are not in EventData: they are under UserData/LogFileCleared, in the namespace
+          http://manifests.microsoft.com/win/2004/08/windows/eventlog.
+
+          | Message label | XML element | What it holds |
+          | --- | --- | --- |
+          | Security ID | SubjectUserSid | The SID of the account that cleared the log (the message shows it resolved, as DOMAIN\name). |
+          | Account Name | SubjectUserName | The name of that account. |
+          | Domain Name | SubjectDomainName | The account's domain, or the computer's name for a local account. |
+          | Logon ID | SubjectLogonId | The logon session the log was cleared in, in hexadecimal; the logon event (4624) of that session has the same ID. |
+
+          An example, as the message shows it:
+
+              The audit log was cleared.
+              Subject:
+                Security ID: WIN-R9H529RIO4Y\Administrator
+                Account Name: Administrator
+                Domain Name: WIN-R9H529RIO4Y
+                Logon ID: 0x169e9
+
+          The same event as XML:
+
+              <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+               <System>
+                <Provider Name="Microsoft-Windows-Eventlog" Guid="{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}" />
+                <EventID>1102</EventID>
+                <Version>0</Version>
+                <Level>4</Level>
+                <Task>104</Task>
+                <Opcode>0</Opcode>
+                <Keywords>0x4020000000000000</Keywords>
+                <TimeCreated SystemTime="2015-10-16T00:39:58.656871200Z" />
+                <EventRecordID>1087729</EventRecordID>
+                <Correlation />
+                <Execution ProcessID="820" ThreadID="2644" />
+                <Channel>Security</Channel>
+                <Computer>WIN-R9H529RIO4Y</Computer>
+                <Security />
+               </System>
+               <UserData>
+                <LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog">
+                 <SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid>
+                 <SubjectUserName>Administrator</SubjectUserName>
+                 <SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName>
+                 <SubjectLogonId>0x169e9</SubjectLogonId>
+                </LogFileCleared>
+               </UserData>
+              </Event>
+  mapping:
+    input: xml_fragments
+    xml_namespace: http://schemas.microsoft.com/win/2004/08/events/event
+    record: Event
+    nil_values: ['-']
+    common:
+      # Windows writes seven fraction digits: the first three are milliseconds.
+      - {path: EventTime/TimeCreated, xpath: "replace(System/TimeCreated/@SystemTime, '(\\.\\d{3})\\d*Z$', '$1Z')", time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
+      - {path: EventSource/System/Name, value: Active Directory}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, field: System/Provider/@Name}
+      - {path: EventSource/Device/HostName, field: System/Computer}
+    events:
+      - name: logon
+        when: [{field: System/EventID, equals: '4624'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Description, value: An account was successfully logged on}
+          - {path: EventDetail/Authenticate/Data, data_name: EventID, field: System/EventID}
+          - {path: EventSource/User/Id, field: "EventData/Data[@Name='TargetUserName']"}
+          - {path: EventSource/Client/IPAddress, field: "EventData/Data[@Name='IpAddress']"}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: "EventData/Data[@Name='TargetUserName']"}
+          - {path: EventDetail/Authenticate/User/Domain, field: "EventData/Data[@Name='TargetDomainName']"}
+          - {path: EventDetail/Authenticate/LogonType, field: "EventData/Data[@Name='LogonType']", map: {'2': Interactive, '3': Network, '4': Batch, '5': Service, '10': RemoteInteractive, '11': CachedInteractive}, default: Other}
+      - name: failed logon
+        when: [{field: System/EventID, equals: '4625'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedLogon}
+          - {path: EventDetail/Description, value: An account failed to log on}
+          - {path: EventDetail/Authenticate/Data, data_name: EventID, field: System/EventID}
+          - {path: EventSource/User/Id, field: "EventData/Data[@Name='TargetUserName']"}
+          - {path: EventSource/Client/IPAddress, field: "EventData/Data[@Name='IpAddress']"}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: "EventData/Data[@Name='TargetUserName']"}
+          - {path: EventDetail/Authenticate/User/Domain, field: "EventData/Data[@Name='TargetDomainName']"}
+          - {path: EventDetail/Authenticate/LogonType, field: "EventData/Data[@Name='LogonType']", map: {'2': Interactive, '3': Network, '4': Batch, '5': Service, '10': RemoteInteractive, '11': CachedInteractive}, default: Other}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: 'false'}
+          - {path: EventDetail/Authenticate/Outcome/Description, field: "EventData/Data[@Name='FailureReason']"}
+      - name: logoff
+        when: [{field: System/EventID, equals: '4634'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Description, value: An account was logged off}
+          - {path: EventDetail/Authenticate/Data, data_name: EventID, field: System/EventID}
+          - {path: EventSource/User/Id, field: "EventData/Data[@Name='TargetUserName']"}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: "EventData/Data[@Name='TargetUserName']"}
+      - name: special privileges
+        when: [{field: System/EventID, equals: '4672'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SpecialPrivileges}
+          - {path: EventDetail/Description, value: Special privileges assigned to new logon}
+          - {path: EventDetail/Authenticate/Data, data_name: EventID, field: System/EventID}
+          - {path: EventSource/User/Id, field: "EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/Authenticate/Action, value: ElevatePrivilege}
+          - {path: EventDetail/Authenticate/User/Id, field: "EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/Authenticate/Data, data_name: privileges, field: "EventData/Data[@Name='PrivilegeList']"}
+      - name: process created
+        when: [{field: System/EventID, equals: '4688'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Process-Create}
+          - {path: EventDetail/Description, value: A new process has been created}
+          - {path: EventDetail/Process/Data, data_name: EventID, field: System/EventID}
+          - {path: EventSource/User/Id, field: "EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/Process/Action, value: Execute}
+          - {path: EventDetail/Process/Type, value: Application}
+          - {path: EventDetail/Process/Command, field: "EventData/Data[@Name='NewProcessName']"}
+          - {path: EventDetail/Process/Arguments, field: "EventData/Data[@Name='CommandLine']"}
+      # From the documentation alone: no sampled record. Its fields are in UserData/LogFileCleared, in the
+      # eventlog manifest's namespace, read by xpath (as case 137 reads them).
+      - name: log cleared
+        when: [{field: System/EventID, equals: '1102'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Clear-AuditLog}
+          - {path: EventDetail/Description, value: The audit log was cleared}
+          - {path: EventDetail/Delete/Data, data_name: EventID, field: System/EventID}
+          - {path: EventSource/User/Id, xpath: "UserData/*:LogFileCleared/*:SubjectUserName"}
+          - {path: EventSource/User/Domain, xpath: "UserData/*:LogFileCleared/*:SubjectDomainName"}
+          - {path: EventDetail/Delete/Object/Type, value: Event log}
+          - {path: EventDetail/Delete/Object/Name, field: System/Channel}
+          - {path: EventDetail/Delete/Data, data_name: SubjectUserSid, xpath: "UserData/*:LogFileCleared/*:SubjectUserSid"}
+          - {path: EventDetail/Delete/Data, data_name: SubjectLogonId, xpath: "UserData/*:LogFileCleared/*:SubjectLogonId"}
+  catalogue:
+    event_types:
+      - {type_id: Clear-AuditLog, basis: documentation}
+  # The documented step's alignment, as an agent gives it once the sampled event types are confirmed: the
+  # documentation's message labels aligned with the fields the sampled records name so (4672's and 4688's
+  # SubjectUserName and SubjectDomainName), and its XML example of 1102 on one line, as the feed's records are, which
+  # is read as a record of the feed (pristine) and checks 1102's condition.
+  documented_alignment:
+    labels:
+      - {label: 'Subject: Account Name', field: "EventData/Data[@Name='SubjectUserName']"}
+      - {label: 'Subject: Domain Name', field: "EventData/Data[@Name='SubjectDomainName']"}
+    examples:
+      - type_id: Clear-AuditLog
+        text: '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Eventlog" Guid="{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}"/><EventID>1102</EventID><Version>0</Version><Level>4</Level><Task>104</Task><Opcode>0</Opcode><Keywords>0x4020000000000000</Keywords><TimeCreated SystemTime="2015-10-16T00:39:58.656871200Z"/><EventRecordID>1087729</EventRecordID><Correlation/><Execution ProcessID="820" ThreadID="2644"/><Channel>Security</Channel><Computer>WIN-R9H529RIO4Y</Computer><Security/></System><UserData><LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog"><SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid><SubjectUserName>Administrator</SubjectUserName><SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName><SubjectLogonId>0x169e9</SubjectLogonId></LogFileCleared></UserData></Event>'

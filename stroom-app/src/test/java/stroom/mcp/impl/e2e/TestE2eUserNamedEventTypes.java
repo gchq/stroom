@@ -56,6 +56,14 @@ class TestE2eUserNamedEventTypes extends AbstractE2eTest {
         assertThat(strings(checked, "documented_unseen")).singleElement().asString()
                 .startsWith(NAMED + ": named by the user, no record in the sample");
 
+        // The sampled event types and the catch-all confirmed first; then the documented step, nothing aligned.
+        for (int round = 0; round < 10; round++) {
+            final Map<String, Object> step = json(CATALOGUE, args("build", BUILD, "stream_ids", sample, "confirm",
+                    true, "catch_all", Map.of("allow_unknown", "E2E: kept as Unknown")));
+            if (CatalogueSteps.DOCUMENTED_STEP.equals(step.get("status"))) {
+                break;
+            }
+        }
         // The user asked, in plain words, and agreeing searches the feed.
         final List<String> asked = new ArrayList<>();
         client.answeringWith(form -> {
@@ -63,7 +71,7 @@ class TestE2eUserNamedEventTypes extends AbstractE2eTest {
             return McpTestClient.agree(form);
         });
         final Map<String, Object> searched = json(CATALOGUE, args("build", BUILD, "stream_ids", sample, "confirm",
-                true));
+                true, CatalogueSteps.DOCUMENTED_ALIGNMENT, Map.of()));
         dump("searched", searched);
         assertThat(asked).first().asString().startsWith("You named 1 event type(s) the build's sample has no record "
                                                         + "of (listed above).").doesNotContain("documentation");

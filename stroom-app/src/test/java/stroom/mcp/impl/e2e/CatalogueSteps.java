@@ -39,6 +39,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// Contracts).
 public final class CatalogueSteps {
 
+    /// The status of catalogue_event_types' documented step, which asks for the agent's alignment.
+    static final String DOCUMENTED_STEP = "documented_step";
+    /// The argument giving the agent's alignment of the documentation.
+    static final String DOCUMENTED_ALIGNMENT = "documented_alignment";
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CatalogueSteps.class);
 
     /// The tool that catalogues a source's event types.
@@ -141,12 +145,21 @@ public final class CatalogueSteps {
     // Every set confirmed in turn, then the catch-all.
     private static Map<String, Object> confirmedInRounds(final McpTestClient mcp, final String build) {
         Object reviewed = null;
+        Object alignment = null;
         for (int round = 0; round < MAX_ROUNDS; round++) {
             final Map<String, Object> result = mcp.json(CATALOGUE, args("build", build, "confirm", true,
                     "reviewed", reviewed, "catch_all", Map.of("allow_unknown",
-                            "E2E: records no event type recognises are kept as Unknown")));
+                            "E2E: records no event type recognises are kept as Unknown"), DOCUMENTED_ALIGNMENT,
+                    alignment));
             final String status = String.valueOf(result.get("status"));
             reviewed = null;
+            // The documented step: nothing of the documentation aligned (a test means no more of it).
+            alignment = DOCUMENTED_STEP.equals(status)
+                    ? Map.of()
+                    : null;
+            if (DOCUMENTED_STEP.equals(status)) {
+                continue;
+            }
             if ("needs_review".equals(status)) {
                 reviewed = result.get("review_id");
             } else if (!"needs_confirmation".equals(status) && !confirmsAgain(result)) {

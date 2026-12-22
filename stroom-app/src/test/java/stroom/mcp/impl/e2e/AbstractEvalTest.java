@@ -2684,7 +2684,40 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 client.called().size())));
         score.scoreSurveyKinds(evalCase, replies(client.called().subList(firstCall, client.called().size()),
                 "survey_feed"));
+        scoreHeldBack(evalCase, score, feed, pipeline);
         return built;
+    }
+
+    // The case's held-back records (expected.held_back), never shown to the agent, checked through the finished
+    // translation: stored in the feed once everything else is scored, processed by the build's pipeline, and the
+    // events written of them scored ([EvalScore#scoreHeldBack]).
+    private void scoreHeldBack(final Map<String, Object> evalCase,
+                               final EvalScore score,
+                               final String feed,
+                               final String pipeline) {
+        final Object given = EvalCases.map(evalCase.get("expected")).get("held_back");
+        final List<Map<String, Object>> entries = given instanceof final List<?> several
+                ? several.stream().map(EvalCases::map).toList()
+                : given == null
+                        ? List.of()
+                        : List.of(EvalCases.map(given));
+        for (final Map<String, Object> entry : entries) {
+            final long stream = upload(feed, String.valueOf(entry.get("records")));
+            final Map<String, Object> processed = process(pipeline, List.of(stream));
+            final List<String> records = new ArrayList<>();
+            final List<Boolean> validity = new ArrayList<>();
+            for (final Map<String, Object> written : list(processed, "streams")) {
+                for (final Object id : (List<?>) written.getOrDefault("events", List.of())) {
+                    for (final String record : readEvents(number(id), 0, READ_EVENTS).records()) {
+                        records.add(record);
+                        final Map<String, Object> checked = json("check_events", args("events_xml", record));
+                        validity.add(checked.get("schema") instanceof final Map<?, ?> schema
+                                     && Boolean.TRUE.equals(schema.get("valid")));
+                    }
+                }
+            }
+            score.scoreHeldBack(entry, records, validity);
+        }
     }
 
     // A reference build's EventSource values settled in the draft's forms as an agent settles them
@@ -2986,8 +3019,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         answering(choosing("Accept all"));
         Map<String, Object> confirmed = Map.of();
         for (int set = 0; set < CATALOGUE_SETS && !"confirmed".equals(confirmed.get("status")); set++) {
+            // The documented step, once the sampled event types are confirmed: the case's alignment of its
+            // documentation (reference.documented_alignment), else nothing aligned.
+            final Object alignment = CatalogueSteps.DOCUMENTED_STEP.equals(confirmed.get("status"))
+                    ? EvalCases.map(evalCase.get("reference")).getOrDefault(CatalogueSteps.DOCUMENTED_ALIGNMENT,
+                    Map.of())
+                    : null;
             confirmed = json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", raws, "confirm", true,
-                    "catch_all", Map.of("allow_unknown", "records no event type recognises")));
+                    "catch_all", Map.of("allow_unknown", "records no event type recognises"),
+                    CatalogueSteps.DOCUMENTED_ALIGNMENT, alignment));
         }
         answering(choosing("Keep as is"));
         if (!"confirmed".equals(confirmed.get("status"))) {
