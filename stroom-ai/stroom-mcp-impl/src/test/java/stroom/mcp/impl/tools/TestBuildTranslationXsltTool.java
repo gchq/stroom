@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
@@ -701,6 +702,66 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void inStroomsChatOneCallShowsTheRecordsKeptAsUnknownRightAboveTheirFormAndSavesOnItsAnswer() {
+        final Map<String, Object> kept = keptAsUnknown();
+        world.sessionKind = ToolSession.Kind.CHAT;
+        world.sessionId = "42";
+        world.forms = true;
+        world.showsTables = true;
+        world.answers.put("Translate these records", "yes");
+
+        final Map<String, Object> done = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
+                "sample", SAMPLE));
+
+        assertThat(done).as(String.valueOf(done)).containsKey("saved").doesNotContainEntry("status", "needs_review")
+                .doesNotContainKey("review_id");
+        assertThat(world.chat).hasSize(2);
+        assertThat(world.chat.getFirst()).isEqualTo("table: **Records to translate as Unknown events**");
+        assertThat(world.chat.getLast()).startsWith("form: Translate these records as Unknown events");
+    }
+
+    @Test
+    void overMcpTheRecordsKeptAsUnknownStopTheCallOnceThenTheSameCallAsksTheirForm() {
+        final Map<String, Object> kept = keptAsUnknown();
+        world.forms = true;
+        world.answers.put("Translate these records", "yes");
+        final Map<String, Object> args = Map.of("mapping", kept, "build", "acme-v1", "name", "N", "sample", SAMPLE);
+
+        assertThatThrownBy(() -> world.callOnce(tool, args)).isInstanceOfSatisfying(NeedsShowing.class, stop -> {
+            assertThat(stop.result()).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
+            assertThat(String.valueOf(stop.result().get("table")))
+                    .startsWith("**Records to translate as Unknown events**");
+        });
+        assertThat(world.shown).isEmpty();
+        final Map<String, Object> done = world.callOnce(tool, args);
+        assertThat(done).as(String.valueOf(done)).containsKey("saved");
+        assertThat(world.shown).hasSize(1);
+    }
+
+    @Test
+    void inStroomsChatOneCallShowsAConfirmedEventTypeTranslatedOtherwiseRightAboveItsForm() {
+        confirmedStatusAsLogoff();
+        final Map<String, Object> kept = keptAsUnknown();
+        world.sessionKind = ToolSession.Kind.CHAT;
+        world.sessionId = "42";
+        world.forms = true;
+        world.showsTables = true;
+        world.answers.put("This mapping translates event types you confirmed otherwise", "Keep the mapping's change");
+        world.answers.put("Translate these records", "yes");
+
+        final Map<String, Object> done = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
+                "sample", SAMPLE));
+
+        assertThat(done).as(String.valueOf(done)).containsKey("saved").doesNotContainKey("review_id");
+        assertThat(world.chat).hasSize(4);
+        assertThat(world.chat.getFirst()).isEqualTo("table: **Event types you confirmed that this mapping translates "
+                                                    + "otherwise**");
+        assertThat(world.chat.get(1)).startsWith("form: This mapping translates event types you confirmed otherwise");
+        assertThat(world.chat.get(2)).isEqualTo("table: **Records to translate as Unknown events**");
+        assertThat(world.chat.get(3)).startsWith("form: Translate these records as Unknown events");
+    }
+
+    @Test
     void anEventTypeTheUserConfirmedThatTheMappingTranslatesOtherwiseIsPutToThemBeforeSaving() {
         // Logoffs the user confirmed went to Unknown, unsaid.
         confirmedStatusAsLogoff();
@@ -718,20 +779,19 @@ class TestBuildTranslationXsltTool {
         world.answers.put("This mapping translates event types you confirmed otherwise", "Keep the mapping's change");
         world.answers.put("Translate these records", "yes");
 
-        // Kept: the Unknown review comes next, saying what the user confirmed of its records.
-        final Map<String, Object> unknown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name",
-                "N", "sample", SAMPLE, "reviewed", shown.get("review_id")));
-        assertThat(unknown.get("status")).isEqualTo("needs_review");
-        // Told "the same arguments plus reviewed=", the agent resent the changes already applied.
-        assertThat(String.valueOf(unknown.get("hint"))).contains("but no changes= (the mapping holds them already");
-        assertThat((String) unknown.get("show_user")).contains("- Among them, event types you confirmed:\n"
-                                                               + "  - Authenticate-Logoff (status check) (2 records), "
-                                                               + "confirmed as Authenticate, Action Logoff, TypeId "
-                                                               + "Authenticate-Logoff\n");
+        // With forms, one call: the change shown right above its form, then the records kept as Unknown right above
+        // theirs, saying what the user confirmed of them; no review round.
+        final Map<String, Object> done = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
+                "sample", SAMPLE));
+        assertThat(world.shown).hasSize(2).first().asString()
+                .isEqualTo("This mapping translates event types you confirmed otherwise.");
+        assertThat(world.shownFirst).hasSize(2);
+        assertThat(world.shownFirst.getFirst()).contains("Event types you confirmed that this mapping translates "
+                                                        + "otherwise");
+        assertThat(world.shownFirst.getLast()).contains("Authenticate-Logoff (status check) (2 records), confirmed as "
+                                                       + "Authenticate, Action Logoff, TypeId Authenticate-Logoff");
 
         // Agreed to once, the change isn't asked about again on the way to saving, nor saved again.
-        final Map<String, Object> done = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
-                "sample", SAMPLE, "reviewed", unknown.get("review_id")));
         assertThat(done).as(String.valueOf(done)).containsKey("saved");
         assertThat(ToolJson.dumps(done.get("warnings"))).doesNotContain("confirmed event type");
         final String uuid = String.valueOf(map(done.get("saved")).get("uuid"));
@@ -1313,15 +1373,19 @@ class TestBuildTranslationXsltTool {
                 .doesNotContain("confirmation_id");
         world.forms = true;
         world.answers.put("Translate these records", "yes");
+        // With forms, one call: the records shown first, right above the form (over /mcp the call stops once), no
+        // review round.
         final Map<String, Object> done = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
-                "sample", SAMPLE, "reviewed", reviewId));
+                "sample", SAMPLE));
         // The form says in plain words which records, without the review id ("rule 'SEGOther': 1651 of 21503 sample
-        // records" and "as shown in the chat: e998d10dadc5" left the user unsure which). Bound to the review shown, its
-        // records listed there (show_user above): the form is its one line, its details shown first, over /mcp too.
+        // records" and "as shown in the chat: e998d10dadc5" left the user unsure which). Bound to the records shown
+        // right above it: the form is its one line.
         assertThat(world.shown).singleElement().asString()
-                .isEqualTo("Translate these records as Unknown events (what happened in them isn't known; the chat "
-                           + "lists them in full)\n" + Consent.DETAILS_ABOVE)
+                .isEqualTo("Translate these records as Unknown events (what happened in them isn't known; listed in "
+                           + "full above)\n" + Consent.DETAILS_ABOVE)
                 .doesNotContain(reviewId);
+        assertThat(world.shownFirst).singleElement().asString().contains("Records to translate as Unknown events")
+                .contains("2 of the 4 sample records");
         assertThat(done).as(String.valueOf(done)).containsKey("saved");
         final String uuid = String.valueOf(map(done.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid)).isNotNull();
@@ -1347,8 +1411,8 @@ class TestBuildTranslationXsltTool {
         events.set(1, status);
         final Map<String, Object> changed = new LinkedHashMap<>(kept);
         changed.put("events", events);
-        assertThat(world.call(tool, Map.of("mapping", changed, "uuid", uuid, "sample", SAMPLE)).get("status"))
-                .isEqualTo("needs_review");
+        assertThat(world.call(tool, Map.of("mapping", changed, "uuid", uuid, "sample", SAMPLE))).containsKey("saved");
+        assertThat(world.shown).hasSize(2);
     }
 
     @Test

@@ -197,8 +197,10 @@ public class McpElicitations {
 
     /// The call a `needs_review` tool result of the chat's current turn asks for next (the tool again, with
     /// `reviewed=<its review_id>`), while it hasn't been made since: its form asks the user, so nothing else asks them
-    /// first (otherwise an agent told to call record_source_types again with reviewed= may ask the user itself with
-    /// ask_user, and then the tool's form asks again).
+    /// first (otherwise an agent told to call the tool again with reviewed= may ask the user itself with ask_user, and
+    /// then the tool's form asks again). In the chat the build tools' reviews are shown right above their forms in one
+    /// call, with no `needs_review` result, so this holds only where such a round remains (e.g. a form that couldn't
+    /// be shown, its answer taken from the chat).
     ///
     /// @param chatId The chat.
     /// @return The reviewed call still to make, or empty.

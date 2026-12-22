@@ -26,10 +26,7 @@ chat:
       - tool: survey_feed
         arguments: {feed: EVAL-160, build: dsm-platform, source_type_field: event>appender_ref}
       - tool: record_source_types
-        arguments: {build: dsm-platform, feed: EVAL-160}
-      - tool: record_source_types
-        arguments: {build: dsm-platform, feed: EVAL-160, reviewed: '<result:"review_id"\s*:\s*"?([^",}\s]+)>',
-                    group: Platform}
+        arguments: {build: dsm-platform, feed: EVAL-160, group: Platform}
       - tool: survey_feed
         arguments: {feed: EVAL-160, build: dsm-platform}
     forms: {'Which field says which source a record came from?': event>appender_ref,

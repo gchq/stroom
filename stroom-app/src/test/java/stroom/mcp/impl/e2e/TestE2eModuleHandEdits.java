@@ -221,19 +221,15 @@ class TestE2eModuleHandEdits extends AbstractE2eTest {
     }
 
     private Map<String, Object> recordSourceTypes(final String build, final String feed, final String group) {
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "group", group));
+                "group", group));
         assertThat(written).as("scoped: %s", written).containsEntry("group", group);
         return written;
     }
 
     private void promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         dump("promote_build " + build, promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }

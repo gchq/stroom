@@ -204,11 +204,8 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
             written = agreed("write_documentation", documentation);
         }
         assertThat(written.get("uuid")).as("documented: %s", written).isNotNull();
-        final Map<String, Object> review = json("promote_build", args("build", BUILD, "destinations",
-                DESTINATIONS));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", BUILD, "destinations",
-                DESTINATIONS, "reviewed", review.get("review_id")));
+                DESTINATIONS));
         dump("promote_build", promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
         assertThat(readXslt(original.xslt()).getData()).as("the original, untouched").isEqualTo(XSLT);

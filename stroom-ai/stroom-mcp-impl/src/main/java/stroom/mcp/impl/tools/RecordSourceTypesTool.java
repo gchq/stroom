@@ -112,6 +112,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     private static final String ASSESSED = "assessment";
     private static final String NEEDS_REVIEW = "needs_review";
     private static final String NEEDS_USER = "needs_user";
+    private static final String NEEDS_GROUP = "needs_group";
     // The scope form's free-text field: the group's name.
     private static final String GROUP_QUESTION = "What is the group called?";
     // The scope form's list: the source types to tick.
@@ -183,17 +184,19 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                              + "call lists every source type the survey's census of the sample found (rare ones "
                              + "flagged), profiled from the build's survey (size, message formats, "
                              + "fields, kinds, levels, signals of an audit trail or operational traffic, a "
-                             + "suggested category) and returns a table to show the user (needs_review). Called "
-                             + "again with reviewed=<its review_id> and group=<a name you suggest>, the user chooses "
-                             + "in a form which source types go in this build's source type group (a build makes "
-                             + "one group, one pipeline; any number of source types) and keeps or changes its "
-                             + "name; the others are parked for later builds. Naming an existing group adds the "
-                             + "chosen source types to it, or, none chosen, changes it alone. Then it writes the "
-                             + "feed's registry ('<feed> - Source types') in the build. An assessment build writes the "
-                             + "registry without a scope. Where the field's values are many paths or names, it "
-                             + "proposes anchored patterns, and where they are lists (`DNS, File Server`), a row "
-                             + "an item; either confirmed by the user. Rows given again keep every "
-                             + "row of the registry they leave out; only remove= drops a row, and "
+                             + "suggested category). Called with group=<a name you suggest>, where forms can be "
+                             + "shown it shows that table right above a form in the same call, where the user "
+                             + "chooses which source types go in this build's source type group (a build "
+                             + "makes one group, one pipeline; any number of source types) and keeps or changes "
+                             + "its name; the others are parked for later builds. Without forms it returns the "
+                             + "table (needs_review) to show, then is called again with reviewed=<its review_id>. "
+                             + "Naming an existing group adds the chosen source types to it, or, none chosen, "
+                             + "changes it alone. Then it writes the feed's registry ('<feed> - Source types') in "
+                             + "the build. An assessment build writes the registry without a scope. Where the "
+                             + "field's values are many paths or names, it proposes anchored patterns, and where "
+                             + "they are lists (`DNS, File Server`), a row an item; either confirmed by the user. "
+                             + "Rows given again keep every row of the registry they leave out; only remove= drops "
+                             + "a row, and "
                              + "removing a translated or placed row, or changing a translated row's value or "
                              + "pattern, is confirmed by the user in a form. Once the build's scope is chosen, a "
                              + "call keeping its rows and source types asks nothing again, and another group name "
@@ -202,8 +205,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(BUILD_ARG, "The build.")
                         .addStringProperty(FEED_ARG, "The surveyed feed.")
-                        .addStringProperty(REVIEWED_ARG, "The review_id of the needs_review reply, once its table "
-                                                         + "has been shown to the user.")
+                        .addStringProperty(REVIEWED_ARG, "Only without forms: the review_id of the needs_review "
+                                                         + "reply, once its table has been shown to the user.")
                         .addProperty(ROWS_ARG, stringArraySchema("The rows a needs_review reply gave back, or "
                                                                  + "only as the user says: the source types in the "
                                                                  + "order tried, each 'name = value' (exactly) or "
@@ -371,17 +374,19 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     sources), registry, recorded.get(), table), replaced);
         }
         final Object reviewed = argsMap(call).get(REVIEWED_ARG);
-        if (!Consent.wasReviewed(reviewed, table)) {
+        // Where the scope form can be asked, the table is shown right above it in this call (in Stroom AI's chat; over
+        // /mcp the call stops once to show it), never a review round of its own.
+        final boolean formAsks = context.userQuestions().canAsk()
+                                 && !consent.takesChatAnswer(context, ToolName.RECORD_SOURCE_TYPES.id(),
+                SCOPE_QUESTION);
+        if (!formAsks && !Consent.wasReviewed(reviewed, table)) {
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("status", NEEDS_REVIEW);
             result.put("feed", feed);
             result.put("field", field);
             result.put("table", table);
             result.put("review_id", Consent.reviewId(table));
-            final List<String> rare = rows.rows().stream()
-                    .map(SourceTypeRows.Row::name)
-                    .filter(name -> Boolean.TRUE.equals(profiles.getOrDefault(name, Map.of()).get("rare")))
-                    .toList();
+            final List<String> rare = rare(rows.rows(), profiles);
             if (!rare.isEmpty()) {
                 // Rare source types, found in a few records of a large sample, must not go unnoticed.
                 result.put("rare_source_types", rare);
@@ -409,7 +414,13 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     : "") + groupsSaid(registryGroups(before)));
             return withReplaced(result, replaced);
         }
-        final Optional<Scope> scope = scope(call, context, feed, registry, profiles);
+        if (formAsks && NullSafe.isBlankString(stringArg(call, GROUP_ARG)) && !offered(registry).isEmpty()) {
+            return withReplaced(groupNeeded(feed, field, rows.rows(), rare(rows.rows(), profiles), registry, before),
+                    replaced);
+        }
+        final Optional<Scope> scope = scope(call, context, feed, registry, profiles, formAsks
+                ? tableShown(table, rare(rows.rows(), profiles))
+                : null);
         if (scope.isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("status", NEEDS_USER);
@@ -1296,7 +1307,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                   final ToolCallContext context,
                                   final String feed,
                                   final Map<String, Object> registry,
-                                  final Map<String, Map<String, Object>> profiles) {
+                                  final Map<String, Map<String, Object>> profiles,
+                                  final String table) {
         final List<Map<String, Object>> offered = offered(registry);
         final List<String> names = offered.stream().map(row -> JsonValues.text(row.get("name"))).toList();
         final List<String> given = stringListArg(call, SCOPE_ARG);
@@ -1348,6 +1360,15 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Give " + GROUP_ARG + ": a name you suggest for this build's source type group "
                                   + "(e.g. for the kind of system its source types are), which the user keeps or "
                                   + "changes in the form" + groupsSaid(groups) + ". Nothing was asked.");
+        }
+        if (table != null) {
+            // The source types' table right above the form, in this call (one stop over /mcp).
+            final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call,
+                    context.formTitled("Source types"), consent, null, null, null, table, context.startedMs(),
+                    "a short form asks the user which source types go in this build's source type group.");
+            if (showing.isPresent()) {
+                throw ShownAgain.stop(context, showing.get());
+            }
         }
         // One list to tick, however many source types (a yes/no field each would be too many for a form, 65, say);
         // none ticked to start: the user chooses.
@@ -1420,6 +1441,50 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 .map(row -> JsonValues.text(row.get("group")))
                 .filter(group -> !group.isBlank())
                 .collect(Collectors.toCollection(LinkedHashSet::new)));
+    }
+
+    // Where the scope form can be asked but the call gave no group name to suggest in it: nothing asked, the rows as
+    // confirmed given back, so that the call made again with a name shows the table right above the form.
+    private static Map<String, Object> groupNeeded(final String feed,
+                                                   final String field,
+                                                   final List<SourceTypeRows.Row> rows,
+                                                   final List<String> rare,
+                                                   final Map<String, Object> registry,
+                                                   final Map<String, Object> before) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", NEEDS_GROUP);
+        result.put("feed", feed);
+        result.put("field", field);
+        result.put("offered", offered(registry).stream().map(row -> JsonValues.text(row.get("name"))).toList());
+        if (!rare.isEmpty()) {
+            result.put("rare_source_types", rare);
+        }
+        result.put(ROWS_ARG, rows.stream().map(SourceTypeReadings::written).toList());
+        result.put("hint", "Nothing was asked. Call " + ToolName.RECORD_SOURCE_TYPES.id() + " again with these "
+                           + ROWS_ARG + " and " + GROUP_ARG + "=<a name you suggest for the group> (e.g. for the "
+                           + "kind of system its source types are): the source types' table is shown to the user "
+                           + "right above a form where they choose which go in this build's one source type group "
+                           + "(one pipeline; any number of them) and keep or change its name; the rest are parked "
+                           + "for later builds. That form (a checkbox list) is the only ask: don't ask them "
+                           + "yourself." + groupsSaid(registryGroups(before)));
+        return result;
+    }
+
+    // The source types seen in very few records or streams of the sample, easily missed.
+    private static List<String> rare(final List<SourceTypeRows.Row> rows,
+                                     final Map<String, Map<String, Object>> profiles) {
+        return rows.stream()
+                .map(SourceTypeRows.Row::name)
+                .filter(name -> Boolean.TRUE.equals(profiles.getOrDefault(name, Map.of()).get("rare")))
+                .toList();
+    }
+
+    // The table shown right above the scope form, the rare source types pointed out under it.
+    private static String tableShown(final String table, final List<String> rare) {
+        return rare.isEmpty()
+                ? table
+                : table + "\n\nRare source types (seen in very few records or streams of the sample, easily missed): "
+                  + String.join(", ", rare) + ".";
     }
 
     // The registry's groups, said for a refusal or a hint: empty when it has none.

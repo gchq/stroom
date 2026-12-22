@@ -98,9 +98,8 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         json("start_build", args("build", BUILD, "feeds", List.of(FEED)));
         client.answeringWith(scopeOf(List.of("PegaSecurityEvent"), null));
         json("survey_feed", args("feed", FEED, "build", BUILD));
-        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED));
-        final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED, "reviewed",
-                shown.get("review_id"), "group", "PEGA security"));
+        final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED, "group",
+                "PEGA security"));
         assertThat(scoped).containsEntry("group", "PEGA security");
         // The census first, then the survey of the group.
         json("survey_feed", args("feed", FEED, "build", BUILD));
@@ -185,10 +184,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         json("start_build", args("build", SECOND_BUILD, "feeds", List.of(FEED)));
         client.answeringWith(scopeOf(List.of("PegaIntegration"), null));
         json("survey_feed", args("feed", FEED, "build", SECOND_BUILD));
-        final Map<String, Object> shownAgain = json("record_source_types", args("build", SECOND_BUILD, "feed",
-                FEED));
-        json("record_source_types", args("build", SECOND_BUILD, "feed", FEED, "reviewed",
-                shownAgain.get("review_id"), "group", "PEGA integration"));
+        json("record_source_types", args("build", SECOND_BUILD, "feed", FEED, "group", "PEGA integration"));
         json("survey_feed", args("feed", FEED, "build", SECOND_BUILD));
 
         // It reuses the feed's common module, promoted beside the feed.
@@ -298,7 +294,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         final Map<String, Object> shown = json("record_source_types", args("build", NAMES_BUILD, "feed",
                 NAMES_FEED));
         json("record_source_types", args("build", NAMES_BUILD, "feed", NAMES_FEED,
-                "reviewed", shown.get("review_id"), "group", "PEGA app"));
+                "group", "PEGA app"));
         json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_BUILD));
 
         // Unnamed: one name for the group, or a name for each source type, each one's then asked in a form of its
@@ -378,10 +374,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         json("start_build", args("build", NAMES_SECOND_BUILD, "feeds", List.of(NAMES_FEED)));
         client.answeringWith(scopeOf(List.of("PegaIntegration"), null));
         json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_SECOND_BUILD));
-        final Map<String, Object> shownAgain = json("record_source_types", args("build", NAMES_SECOND_BUILD,
-                "feed", NAMES_FEED));
-        json("record_source_types", args("build", NAMES_SECOND_BUILD, "feed", NAMES_FEED, "reviewed",
-                shownAgain.get("review_id"), "group", "PEGA integration"));
+        json("record_source_types", args("build", NAMES_SECOND_BUILD, "feed", NAMES_FEED, "group", "PEGA integration"));
         json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_SECOND_BUILD));
         surveyAndCatalogue(NAMES_SECOND_BUILD);
         final Map<String, Object> integration = agreed("build_translation_xslt", args("build", NAMES_SECOND_BUILD,
@@ -419,13 +412,10 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         assertThat(jsonOf(sampled)).doesNotContain("imported more than once", "cannot import itself");
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         dump("promote_build " + build, promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }

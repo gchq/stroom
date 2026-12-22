@@ -268,10 +268,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         return ToolDefinition.builder(toolName())
                 .description(BuildPlan.onboardingLabel(ToolName.PROMOTE_BUILD.id())
                              + "Promote a build out of the workspace, after the user has seen where everything goes "
-                             + "and approved it. The first call returns the layout as a tree (needs_review) to show "
-                             + "in the chat; then, without asking first, call again with reviewed=<its review_id>: "
-                             + "its approval form, bound to that layout, is where the user approves it or says what "
-                             + "to change. "
+                             + "and approved it. Where forms can be shown, one call shows the layout as a tree, with "
+                             + "everything the approval covers, right above its approval form; the form, bound to "
+                             + "that layout, is where the user approves it or says what to change: don't "
+                             + "show or ask about the layout yourself. Without forms, the first call returns the "
+                             + "layout (needs_review) to show; then call again with reviewed=<its review_id>. "
                              + "Documents with no destination are named all at once, to ask the user about "
                              + "together. A build's documents go in a folder of the source's own: a folder given by "
                              + "type that holds other sources' folders becomes <it>/<feed>, as the siblings have. The "
@@ -325,9 +326,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                 + "this: they are written back over their originals. 'keep' for a document UUID "
                                 + "leaves it in the build's workspace folder, not promoted (a test feed made while "
                                 + "fixing, say). Documents with no destination are named all at once."))
-                        .addStringProperty(REVIEWED_ARG, "The review_id of the needs_review reply, once its layout "
-                                                         + "is shown in the chat (not asked about first): the user "
-                                                         + "then approves it in its form. Not true: a layout "
+                        .addStringProperty(REVIEWED_ARG, "Only without forms: the review_id of the needs_review "
+                                                         + "reply, once its layout is shown in the chat (not asked "
+                                                         + "about first). Not true: a layout "
                                                          + "that changes (other destinations) gets a new id, to "
                                                          + "show again. Left out, the layout last shown in this "
                                                          + "chat, if unchanged.")
@@ -634,14 +635,17 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // Left out after the layout was shown in this chat and confirmed there: the latest shown's id, where nothing it
         // showed has changed since (otherwise, when the user says "confirmed", the agent searches the chat's history
         // for the review_id).
+        // Without forms only: with forms the layout is shown right above its approval form in this call (in Stroom AI's
+        // chat; over /mcp the call stops once to show it), never a review round of its own.
+        final boolean forms = context.userQuestions().canAsk();
         final String shown = PromotionReview.shownDigest(review);
-        final Map<String, String> shownBefore = reviewed == null
+        final Map<String, String> shownBefore = reviewed == null || forms
                 ? UnsavedChoices.recalled(context, PromotionReview.shownTarget(build), LAYOUT_SHOWN)
                 : Map.of();
         final boolean shownUnchanged = shownBefore.get(REVIEW_ID) != null
                                        && Consent.wasReviewed(shownBefore.get(REVIEW_ID), bound)
                                        && shown.equals(shownBefore.get(SHOWN));
-        if (!shownUnchanged && !Consent.wasReviewed(reviewed, bound)) {
+        if (!forms && !shownUnchanged && !Consent.wasReviewed(reviewed, bound)) {
             UnsavedChoices.remember(context, PromotionReview.shownTarget(build), LAYOUT_SHOWN, Map.of(REVIEW_ID,
                     Consent.reviewId(bound), SHOWN, shown));
             if (shownBefore.get(REVIEW_ID) != null) {
@@ -657,8 +661,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .count();
         final Map<String, Object> shortForm = new LinkedHashMap<>();
         shortForm.put("build", build);
-        shortForm.put("layout", promoting + " document(s), as shown in the chat");
-        shortForm.put("folders", new ArrayList<>(new TreeSet<>(moveTargets(plan))));
+        shortForm.put("layout", promoting + " document(s)");
+        shortForm.put("folders", Consent.Listed.inline(new ArrayList<>(new TreeSet<>(moveTargets(plan)))));
         if (!changedSaid.isEmpty()) {
             // In full: what the user agrees to lose from production but for its backup.
             shortForm.put("changed in production since copied", new Consent.Listed(changedSaid));
@@ -666,37 +670,40 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (!roots.isEmpty()) {
             final List<String> where = new ArrayList<>();
             roots.forEach(root -> where.add(root.role() + ": " + root.folder()));
-            shortForm.put("role locations", where);
+            shortForm.put("role locations", new Consent.Listed(where));
         }
         if (!warnings.isEmpty()) {
-            shortForm.put("warnings", warnings);
+            shortForm.put("warnings", new Consent.Listed(warnings));
         }
         if (!processing.isEmpty()) {
-            shortForm.put("processing after promotion", processed);
+            shortForm.put("processing after promotion", new Consent.Listed(processed));
+        }
+        if (!inheritance.isEmpty()) {
+            shortForm.put("inheritance", new Consent.Listed(inheritance));
         }
         if (!pipelineChanges.isEmpty()) {
-            shortForm.put("pipeline changes", pipelineChanges);
+            shortForm.put("pipeline changes", new Consent.Listed(pipelineChanges));
         }
         if (!indexSaid.isEmpty()) {
-            shortForm.put("index changes", indexSaid);
+            shortForm.put("index changes", new Consent.Listed(indexSaid));
         }
         if (!volumes.isEmpty()) {
-            shortForm.put("streams the new filters select", volumes);
+            shortForm.put("streams the new filters select", new Consent.Listed(volumes));
         }
         if (!switchOverSaid.isEmpty()) {
-            shortForm.put("switch-over (yours, after promotion)", switchOverSaid);
+            shortForm.put("switch-over (yours, after promotion)", new Consent.Listed(switchOverSaid));
         }
         if (!keptSaid.isEmpty()) {
-            shortForm.put("earlier versions keep", keptSaid);
+            shortForm.put("earlier versions keep", new Consent.Listed(keptSaid));
         }
         if (!followOnSaid.isEmpty()) {
-            shortForm.put("follow-on filters", followOnSaid);
+            shortForm.put("follow-on filters", new Consent.Listed(followOnSaid));
         }
         if (!followed.passedOver().isEmpty()) {
-            shortForm.put("follow-on filters not made", followed.passedOver());
+            shortForm.put("follow-on filters not made", new Consent.Listed(followed.passedOver()));
         }
         if (!notPromoted.isEmpty()) {
-            shortForm.put("not promoted (nothing uses them)", notPromoted);
+            shortForm.put("not promoted (nothing uses them)", new Consent.Listed(notPromoted));
         }
         if (inPlace != null) {
             shortForm.put("described in place, not promoted", inPlace.said());
@@ -705,19 +712,23 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (!processing.isEmpty()) {
             shortForm.put("new filters read", PromotionProcessing.FROM_PROMOTION);
         }
+        // The tidy-up, a choice in the form, ticked to start: the user unticks it to keep the test data.
+        final Consent.Request approval = tidy.offeredIn(Consent.Request.approval(ToolName.PROMOTE_BUILD.id(),
+                "Promote build '" + build + "'", tidy.inForm(shortForm)).boundTo(bound));
+        final ToolCallContext titled = context.formTitled("Promote the build");
+        // The layout and everything the approval covers, shown first (one stop a call over /mcp), then the approval.
+        consent.showFirst(call, titled, PromotionReview.layoutShown(build, tree), approval);
         // The promotion's time is said in the user's Stroom time zone preference.
         final ToolTimeZone zone = UserTimeZones.preference(context);
-        // The tidy-up, a choice in the form, ticked to start: the user unticks it to keep the test data.
         try {
-            consent.require(call, context.formTitled("Promote the build"),
-                    tidy.offeredIn(Consent.Request.approval(ToolName.PROMOTE_BUILD.id(),
-                    "Promote build '" + build + "' as shown in the chat", tidy.inForm(shortForm)).boundTo(bound)));
+            consent.require(call, titled, approval);
         } catch (final Consent.SentInstead e) {
             // The form is where the user says what to change: their words go back through promote_build as
             // destinations. The user may say where a role's documents should go instead of approving; an agent's
             // correction ({'Feed': <the feed's folder>}) changes nothing, so it is told what does.
             throw new ToolRefusal(e.getMessage() + " If it asks for a change, call promote_build again with their "
-                                  + "changes as destinations and no reviewed: the new layout is shown the same way."
+                                  + "changes as destinations: the new layout and its approval form are shown the same "
+                                  + "way."
                                   + (rolesHint == null
                     ? ""
                     : " " + rolesHint));

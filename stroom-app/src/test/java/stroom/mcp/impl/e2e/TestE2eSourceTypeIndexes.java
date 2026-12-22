@@ -249,12 +249,10 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
         // Saved again from the resolved plan: promotion adds its new fields to the shared index.
         json("save_xslt", args("build", later, "uuid", laterXslt, "index_plan", laterPlan));
-        final Map<String, Object> review = json("promote_build", args("build", later, "destinations",
-                destinations));
-        assertThat(review).containsEntry("status", "needs_review");
-        assertThat(String.valueOf(review.get("index_changes"))).contains("index " + index, "adds", renamed,
-                "forward only");
         promote(later, Map.of("XSLT", folder, "Pipeline", folder));
+        // The index's change shown right above the approval.
+        assertThat(lastShown()).contains("Index changes:", "adds", renamed, "forward only")
+                .containsIgnoringCase("index " + index);
         final Map<String, Object> afterLater = registry(folder, feed);
         final Map<String, Object> laterIndex = FeedIndexes.indexOfGroup(afterLater, INTEGRATION);
         assertThat(laterIndex).containsEntry("index", index);
@@ -562,13 +560,11 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         // original, which is left as it was, the test index is tidied up (its shards, then it, deleted), and the
         // production index's documents are still the first build's alone.
         final Map<String, Object> laterDestinations = Map.of("Pipeline", folder, "XSLT", folder, "Index", folder);
-        final Map<String, Object> review = json("promote_build", args("build", later, "destinations",
-                laterDestinations));
-        assertThat(review).containsEntry("status", "needs_review");
-        assertThat(String.valueOf(review.get("index_changes"))).contains("index " + securityIndex,
-                "adds NewVersionOnly", "forward only");
-        assertThat(String.valueOf(review.get("tidy_up"))).contains("test index '");
         promote(later, laterDestinations);
+        // The index's change and the tidy-up shown right above the approval.
+        assertThat(lastShown()).contains("adds NewVersionOnly", "forward only")
+                .containsIgnoringCase("index " + securityIndex)
+                .containsIgnoringCase("test index '");
         assertThat(documents(indexDoc)).isEqualTo(count);
         assertThat(documents(testIndex)).as("the test index's shards are deleted").isZero();
         assertThat(exists(testIndex)).as("the test index doc is deleted").isFalse();
@@ -642,16 +638,14 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         // build's pipeline indexes them into the same index; said in the review and the result.
         final Map<String, Object> destinations = Map.of("Pipeline", group.folder(), "XSLT", group.folder(),
                 "Index", group.folder());
-        final Map<String, Object> review = json("promote_build", args("build", later, "destinations",
-                destinations));
-        dump("promote_build review " + later, review);
-        assertThat(review).containsEntry("status", "needs_review").doesNotContainKey("follow_on_filters");
-        assertThat(strings(review, "follow_on_filters_passed_over")).singleElement().satisfies(said ->
-                assertThat(said).contains("'" + pipelineName(group.indexing()) + "': no new filter",
-                        "into the same index"));
         final Map<String, Object> promoted = json("promote_build", args("build", later, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         dump("promote_build " + later, promoted);
+        // Shown right above the approval: no follow-on filter, the one passed over said.
+        final String review = lastShown();
+        assertThat(review.toLowerCase(Locale.ROOT)).doesNotContain("follow-on filters:")
+                .contains("follow-on filters not made:");
+        assertThat(review).contains("'" + pipelineName(group.indexing()) + "': no new filter", "into the same index");
         assertThat(promoted).containsKey("promoted").doesNotContainKey("follow_on_filters");
         assertThat(strings(promoted, "follow_on_filters_passed_over")).hasSize(1);
         // Handed over: one filter indexing the V1.1 Events, on the build's pipeline; none on the production one.
@@ -708,24 +702,20 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
         final Map<String, Object> destinations = Map.of("Pipeline", group.folder(), "XSLT", group.folder(),
                 "Index", group.folder());
-        final Map<String, Object> review = json("promote_build", args("build", later, "destinations",
+        final Map<String, Object> promoted = json("promote_build", args("build", later, "destinations",
                 destinations));
-        dump("promote_build review " + later, review);
-        assertThat(review).containsEntry("status", "needs_review");
-        final String layout = String.valueOf(review.get("layout"));
+        dump("promote_build " + later, promoted);
+        // Shown right above the approval, in the one call.
+        final String review = lastShown();
+        final String layout = lastShownCode();
         // The test feed is the build's alone: tidied up.
         softly.assertThat(layout).doesNotContain("used outside the build");
-        softly.assertThat(String.valueOf(review.get("tidy_up"))).contains("test feed '" + group.feed()
-                                                                          + "-MCP-TEST'");
+        softly.assertThat(review).containsIgnoringCase("test feed '" + group.feed() + "-MCP-TEST'");
         // The agent's test index and its dashboard are test documents: never promoted, tidied up.
-        softly.assertThat(String.valueOf(review.get("tidy_up"))).contains("test index '" + group.index()
-                                                                          + "-TEST'");
+        softly.assertThat(review).containsIgnoringCase("test index '" + group.index() + "-TEST'");
         softly.assertThat(layout.substring(Math.max(0, layout.indexOf("Left in the workspace:"))))
                 .contains(group.index() + "-TEST ", group.index() + "-TEST-VERIFY");
         softly.assertAll();
-        final Map<String, Object> promoted = json("promote_build", args("build", later, "destinations",
-                destinations, "reviewed", review.get("review_id")));
-        dump("promote_build " + later, promoted);
         assertThat(promoted).containsKey("promoted");
         assertThat(exists(ownTest)).as("the agent's test index is tidied up").isFalse();
         assertThat(exists(ownDashboard)).as("its dashboard is tidied up").isFalse();
@@ -897,31 +887,20 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
     // record_source_types: the table, then the scope form, the build's group suggested by this name.
     private void recordSourceTypes(final String build, final String feed, final String group) {
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "group", group));
+                "group", group));
         assertThat(written).as("scoped: %s", written).containsEntry("group", group);
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
         promote(build, destinations, true);
     }
 
     // Promoted, its test data tidied up after or kept.
     private void promote(final String build, final Map<String, Object> destinations, final boolean tidyUp) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations, "tidy_up", tidyUp));
-        if (review.containsKey("reviewed")) {
-            // The same layout shown in this chat just before, nothing it showed changed since: taken as reviewed
-            // the user approving it in the form.
-            dump("promote_build " + build, review);
-            assertThat(review).as("promoted: %s", review).containsKey("promoted");
-            return;
-        }
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id"), "tidy_up", tidyUp));
+                destinations, "tidy_up", tidyUp));
         dump("promote_build " + build, promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }

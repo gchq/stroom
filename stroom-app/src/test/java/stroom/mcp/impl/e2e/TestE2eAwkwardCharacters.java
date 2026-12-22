@@ -363,11 +363,8 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         assertThat(String.valueOf(sources.get("field"))).startsWith("event>logger_name");
         assertThat((Map<String, Object>) sources.get("records_read_by_value")).containsKeys("com.x.Plain",
                 "com.x.CtlFeed", "com.x.Rocket🚀", "com.x.Other");
-
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed,
-                "patterns", "exact"));
         final Map<String, Object> scoped = json("record_source_types", args("build", build, "feed", feed,
-                "patterns", "exact", "reviewed", shown.get("review_id"), "group", group));
+                "patterns", "exact", "group", group));
         assertThat(strings(scoped, "scope")).containsExactlyInAnyOrderElementsOf(chosen);
         surveyAndCatalogue(build);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", build, "feeds",
@@ -773,13 +770,10 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         return number(posted.body().get("stream_id"));
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }
 

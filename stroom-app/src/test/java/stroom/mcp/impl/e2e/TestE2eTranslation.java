@@ -256,13 +256,9 @@ class TestE2eTranslation extends AbstractE2eTest {
         assertThat(folderOf(uuidOf(xslt))).isEqualTo("System/Feeds/Places/Events/V1.0");
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private Map<String, Object> promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build,
-                "destinations", destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
-        return json("promote_build", args("build", build, "destinations", destinations,
-                "reviewed", review.get("review_id")));
+        return json("promote_build", args("build", build, "destinations", destinations));
     }
 
     // Documents of a type whose name starts with the given text.

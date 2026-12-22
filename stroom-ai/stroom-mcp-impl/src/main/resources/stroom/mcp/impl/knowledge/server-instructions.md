@@ -134,7 +134,8 @@ Rules for every run:
   first version's pipelines with V1.0 (e.g. `Acme-V1.0-Events`) unless the user names them otherwise.
 - The user confirms key details and approves risky actions in a form their client shows (MCP elicitation); in
   Stroom AI, a form in the chat. A call refused for want of a form or an approval is the user's to resolve: tell
-  them why, and don't look for another way round it. needs_review: show what it returns in the chat, then call
+  them why, and don't look for another way round it. A tool with something to show before its form shows it right
+  above the form in the same call. Only without forms, needs_review: show what it returns in the chat, then call
   again with reviewed=<its review_id>.
 - Never assume a field convention, cluster, index name, template or feed name: propose one with where it came
   from, and let the user confirm or correct it. For a name a tool confirms (create_feed, create_pipeline,

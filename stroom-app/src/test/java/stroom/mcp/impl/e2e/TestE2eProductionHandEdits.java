@@ -291,13 +291,10 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
         return new Version(uuidOf(copy), xsltUuid);
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                DESTINATIONS));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                DESTINATIONS, "reviewed", review.get("review_id")));
+                DESTINATIONS));
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }
 

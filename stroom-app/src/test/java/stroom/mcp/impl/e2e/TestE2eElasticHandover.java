@@ -77,6 +77,8 @@ class TestE2eElasticHandover extends AbstractE2eTest {
 
     // The run stamp put in every name; the test database is fresh for each run.
     private static final String STAMP = "101";
+    // How an index template's confirmation form starts.
+    private static final String TEMPLATE_FORM = "Use Elasticsearch index template";
     private static final String FIXTURE_TEMPLATE = "E2E Events to Elasticsearch";
     private static final String FIXTURE_CLUSTER = "E2E_LOCAL_ES";
     private static final String DECLARED =
@@ -187,20 +189,16 @@ class TestE2eElasticHandover extends AbstractE2eTest {
                 .doesNotContainKey("dev_tools");
         assertThat(formMessages()).as("asked in a form").anySatisfy(message -> assertThat(message)
                 .startsWith("Do you have an example index template for this index?"));
-        // This user has none: built from the plan, shown for them to confirm (not confirmed yet).
-        final Map<String, Object> proposal = client.json("propose_index_template", Map.of(
-                "pipeline_uuid", pipelineUuid, "plan", plan, "events_stream_ids", events, "without_example", true));
-        assertThat(proposal).as("built from the plan alone, shown to the user to review first")
-                .containsEntry("status", "needs_review");
-        final Map<String, Object> proposed = body((String) proposal.get("dev_tools"));
+        // This user has none: built from the plan, shown right above the form for them to confirm, and declined
+        // here (not confirmed yet). A template is only put to the user once it fits the documents the pipeline
+        // writes.
+        assertThat(declined("propose_index_template", Map.of("pipeline_uuid", pipelineUuid, "plan", plan,
+                "events_stream_ids", events, "without_example", true), TEMPLATE_FORM)).contains("did not agree");
+        final String proposalRequest = lastShownCode().strip();
+        final Map<String, Object> proposed = body(proposalRequest);
         assertThat((List<Object>) proposed.get("index_patterns")).as("template covers the pipeline's index")
                 .containsExactly(index);
         assertThat(proposed).as("built from the plan alone: a data stream").containsEntry("data_stream", Map.of());
-        final Map<String, Object> selfCheck = map(proposal, "self_check");
-        assertThat(selfCheck).as("proposal fits the documents the pipeline writes: %s", selfCheck.get("blocking"))
-                .containsEntry("compatible", true);
-        assertThat(((Number) selfCheck.get("documents_checked")).intValue()).as("the documents checked")
-                .isEqualTo(3);
         // The standard ECS fields left to ecs@mappings, only the rest mapped here.
         final Set<String> mapped = mappedFields(proposed);
         final EcsSchema ecs = EcsSchema.from(knowledge).orElseThrow();
@@ -212,21 +210,25 @@ class TestE2eElasticHandover extends AbstractE2eTest {
                 .as("ECS fields left to ecs@mappings: only %s mapped here", mapped)
                 .noneMatch(mapped::contains);
         assertThat(mapped).contains("StreamId", "EventId");
-        assertThat((List<String>) selfCheck.get("notes")).noneMatch(note -> note.contains("not mapped"));
+        assertThat(lastShown()).doesNotContain("not mapped");
 
         // Part 3: the user's changed template.
         final Map<String, Object> changed = changeTemplate(proposed);
         final Map<String, Object> check = client.json("check_index_template", Map.of("pipeline_uuid", pipelineUuid,
-                "template", "PUT _index_template/" + proposal.get("template_name") + "\n"
+                "template", proposalRequest.lines().findFirst().orElseThrow() + "\n"
                             + JsonUtil.writeValueAsString(changed, false), "events_stream_ids", events));
         final Set<Object> fields = ((List<Map<String, Object>>) check.get("pipeline_changes")).stream()
                 .map(change -> change.get("field"))
                 .collect(Collectors.toSet());
         assertThat(check).as("not compatible: %s", check.get("blocking")).containsEntry("compatible", false);
         assertThat(fields).as("with the rename and the type change flagged").contains("user.name", "host.name");
-        final Map<String, Object> same = client.json("check_index_template", Map.of("pipeline_uuid", pipelineUuid,
-                "template", JsonUtil.writeValueAsString(proposed, false), "events_stream_ids", events));
-        assertThat(same).as("the unchanged proposal checks as compatible").containsEntry("compatible", true);
+        // The unchanged proposal checks as compatible: its confirmation is put to the user (only a compatible template
+        // is), who declines it here.
+        final int beforeSame = client.forms().size();
+        assertThat(declined("check_index_template", Map.of("pipeline_uuid", pipelineUuid,
+                "template", JsonUtil.writeValueAsString(proposed, false), "events_stream_ids", events), TEMPLATE_FORM))
+                .contains("did not agree");
+        assertThat(formsSince(beforeSame)).as("the unchanged proposal's confirmation asked").isNotEmpty();
 
         // Part 4: no template agreed yet, indexing is refused.
         final String refused = McpTestClient.text(client.call("create_processor_filter", Map.of(
@@ -261,16 +263,15 @@ class TestE2eElasticHandover extends AbstractE2eTest {
                         "@timestamp", Map.of("type", "date"),
                         "user", Map.of("properties", Map.of("name", Map.of("type", "keyword",
                                 "ignore_above", 128))))))), false);
-        final Map<String, Object> alone = client.json("propose_index_template", Map.of("pipeline_uuid", pipelineUuid,
-                "plan", plan, "events_stream_ids", events, "example_template", standalone));
-        final Map<String, Object> built = body((String) alone.get("dev_tools"));
+        final int beforeAlone = client.forms().size();
+        assertThat(declined("propose_index_template", Map.of("pipeline_uuid", pipelineUuid, "plan", plan,
+                "events_stream_ids", events, "example_template", standalone), TEMPLATE_FORM))
+                .contains("did not agree");
+        final Map<String, Object> built = body(lastShownCode().strip());
         final Map<String, Object> props = map(map(map(built, "template"), "mappings"), "properties");
-        assertThat(alone).as("built with no component templates of the example, none asked for")
-                .containsEntry("status", "needs_review");
         assertThat(built).containsEntry("priority", 120);
-        assertThat(alone.get("component_templates")).as("none asked for").satisfiesAnyOf(
-                components -> assertThat(components).isNull(),
-                components -> assertThat((List<?>) components).isEmpty());
+        // Built with no component templates of the example: none asked for, only its confirmation.
+        assertThat(formsSince(beforeAlone)).singleElement();
         // ecs@mappings only when the user opts for ECS field mapping: this example doesn't reference it, so the
         // template follows the example, strict as it is, and maps every field itself.
         assertThat(built).as("composed of nothing, as the example is").doesNotContainKey("composed_of");
@@ -294,16 +295,12 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         final String base = "PUT _component_template/ecs-base\n" + JsonUtil.writeValueAsString(Map.of("template",
                 Map.of("mappings", Map.of("properties", Map.of("@timestamp", Map.of("type", "date"))))), false);
         componentChoices(csv, pipelineUuid, plan, events, base);
-        final Map<String, Object> asked = client.json("propose_index_template", Map.of("pipeline_uuid", pipelineUuid,
-                "plan", plan, "events_stream_ids", events, "example_template", example,
-                "component_templates", List.of(base)));
-        assertThat(asked).as("the template is shown to the user first, in full, to review before they confirm it")
-                .containsEntry("status", "needs_review");
-        assertThat((String) asked.get("dev_tools")).startsWith("PUT _index_template/" + index + "\n");
         final Map<String, Object> agreedTemplate = agreed("propose_index_template", Map.of(
                 "pipeline_uuid", pipelineUuid, "plan", plan, "events_stream_ids", events,
                 "example_template", example, "component_templates", List.of(base)));
         dump("agreed template", agreedTemplate);
+        // Shown to the user in full right above the form, to review as they confirm it.
+        assertThat(lastShownCode().strip()).startsWith("PUT _index_template/" + index + "\n");
         final Map<String, Object> agreedBody = JsonUtil.readValue(JsonUtil.writeValueAsString(
                 map(agreedTemplate, "template"), false), Map.class);
         assertThat((List<Object>) agreedBody.get("index_patterns")).as("the new index's pattern")
@@ -536,12 +533,13 @@ class TestE2eElasticHandover extends AbstractE2eTest {
                                  + "not: %s", asked.get("request"))
                     .containsEntry("status", "needs_components")
                     .containsEntry("missing", List.of("ecs-unused", "org-users", "org-ilm"));
-            final Map<String, Object> shown = client.json("propose_index_template", Map.of(
+            // Shown right above its confirmation (declined here): the template is its Dev Tools request.
+            assertThat(declined("propose_index_template", Map.of(
                     "pipeline_uuid", pipelineUuid, "plan", plan, "events_stream_ids", events,
                     "example_template", example, "component_templates", List.of(base, unused, users, ilm),
-                    "include_components", List.of("org-users")));
-            // Shown for review: the template is its Dev Tools request.
-            final Map<String, Object> body = body((String) shown.get("dev_tools"));
+                    "include_components", List.of("org-users")), TEMPLATE_FORM)).contains("did not agree");
+            final String shown = lastShown();
+            final Map<String, Object> body = body(lastShownCode().strip());
             assertThat((List<Object>) body.get("composed_of")).as("composes ecs-base (used), org-users (nominated) "
                                                                   + "and org-ilm (instructed); not ecs-unused "
                                                                   + "(unused) or legacy-base (excluded)")
@@ -550,7 +548,8 @@ class TestE2eElasticHandover extends AbstractE2eTest {
                     body.getOrDefault("template", Map.of())).getOrDefault("mappings", Map.of()))
                     .getOrDefault("properties", Map.of());
             assertThat(props).as("fields the components map left to them").doesNotContainKeys("user", "@timestamp");
-            final List<String> notes = (List<String>) shown.getOrDefault("from_example", List.of());
+            // The notes, shown above the request, say which standing instructions applied.
+            final List<String> notes = shown.substring(0, shown.indexOf("```")).lines().toList();
             assertThat(notes).as("the notes say which standing instructions applied")
                     .anyMatch(note -> note.contains("AGENTS doc") && note.contains("org-ilm"))
                     .anyMatch(note -> note.contains("excluded by standing"));

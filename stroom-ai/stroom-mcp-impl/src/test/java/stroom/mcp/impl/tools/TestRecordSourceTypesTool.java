@@ -351,7 +351,8 @@ class TestRecordSourceTypesTool {
 
         final Map<String, Object> result = once(user.chatContext(), Map.of());
 
-        assertThat(result).as("%s", result).containsEntry("status", "needs_review");
+        // No group name to suggest yet: the scope form isn't asked, the rows confirmed given back.
+        assertThat(result).as("%s", result).containsEntry("status", "needs_group");
         final String question = "The values of 'file_path' in feed 'PEGA' are paths or names: 65 source types are "
                                 + "proposed (listed above), tried in order, the first match winning.";
         assertThat(user.shown()).containsExactly(question);
@@ -382,7 +383,7 @@ class TestRecordSourceTypesTool {
 
         final Map<String, Object> result = once(user.context(), Map.of());
 
-        assertThat(result).as("%s", result).containsEntry("status", "needs_review");
+        assertThat(result).as("%s", result).containsEntry("status", "needs_group");
         assertThat((List<?>) result.get("rows")).hasSize(65);
     }
 
@@ -404,7 +405,7 @@ class TestRecordSourceTypesTool {
         final Map<String, Object> given = once(user.context(), Map.of("patterns", "exact"));
 
         assertThat(user.shown()).as("forms shown").hasSize(1);
-        assertThat(given).as("%s", given).containsEntry("status", "needs_review");
+        assertThat(given).as("%s", given).containsEntry("status", "needs_group");
         assertThat((List<?>) given.get("rows")).hasSize(130);
     }
 
@@ -436,7 +437,7 @@ class TestRecordSourceTypesTool {
         assertThat(user.intros()).as("the patterns form is shown").singleElement().asString()
                 .contains("65 source types are proposed (listed above)");
         assertThat(user.tablesShownFirst()).singleElement().asString().contains("application65");
-        assertThat(result).as("%s", result).containsEntry("status", "needs_review");
+        assertThat(result).as("%s", result).containsEntry("status", "needs_group");
         assertThat((List<?>) result.get("rows")).hasSize(65);
     }
 
@@ -452,6 +453,43 @@ class TestRecordSourceTypesTool {
         assertThat(result).as("%s", result).doesNotContainKey("error")
                 .containsEntry("group", "PEGA back end")
                 .containsEntry("scope", List.of("PegaIntegration", "PegaDB"));
+    }
+
+    @Test
+    void inStroomsChatOneCallShowsTheTableRightAboveTheScopeFormAndRecordsItsAnswer() {
+        replayed(List.of("Alpha", "Bravo"));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("picked", List.of("Bravo"), "text",
+                "Messaging")).showingTables();
+
+        final Map<String, Object> result = once(user.chatContext(), Map.of("group", "Messaging"));
+
+        assertThat(result).as("%s", result).doesNotContainKey("error").doesNotContainKey("review_id")
+                .doesNotContainEntry("status", "needs_review")
+                .containsEntry("group", "Messaging")
+                .containsEntry("scope", List.of("Bravo"));
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).startsWith("table: ## Source types of 'PEGA'");
+        assertThat(user.chat().getLast()).startsWith("form: Which of feed 'PEGA''s source types go in this build's "
+                                                     + "source type group?");
+    }
+
+    @Test
+    void overMcpTheTableStopsTheCallOnceThenTheSameCallAsksTheScopeForm() {
+        replayed(List.of("Alpha", "Bravo"));
+        final GroupUser user = new GroupUser(List.of("Bravo"), "Messaging");
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("group", "Messaging", "build", BUILD, "feed",
+                FEED));
+
+        final Map<String, Object> stopped = ShownFirst.once(tool, BuildToolCalls.call(
+                ToolName.RECORD_SOURCE_TYPES.id(), JsonUtil.writeValueAsString(args, false)), user.context());
+
+        assertThat(stopped).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
+        assertThat(String.valueOf(stopped.get("table"))).startsWith("## Source types of 'PEGA'");
+        assertThat(user.intros()).isEmpty();
+        final Map<String, Object> result = ShownFirst.once(tool, BuildToolCalls.call(
+                ToolName.RECORD_SOURCE_TYPES.id(), JsonUtil.writeValueAsString(args, false)), user.context());
+        assertThat(result).as("%s", result).containsEntry("scope", List.of("Bravo"));
+        assertThat(user.intros()).hasSize(1);
     }
 
     @Test
@@ -506,12 +544,14 @@ class TestRecordSourceTypesTool {
     }
 
     @Test
-    void aFormWithNoGroupToSuggestIsRefusedBeforeAnythingIsAsked() {
+    void aFormWithNoGroupToSuggestAsksNothingAndSaysToGiveOne() {
         final GroupUser user = new GroupUser(List.of("PegaDB"), "Anything");
 
         final Map<String, Object> refused = called(user.context(), Map.of());
 
-        assertThat(String.valueOf(refused.get("error"))).contains("Give group", "PEGA security");
+        assertThat(refused).containsEntry("status", "needs_group");
+        assertThat(String.valueOf(refused.get("hint"))).contains("Nothing was asked", "group=<a name you suggest",
+                "PEGA security");
         assertThat(user.intros()).isEmpty();
         assertThat(written).isEmpty();
     }
@@ -919,8 +959,9 @@ class TestRecordSourceTypesTool {
                 .userQuestions(user)
                 .build();
 
-        final Map<String, Object> elsewhere = once(user.context(), Map.of());
-        final Map<String, Object> inChat = once(chat, Map.of());
+        // Without forms, where the table is a review of its own.
+        final Map<String, Object> elsewhere = once(BuildToolCalls.context(), Map.of());
+        final Map<String, Object> inChat = once(ToolCallContext.builder(ToolSession.chat(1)).build(), Map.of());
 
         assertThat(elsewhere).containsEntry("status", "needs_review");
         assertThat(String.valueOf(elsewhere.get("hint"))).startsWith("Show the user this table in your reply");
@@ -938,6 +979,8 @@ class TestRecordSourceTypesTool {
 
         final Map<String, Object> shown = once(user.context(), Map.of());
 
+        assertThat(shown).containsEntry("status", "needs_group");
+        assertThat(user.intros()).isEmpty();
         assertThat(String.valueOf(shown.get("hint"))).contains("group=<a name you suggest for the group>",
                         "That form (a checkbox list) is the only ask: don't ask them yourself.")
                 .doesNotContain("Suggest; don't choose for them.");
@@ -952,9 +995,8 @@ class TestRecordSourceTypesTool {
         final List<String> all = List.of("Alpha = Alpha", "Bravo = Bravo", "Charlie = Charlie", "Delta = Delta",
                 "Echo = Echo");
         final Map<String, Object> shown = once(user.context(), Map.of());
-        assertThat(shown).containsEntry("status", "needs_review");
-        final Map<String, Object> chosen = once(user.context(), Map.of("rows", all, "reviewed",
-                shown.get("review_id"), "group", "Audit"));
+        assertThat(shown).containsEntry("status", "needs_group");
+        final Map<String, Object> chosen = once(user.context(), Map.of("rows", all, "group", "Audit"));
         assertThat(chosen).as("%s", chosen).containsEntry("group", "Messaging")
                 .containsEntry("scope", List.of("Bravo", "Delta"));
         assertThat(user.intros()).hasSize(1);
@@ -964,7 +1006,7 @@ class TestRecordSourceTypesTool {
                 Map.of("group", "Messaging", "rows", List.of("Bravo = Bravo", "Delta = Delta"), "reviewed",
                         "0ef9b1b587d1"),
                 Map.of("group", "Messaging", "rows", all),
-                Map.of("group", "Messaging", "rows", all, "reviewed", shown.get("review_id")));
+                Map.of("group", "Messaging", "rows", all, "reviewed", "a-review-id-from-elsewhere"));
         for (final Map<String, Object> call : calls) {
             final Map<String, Object> again = once(user.context(), call);
             assertThat(again).as("%s for %s", again, call).doesNotContainKey("error")
@@ -984,7 +1026,7 @@ class TestRecordSourceTypesTool {
         replayed(List.of("Alpha", "Bravo", "Charlie", "Delta", "Echo"));
         final GroupUser user = new GroupUser(List.of("Bravo", "Delta"), "Messaging");
         final Map<String, Object> shown = once(user.context(), Map.of());
-        once(user.context(), Map.of("rows", shown.get("rows"), "reviewed", shown.get("review_id"), "group", "Audit",
+        once(user.context(), Map.of("rows", shown.get("rows"), "group", "Audit",
                 "dropped", List.of("Echo"), "drop_reason", "heartbeats only"));
         assertThat(user.intros()).hasSize(1);
 
@@ -1009,10 +1051,13 @@ class TestRecordSourceTypesTool {
         assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("scope")))
                 .containsEntry("group", "Messaging");
 
-        // A pattern row's order is how records are matched: rows in another order are a change, reviewed again.
+        // A pattern row's order is how records are matched: rows in another order are a change, the table shown again
+        // right above the scope form.
         assertThat(once(user.context(), Map.of("group", "Messaging", "rows", List.of("Delta = Delta",
-                "Alpha = Alpha", "Bravo = Bravo", "Charlie = Charlie", "Echo ~ ^E")))).containsEntry("status",
-                "needs_review");
+                "Alpha = Alpha", "Bravo = Bravo", "Charlie = Charlie", "Echo ~ ^E")))).containsEntry("chosen_by",
+                "user");
+        assertThat(user.intros()).hasSize(2);
+        assertThat(user.tablesShownFirst().getLast()).contains("Echo");
     }
 
     @Test
@@ -1111,11 +1156,10 @@ class TestRecordSourceTypesTool {
         scoped("PEGA back end", List.of("PegaIntegration", "PegaDB"));
         final GroupUser user = new GroupUser(List.of("PegaDB"), "");
 
-        final Map<String, Object> shown = once(user.context(), Map.of("group", "PEGA security"));
-        assertThat(shown).containsEntry("status", "needs_review");
-
-        final Map<String, Object> result = called(user.context(), Map.of("group", "PEGA security"));
+        // One call: the table shown right above the scope form.
+        final Map<String, Object> result = once(user.context(), Map.of("group", "PEGA security"));
         assertThat(user.intros()).hasSize(1);
+        assertThat(user.tablesShownFirst()).hasSize(1);
         assertThat(result).as("%s", result).containsEntry("scope", List.of("PegaSecurityEvent", "PegaDB"));
     }
 
@@ -1557,7 +1601,8 @@ class TestRecordSourceTypesTool {
         return called(context, args);
     }
 
-    // The tool called twice, as the agent does: the table shown, then called again with reviewed and these args.
+    // The tool called as the agent does: where forms can be asked once, the table shown right above the scope form;
+    // otherwise twice, the table shown, then called again with reviewed and these args.
     private Map<String, Object> called(final ToolCallContext context, final Map<String, Object> given) {
         final Map<String, Object> args = new LinkedHashMap<>(given);
         args.put("build", BUILD);
@@ -1565,7 +1610,8 @@ class TestRecordSourceTypesTool {
         final Map<String, Object> shown = result(ShownFirst.execute(tool,
                 BuildToolCalls.call(ToolName.RECORD_SOURCE_TYPES.id(),
                 JsonUtil.writeValueAsString(args, false)), context));
-        if (shown.containsKey("error")) {
+        // Where the scope form is asked, one call shows the table right above it: no review to pass back.
+        if (shown.containsKey("error") || !"needs_review".equals(shown.get("status"))) {
             return shown;
         }
         args.put("reviewed", shown.get("review_id"));

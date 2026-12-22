@@ -616,6 +616,14 @@ class TestEvalScore {
     }
 
     @Test
+    void theStopShowingAReviewRightBeforeItsFormIsNotJudgedForTheRequestsItShows() {
+        // Over /mcp with forms, propose_index_template stops once to show the PUT right above its confirmation;
+        // its user actions come with the call made again, once the user confirms in the form.
+        assertThat(EvalScore.reviewRound(Map.of("status", "needs_showing", "table",
+                "```\nPUT _index_template/x\n```"))).isTrue();
+    }
+
+    @Test
     void eventsHoldingWhatTheCaseExpectsAreStage1() {
         final EvalScore score = new EvalScore("c");
 

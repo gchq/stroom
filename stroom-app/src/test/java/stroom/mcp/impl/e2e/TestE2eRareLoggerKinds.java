@@ -95,10 +95,7 @@ class TestE2eRareLoggerKinds extends AbstractE2eTest {
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(CaseAuditFeed.APPENDERS, group));
         json("start_build", args("build", build, "feeds", List.of(feed)));
         json("survey_feed", args("feed", feed, "build", build, "source_type_field", "event>appender_ref"));
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed,
-                "patterns", "exact"));
-        json("record_source_types", args("build", build, "feed", feed, "patterns", "exact", "reviewed",
-                shown.get("review_id"), "group", group));
+        json("record_source_types", args("build", build, "feed", feed, "patterns", "exact", "group", group));
         json("survey_feed", args("feed", feed, "build", build));
 
         final Map<String, Object> listed = json(CATALOGUE, args("build", build, "stream_ids", raw));

@@ -2097,6 +2097,48 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         return client.tablesShown();
     }
 
+    /// A gated call whose form the user declines, so nothing is done: what it showed is read with [#lastShown]. Its
+    /// other forms (where a promotion's roles go, say) are answered as before.
+    ///
+    /// @param tool      The tool.
+    /// @param arguments Its arguments.
+    /// @param formStart How the message of the form declined starts.
+    /// @return The call's text: the refusal saying the user didn't agree.
+    String declined(final String tool, final Map<String, Object> arguments, final String formStart) {
+        final Function<ElicitFormRequest, ElicitResult> before = client.answering();
+        client.answeringWith(form -> form.message().startsWith(formStart)
+                ? McpTestClient.decline(form)
+                : before.apply(form));
+        try {
+            return McpTestClient.text(client.call(tool, arguments));
+        } finally {
+            client.answeringWith(before);
+        }
+    }
+
+    /// @return The details last shown to the user right above a form (a `needs_showing` answer's table), as plain
+    /// text: the Markdown bold of each detail's label taken out, so a detail reads as its tool gave it.
+    String lastShown() {
+        final List<String> shown = tablesShown();
+        if (shown.isEmpty()) {
+            throw new AssertionError("Nothing was shown to the user above a form");
+        }
+        return shown.getLast().replace("**", "");
+    }
+
+    /// @return The code block of the details last shown above a form ([#lastShown]): promote_build's layout tree,
+    /// or an index template's Dev Tools request; empty when they have none.
+    String lastShownCode() {
+        final String shown = lastShown();
+        final int start = shown.indexOf("```");
+        final int end = start < 0
+                ? -1
+                : shown.indexOf("```", start + 3);
+        return end < 0
+                ? ""
+                : shown.substring(start + 3, end);
+    }
+
     /// @return The messages of the forms the user has been shown, in order.
     List<String> formMessages() {
         return client.forms().stream().map(ElicitFormRequest::message).toList();

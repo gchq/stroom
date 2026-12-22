@@ -1048,7 +1048,11 @@ timeout, with its run slot given back and its time limit paused while it waits.
   "Not asked: ... Put the questions in your answer instead"; and, without asking, in the chat while a `needs_review`
   result earlier in the turn has its reviewed call (the tool again with `reviewed=<its review_id>`) still to make
   (`McpElicitations.reviewedCallPending`): "Not asked: first call <tool> again with reviewed='<id>' ...: its form
-  asks the user" (otherwise `record_source_types`' scope would be asked twice).
+  asks the user" (otherwise the tool's form would ask again what ask_user asked). In the chat the build tools' reviews
+  (`promote_build`, `propose_index_template`/`check_index_template`, `build_translation_xslt`'s two, and
+  `record_source_types`) are shown right above their forms in one call, with no `needs_review`, so it no longer
+  applies to them there; it holds only where such a round remains (e.g. `record_source_types` whose scope form
+  couldn't be shown).
 * **Notes**: options given as objects (`{"label", "description"}`, as an MCP form's titled choices) are taken, the
   description shown under the option in the chat. Its result holds only the user's answers, so it doesn't count as
   untrusted content.
@@ -4794,18 +4798,20 @@ promoted or refused again (`alreadyPromoted`, checked before anything else, a pe
 made in the build since is promoted again. A build changed again after promotion (a new version copied in) goes to the
 review as any build does.
 
-Promotes a build out of the workspace in two calls. The first works out the whole layout and returns it without
-changing anything (`status: needs_review`, a `layout` tree from `PromotionLayout.promotionTree`, and a `review_id`,
-the first 12 hex characters of the tree's SHA-256). The agent shows the tree in the chat and, in the same turn,
-without asking the user anything, the second call passes `reviewed=<review_id>`: the approval form, bound to that
-layout (build, document count, folders, role locations, warnings, processing after promotion, follow-on filters; the
-review id isn't shown, but the answer is bound to it through `Consent.Request.boundTo`), is the user's one
-confirmation, where they approve it or say what to change (as
-propose_index_template's template; the hint doesn't ask them to confirm the layout in the chat
-first, or they would confirm it twice). What they say to change, sent in the chat instead of approving
-(`Consent.SentInstead`), comes back with the call to make: `promote_build` again with their changes as
-`destinations` and no `reviewed`, the new layout shown the same way. The role-location form before the review
-(below) is unchanged. `reviewed=true`, or an id
+Promotes a build out of the workspace. Where forms can be shown, in one call: it works out the whole layout and shows
+it (`PromotionReview.layoutShown`: the tree from `PromotionLayout.promotionTree` in a code block) with the approval's
+details (build, document count, folders, role locations, warnings, processing after promotion, inheritance, pipeline
+and index changes, feed streams, the switch-over, follow-on filters, what isn't promoted, and each tidy-up item, a line
+each) right above the one-line approval form (`Consent.showFirst`, then `Consent.require`), and asks it in the same
+call; in Stroom AI's chat the details go in the chat above the form, over /mcp the call answers `needs_showing` once
+(show it, then make the same call again). No `needs_review` goes back to the agent, and the form and its tidy-up
+checkbox say nothing of "as shown in the chat". The answer is bound to the layout's digest (`Consent.Request.boundTo`;
+the id isn't shown). What they say to change, sent in the chat instead of approving (`Consent.SentInstead`), comes
+back with the call to make: `promote_build` again with their changes as `destinations`, the new layout and its form
+shown the same way. Without forms, two calls: the first returns the layout without changing anything (`status:
+needs_review`, a `layout` tree and a `review_id`, the first 12 hex characters of the tree's SHA-256), the agent shows
+it, and the second passes `reviewed=<review_id>`, refused for want of a form. The role-location form comes first in
+either case. `reviewed=true`, or an id
 for another layout, gets the review again (otherwise, with `reviewed=true` on the first call, the user would approve a form whose
 layout was never shown). Any change of destinations changes the tree and so the id; a role's location is bound by
 where it goes, not by who settled it (`PromotionRoleRoots.rootsBound`: the same locations given keyed by role after
@@ -4996,7 +5002,7 @@ feed the build works from, the survey doc and the build record.
 * **Arguments**: `build` (required), `destinations` (object, or JSON text: type, role or document UUID → explorer
   path, in any form `WriteGuard.folderParts` takes, or `keep`), `reviewed` (a `review_id`), `tidy_up` (boolean,
   default true; false keeps the test data).
-* **Returns**: first call `{status: needs_review, build, layout, review_id, warnings?, processing_after_promotion?,
+* **Returns**: without forms, first call `{status: needs_review, build, layout, review_id, warnings?, processing_after_promotion?,
   role_locations?, follow_on_filters?, follow_on_filters_passed_over?, pipeline_changes?, index_changes?, changed_in_production?, not_promoted?,
   tidy_up?, hint}`. After approval: `status: needs_showing` (its layout and tidy-up are for the user
   to see as they are, so Stroom AI's chat gives the result whole up to 64,000 characters, not
@@ -5068,7 +5074,7 @@ Versions and unchanged reviews:
   name and warns `XSLT '<name V1.0>' is named for V1.0 but goes with pipeline '<V1.1>' (V1.1): promoted as '<name
   V1.1>'` (`PromotionLayout.forVersion`, `renamed_from`); the rename (`WriteGuard.rename`) is made as it is moved, so
   the review id doesn't change between the review and the approval.
-* `reviewed` left out after a `needs_review` in the same chat (its review id and a digest of everything it showed but
+* Without forms, `reviewed` left out after a `needs_review` in the same chat (its review id and a digest of everything it showed but
   its hint kept in the chat's workspace, `UnsavedChoices`, `promotion:<build>`): where nothing shown has changed
   (layout, warnings, processing, index and pipeline changes, follow-ons, tidy-up), the approval form comes as if that
   id were given, the result's `reviewed` saying so; otherwise the review is shown again, its hint saying what was
@@ -5813,7 +5819,11 @@ mixed feed are one a line). A group mixing such lines with a multi-line structur
 object, an XML document, XML fragments written over several lines: `envelope_multi_line`), or two such structured
 envelopes, is written with a `warning` (also leading the hint): one pipeline can't parse them together, as a
 pipeline's parser is fixed; make them separate groups, and where a stream holds both kinds, split the feed first (by
-stream, a processor filter on stream metadata, or upstream into separate feeds). The first call returns
+stream, a processor filter on stream metadata, or upstream into separate feeds). Where the scope form can be asked,
+one call with `group` (the name the agent suggests) shows the table right above it (`ShownAgain.showFirst`; in
+Stroom AI's chat in the chat, over /mcp a `needs_showing` stop once, then the same call again), with no
+`needs_review`; a call without `group` asks nothing and returns `status: needs_group` with the rows as confirmed
+and the source types offered. Without forms (or with the scope form not shown) the first call returns
 `needs_review` with the table (shown by Stroom AI's chat itself; another client's agent shows it; its
 Formats a record format first, e.g. `JSON lines; message: syslog`, said once above it where all alike, and its Status
 the registry's earlier decisions, left out on a feed's first build), its `review_id`
@@ -5881,7 +5891,8 @@ scope form again.
   name changes that group alone), `dropped`, `drop_reason`. No System Name or Environment: they
   are asked once in the draft's EventSource form, and the registry takes them from the build's answers (an older
   registry's kept where the build gave none).
-* **Returns**: `status: needs_review` (`feed`, `field`, `table`, `review_id`, `rows`, `to_confirm`, `hint`); `status: needs_user`
+* **Returns**: `status: needs_group` (`feed`, `field`, `offered`, `rare_source_types`, `rows`, `hint`: forms, no `group`
+  given); `status: needs_review` (without forms: `feed`, `field`, `table`, `review_id`, `rows`, `to_confirm`, `hint`); `status: needs_user`
   with `proposed_rows` (each `name`, `match`, `values`, `records`: the patterns, without forms) or `offered` and
   `groups` (the source types for the scope and the registry's groups, without forms); or `feed`, `field`, `registry`
   (`type`, `uuid`, `name`), `rows` (each `name`, `match`, `status`, `reason`, `records_read`, `share_percent`,
@@ -9789,9 +9800,10 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     query reading them.
   * **Confirmed event types translated otherwise** (`agreeConfirmedChanged`, before the Unknown review;
     otherwise confirmed logoffs may go to Unknown and a confirmed Action Other become
-    Logon, unsaid): `needs_review` with a table (`| Event type | Recognised by | You confirmed | Records | Now | Rule
-    |`), the same table and `review_id` from call to call while the mapping is unchanged, then
-    a form: "Keep the mapping's change" (kept with the XSLT, `TranslationBuilds.CONFIRMED_CHANGED`, so asked once,
+    Logon, unsaid): a table (`| Event type | Recognised by | You confirmed | Records | Now | Rule
+    |`) shown right above a form in the same call where forms can be shown (`ShownAgain.message`; over /mcp a
+    `needs_showing` stop once); without forms `needs_review` with it, the same table and `review_id` from call to
+    call while the mapping is unchanged. The form: "Keep the mapping's change" (kept with the XSLT, `TranslationBuilds.CONFIRMED_CHANGED`, so asked once,
     its warnings dropped) or "Follow what I confirmed" (nothing saved: `ok: false`, `confirmed`, `hint`), or the
     user's own words (`user_says`). Without forms the review's id coming back is the user's agreement: the change is
     kept as agreed exactly as the form's "Keep the mapping's change" is (`CONFIRMED_CHANGED`, in the build record once
@@ -9812,10 +9824,11 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     mapping that parsed (a pattern that took too long too) keeps it the same way, and says so in its text: this
     call's changes kept, not saved, and `Next changes apply to: ...`.
   * **Unknown agreed per rule** (`agreeUnknown`). A rule kept as Unknown (`allow_unknown`) is put to the user with
-    the sample records it catches: first `needs_review` with `show_user` (markdown, per rule: how many records,
-    what they hold, what their values suggest instead) and a `review_id`; Stroom AI's chat shows it itself (another
-    client's agent shows it, as it does the confirmed event types' table), and the agent calls again with
-    `reviewed=<review_id>`, and a short confirmation form opens (`Consent.require`). The form was kept short because
+    the sample records it catches (markdown, per rule: how many records, what they hold, what their values suggest
+    instead), shown right above a short confirmation form bound to it, in the same call where forms can be shown
+    (`Consent.requireShown`; over /mcp a `needs_showing` stop once). Without forms: first `needs_review` with it as
+    `show_user` and a `review_id` (another client's agent shows it), and the agent calls again with
+    `reviewed=<review_id>`, refused for want of a form. The form was kept short because
     the detail in it was too much small text. What was agreed is kept with the XSLT by rule and by its conditions and
     reason (`TranslationBuilds.unknownKey`), so only a new or changed rule is asked about again (not
     on every save); an earlier agreement is audited. A rule that catches none of the sample isn't asked
@@ -11430,7 +11443,7 @@ component templates it is composed of (`ExampleTemplates.fromExample`): their se
 index's own pattern, fields they map left as they map them, new fields mapped in their style for the type (keyword
 `ignore_above`, text sub-fields, date formats), and names unlike theirs reported to rename in the plan. An example
 given to it that reads as an index template is kept in the build (`IndexExamples.keepExampleOf`; otherwise
-the call after the review, `reviewed=` with the example left out, asks the user
+a later call with the example left out asks the user
 for it again), in the doc `draft_index_mapping` keeps one in (`<feed> - Example index template`), under the
 destination index's name, verbatim, with the component templates it composes as Dev Tools requests; the reply's
 `from_example` says where. Kept before the components are asked for or the template is checked, so a later call
@@ -11462,13 +11475,11 @@ ends its turn and calls again with `example_template=`). Without forms, or where
 The template is then checked against the documents the pipeline writes: up to 50 records stepped as the user, the
 JSON XML its XSLT sends to the ElasticIndexingFilter (`TemplatePipelines.documents`, audited as viewed), within the
 session's time limit for a long call. A template that doesn't fit (`self_check`) is shown, not put for
-confirmation. One that fits goes to the agreement (`TemplateReviews.agree`): first a `needs_review` round whose
-`dev_tools` is shown in the chat (in Stroom AI by the chat itself, as a JSON code block with `from_example` or
-`notes`, `AiToolMessages.shownTable`, the model's copy holding a note that it was shown; another client's agent shows
-it; otherwise, told to print it and call again without waiting, the agent calls again, and the form asks
-the user to confirm a template never shown), then, called again with `reviewed=<review_id>` in the same turn, a short
-form where the user confirms it (otherwise an agent may end its turn after showing it, and the user commit the
-template before it is agreed). Agreed, it is kept with the pipeline (`KeptMapping.withAgreedTemplate`) with its
+confirmation. One that fits goes to the agreement (`TemplateReviews.agree`): where forms can be shown, the Dev Tools
+request in a code block, with the notes (`from_example`, `notes`, `data_stream`: `TemplateReviews.shown`), is shown
+right above a short form where the user confirms it, in the same call (`Consent.requireShown`; in Stroom AI's chat
+in the chat, over /mcp a `needs_showing` stop once), bound to the request. Without forms, a `needs_review` round
+whose `dev_tools` the agent shows, then, called again with `reviewed=<review_id>`, refused for want of a form. Agreed, it is kept with the pipeline (`KeptMapping.withAgreedTemplate`) with its
 index, cluster, component names, the digest of the indexing XSLT, the time and the request; the reply reads which
 template applies to the index on the cluster (`on_cluster`, through the index's Elastic Index doc). Not yet on it, the
 reply carries the `commit-template` request, shown for the cluster admin to copy, and its hint has the agent end the
@@ -11485,8 +11496,8 @@ for its current index and code.
 * **Returns**: `template_name`, `index`, `cluster`, `existing_index` (a warning when the index name already holds
   documents on the cluster, so another can be chosen before indexing), `template`, `dev_tools`, `self_check`,
   `from_example` (or `notes` from the plan alone), `data_stream` (discovery), `pipeline_link`, `stopped_early` and `stepped` when the
-  time limit cut stepping short; then `needs_review` (`dev_tools`, `review_id`, with the key parts of the result),
-  or `agreed: true` with the user action. `needs_components` while the example's components aren't given.
+  time limit cut stepping short; then, without forms, `needs_review` (`dev_tools`, `review_id`, with the key parts of
+  the result), or `agreed: true` with the user action. `needs_components` while the example's components aren't given.
 * **Refuses**: Events a build's pipeline made before its code last changed (`IndexingInputs.requireInput`, naming
   the reprocess; `check_index_template` the same); an indexing XSLT saved from an earlier plan than the build's
   latest for its index (`IndexPlans.behind`: `save_xslt uuid=<it> with no code next`); no `pipeline_uuid` or

@@ -86,10 +86,7 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
                 "APPLICATION"), "Platform all"));
         json("start_build", args("build", build, "feeds", List.of(feed)));
         json("survey_feed", args("feed", feed, "build", build, "source_type_field", "event>appender_ref"));
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed,
-                "patterns", "exact"));
-        json("record_source_types", args("build", build, "feed", feed, "patterns", "exact", "reviewed",
-                shown.get("review_id"), "group", "Platform all"));
+        json("record_source_types", args("build", build, "feed", feed, "patterns", "exact", "group", "Platform all"));
         // The census first, then the survey of the group.
         json("survey_feed", args("feed", feed, "build", build));
         json(CATALOGUE, args("build", build, "stream_ids", raw));

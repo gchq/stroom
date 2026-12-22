@@ -45,8 +45,9 @@ import java.util.Optional;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
-/// How an index template is agreed with the user, for propose_index_template and check_index_template: shown in the
-/// chat first (needs_review), then confirmed in a short form, then kept with the pipeline (its description) as the
+/// How an index template is agreed with the user, for propose_index_template and check_index_template: shown right
+/// above a short form that confirms it, in one call where forms can be asked (without forms, a needs_review round),
+/// then kept with the pipeline (its description) as the
 /// agreed one, which create_processor_filter asks the user to confirm is committed to the cluster. Nothing is written
 /// to Elasticsearch: the user's cluster admin commits the template.
 class TemplateReviews {
@@ -107,8 +108,9 @@ class TemplateReviews {
     /// @param name           The template's name.
     /// @param body           Its body.
     /// @param components     The component templates it composes, by name.
+    /// @param notes          What the template's parts came from, shown under it.
     /// @param reviewed       The review id given, or null.
-    /// @return The round to return (needs_review), or empty once agreed.
+    /// @return The round to return (needs_review, only where no form can be asked), or empty once agreed.
     /// @throws ToolRefusal if the pipeline isn't the build's own, or the user declines.
     Optional<Map<String, Object>> agree(final ToolCall call,
                                         final ToolCallContext context,
@@ -118,6 +120,7 @@ class TemplateReviews {
                                         final String name,
                                         final Map<String, Object> body,
                                         final Map<String, ?> components,
+                                        final List<String> notes,
                                         final Object reviewed) {
         final PipelineDoc doc = pipelineDocs.read(pipelineUuid);
         guard.checkInBuild(context.session(), new DocRef(PipelineDoc.TYPE, doc.getUuid(), doc.getName()));
@@ -130,7 +133,10 @@ class TemplateReviews {
             return Optional.empty();
         }
         memory.showTemplate(devTools);
-        if (!Consent.wasReviewed(reviewed, devTools)) {
+        // Where a form can be asked, the template is shown right above it in this call (in Stroom AI's chat; over /mcp
+        // the call stops once to show it), never a review round of its own.
+        final boolean forms = context.userQuestions().canAsk();
+        if (!forms && !Consent.wasReviewed(reviewed, devTools)) {
             // Passed on only with this template's id, as promote_build's layout is (so reviewed=true from the start
             // doesn't pass it).
             final String reviewId = Consent.reviewId(devTools);
@@ -159,10 +165,11 @@ class TemplateReviews {
                               + Consent.reviewNote(reviewed));
             return Optional.of(round);
         }
-        consent.require(call, context.formTitled("Index template"), Consent.Request.confirmation(action,
-                "Use Elasticsearch index template '" + name + "' for index '" + destination.get("index name")
-                + "' (cluster " + destination.get("cluster") + "), as shown in the chat",
-                summary(name, body)).boundTo(devTools));
+        consent.requireShown(call, context.formTitled("Index template"), shown(name, devTools, notes),
+                Consent.Request.confirmation(action, "Use Elasticsearch index template '" + name + "' for index '"
+                                                     + destination.get("index name") + "' (cluster "
+                                                     + destination.get("cluster") + ")",
+                        summary(name, body)).boundTo(devTools));
         final Map<String, Object> agreed = new LinkedHashMap<>();
         agreed.put("name", name);
         agreed.put("index", destination.get("index name"));
@@ -176,6 +183,41 @@ class TemplateReviews {
         pipelineDocs.write(doc.copy().description(KeptMapping.withAgreedTemplate(doc.getDescription(), agreed))
                 .build());
         return Optional.empty();
+    }
+
+    /// What the user reviews right above the confirmation form: the template as a Dev Tools request, in a code block
+    /// (a form can't show it readably), and the notes on what came from where.
+    ///
+    /// @param name     The template's name.
+    /// @param devTools The template as a Dev Tools request.
+    /// @param notes    What its parts came from.
+    /// @return The template and its notes, as Markdown.
+    static String shown(final String name, final String devTools, final List<String> notes) {
+        final StringBuilder out = new StringBuilder("Index template '").append(name)
+                .append("', as a Dev Tools request (not to go on the cluster until you've confirmed it).");
+        // The notes before the request, each a line of its own, the form's details after it.
+        NullSafe.list(notes).stream()
+                .filter(NullSafe::isNonBlankString)
+                .forEach(note -> out.append("\n\n").append(Character.toUpperCase(note.strip().charAt(0)))
+                        .append(note.strip().substring(1)).append(note.strip().endsWith(".")
+                                ? ""
+                                : "."));
+        return out.append("\n\n```\n").append(devTools.strip()).append("\n```").toString();
+    }
+
+    /// @param result A template tool's result.
+    /// @return Its notes on what the template's parts came from (`from_example`, `notes`, `data_stream`).
+    static List<String> notesOf(final Map<String, Object> result) {
+        final List<String> notes = new ArrayList<>();
+        for (final String key : List.of("from_example", "notes", "data_stream")) {
+            final Object value = result.get(key);
+            if (value instanceof final String text) {
+                notes.add(text);
+            } else {
+                notes.addAll(JsonValues.strings(value));
+            }
+        }
+        return notes;
     }
 
     /// The index template already agreed for the pipeline's index, which answers whether the user has an example
@@ -264,7 +306,7 @@ class TemplateReviews {
                         ? List.of()
                         : List.of(String.valueOf(given));
         final Map<String, Object> details = new LinkedHashMap<>();
-        details.put("index template", name + ", exactly as shown in the chat");
+        details.put("index template", name);
         details.put("applies to", String.join(", ", patterns)
                                   + (body.get("priority") != null
                 ? " (priority " + body.get("priority") + ")"

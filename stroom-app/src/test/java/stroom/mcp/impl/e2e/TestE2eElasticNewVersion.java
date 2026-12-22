@@ -234,15 +234,16 @@ class TestE2eElasticNewVersion extends AbstractE2eTest {
                 .orElseThrow();
         readBackCopy(build, source.feed(), versionXslt, version, List.of(source.raw()));
 
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations", Map.of()));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
-        assertThat(strings(review, "follow_on_filters")).hasSize(2)
+        // promote_build: one call, the layout shown right above the approval form, with the follow-on filters.
+        final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations", Map.of()));
+        final List<String> followOns = lastShown().lines()
+                .filter(line -> line.contains("is left as it is"))
+                .toList();
+        assertThat(followOns).hasSize(2)
                 .anySatisfy(said -> assertThat(said).contains("'" + source.feed() + "-V1.0-Indexing'",
                         "filter " + firstReading.getId() + " is left as it is", "'" + versionName + "'"))
                 .anySatisfy(said -> assertThat(said).contains("'" + source.feed() + "-V1.1-Indexing'",
                         "filter " + secondReading.getId() + " is left as it is"));
-        final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations", Map.of(),
-                "reviewed", review.get("review_id")));
         dump("promote_build events new version", promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
         assertThat(folderOf(version)).isEqualTo(DEST + "/Events/V1.1");
@@ -305,13 +306,10 @@ class TestE2eElasticNewVersion extends AbstractE2eTest {
                 assertThat(check).containsEntry("pass", true));
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private Map<String, Object> promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         dump("promote_build " + build, promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
         return promoted;

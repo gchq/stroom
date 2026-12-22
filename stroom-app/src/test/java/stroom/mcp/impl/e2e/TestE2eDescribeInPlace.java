@@ -259,21 +259,19 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
                 System.nanoTime()));
         final Map<String, Object> destinations = args("Feed", "System/Feeds/IdxVpn", "Index",
                 "System/" + promotedFolder.getName(), "indexing", "System/" + promotedFolder.getName());
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
+        // One call: the layout and its details shown right above the approval form.
+        final Map<String, Object> promoted = agreed("promote_build", args("build", build, "destinations",
                 destinations));
+        final String review = lastShown();
         dump("in-place review", review);
-        assertThat(review).containsEntry("status", "needs_review");
-        assertThat(String.valueOf(review.get("layout"))).contains(indexName + " - Indexing  (Pipeline)")
-                .doesNotContain("IDXVPN-Events");
+        assertThat(lastShownCode()).contains(indexName + " - Indexing  (Pipeline)").doesNotContain("IDXVPN-Events");
         // Once promoted, it goes on indexing the described pipeline's Events.
-        assertThat(String.valueOf(review.get("processing_after_promotion"))).contains(indexName + " - Indexing",
-                "IDXVPN-Events");
-        assertThat((List<String>) review.get("described_in_place")).containsExactly(
+        assertThat(review).contains("Processing after promotion:")
+                .containsPattern("\\Q" + indexName + " - Indexing\\E.*IDXVPN-Events");
+        assertThat(review).contains("Described in place, not promoted:",
                 "Pipeline 'IDXVPN-Events': described in place, not promoted",
                 "XSLT 'IDXVPN-Events': described in place, not promoted");
 
-        final Map<String, Object> promoted = agreed("promote_build", args("build", build, "destinations",
-                destinations));
         dump("in-place promoted", promoted);
         assertThat(String.valueOf(promoted.get("promoted"))).contains(indexName + " - Indexing")
                 .doesNotContain("IDXVPN-Events");

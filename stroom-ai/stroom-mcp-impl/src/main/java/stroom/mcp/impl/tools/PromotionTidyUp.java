@@ -87,7 +87,7 @@ class PromotionTidyUp {
     /// The tool argument, and the approval form's choice, that turns the tidy-up off (true unless given false).
     static final String TIDY_UP = "tidy_up";
     /// The approval form's choice, as the form titles it.
-    static final String CHOICE_TITLE = "Tidy up the build's test data after promotion (as listed in the chat)";
+    static final String CHOICE_TITLE = "Tidy up the build's test data after promotion";
     /// What a verification dashboard's name ends with ([VerifyIndexTool#dashboardName]).
     static final String VERIFY = VerifyIndexTool.dashboardName("");
 
@@ -735,12 +735,11 @@ class PromotionTidyUp {
             return items.stream().map(Item::identity).toList();
         }
 
-        /// @param details The approval form's details.
-        /// @return They, with the tidy-up referred to (its list is in the chat: forms are short plain text).
+        /// @param details The approval's details, shown right above its form (forms are short plain text).
+        /// @return They, with each item the tidy-up deletes listed.
         Map<String, Object> inForm(final Map<String, Object> details) {
             if (!items.isEmpty()) {
-                details.put("tidy-up after promotion", items.size() + " test document(s), as listed in the chat "
-                                                       + "(stream counts and sizes as of the review)");
+                details.put("tidy-up after promotion", new Consent.Listed(said()));
             }
             return details;
         }

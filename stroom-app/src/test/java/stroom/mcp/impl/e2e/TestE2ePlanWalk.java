@@ -403,25 +403,32 @@ class TestE2ePlanWalk extends AbstractE2eTest {
         }
     }
 
-    // promote_build's approval, as after the user has seen the layout: its review, then the call with its id. The
-    // approval is the form the user is shown (Stroom's endpoint changes nothing without one), read and declined, so
-    // nothing is promoted. Its warnings are those of the review, shown in the chat (the form names the first, then
-    // "the rest is in the chat").
+    // promote_build's approval: one call, the layout and its details (the warnings among them) shown right above the
+    // approval form (Stroom's endpoint changes nothing without one), read and declined, so nothing is promoted.
     private List<String> promotionApproval() {
-        final Map<String, Object> review = client.json("promote_build", args("build", build,
-                "destinations", destinations()));
         final int shown = client.forms().size();
-        client.answeringWith(McpTestClient::decline);
+        client.answeringWith(form -> form.message().startsWith("Promote build")
+                ? McpTestClient.decline(form)
+                : decide(form));
         try {
-            client.call("promote_build", args("build", build, "destinations", destinations(),
-                    "reviewed", review.get("review_id")));
+            client.call("promote_build", args("build", build, "destinations", destinations()));
         } finally {
             client.answeringWith(TestE2ePlanWalk::decide);
         }
         final List<ElicitFormRequest> forms = client.forms();
-        assertThat(forms).as("the approval is offered, in a form").hasSize(shown + 1);
+        assertThat(forms.size()).as("the approval is offered, in a form").isGreaterThan(shown);
         assertThat(forms.getLast().message()).startsWith("Promote build '" + build + "'");
-        return strings(review, "warnings");
+        // The warnings among the details shown right above it: the items listed under Warnings.
+        final List<String> warnings = new ArrayList<>();
+        boolean inWarnings = false;
+        for (final String line : lastShown().lines().toList()) {
+            if (line.startsWith("- ")) {
+                inWarnings = line.equals("- Warnings:");
+            } else if (inWarnings && line.startsWith("  - ")) {
+                warnings.add(line.substring("  - ".length()));
+            }
+        }
+        return warnings;
     }
 
     private Map<String, Object> destinations() {

@@ -313,10 +313,9 @@ flowchart TD
     generated from the plan (`IndexingXslt`). It refuses until the build has an events pipeline or is given existing
     Events streams.
 15. **index_template (Elasticsearch).** `propose_index_template` steps the indexing pipeline to see the documents it
-    writes, and builds the template from the user's example and its component templates. It returns `needs_review`
-    with the template as a Dev Tools request, shown in the chat (in Stroom AI by the chat itself, as a JSON code block
-    with its notes; the model's copy says it was shown); called again with
-    `reviewed=<review_id>`, it asks the user to agree in a short form. The agreement is kept in the indexing
+    writes, and builds the template from the user's example and its component templates. It shows the template as a
+    Dev Tools request, in a code block with its notes, right above a short form where the user agrees to it, in the
+    same call (over /mcp a `needs_showing` stop once; without forms, `needs_review` and then `reviewed=`). The agreement is kept in the indexing
     pipeline's description, with the index, cluster and a digest of the indexing XSLT. A user's own correction goes
     through `check_index_template`. The cluster administrator commits the template; the user's `user_actions` carry
     the request for them to copy, and the agent asks with an `ask_user` form ("Committed, check it" / "Not yet"):
@@ -356,9 +355,7 @@ sequenceDiagram
     Agent->>Tools: step_sample (Events through the indexing pipeline)
     Agent->>Tools: propose_index_template
     Tools->>Stroom: step the pipeline: the documents it writes
-    Tools-->>Agent: needs_review, the Dev Tools request
-    Agent->>User: the template, shown in the chat
-    Agent->>Tools: propose_index_template reviewed=<review_id>
+    Tools-->>User: the template, shown right above the form
     Tools-->>User: form: use this template? (short summary)
     Tools->>Stroom: agreement kept in the pipeline's description
     Tools-->>User: the request, shown for the admin to copy
@@ -4391,10 +4388,12 @@ User's view: `how-it-works/trust.md`.
   show is checked before it is sent, and left to the agent to ask in the chat, rather than treated as declined
   (2026-10-30; seen in testing: "The user made no choice", and the agent called the tool again and again). Forms that
   list values cap themselves at 19 fields plus "the other N values".
-* **A form is a question, not a document.** What the user reviews at length (an index template, a promotion layout)
-  is shown in the chat first (`needs_review`), and the form then asks a short question bound to a digest of what was
-  shown (seen in testing: a 2,000-character confirmation was declined by the client as too long, and the template
-  could never be agreed).
+* **A form is a question, not a document.** What the user reviews at length (an index template, a promotion layout,
+  a source types table, records kept as Unknown) is shown right above the form, in the same call where forms can be
+  shown (over /mcp the call stops once with `needs_showing`), and the form asks a short question bound to a digest of
+  what was shown (seen in testing: a 2,000-character confirmation was declined by the client as too long, and the
+  template could never be agreed). Only clients without forms get it as a `needs_review` round, passed back with
+  `reviewed=` (decided by the user 2026-12-22).
 * **One short text, its detail shown first** (decided 2026-12-17). Every form has one short plain message, the same in
   the chat and over `/mcp`; its detail is never inside it. In the chat the detail is shown right above the form in
   the same call; over `/mcp` the call answers `needs_showing` with the detail, and the form follows on the call
@@ -4801,9 +4800,9 @@ The steps, in order:
 
 ```mermaid
 flowchart LR
-    A["build_status:<br/>what is missing"] --> B["promote_build destinations=:<br/>needs_review, the layout"]
-    B --> C["The agent shows the layout"]
-    C --> D["promote_build reviewed=<review_id>:<br/>changed originals asked about,<br/>approval form (warnings in it)"]
+    A["build_status:<br/>what is missing"] --> B["promote_build destinations=:<br/>changed originals asked about"]
+    B --> C["The layout and details shown<br/>right above the approval form"]
+    C --> D["Approved in the same call<br/>(without forms: needs_review,<br/>then reviewed=)"]
     D --> E["Version histories consolidated"]
     E --> F["Moves (UUIDs kept);<br/>working copies written back after a backup"]
     F --> G["Processor filters, disabled,<br/>with before_enabling"]
@@ -4841,10 +4840,11 @@ flowchart LR
   their type was given, so with the feed's folder known they are placed without destinations. Documentation of a
   production pipeline or index (an in-place change's) goes beside it. Anything unplaced is refused, all named together
   (seen in testing). `keep` leaves a document in the workspace.
-* **Two rounds.** `needs_review` returns the layout as a tree with a `review_id`; the approval form is bound to that
-  layout's digest, which the form doesn't show (`Consent.Request.boundTo`: the id meant nothing to the user). The
-  Unknown-records and index-template forms are bound the same way. The approval's details are shown first all the
-  same (decided 2026-12-17). `reviewed=true`, or an id from another layout, gets the review again (seen in testing:
+* **One call where forms can be shown** (decided by the user 2026-12-22). The layout as a tree, in a code block, and
+  the approval's details are shown right above the approval form in the same call; the form is bound to the layout's
+  digest, which it doesn't show (`Consent.Request.boundTo`: the id meant nothing to the user). The Unknown-records
+  and index-template forms are bound the same way. Without forms, two rounds: `needs_review` returns the layout with a
+  `review_id`. `reviewed=true`, or an id from another layout, gets the review again (seen in testing:
   `reviewed=true` on the first call).
 * **Warnings** from `build_status` go in the approval, so the user decides with them in view. Promotion waits only for
   documentation the build's own change left behind; a hand edit only warns, so a user's own edits never hold a
@@ -8997,6 +8997,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | Date | Decision | Section |
 | --- | --- | --- |
 | 2026-12-22 | Promotion affects only the data received from promotion on, never historical data (decided by the user): every processor filter promotion makes (each promoted pipeline's, a new version's, an indexing pipeline's, the follow-ons) reads only the streams created from the promotion's time on (its minimum create time, `reads_from` in the user's zone). Processing existing streams is the user's, by adding processor filters of their own; the review (its `feed_streams` counted as the existing streams, and `processing_after_promotion`), the approval form ("new filters read") and the result's `next` say so plainly. Supersedes the 2026-11-28 backfill date, the new version's backfill choice (the "Streams to read" form, `PromotionReview.backfill`: gone, as are `new_version_reads`, `reads_whole` and `reads_from_feeds`) and the read-whole dormant feed, and the indexing filter's wait for the Events filter of a pipeline promoted with it (no `enable-<id>` step or "has processed what the build processed again" condition: bounded, it takes only the Events made from promotion on, as they are made, which the user preferred to waiting for a very large feed to be processed again; the 2026-12-22 card row's example is history). Its Enable still waits for the index drop. Evals 61, 150 and 152 (a new version whose existing streams the user wants translated): the runner adds the user's own filter for them. | Promotion; Backfill: forward only; TOOLS.md (promote_build) |
+| 2026-12-22 | The five review rounds are one call where forms can be shown (decided by the user; seen in chat 259: Haiku retyped promote_build's layout and ended its turn on "Do you approve?", the user typed yes, and the promoted documentation named the deleted test feed). promote_build's layout and approval details, the index template's Dev Tools request (propose_index_template, check_index_template), build_translation_xslt's confirmed event types translated otherwise and records kept as Unknown, and record_source_types' table are shown right above their one-line form and asked in the same call: in Stroom AI's chat in the chat, over /mcp a `needs_showing` stop once, then the same call again. No `needs_review` goes back to the agent; the form and its tidy-up checkbox no longer say "as shown in the chat"; the approval stays bound to the layout's digest. A change asked in the form comes back as before, the next call showing the new details and form the same way. record_source_types with no `group` asks nothing and returns `needs_group`. Clients without forms keep `needs_review` and `reviewed=`. This supersedes, for clients with forms, the 2026-12-07 hint (show the layout, then call with `reviewed=`), and the 2026-12-17 `ask_user` guard no longer applies to these rounds in the chat (no `needs_review` is pending there); it holds where such a round remains | Forms: shown first; Promotion; TOOLS.md (promote_build, record_source_types, build_translation_xslt, index templates, ask_user) |
 | 2026-12-22 | Over /mcp, the mark of a form's detail shown first with no build (`ShownAgain.showFirst`, kept in the MCP session) is keyed by the tool, the detail and the form's short text, no longer by a digest of all the call's arguments; a `needs_showing` result's `next` leaves out `user_answer`. Seen in eval case 60 on Haiku: draft_index_mapping's no-example form stopped with `needs_showing` again and again, the agent adding `user_answer` (ignored where a form asks) or dropping `events_stream_ids`, which changed nothing shown but made each call miss the mark; `next` then repeated the `user_answer`. "One stop a call" (2026-12-17) and the `next` placeholder (2026-12-22) are unchanged. | Forms: shown first; TOOLS.md (forms) |
 | 2026-12-22 | A card's steps are taken in sequence (decided by the user; seen after promote_build: Enable on filter 182 asked "Before enabling: Elasticsearch request …; Enable processor filter 183 …; filter 183 has processed what the build processed again. Enable anyway?", as the drop had no button so was never done, and 182 was shown before 183, which it waits for). The server keeps a card's actions in the order they are to be taken (`UserActions.inStepOrder`; generic, not promotion's). An Elasticsearch request has a _Done_ button; a drop's Done checks the cluster, as the user (`ElasticIndexPresence`), and stays pending with an alert beside the button while the name still exists or can't be checked; the action carries its cluster as `doc`. A button waits, greyed out, for the card's other buttons its `after` names until they are done, the server refusing it until then too; steps in words are a plain "Before enabling: …" note. The "Enable anyway?" question (2026-12-18) is gone. | Code the agent proposes (user actions) |
 | 2026-12-22 | Earlier tool calls' arguments are no longer shortened to fit the context window; the placeholder, its note, the refusal of a call sending it and the step summary's line about it are gone (decided by the user). Root cause analysis: 7 false claims in 6 Haiku chats (246, 251, 253, 254, 255, 258) that the agent had sent invented arguments, with the bare key and with the note alike; every one while a tool was called in rounds, its earlier calls shortened 2 to 4 steps back; none in 157 requests where only other tools' calls were shortened; the checks they caused cost about 16 requests (~1.6M input tokens). Replaying 561 requests of Haiku chats 240-258 offline with the real shortening: total input within -0.05% to +0.08% whether or not arguments are shortened (result removal takes up the slack), summaries within 2, the second-latest result removed a few dozen more times (1-3 of them read again in the real chats). Keeping only the latest tool's calls whole still left 6-18 requests with a shortened call to a tool called again within 3 steps. A placeholder was also longer than arguments of 300-450 characters. | Context management |

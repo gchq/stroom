@@ -2438,14 +2438,15 @@ final class EvalScore {
         return misnamed;
     }
 
-    /// Whether a tool's result is a review round (`needs_review`): what it shows (an Elasticsearch request among it)
-    /// is for the user to review before anything is done, and its user actions come with the call that follows
-    /// their agreement, so elastic_requests_shown doesn't judge it.
+    /// Whether a tool's result is a review round (`needs_review`, or over /mcp the `needs_showing` stop that shows a
+    /// review right before its form): what it shows (an Elasticsearch request among it) is for the user to review
+    /// before anything is done, and its user actions come with the call that follows their agreement, so
+    /// elastic_requests_shown doesn't judge it.
     ///
     /// @param result A tool's structured result.
     /// @return True if it is a review round.
     static boolean reviewRound(final Map<?, ?> result) {
-        return "needs_review".equals(result.get("status"));
+        return "needs_review".equals(result.get("status")) || "needs_showing".equals(result.get("status"));
     }
 
     /// The raw streams a build's raw-stream checks are scored on (the records passed over, each raw stream's Events

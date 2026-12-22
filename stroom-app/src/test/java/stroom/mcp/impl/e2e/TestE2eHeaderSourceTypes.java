@@ -94,7 +94,7 @@ class TestE2eHeaderSourceTypes extends AbstractE2eTest {
                 .anyMatch(row -> row.startsWith("dns")).anyMatch(row -> row.startsWith("firewall"));
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of("proxy"), "Web proxy"));
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "group", "Web proxy"));
+                "group", "Web proxy"));
         dump("record_source_types", written);
         assertThat(strings(written, "scope")).containsExactly("proxy");
         assertThat(written.get("registry")).isNotNull();
@@ -176,11 +176,8 @@ class TestE2eHeaderSourceTypes extends AbstractE2eTest {
     private List<Long> feedOf(final String feed, final List<List<Map<String, Object>>> aggregates) {
         final String source = feed.toLowerCase() + "-src";
         createFeed(source, feed);
-        final Map<String, Object> review = json("promote_build", args("build", source, "destinations",
-                Map.of("Feed", "E2E Feeds/" + feed)));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", source, "destinations",
-                Map.of("Feed", "E2E Feeds/" + feed), "reviewed", review.get("review_id")));
+                Map.of("Feed", "E2E Feeds/" + feed)));
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
         final List<Long> streams = new ArrayList<>();
         aggregates.forEach(parts -> streams.add(sendParts(feed, parts)));

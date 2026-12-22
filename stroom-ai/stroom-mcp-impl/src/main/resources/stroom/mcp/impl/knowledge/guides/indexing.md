@@ -83,10 +83,10 @@ for the event type, not the convention profile's `user.name`), fields it has no 
 (PascalCase, camelCase or ECS-style, dotted or run together as it is), and sample paths it maps are added. The
 template then follows its field types (`ignore_above`, sub-fields, date formats), its objects (`"type": "object"`,
 object-level `dynamic`) and its settings. The example's own fields this source doesn't write are listed, not copied.
-Before they confirm it, the user sees it whole: the template first comes back as `needs_review`, its Dev Tools
-request to show in the chat as a code block, with a `review_id`; called again with `reviewed=<review_id>` (not
-`true`: a template that changes gets a new id, to show again), the form is a short summary (name, pattern,
-composed of, how many fields): the notes are in the reply, for the chat. The template has the example's priority, or
+Before they confirm it, the user sees it whole: its Dev Tools request, as a code block with the notes, is shown right
+above a short form (name, pattern, composed of, how many fields) in the same call. Only without forms does it come back as
+`needs_review` with a `review_id`, to show and then pass back as `reviewed=<review_id>` (not `true`: a template
+that changes gets a new id, to show again). The template has the example's priority, or
 none: pass `priority` only when the user asks for one. Show the template in your answer,
 not in your thinking. `check_index_template` after a review needs only `reviewed=`: the template shown is kept, so
 don't retype it. They confirm it, or correct it (`check_index_template`). The agreed request is shown for the

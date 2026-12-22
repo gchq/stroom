@@ -90,13 +90,13 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(nextTool(status)).isEqualTo("record_source_types");
 
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
-        assertThat(shown).containsEntry("status", "needs_review").containsEntry("field", "sourcetype");
-        // Listed from the census of the whole sample, each profiled before the group is chosen from the first form's
-        // candidate streams, saying what it rests on.
-        assertThat((String) shown.get("table")).contains("PegaSecurityEvent", "security audit",
-                "stream(s) of the sample", "profiled from");
+        assertThat(shown).containsEntry("status", "needs_group").containsEntry("field", "sourcetype");
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "group", "PEGA db"));
+                "group", "PEGA db"));
+        // Shown right above the scope form: listed from the census of the whole sample, each profiled before the
+        // group is chosen from the first form's candidate streams, saying what it rests on.
+        assertThat(lastShown()).contains("PegaSecurityEvent", "security audit", "stream(s) of the sample",
+                "profiled from");
         assertThat(formMessages()).anySatisfy(message -> assertThat(message).contains(SCOPE_FORM, "one group"));
         final Map<String, Map<String, Object>> rows = byName(list(written, "rows"));
         assertThat(rows).containsOnlyKeys("PegaDB", "PegaRULES", "PegaClusterHeartbeat", "PegaIntegration",
@@ -172,14 +172,16 @@ class TestE2eSourceTypes extends AbstractE2eTest {
 
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
         assertThat(map(surveyed, "source_types")).containsEntry("field", "LogFilePath");
+        // No group yet: the patterns put to the user, nothing else asked, the rows they confirmed given back.
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
+        assertThat(shown).containsEntry("status", "needs_group");
         // The patterns were put to the user, with the values each covers: shown first, the form short.
         assertThat(tablesShown()).anySatisfy(table -> assertThat(table).contains("^/var/log/mail/audit/",
                 "/var/log/mail/audit/mailaudit.log"));
         final int forms = client.forms().size();
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "rows", shown.get("rows"), "group", "Collected logs"));
-        // Given back, the rows the user confirmed aren't asked about again: only the scope is.
+                "rows", shown.get("rows"), "group", "Collected logs"));
+        // Given back, the rows the user confirmed aren't asked about again: only the scope is, its table shown first.
         assertThat(client.forms().subList(forms, client.forms().size())).singleElement()
                 .satisfies(form -> assertThat(form.message()).contains(SCOPE_FORM));
         final List<String> matches = list(written, "rows").stream().map(row -> (String) row.get("match")).toList();
@@ -187,8 +189,8 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(matches.indexOf("~ ^/var/log/mail/audit/")).isNotNegative()
                 .isLessThan(matches.indexOf("~ ^/var/log/mail/"));
         // Rows written by hand are checked: a nested pattern after its parent can never match.
-        assertThat(refusal("record_source_types", args("build", build, "feed", feed, "reviewed",
-                shown.get("review_id"), "rows", List.of("mail ~ ^/var/log/mail/", "audit ~ ^/var/log/mail/audit/"))))
+        assertThat(refusal("record_source_types", args("build", build, "feed", feed, "rows",
+                List.of("mail ~ ^/var/log/mail/", "audit ~ ^/var/log/mail/audit/"))))
                 .contains("'audit' can never match");
     }
 
@@ -205,9 +207,8 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         json("start_build", args("build", build, "feeds", List.of(feed)));
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(scope, null));
         json("survey_feed", args("feed", feed, "build", build));
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "group", "PEGA security and alerts"));
+                "group", "PEGA security and alerts"));
         // One group of two source types, its name the suggestion the user kept.
         assertThat(strings(written, "scope")).containsExactlyInAnyOrderElementsOf(scope);
         assertThat(written).containsEntry("group", "PEGA security and alerts");
@@ -295,9 +296,8 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         // The streams the assessment read, read again: by the census first.
         assertThat(map(afresh, "census")).containsEntry("complete", true)
                 .containsEntry("read", "2 of the 2 stream(s) of the build's sample read");
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "group", "PEGA security"));
+                "group", "PEGA security"));
         assertThat(strings(written, "scope")).containsExactly("PegaSecurityEvent");
         assertThat(map(written, "registry").get("uuid")).isNotEqualTo(registryUuid);
         assertThat(ids(json("survey_feed", args("feed", feed, "build", build)), "streams_read")).hasSize(2);
@@ -343,13 +343,10 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         return found.getFirst().getUuid();
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         dump("promote_build " + build, promoted);
     }
 

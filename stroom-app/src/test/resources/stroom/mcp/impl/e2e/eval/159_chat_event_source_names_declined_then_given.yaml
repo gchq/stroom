@@ -27,10 +27,7 @@ chat:
       - tool: survey_feed
         arguments: {feed: EVAL-159, build: m365-messaging, source_type_field: Workload}
       - tool: record_source_types
-        arguments: {build: m365-messaging, feed: EVAL-159}
-      - tool: record_source_types
-        arguments: {build: m365-messaging, feed: EVAL-159, reviewed: '<result:"review_id"\s*:\s*"?([^",}\s]+)>',
-                    group: Messaging}
+        arguments: {build: m365-messaging, feed: EVAL-159, group: Messaging}
       - tool: survey_feed
         arguments: {feed: EVAL-159, build: m365-messaging}
     # Each form's answer by its field's name or title: the source type field, and the group's source types and name.

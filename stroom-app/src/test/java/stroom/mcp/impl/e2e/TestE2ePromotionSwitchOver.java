@@ -161,16 +161,12 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
     // What both forms of the old selection share: the new filter for A only, by reference, disabled, its switch-over
     // in order and linked; B stays with V1.0; A reported selected twice.
     private void assertSwitchOver(final Promoted promoted, final ProcessorFilter old, final Shared shared) {
-        final Map<String, Object> review = promoted.review();
-        assertThat(String.valueOf(review.get("switch_over"))).contains("filter " + old.getId() + " of pipeline '"
-                                                                       + shared.original() + "'",
-                shared.feedA().getName(), "which moves", shared.feedB().getName() + " stays with it");
-        assertThat(String.valueOf(review.get("earlier_versions_keep"))).contains("'" + shared.original()
-                                                                                 + "' keeps filter " + old.getId()
-                                                                                 + " (" + shared.feedB().getName()
-                                                                                 + ")");
-        assertThat(String.valueOf(review.get("feed_streams"))).contains(shared.feedA().getName() + " (" + RAW
-                                                                        + "): 1 stream");
+        final String review = promoted.review();
+        assertThat(review).containsIgnoringCase("filter " + old.getId() + " of pipeline '" + shared.original() + "'")
+                .contains(shared.feedA().getName(), "which moves", shared.feedB().getName() + " stays with it");
+        assertThat(review).contains("'" + shared.original() + "' keeps filter " + old.getId() + " ("
+                                    + shared.feedB().getName() + ")");
+        assertThat(review).contains(shared.feedA().getName() + " (" + RAW + "): 1 stream");
         final List<Map<String, Object>> made = list(promoted.result(), "processing_filters");
         assertThat(made).singleElement().satisfies(filter -> assertThat(filter)
                 .containsEntry("feed", shared.feedA().getName())
@@ -263,15 +259,12 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
         confirmedCatalogue(build);
         final String folder = folderOf(shared.pipeline()).substring("System/".length());
         final Map<String, Object> destinations = Map.of("XSLT", folder, "Pipeline", folder);
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        dump("promote_build review", review);
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
+        // One call: the layout and its details shown right above the approval form.
         final Map<String, Object> result = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         dump("promote_build", result);
         assertThat(result).as("promoted: %s", result).containsKey("promoted");
-        return new Promoted(build, review, result);
+        return new Promoted(build, lastShown(), result);
     }
 
     // V1.0's filter replaced by one selecting as given (with its Type term), enabled.
@@ -386,7 +379,7 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
     }
 
     // A promotion: the build, its review, its result.
-    private record Promoted(String build, Map<String, Object> review, Map<String, Object> result) {
+    private record Promoted(String build, String review, Map<String, Object> result) {
 
     }
 }

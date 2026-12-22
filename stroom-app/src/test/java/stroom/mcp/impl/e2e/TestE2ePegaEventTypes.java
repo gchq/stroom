@@ -89,10 +89,8 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", FEED, "build", BUILD,
                 "source_type_field", READING));
         assertThat(map(surveyed, "source_types")).containsEntry("field", READING);
-        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "patterns", "exact"));
         final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "patterns", "exact", "reviewed", shown.get("review_id"), "group", GROUP));
+                "patterns", "exact", "group", GROUP));
         dump("record_source_types", scoped);
         assertThat(strings(scoped, "scope")).containsExactlyInAnyOrderElementsOf(SCOPE);
         // The census first, then the survey of the group.

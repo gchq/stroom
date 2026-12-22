@@ -294,6 +294,55 @@ public class Consent {
                 : table + "\n\n" + joined;
     }
 
+    /// Shows what the user reviews (a layout, an index template, a table) with the request's details joined under it,
+    /// then asks the request, in one call wherever forms can be asked: in Stroom AI's chat both right above the form
+    /// in this call; over /mcp the call stops once with them (`needs_showing`), and the call made again within
+    /// [ShownAgain#SHOWN_FRESH_MS] asks the form at once. Never a `needs_review` round for the agent to show it and
+    /// call again: given a review to show, an agent may retype it and end its turn on its own question, the form
+    /// never asked.
+    ///
+    /// @param call    The call asking.
+    /// @param context The call's context, titled for the form.
+    /// @param shown   What the user reviews, as Markdown (e.g. a code block).
+    /// @param request The confirmation or approval, bound to what is shown ([Request#boundTo]).
+    /// @throws ToolRefusal as [#require] does.
+    /// @throws stroom.ai.impl.tools.NeedsShowing over /mcp, where it is shown first.
+    public void requireShown(final ToolCall call,
+                             final ToolCallContext context,
+                             final String shown,
+                             final Request request) {
+        showFirst(call, context, shown, request);
+        require(call, context, request);
+    }
+
+    /// The first half of [#requireShown]: what the user reviews shown with the request's details joined under it,
+    /// where the call asks other forms between showing it and asking the request (they are asked after it).
+    ///
+    /// @param call    The call asking.
+    /// @param context The call's context, titled for the form.
+    /// @param shown   What the user reviews, as Markdown.
+    /// @param request The confirmation or approval the call asks next.
+    /// @throws stroom.ai.impl.tools.NeedsShowing over /mcp, where it is shown first.
+    public void showFirst(final ToolCall call,
+                          final ToolCallContext context,
+                          final String shown,
+                          final Request request) {
+        if (!context.userQuestions().canAsk()) {
+            // No form follows: require refuses, saying so.
+            return;
+        }
+        final String joined = withDetails(call, context, shown, request);
+        final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, this, null, null, null,
+                joined, context.startedMs(), "a short form asks the user to " + (request.kind() == Kind.APPROVAL
+                        ? "approve"
+                        : "confirm") + ": " + heading(request.summary()));
+        if (showing.isPresent()) {
+            audit(context.session(), request.kind().word(), request, "not asked yet: what it is about shown first",
+                    false);
+            throw ShownAgain.stop(context, showing.get());
+        }
+    }
+
     /// As [#withDetails], in Stroom AI's chat only: the table the tool shows there, the details joined under it.
     /// Elsewhere the table as it is, nothing marked.
     ///

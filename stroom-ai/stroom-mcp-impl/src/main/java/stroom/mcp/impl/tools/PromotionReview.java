@@ -36,6 +36,16 @@ class PromotionReview {
         // Static methods only.
     }
 
+    /// The layout as the user sees it right above the approval form: a heading, then the tree as a code block (its
+    /// folders indented as they nest).
+    ///
+    /// @param build The build.
+    /// @param tree  The layout, as a tree of folders, with its notes.
+    /// @return The layout, as Markdown.
+    static String layoutShown(final String build, final String tree) {
+        return "Where build '" + build + "''s documents go:\n\n```\n" + tree.strip() + "\n```";
+    }
+
     /// The digest of everything a review shows but its hint (which says what to do next).
     ///
     /// @param review The review shown.

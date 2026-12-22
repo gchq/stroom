@@ -163,16 +163,6 @@ class TestIndexTemplateTools {
         final ProposeIndexTemplateTool tool = proposeTool();
         tool.setConsent(world.feeds.consent);
 
-        // None: built from the field plan, as without_example=true builds it.
-        final BuildToolCalls.FormUser none = BuildToolCalls.user(Map.of("choice",
-                ProposeIndexTemplateTool.NO_EXAMPLE));
-        final Map<String, Object> built = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
-                plan.toJson()), "pipeline_uuid", "p1"), none);
-        assertThat(none.shown()).first().asString().startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION);
-        assertThat(built).containsKey("dev_tools").doesNotContainKey("needs");
-        assertThat(((List<?>) built.get("notes")).getFirst()).isEqualTo("built from the field plan alone: the user "
-                                                                       + "has no example index template");
-
         // One to paste: nothing built, and the agent is told they will paste it in the chat.
         final BuildToolCalls.FormUser paste = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
         final Map<String, Object> waiting = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
@@ -186,30 +176,81 @@ class TestIndexTemplateTools {
                 plan.toJson()),
                 "pipeline_uuid", "p1"), UserQuestions.NONE);
         assertThat(String.valueOf(chat.get("hint"))).contains("ask the user to paste it and end your turn");
+
+        // None: built from the field plan, as without_example=true builds it, then confirmed (last, as it agrees
+        // the template).
+        final BuildToolCalls.FormUser none = BuildToolCalls.user(Map.of("choice",
+                ProposeIndexTemplateTool.NO_EXAMPLE, "value", true));
+        final Map<String, Object> built = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
+                plan.toJson()), "pipeline_uuid", "p1"), none);
+        assertThat(none.shown()).first().asString().startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION);
+        assertThat(built).containsKey("dev_tools").doesNotContainKey("needs");
+        assertThat(((List<?>) built.get("notes")).getFirst()).isEqualTo("built from the field plan alone: the user "
+                                                                       + "has no example index template");
     }
 
     @Test
-    void testTheCallAfterTheReviewOfATemplateBuiltWithoutAnExampleDoesNotAskForOneAgain() {
-        // The user said they had no example, the template built from the plan was shown, and the call after the review
-        // (the same arguments plus reviewed) must not ask them again whether they have an example.
+    void testInStroomsChatOneCallShowsTheTemplateRightAboveItsConfirmationAndAgreesOnItsAnswer() {
+        final FieldPlan plan = fittingPlan();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true)).showingTables();
+
+        final ToolResult result = ShownFirst.execute(proposeTool(), call(ToolName.PROPOSE_INDEX_TEMPLATE.id(),
+                args("pipeline_uuid", "p1", "plan", plan.toJson(), "example_template", EXAMPLE,
+                        "component_templates", COMPONENTS, "events_stream_ids", List.of(8))), chatContext(user));
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        final Map<String, Object> agreed = BuildToolCalls.json(result.text());
+        assertThat(agreed).containsEntry("agreed", true).doesNotContainEntry("status", "needs_review")
+                .doesNotContainKey("review_id");
+        // The request in a code block right above the one-line form, asked in the same call.
+        assertThat(user.shown()).singleElement().asString()
+                .startsWith("Use Elasticsearch index template 'ecs-acme-v2' for index 'ecs-acme-v2' (cluster ES_DEV)")
+                .doesNotContain("as shown in the chat");
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).startsWith("table: **Index template**\n\nIndex template 'ecs-acme-v2', as a "
+                                                      + "Dev Tools request")
+                .contains("```\nPUT _index_template/ecs-acme-v2\n{");
+        assertThat(KeptMapping.readAgreedTemplate(description())).isPresent();
+    }
+
+    @Test
+    void testOverMcpTheTemplateStopsTheCallOnceThenTheSameCallAsksItsConfirmation() {
+        final FieldPlan plan = fittingPlan();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        final ToolCall call = call(ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1", "plan",
+                plan.toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS, "events_stream_ids",
+                List.of(8)));
+
+        final Map<String, Object> stopped = ShownFirst.once(proposeTool(), call, context(user));
+
+        assertThat(stopped).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
+        assertThat(user.shown()).isEmpty();
+        assertThat(ShownFirst.once(proposeTool(), call, context(user))).containsEntry("agreed", true);
+        assertThat(user.shown()).hasSize(1);
+    }
+
+    @Test
+    void testTheCallMadeAgainToConfirmATemplateBuiltWithoutAnExampleDoesNotAskForOneAgain() {
+        // The user said they had no example, and the template built from the plan was shown first (over /mcp the call
+        // stops to show it): the call made again for its confirmation must not ask them again whether they have an
+        // example.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id")));
         final ProposeIndexTemplateTool tool = proposeTool();
         tool.setConsent(world.feeds.consent);
-        final BuildToolCalls.FormUser none = BuildToolCalls.user(Map.of("choice",
-                ProposeIndexTemplateTool.NO_EXAMPLE));
-        final Map<String, Object> shown = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
-                plan.toJson()), "pipeline_uuid", "p1"), none);
-        assertThat(shown).containsEntry("status", "needs_review");
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
+                ProposeIndexTemplateTool.NO_EXAMPLE, "value", true));
 
-        final BuildToolCalls.FormUser confirming = BuildToolCalls.user(Map.of("value", true));
-        final Map<String, Object> agreed = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(with(args("plan",
-                plan.toJson()), "pipeline_uuid", "p1"), "reviewed", shown.get("review_id")), confirming);
+        final Map<String, Object> agreed = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), with(args("plan",
+                plan.toJson()), "pipeline_uuid", "p1"), user);
 
-        assertThat(confirming.shown()).noneMatch(form -> form.startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION));
-        assertThat(agreed).containsEntry("agreed", true).containsEntry("dev_tools", shown.get("dev_tools"));
+        assertThat(user.shown()).filteredOn(form -> form.startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION))
+                .hasSize(1);
+        assertThat(user.forms()).last().satisfies(form -> assertThat(form)
+                .containsEntry("status", "needs_confirmation"));
+        assertThat(agreed).containsEntry("agreed", true).doesNotContainKey("status");
     }
 
     @Test
@@ -246,12 +287,13 @@ class TestIndexTemplateTools {
         tool.setConsent(world.feeds.consent);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
+        // Shown and confirmed in one call.
         final Map<String, Object> shown = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1",
                 "plan", plan.toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS), user);
 
-        assertThat(shown).containsEntry("status", "needs_review");
-        assertThat(JsonValues.strings(shown.get("from_example"))).anySatisfy(note -> assertThat(note)
-                .startsWith("the example is kept in build acme-v1 ('ACME - Example index template')"));
+        assertThat(shown).containsEntry("agreed", true);
+        // Its notes shown with it, right above the form.
+        assertThat(user.seen().getFirst()).contains("Settings from the example: ['lifecycle', 'number_of_shards'].");
         final IndexExamples.Kept kept = examples.keptExample("p1", List.of("ecs-acme-v2")).orElseThrow();
         assertThat(kept.example()).isEqualTo(EXAMPLE);
         assertThat(kept.how()).isEqualTo(IndexExamples.PASTED);
@@ -259,11 +301,11 @@ class TestIndexTemplateTools {
                 .startsWith("PUT _component_template/ecs-base\n")).anySatisfy(component -> assertThat(component)
                 .startsWith("PUT _component_template/ecs-source\n"));
 
-        // Another session (its components not remembered): the call after the review, the example and components
-        // left out, builds the same template from the kept ones and goes on to the confirmation.
+        // Another session (its components not remembered): a call leaving the example and components out builds the
+        // same template from the kept ones, agreed already.
         user("bob");
         final Map<String, Object> agreed = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1",
-                "plan", plan.toJson(), "reviewed", shown.get("review_id")), user);
+                "plan", plan.toJson()), user);
 
         assertThat(agreed).containsEntry("agreed", true).doesNotContainKey("needs")
                 .containsEntry("dev_tools", shown.get("dev_tools"));
@@ -672,13 +714,14 @@ class TestIndexTemplateTools {
         final Map<String, Object> agreed = propose(reviewedArgs, user);
         final Map<String, Object> asked = user.forms().getFirst();
         assertThat(asked).containsEntry("status", "needs_confirmation").containsEntry("summary",
-                "Use Elasticsearch index template 'ecs-acme-v2' for index 'ecs-acme-v2' (cluster ES_DEV), as shown "
-                + "in the chat");
+                "Use Elasticsearch index template 'ecs-acme-v2' for index 'ecs-acme-v2' (cluster ES_DEV)");
         final Map<String, Object> details = (Map<String, Object>) asked.get("details");
         // Its details shown first, without the review id, which meant nothing to
         // the user: the answer is bound to it unseen.
-        assertThat(details).containsEntry("index template", "ecs-acme-v2, exactly as shown in the chat")
+        assertThat(details).containsEntry("index template", "ecs-acme-v2")
                 .doesNotContainKey("notes");
+        // The template itself shown in a code block right above the form, in the same call.
+        assertThat(user.seen().getFirst()).contains("```\nPUT _index_template/ecs-acme-v2\n{");
         assertThat(String.valueOf(details.get("applies to"))).startsWith("ecs-acme-v2 (priority ");
         assertThat(Integer.parseInt(String.valueOf(details.get("fields mapped here")))).isPositive();
         assertThat(user.seen()).singleElement().asString().doesNotContain(String.valueOf(shown.get("review_id")));
@@ -1111,6 +1154,28 @@ class TestIndexTemplateTools {
 
     private static ToolCall call(final String name, final Map<String, Object> arguments) {
         return BuildToolCalls.call(name, JsonUtil.writeValueAsString(arguments, false));
+    }
+
+    // A plan whose template fits the documents the pipeline writes (those without source.ip).
+    private FieldPlan fittingPlan() {
+        documents = DOCS.stream().map(doc -> {
+            final Map<String, Object> copy = new LinkedHashMap<>(doc);
+            copy.remove("source.ip");
+            return copy;
+        }).toList();
+        return FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
+                PlannedField.of("event.outcome", "keyword", "EventDetail/Authenticate/Outcome/Success")));
+    }
+
+    // A call in Stroom AI's chat, whose forms the user answers.
+    private static ToolCallContext chatContext(final UserQuestions user) {
+        return ToolCallContext.builder(ToolSession.chat(1))
+                .userQuestions(user)
+                .links(StroomLinks.absolute("https://stroom.example"))
+                .build();
     }
 
     private static ToolCallContext context(final UserQuestions user) {

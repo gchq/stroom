@@ -136,8 +136,8 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
                              + "Components are merged as Elasticsearch composes them. An existing index's mapping "
                              + "may be given instead. Returns whether it is compatible and each change needed, mostly "
                              + "to the indexing XSLT, to flag to the user before anything is changed. A compatible "
-                             + "index template (with index_patterns) is shown to the user to confirm, and kept with "
-                             + "the pipeline as the agreed one.")
+                             + "index template (with index_patterns) is shown to the user right above a form to "
+                             + "confirm it, in the same call, and kept with the pipeline as the agreed one.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, ProposeIndexTemplateTool.PIPELINE_UUID_DESCRIPTION)
                         .addStringProperty(TEMPLATE_ARG, "The Elasticsearch index template as the user gave it: a "
@@ -302,7 +302,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
         }
         final Optional<Map<String, Object>> gate = reviews.agree(call, context, ToolName.CHECK_INDEX_TEMPLATE.id(),
                 pipelineUuid, destination,
-                templateName, own, components, reviewed);
+                templateName, own, components, TemplateReviews.notesOf(result), reviewed);
         if (gate.isPresent()) {
             return TemplateReviews.asking(gate.get(), result);
         }

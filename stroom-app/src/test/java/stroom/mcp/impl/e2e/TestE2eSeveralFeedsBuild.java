@@ -195,16 +195,13 @@ class TestE2eSeveralFeedsBuild extends AbstractE2eTest {
 
         // The feeds are in two folders: where the shared documents go is asked, in a form (here, Site-A's).
         final int before = client.forms().size();
-        final Map<String, Object> review = json("promote_build", args("build", build));
-        dump("promote_build review", review);
-        assertThat(formsText(formsSince(before))).contains("feeds in different folders");
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
-        // Each feed's streams stated, the dormant one's too.
-        assertThat(String.valueOf(review.get("feed_streams"))).contains(feedA + " (" + RAW + "): 1 stream",
-                feedB + " (" + RAW + "): 1 stream", feedC + " (" + RAW + "): 1 stream");
-        final Map<String, Object> promoted = agreed("promote_build", args("build", build, "reviewed",
-                review.get("review_id")));
+        // One call: the layout and its details shown right above the approval form.
+        final Map<String, Object> promoted = agreed("promote_build", args("build", build));
         dump("promote_build", promoted);
+        assertThat(formsText(formsSince(before))).contains("feeds in different folders");
+        // Each feed's streams stated, the dormant one's too.
+        assertThat(lastShown()).contains(feedA + " (" + RAW + "): 1 stream",
+                feedB + " (" + RAW + "): 1 stream", feedC + " (" + RAW + "): 1 stream");
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
         final List<Map<String, Object>> made = list(promoted, "processing_filters");
         assertThat(made).singleElement();
@@ -311,10 +308,7 @@ class TestE2eSeveralFeedsBuild extends AbstractE2eTest {
                 .containsEntry("without_pipeline", List.of());
 
         // Promoted: each indexing pipeline's filter selects its own feed's Events only.
-        final Map<String, Object> review = json("promote_build", args("build", build));
-        dump("promote_build review", review);
-        final Map<String, Object> promoted = agreed("promote_build", args("build", build, "reviewed",
-                review.get("review_id")));
+        final Map<String, Object> promoted = agreed("promote_build", args("build", build));
         dump("promote_build", promoted);
         for (final String feed : feeds) {
             final List<ProcessorFilter> filters = asUser(admin, () -> processorFilterService.find(

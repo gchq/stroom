@@ -108,9 +108,9 @@ class TestE2eSpacedFieldNamesIndexed extends AbstractE2eTest {
         assertThat(map(sources, "records_read_by_value")).containsOnlyKeys("Auth", "Mail");
 
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
-        assertThat(shown).containsEntry("status", "needs_review").containsEntry("field", "source type");
+        assertThat(shown).containsEntry("status", "needs_group").containsEntry("field", "source type");
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "group", "Spaced sources"));
+                "group", "Spaced sources"));
         dump("record_source_types", written);
         assertThat(list(written, "rows")).extracting(row -> row.get("name")).containsExactlyInAnyOrder("Auth",
                 "Mail");

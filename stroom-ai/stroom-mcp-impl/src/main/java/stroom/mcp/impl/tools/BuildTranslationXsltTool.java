@@ -449,10 +449,13 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                      + "needed.")
                         .addBooleanProperty(INCLUDE_XSLT_ARG, "Also return the code (to read it). Left out: its size, "
                                                               + "and when not saved, its workspace path.")
-                        .addStringProperty(REVIEWED_ARG, "The review_id of a needs_review reply, once its show_user "
-                                                         + "(the records to translate as Unknown) is shown to the "
-                                                         + "user in the chat: the short form to agree to it then "
-                                                         + "opens. Not true: what changes gets a new id.")
+                        .addStringProperty(REVIEWED_ARG, "Only without forms: the review_id of a needs_review "
+                                                         + "reply, once its show_user (the records to translate as "
+                                                         + "Unknown, or the confirmed event types translated "
+                                                         + "otherwise) is shown to the user and they agree. Not "
+                                                         + "true: what changes gets a new id. Where forms can be "
+                                                         + "shown, the call shows them right above its form "
+                                                         + "itself.")
                         .addStringProperty(CHANGE_ARG, TranslationArgs.CHANGE)
                         .addProperty(CHANGES_ARG, TranslationArgs.object(
                                 "Instead of mapping, to fix one: only what changes, merged into the mapping last "
@@ -2199,7 +2202,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final Optional<String> answer;
         if (earlier != null) {
             answer = answeredBefore(call, context, b, asking, earlier);
-        } else if (!Consent.wasReviewed(request.reviewed(), shown)) {
+        } else if (!context.userQuestions().canAsk() && !Consent.wasReviewed(request.reviewed(), shown)) {
+            // Without forms only: where a form can be asked, what changed is shown right above it in this call.
             final Map<String, Object> review = new LinkedHashMap<>();
             review.put("status", "needs_review");
             review.put("show_user", shown);
@@ -2212,9 +2216,13 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                + Consent.reviewNote(request.reviewed()));
             return Optional.of(review);
         } else {
-            answer = consent.answer(call, context.formTitled("Confirmed event types"),
-                    ToolName.BUILD_TRANSLATION_XSLT.id(),
-                    "This mapping translates event types you confirmed otherwise, as shown in the chat.",
+            final ToolCallContext titled = context.formTitled("Confirmed event types");
+            // What changed shown right above the form, in this call (one stop over /mcp).
+            final String asked = ShownAgain.message(call, titled, consent, shown, "a short form asks the user to keep "
+                                                                                  + "the mapping's change or follow "
+                                                                                  + "what they confirmed.",
+                    "This mapping translates event types you confirmed otherwise.");
+            answer = consent.answer(call, titled, ToolName.BUILD_TRANSLATION_XSLT.id(), asked,
                     "Keep the mapping's change, or follow what you confirmed", List.of(KEEP_CHANGE, FOLLOW_CONFIRMED));
         }
         // No form to show: the review's id come back is the user's agreement to the change, kept as a form's answer to
@@ -2411,7 +2419,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // Shown in the chat first, the form kept short ("Keep rest as Unknown (what happened is not known) in the saved
         // XSLT: rest: ..." is cryptic, and the detail too much tiny text in a form).
         final String shown = TranslationBuilds.unknownMarkdown(kept, sampled, check.get("records"), b.lost);
-        if (!Consent.wasReviewed(request.reviewed(), shown)) {
+        if (!context.userQuestions().canAsk() && !Consent.wasReviewed(request.reviewed(), shown)) {
+            // Without forms only (where a form can be asked, the records are shown right above it in this call).
             // Passed on only with this id, as promote_build's layout (not reviewed=true from the start).
             final Map<String, Object> review = new LinkedHashMap<>();
             review.put("status", "needs_review");
@@ -2426,10 +2435,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
         // The form says which records in plain words; the answer is bound to the table shown by its review id, which
         // the form doesn't show (it meant nothing to the user).
-        consent.require(call, context.formTitled("Unknown events"),
+        consent.requireShown(call, context.formTitled("Unknown events"), shown,
                 Consent.Request.confirmation(ToolName.BUILD_TRANSLATION_XSLT.id(),
-                "Translate these records as Unknown events (what happened in them isn't known; the chat lists them "
-                + "in full)", TranslationBuilds.unknownFormDetails(kept, sampled, check.get("records")))
+                "Translate these records as Unknown events (what happened in them isn't known; listed in full "
+                + "above)", TranslationBuilds.unknownFormDetails(kept, sampled, check.get("records")))
                 .boundTo(shown));
         kept.forEach(rule -> agreedNow.put(rule.name(), TranslationBuilds.unknownKey(rule)));
         return Optional.empty();

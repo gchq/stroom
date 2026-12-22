@@ -136,9 +136,8 @@ class TestE2eKindCoverageMeasure extends AbstractE2eTest {
             raws.add(storeParts(feed, List.of(Map.entry(Map.of("Feed", feed), securityEvents(stream)),
                     Map.entry(Map.of("Feed", feed), auditLogs(stream))), now - (2 - stream) * 60_000L));
         }
-        json("promote_build", args("build", build + "-src", "destinations", Map.of("Feed", "E2E Feeds/KindCoverage"),
-                "reviewed", json("promote_build", args("build", build + "-src", "destinations",
-                        Map.of("Feed", "E2E Feeds/KindCoverage"))).get("review_id")));
+        json("promote_build", args("build", build + "-src", "destinations",
+                Map.of("Feed", "E2E Feeds/KindCoverage")));
         json("start_build", args("build", build, "feeds", List.of(feed)));
         final Map<String, Object> reference = args("mapping", groupMapping(), "source_types", args("field", "Type",
                 "source_types", List.of("AuditLogs"), "group", "Identity"));
@@ -241,10 +240,8 @@ class TestE2eKindCoverageMeasure extends AbstractE2eTest {
         surveyWindow(fixture, measured);
         if (fixture.sourceTypeField() != null) {
             measured.stage = "record_source_types";
-            final Map<String, Object> shown = json("record_source_types", args("build", fixture.build(), "feed",
-                    fixture.feed()));
-            json("record_source_types", args("build", fixture.build(), "feed", fixture.feed(), "reviewed",
-                    shown.get("review_id"), "group", fixture.group()));
+            json("record_source_types", args("build", fixture.build(), "feed", fixture.feed(), "group",
+                    fixture.group()));
             client.answeringWith(choosing("Keep as is", "Draft a new translation"));
         }
 

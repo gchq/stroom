@@ -72,16 +72,16 @@ kinds yet, a call at a time until it says complete); record_source_types waits f
 value, rare ones flagged, each saying what its profile rests on. The survey then reads the sample for the chosen
 group; or, where the user wants the feed translated whole in no group, `whole_feed=true` reads every record.
 
-`record_source_types build= feed=` in two rounds, as `promote_build` is:
+`record_source_types build= feed= group=<a name you suggest>` profiles each source type from the survey (size,
+message formats, fields, kinds, levels, signals of an audit trail or of operational traffic, and a suggested
+category); the agent suggests, the user chooses.
 
-1. The first call profiles each source type from the survey (size, message formats, fields, kinds, levels, signals
-   of an audit trail or of operational traffic, and a suggested category) and returns a table (`needs_review`). Show
-   the table in the chat; the agent suggests, the user chooses.
-2. Called again with `reviewed=<review_id>`: where the values are many paths or names, the proposed patterns are put
-   to the user in a form (narrower before wider: `^/var/log/mail/audit/` before `^/var/log/mail/`); where they are
-   lists, a row an item, rarest first; then the group
-   form: which source types go in this build's group (a yes each) and the group's name, which you suggest with
-   `group=<name>` and the user keeps or changes. Rows the user confirmed are given back as `rows=` and not asked again.
+1. Where the values are many paths or names, the proposed patterns are put to the user in a form (narrower before
+   wider: `^/var/log/mail/audit/` before `^/var/log/mail/`); where they are lists, a row an item, rarest first.
+2. The table is shown right above the group form, in the same call: which source types go in this build's group (a yes each)
+   and the group's name, which the user keeps or changes. Without forms, the first call returns the table
+   (`needs_review`) to show, and the call again with `reviewed=<review_id>` takes the user's answer said in the
+   chat. Rows the user confirmed are given back as `rows=` and not asked again.
    It writes the registry, the scope naming the group; the source types not chosen are `parked` for a later build.
    Naming an existing group adds the chosen source types to it: they join its pipeline and output feed when it is
    built (in a new version of its XSLT where it is promoted). Named with none chosen, the build changes that

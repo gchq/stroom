@@ -279,11 +279,8 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         final String folder = "System/E2E Production/existing";
         final Map<String, Object> destinations = Map.of("Pipeline", folder, "XSLT", folder, "Documentation",
                 folder);
-        final Map<String, Object> review = json("promote_build", args("build", BUILD,
-                "destinations", destinations));
-        assertThat(review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", BUILD,
-                "destinations", destinations, "reviewed", review.get("review_id")));
+                "destinations", destinations));
         dump("promote_build", promoted);
         assertThat(feedProperties(pipelineUuid)).as("the StreamAppender's feed property is taken off").isEmpty();
         final List<String> said = strings(promoted, "promoted");
@@ -296,11 +293,10 @@ class TestE2eExistingFeed extends AbstractE2eTest {
             assertThat(filter.get("except_processed_in_build")).as("none of the sample left out").isNull();
         });
 
-        // 10. Tidied up (on by default): the review listed it, the test feed's
+        // 10. Tidied up (on by default): the details above the approval listed it, the test feed's
         // streams were marked deleted (as Stroom's Data screen does: retention purges them), then the test feed
         // deleted. The promoted pipeline, the source feed's streams and another build's test feed are untouched.
-        assertThat(String.valueOf(review.get("layout"))).contains("Tidy-up after promotion", "test feed '"
-                                                                                            + TEST_FEED + "'");
+        assertThat(lastShown()).containsIgnoringCase("test feed '" + TEST_FEED + "'");
         assertThat(list(promoted, "tidied_up")).singleElement().satisfies(item -> {
             assertThat(item).containsEntry("document", "Feed '" + TEST_FEED + "'");
             assertThat(number(item.get("streams_marked_deleted"))).isEqualTo(events.size());

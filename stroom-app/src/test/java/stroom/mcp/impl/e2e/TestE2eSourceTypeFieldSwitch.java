@@ -184,7 +184,7 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         final List<String> oldScope = namesOf(shown, List.of(SECURITY, AUTH));
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(oldScope, OLD_GROUP));
         final Map<String, Object> scoped = json("record_source_types", args("build", build, "feed", feed,
-                "patterns", "exact", "reviewed", shown.get("review_id"), "group", OLD_GROUP));
+                "patterns", "exact", "group", OLD_GROUP));
         dump("record_source_types logger", scoped);
         json("survey_feed", args("feed", feed, "build", build));
         json(CATALOGUE, args("build", build, "stream_ids", raw));

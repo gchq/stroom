@@ -155,8 +155,8 @@ public class AskUserTool extends AbstractBuiltInTool {
         }
         final Optional<McpElicitations.ReviewedCall> pending = context.userQuestions().reviewedCallPending();
         if (pending.isPresent()) {
-            // Its form asks the user (otherwise the user is asked first with ask_user, then again by
-            // record_source_types' own form).
+            // Its form asks the user (otherwise the user is asked first with ask_user, then again by the tool's own
+            // form).
             return ToolResult.text("Not asked: first call " + pending.get().tool() + " again with reviewed='"
                                    + pending.get().reviewId() + "', as its hint says: its form asks the user. "
                                    + "Don't ask them yourself.");

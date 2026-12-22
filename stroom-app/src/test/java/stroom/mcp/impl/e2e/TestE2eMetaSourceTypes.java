@@ -119,13 +119,13 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
         // List-member rows: a controller's list holds DNS Server too, so AD DS goes first.
         final List<String> given = List.of("AD DS " + SourceTypeRows.MEMBER_SIGN + " " + DIRECTORY,
                 "DNS in DNS Server");
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", FEED, "rows",
-                given));
-        assertThat(shown).containsEntry("status", "needs_review");
+        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", FEED,
+                "rows", given));
+        assertThat(shown).containsEntry("status", "needs_group");
         assertThat(strings(shown, "rows")).containsExactly("AD DS ∈ " + DIRECTORY, "DNS ∈ DNS Server");
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of("AD DS"), null));
-        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", FEED, "reviewed",
-                shown.get("review_id"), "rows", shown.get("rows"), "group", "Directory"));
+        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", FEED, "rows",
+                shown.get("rows"), "group", "Directory"));
         dump("record_source_types", written);
         assertThat(strings(written, "scope")).containsExactly("AD DS");
         // The census first, then the survey of the group.
@@ -245,13 +245,10 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
         return mapping;
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }
 

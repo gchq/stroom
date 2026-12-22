@@ -3032,20 +3032,16 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     // The aggregated feed surveyed (its source type field named, unless the registry beside the feed says it), then
-    // record_source_types: the table shown (with the case's rows, if any), and the registry written once the user
-    // puts the group's source types in the group and names it, in the form; then the group surveyed.
+    // record_source_types: the table (with the case's rows, if any) shown right above the form where the user puts the
+    // group's source types in the group and names it, and the registry written; then the group surveyed.
     private void recordSourceTypes(final String build,
                                    final String feed,
                                    final Map<String, Object> sourceTypes) {
         json("survey_feed", args("feed", feed, "build", build, "source_type_field", sourceTypes.get("field")));
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed, "rows",
-                sourceTypes.get("rows"), "patterns", sourceTypes.get("patterns")));
-        if (!"needs_review".equals(shown.get("status"))) {
-            throw new AssertionError("record_source_types showed no table: " + firstLines(String.valueOf(shown)));
-        }
         answering(grouping(strings(sourceTypes, "source_types"), (String) sourceTypes.get("group")));
+        // One call: the table shown right above the scope form.
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id"), "rows", shown.get("rows"), "patterns", sourceTypes.get("patterns"),
+                "rows", sourceTypes.get("rows"), "patterns", sourceTypes.get("patterns"),
                 "group", sourceTypes.get("group")));
         if (written.get("registry") == null) {
             throw new AssertionError("record_source_types wrote no registry: " + firstLines(String.valueOf(written)));
@@ -3753,16 +3749,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return lines;
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private Map<String, Object> promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        if (!"needs_review".equals(review.get("status"))) {
-            throw new AssertionError("promote_build showed no layout for " + build + ": " + firstLines(
-                    String.valueOf(review)));
-        }
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         if (promoted.get("promoted") == null) {
             throw new AssertionError(build + " not promoted: " + firstLines(String.valueOf(promoted)));
         }

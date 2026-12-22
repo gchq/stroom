@@ -36,6 +36,8 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.UserRef;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +47,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -137,15 +140,13 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
         // Promotion shows the layout first, then moves the build's documents there once the user agrees.
         final Map<String, Object> destinations = Map.of("Feed", PROMOTED_FOLDER, "Pipeline", PROMOTED_FOLDER,
                 "XSLT", PROMOTED_FOLDER, "TextConverter", PROMOTED_FOLDER, "Documentation", PROMOTED_FOLDER);
-        final Map<String, Object> review = client.json("promote_build", Map.of(
+        final Map<String, Object> promoted = client.json("promote_build", Map.of(
                 "build", BUILD, "destinations", destinations));
-        assertThat(review).containsEntry("status", "needs_review");
-        assertThat((String) review.get("layout")).contains(PROMOTED_FOLDER + "/  (new)")
+        dump("promote_build", promoted);
+        // The layout shown right above the approval form, in the one call.
+        assertThat(client.tablesShown().getLast()).contains(PROMOTED_FOLDER + "/  (new)")
                 .contains(FEED + "  (Feed)", CONVERTER + "  (TextConverter)", EVENTS + "  (Pipeline)",
                         EVENTS + "  (XSLT)", EVENTS + "  (Documentation)");
-        final Map<String, Object> promoted = client.json("promote_build", Map.of(
-                "build", BUILD, "destinations", destinations, "reviewed", review.get("review_id")));
-        dump("promote_build", promoted);
         assertThat(promoted).doesNotContainKey("promoted_with_warnings");
         assertThat(folderOf(built.feedUuid())).isEqualTo(PROMOTED_FOLDER);
         for (final String uuid : List.of(built.converterUuid(), built.xsltUuid(), built.pipelineUuid(),
@@ -251,14 +252,23 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
         dump("early wait", Map.of("text", waiting));
         assertThat(waiting).contains("no processor filter", "create_processor_filter first");
         assertNextStep(JsonUtil.readValue(waiting, Map.class), "stepped");
-        // Promoting early: what is outstanding is shown with the layout, and nothing is moved.
-        final String promoting = McpTestClient.text(client.call("promote_build", Map.of(
-                "build", BUILD, "destinations", Map.of("Feed", PROMOTED_FOLDER, "Pipeline", PROMOTED_FOLDER,
-                        "XSLT", PROMOTED_FOLDER, "TextConverter", PROMOTED_FOLDER))));
+        // Promoting early: what is outstanding is shown with the layout, right above the approval, which the user
+        // declines here; nothing is moved.
+        final Function<ElicitFormRequest, ElicitResult> answering = client.answering();
+        client.answeringWith(form -> form.message().startsWith("Promote build")
+                ? McpTestClient.decline(form)
+                : answering.apply(form));
+        final String promoting;
+        try {
+            promoting = McpTestClient.text(client.call("promote_build", Map.of(
+                    "build", BUILD, "destinations", Map.of("Feed", PROMOTED_FOLDER, "Pipeline", PROMOTED_FOLDER,
+                            "XSLT", PROMOTED_FOLDER, "TextConverter", PROMOTED_FOLDER))));
+        } finally {
+            client.answeringWith(answering);
+        }
         dump("early promotion", Map.of("text", promoting));
-        final Map<String, Object> review = JsonUtil.readValue(promoting, Map.class);
-        assertThat(review).containsEntry("status", "needs_review");
-        assertThat((List<String>) review.get("warnings")).containsExactly(
+        assertThat(promoting).contains("did not agree");
+        assertThat(client.tablesShown().getLast().replace("**", "")).contains("Warnings:",
                 "Pipeline '" + EVENTS + "': no clean step_sample or step_records of its current code is recorded",
                 "Pipeline '" + EVENTS + "': no documentation (write_documentation)");
         assertThat(findFolder(PROMOTED_FOLDER)).isEmpty();

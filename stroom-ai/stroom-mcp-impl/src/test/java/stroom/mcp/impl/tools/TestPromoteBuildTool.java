@@ -18,9 +18,11 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.ToolOutputs;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.EventType;
@@ -463,10 +465,10 @@ class TestPromoteBuildTool {
         final Map<String, Object> destinations = Map.of("Feed", "/Feeds/Acme");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", "", "a2", "/Custom Indices"));
 
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
+        final Map<String, Object> shown = chosen(user.context(), destinations);
 
-        assertThat(user.forms()).hasSize(1);
+        // The roles' form, then the approval.
+        assertThat(user.forms()).hasSize(2);
         assertThat(String.valueOf(user.schemas().getFirst())).contains(
                 "System/Feeds/Acme/Events/V1.0 (the feed's folder)",
                 "The feed's own folder, where the sibling feeds' Events pipelines are.",
@@ -486,7 +488,7 @@ class TestPromoteBuildTool {
                 shown.get("review_id"))))).startsWith("The user did not agree to: Promote build");
         assertThat(later.forms()).hasSize(1);
         // Bound to the layout shown, its details shown first too.
-        assertThat(String.valueOf(later.forms().getFirst())).contains("Indexing: System/Custom Indices");
+        assertThat(user.seen().getLast()).contains("System/Custom Indices/Acme/V1.0");
     }
 
     @Test
@@ -523,8 +525,7 @@ class TestPromoteBuildTool {
                 .contains("- Events: " + own + "/Events/V1.0 (proposed: the feed's own location)");
         // Answered in the form (a client sending the folder in the choice's field): the same.
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", own, "a2", own));
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(Map.of(),
-                null)));
+        final Map<String, Object> shown = chosen(user.context(), Map.of());
         assertThat(String.valueOf(shown.get("layout"))).startsWith(expected)
                 .contains("- Indexing: " + own + "/Indexing/V1.0 (as the user chose)");
         assertThat(String.valueOf(user.forms().getFirst())).doesNotContain("the feed's Events folders");
@@ -543,8 +544,7 @@ class TestPromoteBuildTool {
         // layout no different.
         final String own = abcFeed();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", own, "a2", own));
-        final Map<String, Object> chosen = docs.call(tool, user.context(), DocumentationWorld.args(args(Map.of(),
-                null)));
+        final Map<String, Object> chosen = chosen(user.context(), Map.of());
         assertThat(String.valueOf(chosen.get("layout"))).contains("(as the user chose)");
 
         final Map<String, Object> given = review(Map.of("Events", own, "Indexing", own));
@@ -588,10 +588,10 @@ class TestPromoteBuildTool {
                 (schema, intro) -> answerAll(schema, OTHER, "feed's location"),
                 (schema, intro) -> answerAll(schema, null, null)));
 
-        final Map<String, Object> shown = docs.call(tool, asking(user), DocumentationWorld.args(args(Map.of(),
-                null)));
+        final Map<String, Object> shown = chosen(asking(user), Map.of());
 
-        assertThat(user.schemas()).hasSize(2);
+        // The roles' form, asked again, then the approval.
+        assertThat(user.schemas()).hasSize(3);
         final Map<String, Object> first = asMap(asMap(user.schemas().getFirst().get("properties")).get("a1"));
         assertThat(((List<?>) first.get("oneOf")).stream().map(option -> String.valueOf(((Map<?, ?>) option)
                 .get("const"))).toList()).containsExactly(
@@ -627,10 +627,10 @@ class TestPromoteBuildTool {
         world.records().rememberPromotionRoot(BUILD, "Indexing", "System/Elastic Indices/New", false);
         final SequencedUser user = new SequencedUser(List.of((schema, intro) -> answerAll(schema, null, null)));
 
-        final Map<String, Object> shown = docs.call(tool, asking(user), DocumentationWorld.args(args(Map.of(),
-                null)));
+        final Map<String, Object> shown = chosen(asking(user), Map.of());
 
-        assertThat(user.schemas()).hasSize(1);
+        // The roles' form, then the approval.
+        assertThat(user.schemas()).hasSize(2);
         assertThat(String.valueOf(user.schemas().getFirst())).contains("Where Events goes")
                 .doesNotContain("Where Indexing goes");
         assertThat(user.intros().getFirst()).contains("The location recorded for Events, 'System/feed's location', "
@@ -667,9 +667,8 @@ class TestPromoteBuildTool {
         exists("System/Elastic Indices");
         final SequencedUser typing = new SequencedUser(List.of(
                 (schema, intro) -> answerAll(schema, OTHER, "Elastic Indices")));
-        assertThat(String.valueOf(docs.call(tool, asking(typing), DocumentationWorld.args(args(Map.of(),
-                null))).get("layout"))).contains("- Indexing: System/Elastic Indices/Endpoint/V1.0 (as the user "
-                                                 + "chose)");
+        assertThat(String.valueOf(chosen(asking(typing), Map.of()).get("layout")))
+                .contains("- Indexing: System/Elastic Indices/Endpoint/V1.0 (as the user chose)");
     }
 
     @Test
@@ -745,7 +744,8 @@ class TestPromoteBuildTool {
         final String told = docs.refusal(tool, asking(user), DocumentationWorld.args(args(destinations,
                 shown.get("review_id"))));
         assertThat(told).contains("sent a message instead", "put it in /Feeds/Other",
-                "call promote_build again with their changes as destinations and no reviewed");
+                "call promote_build again with their changes as destinations: the new layout and its approval form "
+                + "are shown the same way");
         assertThat(user.intros()).singleElement().asString().startsWith("Promote build");
     }
 
@@ -1132,7 +1132,7 @@ class TestPromoteBuildTool {
         final Map<?, ?> asked = (Map<?, ?>) gate.get("details");
         assertThat(asked.get("folders")).isEqualTo("System/Feeds/Acme");
         // Without the review id, which meant nothing to the user: the approval is bound to it unseen.
-        assertThat(String.valueOf(asked.get("layout"))).isEqualTo("1 document(s), as shown in the chat");
+        assertThat(String.valueOf(asked.get("layout"))).isEqualTo("1 document(s)");
     }
 
     @Test
@@ -1218,7 +1218,7 @@ class TestPromoteBuildTool {
         final Map<String, Object> gate = approvalForm(Map.of("Pipeline", "/Feeds/Acme"), shown.get("review_id"));
         // Bound to the layout shown, its details shown first too.
         assertThat(String.valueOf(((Map<?, ?>) gate.get("details")).get("warnings")))
-                .startsWith(stale.substring(0, 100));
+                .containsIgnoringCase(stale.substring(0, 100));
     }
 
     @Test
@@ -1349,7 +1349,7 @@ class TestPromoteBuildTool {
         assertThat(approvalForm(destinations, shown.get("review_id"))).containsEntry("status", "needs_approval");
         // Nothing changed until the user approves, which they can't without a form.
         assertThat(docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(args(destinations,
-                shown.get("review_id"))))).startsWith("Not done: Promote build '" + BUILD + "' as shown in the chat.");
+                shown.get("review_id"))))).startsWith("Not done: Promote build '" + BUILD + "'.");
         assertThat(world.guard().buildOf(pipeline)).contains(BUILD);
 
         final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.answering(Map.of("value", true)),
@@ -1418,10 +1418,9 @@ class TestPromoteBuildTool {
         final Map<String, Object> destinations = workingCopyOfAChangedOriginal();
         final BuildToolCalls.FormUser user = BuildToolCalls.declining();
 
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
-        assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations,
-                shown.get("review_id"))))).startsWith("The user did not agree to: Promote build");
+        assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations, null))))
+                .startsWith("The user did not agree to: Promote build");
+        final Map<String, Object> shown = review(destinations);
 
         final String said = "Documentation 'ACME notes' was changed in production by john.smith on 2026-10-21 "
                             + "09:30 UTC since it was copied: it is overwritten, its earlier version kept as a "
@@ -1430,8 +1429,7 @@ class TestPromoteBuildTool {
         assertThat(shown.get("changed_in_production")).isEqualTo(List.of(said));
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the changed_in_production too");
         // The approval is the only form, its details shown first in full.
-        assertThat(user.shown()).singleElement().isEqualTo("Promote build '" + BUILD + "' as shown in the chat\n"
-                                                           + Consent.DETAILS_ABOVE);
+        assertThat(user.shown()).singleElement().isEqualTo("Promote build '" + BUILD + "'\n" + Consent.DETAILS_ABOVE);
         assertThat(user.seen()).singleElement().asString().contains(said);
         // Declined: nothing promoted, production as it was.
         assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).isEqualTo(NOTES_BY_HAND);
@@ -1443,12 +1441,10 @@ class TestPromoteBuildTool {
         final Map<String, Object> destinations = workingCopyOfAChangedOriginal();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
+        final Map<String, Object> shown = review(destinations);
         assertThat(String.valueOf(shown.get("layout"))).contains("ACME notes  (Documentation: updated from its "
                                                                  + "working copy, backed up first)");
-        final Map<String, Object> promoted = docs.call(tool, user.context(), DocumentationWorld.args(args(
-                destinations, shown.get("review_id"))));
+        final Map<String, Object> promoted = promote(user, destinations);
 
         assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form).startsWith("Promote build"));
         assertThat(promoted.get("promoted")).asList()
@@ -1473,8 +1469,6 @@ class TestPromoteBuildTool {
         final Map<String, Object> withAnswer = args(destinations, null);
         withAnswer.put("changed_originals", Map.of("x-copy", "keep"));
 
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(withAnswer));
-        withAnswer.put("reviewed", shown.get("review_id"));
         docs.call(tool, user.context(), DocumentationWorld.args(withAnswer));
 
         assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).isEqualTo(NOTES_V2);
@@ -1485,13 +1479,10 @@ class TestPromoteBuildTool {
         // Production is only ever overwritten with its earlier version kept.
         final Map<String, Object> destinations = workingCopyOfAChangedOriginal();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
         Mockito.when(world.explorerService.copy(any(), any(), Mockito.anyBoolean(), any(),
                 any(PermissionInheritance.class))).thenReturn(null);
 
-        assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations,
-                shown.get("review_id")))))
+        assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations, null))))
                 .contains("wasn't backed up to System/" + BuildWorld.WORKSPACE + "/backups, so it wasn't "
                           + "overwritten");
         assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).isEqualTo(NOTES_BY_HAND);
@@ -1505,9 +1496,8 @@ class TestPromoteBuildTool {
         world.docs.put("x-prod", ((DocumentationDoc) world.docs.get("x-prod")).copy().version("v0").build());
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
-        docs.call(tool, user.context(), DocumentationWorld.args(args(destinations, shown.get("review_id"))));
+        final Map<String, Object> shown = review(destinations);
+        promote(user, destinations);
 
         assertThat(shown).doesNotContainKey("changed_in_production");
         assertThat(user.shown()).noneMatch(form -> form.contains("was changed in production"));
@@ -1550,8 +1540,10 @@ class TestPromoteBuildTool {
         final Map<String, Object> destinations = buildWithTestData();
         final BuildToolCalls.FormUser user = BuildToolCalls.declining();
 
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
+        // One call: the layout and the approval's details shown right above its form.
+        assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations, null))))
+                .startsWith("The user did not agree to: Promote build");
+        final Map<String, Object> shown = review(destinations);
 
         assertThat(shown.get("tidy_up")).isEqualTo(List.of(
                 "test feed 'ACME-MCP-TEST': its 2 stream(s) (3K) marked deleted, as Stroom's Data screen deletes "
@@ -1566,13 +1558,12 @@ class TestPromoteBuildTool {
                 .doesNotContain("stays in the build's workspace");
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the tidy_up too");
 
-        assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations,
-                shown.get("review_id"))))).startsWith("The user did not agree to: Promote build");
-        // Bound to the layout shown, its details shown first too.
+        // Bound to the layout shown, its tree and details shown first, each item of the tidy-up listed.
         assertThat(user.forms().getLast().get("details")).isEqualTo(Map.of("build", BUILD, "layout",
-                "2 document(s), as shown in the chat", "folders", "System/Feeds/Acme",
-                "tidy-up after promotion", "3 test document(s), as listed in the chat (stream counts and sizes as "
-                                           + "of the review)"));
+                "2 document(s)", "folders", "System/Feeds/Acme",
+                "tidy-up after promotion", String.join(", ", JsonValues.strings(shown.get("tidy_up")))));
+        assertThat(user.seen().getLast()).contains("```\nSystem/Feeds/Acme/")
+                .doesNotContain("as listed in the chat", "as shown in the chat");
         final Map<String, Object> fields = asMap(user.schemas().getLast().get("properties"));
         assertThat(asMap(fields.get(PromotionTidyUp.TIDY_UP))).containsEntry("type", "boolean")
                 .containsEntry("title", PromotionTidyUp.CHOICE_TITLE).containsEntry("default", true);
@@ -1687,20 +1678,19 @@ class TestPromoteBuildTool {
         // review is the same tidy-up: approved as reviewed, the counts said as of the review.
         final Map<String, Object> destinations = buildWithTestData();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
-        assertThat(shown).containsEntry("status", "needs_review");
-        assertThat(String.valueOf(shown.get("tidy_up"))).contains("stream(s)");
+        final Map<String, Object> shown = ShownFirst.once(tool, BuildToolCalls.call(ToolName.PROMOTE_BUILD.id(),
+                DocumentationWorld.args(args(destinations, null))), user.context());
+        assertThat(shown).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(shown.get("table"))).contains("its 2 stream(s)");
         Mockito.when(metaService.findRows(any())).thenReturn(new ResultPage<>(List.of(row(1, "1024"), row(2, "2048"),
                 row(3, "10"))));
 
-        final Map<String, Object> promoted = docs.call(tool, user.context(), DocumentationWorld.args(args(
-                destinations, shown.get("review_id"))));
+        final Map<String, Object> promoted = promote(user, destinations);
 
-        assertThat(promoted.get("status")).isNotEqualTo("needs_review");
+        assertThat(promoted.get("status")).isNotIn("needs_review", "needs_approval");
         assertThat(promoted).containsKey("tidied_up");
-        // Bound to the layout shown, its details shown first too.
-        assertThat(String.valueOf(user.forms().getLast())).contains("as of the review");
+        // Approved as it is now, its counts shown as they are when it is asked.
+        assertThat(user.seen().getLast()).contains("its 3 stream(s)");
     }
 
     @Test
@@ -1744,8 +1734,7 @@ class TestPromoteBuildTool {
         listed(doc(FeedDoc.TYPE, "o", "OTHER-MCP-TEST", null));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
+        final Map<String, Object> shown = review(destinations);
 
         assertThat(String.valueOf(shown.get("layout"))).contains("Not tidied up, left in the workspace:\n"
                 + "- test feed 'ACME-MCP-TEST': used outside the build, by pipeline 'ACME-Prod' (its processor "
@@ -1756,8 +1745,7 @@ class TestPromoteBuildTool {
         assertThat(shown.get("tidy_up")).asList().hasSize(2).noneMatch(line -> String.valueOf(line)
                 .contains("test feed"));
 
-        final Map<String, Object> promoted = docs.call(tool, user.context(), DocumentationWorld.args(args(
-                destinations, shown.get("review_id"))));
+        final Map<String, Object> promoted = promote(user, destinations);
 
         Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
         assertThat(promoted.get("tidied_up")).asList().hasSize(2);
@@ -1983,16 +1971,16 @@ class TestPromoteBuildTool {
             asked.add(schema);
             return answerAll(schema, null, "System/Feeds/Acme-B");
         }));
-        final Map<String, Object> shown = docs.call(tool, inChat(questions, workspace),
-                DocumentationWorld.args(args(Map.of(), null)));
+        assertThat(docs.refusal(tool, inChat(questions, workspace), DocumentationWorld.args(args(Map.of(), null))))
+                .startsWith("The user did not agree to: Promote build");
         assertThat(String.valueOf(asked.getFirst())).contains("Folder for the shared documents",
                 "System/Feeds/Acme-A");
+        // Called again in the chat (no forms now): the folder isn't asked again, the layout laid out with it.
+        final Map<String, Object> shown = docs.call(tool, inChat(BuildToolCalls.context().userQuestions(),
+                workspace), DocumentationWorld.args(args(Map.of(), null)));
+        assertThat(shown).containsEntry("status", "needs_review");
         assertThat(asMap(asList(shown.get("role_locations")).getFirst()).get("folder"))
                 .isEqualTo("System/Feeds/Acme-B/Events/V1.0");
-        // Called again in the chat (no forms now): the folder isn't asked again, and the layout shown is taken.
-        assertThat(docs.refusal(tool, inChat(BuildToolCalls.context().userQuestions(), workspace),
-                DocumentationWorld.args(args(Map.of(), null))))
-                .contains("Promote build 'bb' as shown in the chat").doesNotContain("different folders");
     }
 
     @Test
@@ -2002,11 +1990,12 @@ class TestPromoteBuildTool {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "System/Feeds/Acme-B"))
                 .showingTables();
 
-        final Map<String, Object> shown = docs.call(tool, inChat(user.context().userQuestions(), memoryWorkspace()),
-                DocumentationWorld.args(args(Map.of(), null)));
+        assertThat(docs.refusal(tool, inChat(user.context().userQuestions(), memoryWorkspace()),
+                DocumentationWorld.args(args(Map.of(), null)))).startsWith("The user did not agree to: Promote build");
 
-        assertThat(asMap(asList(shown.get("role_locations")).getFirst()).get("folder"))
-                .isEqualTo("System/Feeds/Acme-B/Events/V1.0");
+        // The layout and its approval's details shown above the approval, in the same call.
+        assertThat(user.chat()).anySatisfy(line -> assertThat(line)
+                .contains("Events: System/Feeds/Acme-B/Events/V1.0"));
         final String question = "Build 'bb' is for feeds in different folders (shown above). Where do the documents "
                                 + "they share go: the first feed's folder, or another folder you name?";
         assertThat(user.chat()).startsWith("table: The folders of build 'bb''s feeds:\n\n| Feed | Folder |\n|---|---|"
@@ -2311,11 +2300,63 @@ class TestPromoteBuildTool {
         return Map.of("Pipeline", "/Feeds/Acme");
     }
 
-    // Reviewed, then approved in the user's form: the promotion's result.
+    @Test
+    void inStroomsChatOneCallShowsTheLayoutAndTidyUpRightAboveTheApprovalAndPromotesOnItsAnswer() {
+        // An agent told to show a review and call again retyped the layout and ended its turn on "Do you approve?",
+        // the user answering in prose. In the chat the layout and every detail are shown right above the approval's
+        // form, asked in the same call: no review round.
+        final Map<String, Object> destinations = buildWithTestData();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true)).showingTables();
+
+        final Map<String, Object> promoted = docs.call(tool, user.chatContext(), DocumentationWorld.args(args(
+                destinations, null)));
+
+        assertThat(promoted).doesNotContainKey("review_id").containsKey("promoted").containsKey("tidied_up");
+        assertThat(user.shown()).singleElement().asString().startsWith("Promote build '" + BUILD + "'")
+                .doesNotContain("as shown in the chat", "as listed in the chat");
+        // The tree in a code block, then the details, every tidy-up item listed, right above the form.
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).startsWith("table: Where build '" + BUILD + "''s documents go:\n\n```\n"
+                                                      + "System/Feeds/Acme/")
+                .contains("Test feed 'ACME-MCP-TEST':", "Test index 'ACME-INDEX-MCP-TEST':",
+                        "Verification dashboard 'ACME-INDEX-MCP-TEST-VERIFY': deleted")
+                .doesNotContain("as shown in the chat", "as listed in the chat");
+        assertThat(user.chat()).last().asString().startsWith("form: Promote build '" + BUILD + "'");
+    }
+
+    @Test
+    void overMcpTheLayoutStopsTheCallOnceThenTheSameCallAsksItsApproval() {
+        final Map<String, Object> destinations = buildWithTestData();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> stopped = ShownFirst.once(tool, BuildToolCalls.call(ToolName.PROMOTE_BUILD.id(),
+                DocumentationWorld.args(args(destinations, null))), user.context());
+
+        assertThat(stopped).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
+        assertThat(String.valueOf(stopped.get("table"))).contains("```\nSystem/Feeds/Acme/",
+                "Test feed 'ACME-MCP-TEST':");
+        assertThat(user.shown()).isEmpty();
+        Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
+
+        // The same call made again: no second stop, the approval asked, and on its answer promoted.
+        final Map<String, Object> promoted = ShownFirst.once(tool, BuildToolCalls.call(ToolName.PROMOTE_BUILD.id(),
+                DocumentationWorld.args(args(destinations, null))), user.context());
+
+        assertThat(user.shown()).singleElement().asString().startsWith("Promote build '" + BUILD + "'");
+        assertThat(promoted).containsKey("promoted").containsKey("tidied_up");
+    }
+
+    // Shown and approved in the user's form, in one call: the promotion's result.
     private Map<String, Object> promote(final BuildToolCalls.FormUser user, final Map<String, Object> destinations) {
-        final Map<String, Object> shown = docs.call(tool, user.context(), DocumentationWorld.args(args(destinations,
-                null)));
-        return docs.call(tool, user.context(), DocumentationWorld.args(args(destinations, shown.get("review_id"))));
+        return docs.call(tool, user.context(), DocumentationWorld.args(args(destinations, null)));
+    }
+
+    // The roles' forms answered and the approval declined, in one call where forms can be shown; then the layout as a
+    // client without forms is given it to review (the user's choices kept in the build's record).
+    private Map<String, Object> chosen(final ToolCallContext context, final Map<String, Object> destinations) {
+        assertThat(docs.refusal(tool, context, DocumentationWorld.args(args(destinations, null))))
+                .startsWith("The user did not agree to: Promote build");
+        return review(destinations);
     }
 
     // A stream of the size given (its File Size attribute).
@@ -2369,14 +2410,14 @@ class TestPromoteBuildTool {
         return docs.call(tool, BuildToolCalls.context(), DocumentationWorld.args(args(destinations, reviewed)));
     }
 
-    // The approval form a reviewed call shows, as the round it once was; the user declines it, so nothing is
-    // promoted.
+    // The approval form a call from a client that shows forms asks, its details shown first; the user declines it,
+    // so nothing is promoted.
     private Map<String, Object> approvalForm(final Map<String, Object> destinations, final Object reviewed) {
         final BuildToolCalls.FormUser user = BuildToolCalls.declining();
         assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations, reviewed))))
                 .startsWith("The user did not agree to: Promote build");
-        assertThat(user.forms()).hasSize(1);
-        return user.forms().getFirst();
+        assertThat(user.forms()).last().satisfies(form -> assertThat(form).containsEntry("status", "needs_approval"));
+        return user.forms().getLast();
     }
 
     private static Map<String, Object> args(final Map<String, Object> destinations, final Object reviewed) {

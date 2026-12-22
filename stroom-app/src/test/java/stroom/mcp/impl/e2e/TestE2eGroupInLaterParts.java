@@ -67,17 +67,14 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
         for (int stream = 0; stream < 2; stream++) {
             streams.add(sendParts(List.of(securityEvents(stream), auditLogs(stream))));
         }
-        json("promote_build", args("build", "group-later-parts-src", "destinations", Map.of("Feed", FOLDER),
-                "reviewed", json("promote_build", args("build", "group-later-parts-src", "destinations",
-                        Map.of("Feed", FOLDER))).get("review_id")));
+        json("promote_build", args("build", "group-later-parts-src", "destinations", Map.of("Feed", FOLDER)));
 
         json("start_build", args("build", BUILD, "feeds", List.of(FEED)));
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of("AuditLogs"), null));
         dump("survey_feed", json("survey_feed", args("feed", FEED, "build", BUILD, "stream_ids", streams,
                 "source_type_field", "Type")));
-        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED));
-        final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED, "reviewed",
-                shown.get("review_id"), "group", "Identity"));
+        final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED, "group",
+                "Identity"));
         assertThat(scoped).as("scoped: %s", scoped).containsEntry("group", "Identity");
         surveyAndCatalogue(BUILD);
         final Map<String, Object> built = agreed("build_translation_xslt", args("build", BUILD, "feeds",

@@ -152,8 +152,8 @@ public class BuildPlan {
                                   + "survey), each source type profiled and the registry written, the user choosing "
                                   + "in a form which go in the build's one source type group and its name, the rest "
                                   + "parked for later builds (an assessment: the registry written)",
-                    "record_source_types build=... feed=... (then again with reviewed=<its review_id> and "
-                    + "group=<a name you suggest>)"),
+                    "record_source_types build=... feed=... group=<a name you suggest> (without forms: then again "
+                    + "with reviewed=<its review_id>)"),
             List.of(FEEDS_COMPARED, "A build of several feeds: how their surveys differ (fields or kinds of event "
                                     + "in some only, formats, time zones), each feed's streams and dates (a dormant "
                                     + "feed included), and the AGENTS rules their folders give differently, shown to "
@@ -1987,10 +1987,11 @@ public class BuildPlan {
                                     ? "<the feed>"
                                     : args.feeds().getFirst()
                             : args.sources().getFirst()),
-                    "it profiles each source type: show the user its table, then call again with reviewed=<its "
-                    + "review_id> and group=<a name you suggest>; they choose in a form which source types go in "
-                    + "this build's one source type group (one pipeline) and keep or change its name, the rest "
-                    + "parked for later builds, and the registry is written");
+                    "give group=<a name you suggest>: it profiles each source type and shows the user its table "
+                    + "right above a form in the same call; they choose there which source types go in this "
+                    + "build's one source type group (one pipeline) and keep or change its name, the rest parked "
+                    + "for later builds, and the registry is written. "
+                    + "Without forms: show its table (needs_review), then call again with reviewed=<its review_id>");
             case FEEDS_COMPARED -> call(ToolName.COMPARE_FEEDS.id(), args("build", build),
                     "show the user its feeds table and differences in the chat; they confirm one translation for "
                     + "the union, and each feed's zone and AGENTS conflict, in its forms; then carry on with the plan "

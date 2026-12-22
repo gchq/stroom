@@ -438,15 +438,15 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         final List<String> rows = new ArrayList<>(strings(shown, "rows"));
         rows.add(row + " = " + row);
-        final Map<String, Object> withRow = json("record_source_types", args("build", build, "feed", feed, "rows",
-                rows));
-        assertThat(withRow).containsEntry("status", "needs_review");
-        assertThat(String.valueOf(withRow.get("table"))).contains(row);
+        final Map<String, Object> withRow = json("record_source_types", args("build", build, "feed", feed,
+                "rows", rows));
+        assertThat(withRow).containsEntry("status", "needs_group");
+        assertThat(strings(withRow, "rows")).anySatisfy(given -> assertThat(given).contains(row));
         client.answeringWith(answering(scope.isEmpty()
                 ? List.of(rowName(withRow, "AzureActiveDirectory"))
                 : scope, null));
-        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed, "reviewed",
-                withRow.get("review_id"), "rows", withRow.get("rows"), "group", group));
+        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed, "rows",
+                withRow.get("rows"), "group", group));
         dump("record_source_types " + build, written);
         assertThat(written).as("written: %s", written).containsKey("registry");
         return written;
@@ -477,11 +477,11 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         assertThat(map(surveyed, "census")).containsEntry("complete", true);
         assertThat(surveyed).doesNotContainKey("kinds");
         final Map<String, Object> shown = json("record_source_types", args("build", first, "feed", feed));
-        assertThat(shown).containsEntry("status", "needs_review");
+        assertThat(shown).containsEntry("status", "needs_group");
         final String firstType = rowName(shown, family.firstGroup());
         client.answeringWith(answering(List.of(firstType), null));
-        final Map<String, Object> written = json("record_source_types", args("build", first, "feed", feed, "reviewed",
-                shown.get("review_id"), "rows", shown.get("rows"), "group", firstName));
+        final Map<String, Object> written = json("record_source_types", args("build", first, "feed", feed, "rows",
+                shown.get("rows"), "group", firstName));
         assertThat(strings(written, "scope")).containsExactly(firstType);
         assertThat(written).containsEntry("group", firstName);
         // Then the survey of the group: each shape says the source types its records are of (so a
@@ -550,7 +550,8 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final String second = "walk-" + family.name() + "-2";
         json("start_build", args("build", second, "feeds", List.of(feed)));
         json("survey_feed", args("feed", feed, "build", second));
-        final Map<String, Object> shownAgain = json("record_source_types", args("build", second, "feed", feed));
+        final Map<String, Object> shownAgain = json("record_source_types", args("build", second, "feed",
+                feed));
         final List<String> secondTypes = family.secondGroups().stream()
                 .map(value -> rowName(shownAgain, value))
                 .toList();
@@ -558,7 +559,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 ? secondName
                 : null));
         final Map<String, Object> secondScoped = json("record_source_types", args("build", second, "feed", feed,
-                "reviewed", shownAgain.get("review_id"), "rows", shownAgain.get("rows"), "group", secondName));
+                "rows", shownAgain.get("rows"), "group", secondName));
         assertThat(strings(secondScoped, "scope")).containsExactlyElementsOf(secondTypes);
         json("survey_feed", args("feed", feed, "build", second));
         // The second group's build starts with a catalogue of its own, empty: the first group's event types (whose
@@ -752,7 +753,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> shown = json("record_source_types", args("build", third, "feed", feed));
         client.answeringWith(answering(List.of(), null));
         final Map<String, Object> scoped = json("record_source_types", args("build", third, "feed", feed,
-                "reviewed", shown.get("review_id"), "rows", shown.get("rows"), "group", firstName));
+                "rows", shown.get("rows"), "group", firstName));
         assertThat(scoped).containsEntry("group", firstName).containsKey("joins");
         assertThat(strings(scoped, "scope")).containsExactly(firstType);
         json("survey_feed", args("feed", feed, "build", third));
@@ -912,13 +913,10 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         return drafted;
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         dump("promote_build " + build, promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }

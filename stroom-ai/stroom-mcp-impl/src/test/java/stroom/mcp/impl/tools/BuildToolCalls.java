@@ -239,13 +239,7 @@ final class BuildToolCalls {
                 final String message = shown.get(i);
                 final String key = callIds.get(i).substring(callIds.get(i).indexOf(UserQuestions.FORM_SEPARATOR)
                                                             + UserQuestions.FORM_SEPARATOR.length());
-                final Map<String, Object> details = new LinkedHashMap<>();
-                NullSafe.string(this.details.get(i)).lines()
-                        .filter(line -> line.startsWith("- ") && line.contains(":"))
-                        .map(line -> line.substring(2).replaceFirst("^\\*\\*([^*]+):\\*\\*", "$1:"))
-                        .filter(line -> line.contains(": "))
-                        .forEach(line -> details.put(asGiven(line.substring(0, line.indexOf(": "))),
-                                line.substring(line.indexOf(": ") + 2)));
+                final Map<String, Object> details = labelled(this.details.get(i));
                 final Map<String, Object> form = new LinkedHashMap<>();
                 form.put("status", "needs_" + key.substring(0, key.indexOf('-')));
                 form.put("summary", summary(message, this.details.get(i)));
@@ -253,6 +247,50 @@ final class BuildToolCalls {
                 forms.add(form);
             }
             return forms;
+        }
+
+        // The labelled lines of a detail shown first, outside any code block: `- **Label:** value`, or `- **Label:**`
+        // with its values listed under it (`  - value`), given joined by ", " as a value inline is.
+        private static Map<String, Object> labelled(final String detail) {
+            final Map<String, Object> details = new LinkedHashMap<>();
+            boolean inFence = false;
+            String listing = null;
+            final List<String> listed = new ArrayList<>();
+            for (final String line : NullSafe.string(detail).lines().toList()) {
+                if (line.strip().startsWith("```")) {
+                    inFence = !inFence;
+                    continue;
+                }
+                if (inFence) {
+                    continue;
+                }
+                if (listing != null && line.startsWith("  - ")) {
+                    final String item = line.substring(4).replaceFirst("^\\*\\*([^*]+):\\*\\*", "$1:");
+                    listed.add(FIRST_WORD_CAPITALISED.matcher(item).lookingAt()
+                            ? asGiven(item)
+                            : item);
+                    continue;
+                }
+                if (listing != null) {
+                    details.put(listing, String.join(", ", listed));
+                    listing = null;
+                    listed.clear();
+                }
+                if (!line.startsWith("- ") || !line.contains(":")) {
+                    continue;
+                }
+                final String plain = line.substring(2).replaceFirst("^\\*\\*([^*]+):\\*\\*", "$1:");
+                if (plain.endsWith(":")) {
+                    listing = asGiven(plain.substring(0, plain.length() - 1));
+                } else if (plain.contains(": ")) {
+                    details.put(asGiven(plain.substring(0, plain.indexOf(": "))),
+                            plain.substring(plain.indexOf(": ") + 2));
+                }
+            }
+            if (listing != null) {
+                details.put(listing, String.join(", ", listed));
+            }
+            return details;
         }
 
         // A form's summary: its message's one line, then the summary's other lines, shown first above the details'
@@ -264,7 +302,12 @@ final class BuildToolCalls {
             final List<String> lines = new ArrayList<>(List.of(message.substring(0, message.length()
                                                                                     - Consent.DETAILS_ABOVE.length()
                                                                                     - 1)));
-            NullSafe.string(detail).lines()
+            // What a code block shows above the details (a layout, a template) is no part of the summary.
+            final String shown = NullSafe.string(detail);
+            final int fenced = shown.lastIndexOf("```");
+            shown.substring(fenced < 0
+                            ? 0
+                            : fenced + 3).lines()
                     .takeWhile(line -> !line.startsWith("- "))
                     .filter(line -> !line.isBlank())
                     .forEach(lines::add);

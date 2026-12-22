@@ -94,10 +94,8 @@ class TestE2eHeldSourceTypes extends AbstractE2eTest {
                 "com.x.Db", "com.x.Mail", "com.x.Xml");
 
         // The registry: a row a logger, and the (no value) row for the plain-text records.
-        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "patterns", "exact"));
         final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "patterns", "exact", "reviewed", shown.get("review_id"), "group", GROUP));
+                "patterns", "exact", "group", GROUP));
         dump("record_source_types", scoped);
         assertThat(scoped).as("scoped: %s", scoped).containsEntry("group", GROUP);
         assertThat(strings(scoped, "scope")).containsExactlyInAnyOrderElementsOf(chosen);
@@ -183,13 +181,10 @@ class TestE2eHeldSourceTypes extends AbstractE2eTest {
         return out.toString();
     }
 
-    // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
+    // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
-        final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
-                destinations));
-        assertThat(review).as("the layout first: %s", review).containsEntry("status", "needs_review");
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations, "reviewed", review.get("review_id")));
+                destinations));
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }
 

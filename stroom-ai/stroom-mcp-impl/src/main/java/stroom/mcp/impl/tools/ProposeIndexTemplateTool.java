@@ -76,10 +76,11 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
     /// The pipeline's argument, as both template tools describe it.
     static final String PIPELINE_UUID_DESCRIPTION = "The candidate Elasticsearch indexing pipeline.";
     /// The reviewed argument, as both template tools describe it.
-    static final String REVIEWED_DESCRIPTION = "The review_id of the needs_review reply, once the user has been shown "
-                                               + "its template (dev_tools) in the chat: they then confirm it in a "
-                                               + "form. Not true: a template that changes gets a new id, to show "
-                                               + "again.";
+    static final String REVIEWED_DESCRIPTION = "Only without forms: the review_id of the needs_review reply, once "
+                                               + "the user has been shown its template (dev_tools) in the chat. Not "
+                                               + "true: a template that changes gets a new id, to show again. Where "
+                                               + "forms can be shown, the template is shown right above its form in "
+                                               + "the same call.";
     /// The without_components argument, as both template tools describe it.
     static final String WITHOUT_COMPONENTS_DESCRIPTION = "Only when the user can't give some of the example's "
                                                          + "component templates: their names. The template is then "
@@ -195,8 +196,9 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                              + "theirs reported to rename in the field plan. Without an example, the user is asked "
                              + "in a form whether they have one (to paste in the chat) or none (built from the field "
                              + "plan alone; without_example where no form can be shown). Checked against the "
-                             + "documents the pipeline writes; when it fits, the user "
-                             + "confirms it as shown (or corrects it: check_index_template), and the agreed template "
+                             + "documents the pipeline writes; when it fits, it is shown right above a form in the "
+                             + "same call where the user confirms it (or corrects it: check_index_template), and the "
+                             + "agreed template "
                              + "is kept with the pipeline. The user then has the cluster admin commit it, and "
                              + "create_processor_filter starts indexing once they confirm that. existing_index in "
                              + "the reply: the index name already holds documents on the cluster; tell the user, "
@@ -508,7 +510,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         }
         final Optional<Map<String, Object>> gate = reviews.agree(call, context, ToolName.PROPOSE_INDEX_TEMPLATE.id(),
                 pipelineUuid, destination, name,
-                body, components, reviewed);
+                body, components, TemplateReviews.notesOf(result), reviewed);
         if (gate.isPresent()) {
             return TemplateReviews.asking(gate.get(), result);
         }
