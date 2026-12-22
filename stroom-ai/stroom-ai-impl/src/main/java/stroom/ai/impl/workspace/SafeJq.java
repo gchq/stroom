@@ -78,6 +78,8 @@ public final class SafeJq {
     private static final Pattern INDEXED = Pattern.compile("Cannot index (\\w+) with (?:string )?(\"[^\"]*\"|\\w+)");
     private static final Pattern ITERATED = Pattern.compile("Cannot iterate over (\\w+)");
     private static final Pattern NOT_APPLICABLE = Pattern.compile("is not applicable to NULL");
+    // A bracketed expression followed by an index, a field or a pipe.
+    private static final Pattern BRACKETED_THEN = Pattern.compile("\\)\\s*[\\[.|]");
     private static final ThreadLocal<AtomicLong> OPERATIONS = new ThreadLocal<>();
 
     private SafeJq() {
@@ -207,8 +209,20 @@ public final class SafeJq {
         try {
             return JsonQuery.compile(query, Versions.JQ_1_6);
         } catch (final JsonQueryException e) {
-            throw new WorkspaceException("'" + query + "' is not a valid jq query: " + e.getMessage());
+            throw new WorkspaceException("'" + query + "' is not a valid jq query: " + e.getMessage()
+                                         + bracketedValueHint(query));
         }
+    }
+
+    // jackson-jq can't read an object's value that is a bracketed expression followed by an index, a field or a pipe
+    // ({m: (.a // "")[:150]}), which jq itself reads; brackets round the whole value it can. "" where the query has
+    // no such shape.
+    private static String bracketedValueHint(final String query) {
+        if (query.indexOf('{') < 0 || !BRACKETED_THEN.matcher(query).find()) {
+            return "";
+        }
+        return " If an object's value is a bracketed expression followed by [...], .name or |, put the whole value "
+               + "in brackets, e.g. {m: ((.a // \"\")[:150])}.";
     }
 
     /// Runs a query on some JSON.

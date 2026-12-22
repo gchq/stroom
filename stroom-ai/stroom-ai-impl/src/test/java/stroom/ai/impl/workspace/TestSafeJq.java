@@ -135,6 +135,26 @@ class TestSafeJq {
         })).isInstanceOf(ToolTimeoutException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{m: (.a // \"\")[:3]}", "{m: (.b).c}", "{m: (.a) | length}"})
+    void anObjectsBracketedValueFollowedByAnIndexFieldOrPipeSaysToBracketTheWholeValue(final String query)
+            throws Exception {
+        final JsonNode input = MAPPER.readTree("{\"a\": \"abcdef\", \"b\": {\"c\": 1}}");
+
+        assertThatThrownBy(() -> SafeJq.compile(query)).hasMessageContaining("not a valid jq query")
+                .hasMessageContaining("put the whole value in brackets, e.g. {m: ((.a // \"\")[:150])}");
+        // Bracketed whole, each runs.
+        final String bracketed = query.replace("{m: ", "{m: (").replace("}", ")}");
+        assertThat(run(bracketed, input)).hasSize(1);
+        assertThat(run("{m: ((.a // \"\")[:3])}", input)).containsExactly("{\"m\":\"abc\"}");
+    }
+
+    @Test
+    void aBadQueryOfAnotherShapeHasNoBracketHint() {
+        assertThatThrownBy(() -> SafeJq.compile("{m: .a[}")).hasMessageContaining("not a valid jq query")
+                .hasMessageNotContaining("put the whole value in brackets");
+    }
+
     @Test
     void testBadQueries() {
         assertThatThrownBy(() -> SafeJq.compile("")).isInstanceOf(WorkspaceException.class);

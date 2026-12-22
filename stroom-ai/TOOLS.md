@@ -1370,6 +1370,9 @@ backtracking pattern is stopped at the time limit.
   `slurp: true` (otherwise `group_by` on a JSON lines file of fetched records fails per record, and the
   agent falls back to grep).
 * **Refuses**: a file that isn't JSON ("is not JSON that can be read: ..."); a blocked function, or a query too long.
+  A query that doesn't compile, where it holds an object and a bracketed expression followed by `[`, `.` or `|`,
+  also says to put such an object value in brackets whole (`{m: ((.a // "")[:150])}`): jackson-jq can't read
+  `{m: (.a // "")[:150]}`, which jq itself reads.
 
 ### `xpath`
 
