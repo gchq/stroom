@@ -4913,8 +4913,11 @@ Where each document goes (`plan`):
   filter. The review and the result list them in `skipped_stage` (a line per stage), the approval in `not promoted
   (stage skipped)`. An Elasticsearch index a skipped indexing pipeline indexed the sample into is still offered for
   dropping, the card's first step and a `skipped_stage` line, while it is on its cluster and nothing outside the
-  build writes to it or names it (`PromotionProcessing.leftIndexDrop`). A folder given by the document's UUID
-  promotes it all the same. Where
+  build writes to it or names it (`PromotionProcessing.leftIndexDrop`). An Elastic Index doc whose name marks it as one to test with
+  (`-TEST`, as a Lucene one's) is walked the same way: one whose index name no promoted pipeline's `indexName` writes to
+  (and no registry names) is a test document, never promoted and tidied up (the doc deleted); while its index is on
+  its cluster and no one else's, its drop is offered on the card, said in `test_index_drops`. One that can't be read
+  is promoted. A folder given by the document's UUID promotes it all the same. Where
   the walk can't be sure, nothing is left out: a build of no pipeline (e.g. a converter and XSLT promoted on
   their own), a build pipeline (or XSLT, dictionary) unreadable, or an element picking its document by a name
   pattern (`xsltNamePattern`, `namePattern`). The registry, source notes, reference documents and survey doc are
@@ -5025,7 +5028,7 @@ feed the build works from, the survey doc and the build record.
   path, in any form `WriteGuard.folderParts` takes, or `keep`), `reviewed` (a `review_id`), `tidy_up` (boolean,
   default true; false keeps the test data).
 * **Returns**: without forms, first call `{status: needs_review, build, layout, review_id, warnings?, processing_after_promotion?,
-  role_locations?, follow_on_filters?, follow_on_filters_passed_over?, pipeline_changes?, index_changes?, changed_in_production?, not_promoted?, skipped_stage?,
+  role_locations?, follow_on_filters?, follow_on_filters_passed_over?, pipeline_changes?, index_changes?, changed_in_production?, not_promoted?, skipped_stage?, test_index_drops?,
   tidy_up?, hint}`. After approval: `status: needs_showing` (its layout and tidy-up are for the user
   to see as they are, so Stroom AI's chat gives the result whole up to 64,000 characters, not
   stubbed without `layout` or `tidied_up` and read from the saved file), `build`,

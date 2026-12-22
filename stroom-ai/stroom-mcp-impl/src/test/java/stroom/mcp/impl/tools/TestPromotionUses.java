@@ -161,6 +161,35 @@ class TestPromotionUses {
     }
 
     @Test
+    void anElasticIndexDocTheAgentMadeToTestWithThatNothingPromotedWritesToStaysWithItsDashboard() {
+        // As a Lucene one: ACME-ES-TEST, made to test with, whose index no promoted pipeline writes to, isn't promoted;
+        // one a promoted pipeline writes to by its index name is, as is one named for nothing to test with.
+        listed(PipelineDoc.TYPE, "ip", "ACME - Indexing V1.1");
+        listed(ElasticIndexDoc.TYPE, "es-test", "ACME-ES-TEST");
+        listed(ElasticIndexDoc.TYPE, "es-written", "ACME-ES-WRITTEN-TEST");
+        listed(ElasticIndexDoc.TYPE, "es-plain", "ACME ES");
+        listed(DashboardDoc.TYPE, "d", "ACME-ES-TEST" + PromotionTidyUp.VERIFY);
+        stored.put("ip", PipelineDoc.builder().uuid("ip").name("ip").pipelineData(new PipelineDataBuilder()
+                .addProperty(new PipelineProperty("elasticIndexingFilter", "indexName",
+                        new PipelinePropertyValue("ecs-acme-v2")))
+                .build()).build());
+        elastic("es-test", "ecs-acme-test");
+        elastic("es-written", "ECS-ACME-V2");
+        elastic("es-plain", "ecs-acme-other");
+        stored.put("d", DashboardDoc.builder().uuid("d").name("d").dashboardConfig(DashboardConfig.builder()
+                .components(List.of(ComponentConfig.builder().id("query").type("query")
+                        .settings(QueryComponentSettings.builder()
+                                .dataSource(new DocRef(ElasticIndexDoc.TYPE, "es-test")).build())
+                        .build()))
+                .build()).build());
+
+        assertThat(uses.unused(docs, Set.of())).containsExactlyInAnyOrder("es-test", "d");
+        // One that can't be read: never left out.
+        stored.remove("es-test");
+        assertThat(uses.unused(docs, Set.of())).doesNotContain("es-test");
+    }
+
+    @Test
     void aSkippedStageMadeItsPipelinesWhatOnlyTheyUseAndForIndexingTheIndexesNothingElseUses() {
         listed(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events");
         listed(PipelineDoc.TYPE, "ip", "ACME-V1.0-Indexing");
@@ -271,6 +300,11 @@ class TestPromotionUses {
                                 .dataSource(new DocRef(LuceneIndexDoc.TYPE, indexUuid)).build())
                         .build()))
                 .build()).build());
+    }
+
+    private void elastic(final String uuid, final String indexName) {
+        stored.put(uuid, ElasticIndexDoc.builder().uuid(uuid).name(uuid).indexName(indexName)
+                .clusterRef(new DocRef("ElasticCluster", "cluster", "ES_DEV")).build());
     }
 
     private void xslt(final String uuid, final String code) {

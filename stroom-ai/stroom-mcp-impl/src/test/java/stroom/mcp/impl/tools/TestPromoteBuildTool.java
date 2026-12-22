@@ -938,6 +938,37 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void anElasticIndexDocMadeToTestWithIsNotPromotedAndItsIndexOfferedForDropping() {
+        // ACME-ES-TEST, made to test with, nothing promoted writing to its index: tidied up as a test index, and its
+        // index on the cluster (holding the sample) offered for dropping on the card.
+        exists("System/Feeds/Acme");
+        world.inBuild(BUILD, FeedDoc.TYPE, "ACME", "f");
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-V1.0-Events", "ev");
+        world.inBuild(BUILD, ElasticIndexDoc.TYPE, "ACME-ES-TEST", "es");
+        listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events", "Events"),
+                doc(ElasticIndexDoc.TYPE, "es", "ACME-ES-TEST", "Indexing"));
+        world.docs.put("ev", PipelineDoc.builder().uuid("ev").name("ACME-V1.0-Events").version("v0")
+                .pipelineData(new PipelineDataBuilder().build()).build());
+        world.docs.put("es", ElasticIndexDoc.builder().uuid("es").name("ACME-ES-TEST").indexName("ecs-acme-test")
+                .clusterRef(new DocRef("ElasticCluster", "cluster", "ES_DEV")).build());
+        Mockito.when(processing.leftIndexDrop(Mockito.isNull(), any(), any())).thenAnswer(inv -> {
+            final Map<String, Object> destination = inv.getArgument(1);
+            return Optional.of(new PromotionProcessing.LeftIndex(String.valueOf(destination.get("index name")),
+                    "'" + destination.get("index name") + "' on cluster " + destination.get("cluster")
+                    + " holds the build's sample", List.of(Map.of("id", "drop-" + destination.get("index name")))));
+        });
+        final Map<String, Object> destinations = Map.of("Feed", "/Feeds/Acme");
+
+        final Map<String, Object> shown = review(destinations);
+
+        assertThat(String.valueOf(shown.get("layout"))).doesNotContain("ACME-ES-TEST  (ElasticIndex)");
+        assertThat(shown.get("test_index_drops")).asList()
+                .containsExactly("'ecs-acme-test' on cluster ES_DEV holds the build's sample");
+        final Map<String, Object> promoted = promote(BuildToolCalls.user(Map.of("value", true)), destinations);
+        assertThat(promoted.get("user_actions")).asList().first().isEqualTo(Map.of("id", "drop-ecs-acme-test"));
+    }
+
+    @Test
     void aDocumentNothingUsesIsPromotedWhenGivenAFolderOfItsOwn() {
         final Map<String, Object> destinations = new LinkedHashMap<>(buildWithAReplacedSplitter());
         destinations.put("old", "/Feeds/Acme/Old");

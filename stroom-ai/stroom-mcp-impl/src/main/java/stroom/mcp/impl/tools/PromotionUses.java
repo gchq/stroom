@@ -103,6 +103,7 @@ final class PromotionUses {
         final Map<String, Map<String, Object>> byUuid = new LinkedHashMap<>();
         docs.forEach(doc -> byUuid.put(String.valueOf(doc.get("uuid")), doc));
         final Set<String> reached = new HashSet<>();
+        final Set<String> reachedPipelines = new HashSet<>();
         final Deque<DocRef> pending = new ArrayDeque<>();
         final Set<String> named = namedIndexes(docs);
         for (final Map<String, Object> doc : docs) {
@@ -115,6 +116,9 @@ final class PromotionUses {
             final DocRef ref = pending.poll();
             if (!reached.add(ref.getUuid())) {
                 continue;
+            }
+            if (PipelineDoc.TYPE.equals(ref.getType())) {
+                reachedPipelines.add(ref.getUuid());
             }
             final boolean inBuild = byUuid.containsKey(ref.getUuid());
             final Optional<List<DocRef>> uses = uses(ref, inBuild, byUuid);
@@ -130,15 +134,57 @@ final class PromotionUses {
                 }
             }
         }
+        // An Elastic Index doc is written to by its index name, not by reference: one whose index a reached pipeline
+        // writes to is used.
+        final Set<String> written = writtenIndexNames(reachedPipelines);
         final Set<String> out = new LinkedHashSet<>();
         byUuid.forEach((uuid, doc) -> {
-            if (mayBeUnused(doc) && !always.contains(uuid) && !reached.contains(uuid)) {
+            if (mayBeUnused(doc) && !always.contains(uuid) && !reached.contains(uuid)
+                && !writtenOrUnreadable(doc, written)) {
                 out.add(uuid);
             }
         });
         out.addAll(verifyDashboardsOf(docs, out));
         out.addAll(documentationOf(docs, out));
         return out;
+    }
+
+    // The Elasticsearch index names the given pipelines' own properties write to, in lower case.
+    private Set<String> writtenIndexNames(final Set<String> uuids) {
+        final Set<String> out = new HashSet<>();
+        for (final String uuid : uuids) {
+            try {
+                documentAccess.read(new DocRef(PipelineDoc.TYPE, uuid), PipelineDoc.class)
+                        .map(PipelineDoc::getPipelineData)
+                        .map(PipelineData::getAddedProperties)
+                        .ifPresent(properties -> properties.stream()
+                                .filter(property -> "indexName".equals(property.getName()))
+                                .map(property -> NullSafe.get(property.getValue(), PipelinePropertyValue::getString))
+                                .filter(NullSafe::isNonBlankString)
+                                .forEach(name -> out.add(name.strip().toLowerCase(Locale.ROOT))));
+            } catch (final RuntimeException e) {
+                // An unreadable pipeline is said by the walk itself.
+                LOGGER.debug(() -> LogUtil.message("Pipeline {} not read: {}", uuid, e.getMessage()));
+            }
+        }
+        return out;
+    }
+
+    // An Elastic Index doc whose index name a promoted pipeline writes to, or one that can't be read (unsure: never
+    // left out); false for any other document.
+    private boolean writtenOrUnreadable(final Map<String, Object> doc, final Set<String> written) {
+        if (!ElasticIndexDoc.TYPE.equals(doc.get("type"))) {
+            return false;
+        }
+        try {
+            return documentAccess.read(ref(doc), ElasticIndexDoc.class)
+                    .map(ElasticIndexDoc::getIndexName)
+                    .map(name -> NullSafe.isBlankString(name)
+                                 || written.contains(name.strip().toLowerCase(Locale.ROOT)))
+                    .orElse(true);
+        } catch (final RuntimeException e) {
+            return true;
+        }
     }
 
     /// The build's documents made by a stage the user skipped (build_status skip_stage): its pipelines, and what only
@@ -253,6 +299,9 @@ final class PromotionUses {
             if (LuceneIndexDoc.TYPE.equals(doc.get("type"))
                 && (planned.contains(String.valueOf(doc.get("name")).toLowerCase(Locale.ROOT))
                     || registries.stream().anyMatch(text -> NullSafe.string(text).contains(uuid)))) {
+                out.add(uuid);
+            } else if (ElasticIndexDoc.TYPE.equals(doc.get("type"))
+                       && registries.stream().anyMatch(text -> NullSafe.string(text).contains(uuid))) {
                 out.add(uuid);
             }
         }
@@ -413,7 +462,8 @@ final class PromotionUses {
     private static boolean mayBeUnused(final Map<String, Object> doc) {
         final String type = String.valueOf(doc.get("type"));
         return (MAY_BE_UNUSED.contains(type)
-                || LuceneIndexDoc.TYPE.equals(type) && testMarked(String.valueOf(doc.get("name"))))
+                || (LuceneIndexDoc.TYPE.equals(type) || ElasticIndexDoc.TYPE.equals(type))
+                   && testMarked(String.valueOf(doc.get("name"))))
                && doc.get("working_copy_of") == null;
     }
 

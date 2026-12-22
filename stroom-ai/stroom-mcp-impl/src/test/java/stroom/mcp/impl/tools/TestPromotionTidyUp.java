@@ -114,6 +114,9 @@ class TestPromotionTidyUp {
 
         assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of("own-test", "on-own-test")))
                 .containsExactlyInAnyOrder("own-test", "on-own-test");
+        // An Elastic Index doc the agent made to test with, the same way.
+        inBuild(ElasticIndexDoc.TYPE, "ACME-ES-TEST", "own-es-test");
+        assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of("own-es-test"))).containsExactly("own-es-test");
         // Unused alone doesn't make an index a test index: PromotionUses leaves out only one its name marks so.
         assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of())).isEmpty();
     }

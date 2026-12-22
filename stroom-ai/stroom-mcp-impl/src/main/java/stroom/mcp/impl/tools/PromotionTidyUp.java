@@ -193,7 +193,8 @@ class PromotionTidyUp {
         final Set<String> indexes = new LinkedHashSet<>();
         docs.stream()
                 .filter(doc -> testIndexes.containsKey(String.valueOf(doc.get("uuid")))
-                               || LuceneIndexDoc.TYPE.equals(doc.get("type"))
+                               || (LuceneIndexDoc.TYPE.equals(doc.get("type"))
+                                   || ElasticIndexDoc.TYPE.equals(doc.get("type")))
                                   && unused.contains(String.valueOf(doc.get("uuid"))))
                 .map(doc -> String.valueOf(doc.get("uuid")))
                 .forEach(indexes::add);

@@ -104,6 +104,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     // What becomes of a build's test feed.
     private static final String TEST_FEED_KEPT = "left in the workspace: the build's test feed, never promoted";
     private static final String TEST_INDEX_KEPT = "left in the workspace: the build's test index, never promoted";
+    // The review's and the result's lines on the indexes of the build's Elastic Index docs made to test with.
+    private static final String TEST_INDEX_DROPS = "test_index_drops";
     // The review's and the result's lines on what the stages the user skipped made.
     private static final String SKIPPED_STAGE = "skipped_stage";
     private static final String SKIPPED_STAGE_KEPT = "left in the workspace: made by a stage the user skipped";
@@ -550,6 +552,10 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<PromotionProcessing.LeftIndex> leftIndexes = leftIndexes(skipped.pipelines(), docs);
         final List<String> skippedSaid = new ArrayList<>(skipped.said());
         leftIndexes.forEach(left -> skippedSaid.add(left.said()));
+        // An Elastic Index doc the build made to test with, tidied up: its index on the cluster still holds the
+        // sample, offered for dropping.
+        final List<PromotionProcessing.LeftIndex> testIndexDrops = testIndexDrops(docs, testFeeds, leftIndexes);
+        final List<String> testIndexSaid = testIndexDrops.stream().map(PromotionProcessing.LeftIndex::said).toList();
         warnings.addAll(testFeedsNamed(docs, plan, testFeeds, sources));
         for (final DocRef unplaced : promotionProcessing.unplaced(moving, planned)) {
             warnings.add("No filter is made for '" + unplaced.getName() + "': it reads Events, and neither its "
@@ -685,6 +691,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                + "describes and its XSLT stay as they are, where they are (their description was "
                                + "written in place as the build went); only the build's new documents move.");
         }
+        if (!testIndexSaid.isEmpty()) {
+            review.put(TEST_INDEX_DROPS, testIndexSaid);
+            review.put("hint", review.get("hint") + " Say the test_index_drops too: each index the build tested "
+                               + "with still holds its sample, and its drop is the card's step.");
+        }
         if (!skippedSaid.isEmpty()) {
             review.put(SKIPPED_STAGE, skippedSaid);
             review.put("hint", review.get("hint") + " Say the skipped_stage too: what a stage the user skipped made "
@@ -777,6 +788,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
         if (!skippedSaid.isEmpty()) {
             shortForm.put("not promoted (stage skipped)", new Consent.Listed(skippedSaid));
+        }
+        if (!testIndexSaid.isEmpty()) {
+            shortForm.put("test indexes to drop", new Consent.Listed(testIndexSaid));
         }
         if (inPlace != null) {
             shortForm.put("described in place, not promoted", inPlace.said());
@@ -927,10 +941,14 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         done.removeIf(leftSaid::contains);
         final List<Map<String, Object>> drops = new ArrayList<>();
         leftIndexes.forEach(left -> drops.addAll(left.actions()));
+        testIndexDrops.forEach(left -> drops.addAll(left.actions()));
         final Map<String, Object> result = promoted(context, build, plan, folders, asPromoted, done, warnings,
                 filters, followOnFilters, keeps, !predecessors.isEmpty(), drops, artefacts);
         if (!skippedSaid.isEmpty()) {
             result.put(SKIPPED_STAGE, skippedSaid);
+        }
+        if (!testIndexSaid.isEmpty()) {
+            result.put(TEST_INDEX_DROPS, testIndexSaid);
         }
         PromotedFeeds.rememberPromotion(context, build, history.now(), promotedDocuments(plan));
         final List<String> selection = PromotedFeeds.remember(context, build, processing, filters,
@@ -1123,6 +1141,41 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             }
         }
         return out;
+    }
+
+    // The drops of the indexes of the build's Elastic Index docs made to test with (its test documents, tidied up,
+    // never promoted), each on its cluster and no one else's; an index a skipped stage's drop names already is left
+    // out.
+    private List<PromotionProcessing.LeftIndex> testIndexDrops(final List<Map<String, Object>> docs,
+                                                               final Set<String> testDocs,
+                                                               final List<PromotionProcessing.LeftIndex> offered) {
+        final Set<String> inBuild = new LinkedHashSet<>();
+        docs.forEach(doc -> inBuild.add(String.valueOf(doc.get("uuid"))));
+        final Map<String, PromotionProcessing.LeftIndex> out = new LinkedHashMap<>();
+        offered.forEach(left -> out.put(left.index(), null));
+        for (final Map<String, Object> doc : docs) {
+            if (!ElasticIndexDoc.TYPE.equals(doc.get("type")) || !testDocs.contains(String.valueOf(doc.get("uuid")))) {
+                continue;
+            }
+            try {
+                documentAccess.read(ref(doc), ElasticIndexDoc.class)
+                        .filter(index -> index.getClusterRef() != null
+                                         && NullSafe.isNonBlankString(index.getIndexName()))
+                        .flatMap(index -> {
+                            final Map<String, Object> destination = new LinkedHashMap<>();
+                            destination.put("index name", index.getIndexName());
+                            destination.put("cluster", index.getClusterRef().getName());
+                            destination.put(IndexTemplateAgreements.CLUSTER_UUID, index.getClusterRef().getUuid());
+                            return promotionProcessing.leftIndexDrop(null, destination, inBuild);
+                        })
+                        .ifPresent(left -> out.putIfAbsent(left.index(), left));
+            } catch (final RuntimeException e) {
+                // Not offered where it can't be read.
+                LOGGER.debug(() -> LogUtil.message("Elastic Index doc {} not read: {}", doc.get("uuid"),
+                        e.getMessage()));
+            }
+        }
+        return out.values().stream().filter(Objects::nonNull).toList();
     }
 
     // The feeds the build is for, with the build's own feeds the plan moves out of it (a new feed), each once
