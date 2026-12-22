@@ -36,6 +36,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -222,11 +223,16 @@ class PromotionProcessing {
         if (NullSafe.isNonBlankString(filter.getPipelineName())) {
             return filter.getPipelineName();
         }
+        return pipelineName(filter.getPipelineUuid());
+    }
+
+    // A pipeline's name, read; its UUID when it can't be.
+    private String pipelineName(final String pipelineUuid) {
         try {
-            return NullSafe.nonBlankStringElse(NullSafe.get(pipelineDocs.read(filter.getPipelineUuid()),
-                    PipelineDoc::getName), filter.getPipelineUuid());
+            return NullSafe.nonBlankStringElse(NullSafe.get(pipelineDocs.read(pipelineUuid), PipelineDoc::getName),
+                    pipelineUuid);
         } catch (final RuntimeException e) {
-            return filter.getPipelineUuid();
+            return pipelineUuid;
         }
     }
 
@@ -289,15 +295,19 @@ class PromotionProcessing {
         return expression.copy().children(children).build();
     }
 
-    /// What each promoted pipeline should go on processing: the feeds and stream types of its sample filters, and
-    /// the build's source feeds beside them.
+    /// What each promoted pipeline should go on processing, by what it reads ([PipelineOutputs#reads]): a
+    /// translation its source feeds of its own raw type (Raw Events, or Raw Reference for a reference translation),
+    /// never another kind's; an indexing or forwarding pipeline the Events of the events pipeline it follows, named by
+    /// its sample filters or else each of the build's events pipelines; a context loader nothing. A stage that doesn't
+    /// say is read from its sample filters, with the source feeds beside them.
     ///
     /// A build on data already in Stroom works from its source feeds (the feed it surveyed, the one a production
     /// pipeline it copies processes, those start_build was given): a translation pipeline processes those, never the
     /// test feeds that held its copies of their records (otherwise the promoted filter selects the test feed, named
-    /// like any other). A pipeline built by stepping only has no sample filters: it processes the source feeds. A
-    /// pipeline sampled from some of its source feeds processes all of them (not only the one sampled from, for a build
-    /// of two feeds sampled from one), in one filter whose feeds are under an OR ([#createPromotionFilters]).
+    /// like any other). A pipeline built by stepping only has no sample filters: it processes the source feeds, or
+    /// the Events of the build's events pipelines. A pipeline sampled from some of its source feeds processes all of
+    /// them (not only the one sampled from, for a build of two feeds sampled from one), in one filter whose feeds are
+    /// under an OR ([#createPromotionFilters]).
     ///
     /// @param pipelines The pipelines promoted.
     /// @param sources   The build's source feeds.
@@ -329,28 +339,124 @@ class PromotionProcessing {
         final List<String> named = sources.stream()
                 .filter(feed -> NullSafe.isNonBlankString(feed) && filterWrites.feedExists(feed))
                 .toList();
+        final List<DocRef> eventsPipelines = eventsPipelines(pipelines, originals);
         final List<Entry> plan = new ArrayList<>();
         for (final DocRef pipeline : pipelines) {
-            final Map<FeedAndType, List<ExpressionTerm>> targets = new LinkedHashMap<>();
-            for (final ProcessorFilter filter : filterWrites.filters(pipeline)) {
-                final ExpressionOperator expression = ProcessorFilterWrites.expressionOf(filter);
-                final List<Long> ids = List.copyOf(ProcessorFilterWrites.selectedIds(expression));
-                final List<Meta> metas = ids.isEmpty()
-                        ? List.of()
-                        : streamProcessing.metas(ids);
-                for (final Meta meta : metas) {
-                    targets.putIfAbsent(new FeedAndType(meta.getFeedName(), meta.getTypeName()),
-                            toOriginals(ProcessorFilterWrites.pipelineTerms(expression), originals));
+            final PipelineOutputs.Reads reads = pipelineOutputs.reads(pipeline.getUuid());
+            if (reads == PipelineOutputs.Reads.NOTHING) {
+                continue;
+            }
+            final Map<FeedAndType, List<ExpressionTerm>> targets = sampled(pipeline, reads, originals);
+            switch (reads) {
+                case EVENTS -> plan.addAll(eventsEntries(pipeline, targets, eventsPipelines, tests));
+                case RAW_EVENTS, RAW_REFERENCE -> {
+                    // Only its own kind of raw feed: never another pipeline's Events, nor a feed of the other raw
+                    // type (an events translation never reads a reference feed, nor a reference one an events feed).
+                    targets.entrySet().removeIf(entry -> !entry.getValue().isEmpty()
+                                                         || !reads.streamType().equals(entry.getKey().streamType())
+                                                         || testFeed(entry.getKey().feed(), tests));
+                    for (final String feed : named) {
+                        if (reads.streamType().equals(filterWrites.feedStreamType(feed))) {
+                            targets.putIfAbsent(new FeedAndType(feed, reads.streamType()), List.of());
+                        }
+                    }
+                    plan.addAll(entriesOf(pipeline, targets, tests));
+                }
+                default -> {
+                    // A stage that doesn't say what it reads: as its samples say.
+                    if (!pipelineOutputs.isIndexing(pipeline.getUuid())) {
+                        targets.entrySet().removeIf(entry -> entry.getValue().isEmpty()
+                                                             && testFeed(entry.getKey().feed(), tests));
+                        withSources(targets, named);
+                    }
+                    plan.addAll(entriesOf(pipeline, targets, tests));
                 }
             }
-            if (!pipelineOutputs.isIndexing(pipeline.getUuid())) {
-                targets.entrySet().removeIf(entry -> entry.getValue().isEmpty()
-                                                     && testFeed(entry.getKey().feed(), tests));
-                withSources(targets, named);
-            }
-            plan.addAll(entriesOf(pipeline, targets, tests));
         }
         return plan;
+    }
+
+    /// The build's events pipelines whose Events a promoted indexing or forwarding pipeline reads where its samples
+    /// don't say: each promoted pipeline translating raw events into Events, and the original of each working copy of
+    /// one (the copy is deleted at promotion, its original going on writing the Events).
+    ///
+    /// @param pipelines The pipelines promoted.
+    /// @param originals The original of each of the build's working copies of a pipeline, by the copy's UUID.
+    /// @return The events pipelines, each once, in order.
+    List<DocRef> eventsPipelines(final List<DocRef> pipelines, final Map<String, String> originals) {
+        final Map<String, DocRef> out = new LinkedHashMap<>();
+        for (final DocRef pipeline : pipelines) {
+            if (pipelineOutputs.translatesEvents(pipeline.getUuid())) {
+                out.putIfAbsent(pipeline.getUuid(), pipeline);
+            }
+        }
+        for (final String original : new LinkedHashSet<>(originals.values())) {
+            if (!out.containsKey(original) && pipelineOutputs.translatesEvents(original)) {
+                out.put(original, new DocRef(PipelineDoc.TYPE, original, pipelineName(original)));
+            }
+        }
+        return List.copyOf(out.values());
+    }
+
+    /// The promoted pipelines that are given no filter as nothing says which Events they read: an indexing or
+    /// forwarding pipeline whose samples name no events pipeline, in a build with none of its own. The review says
+    /// each: its filter is the user's to make, in Stroom.
+    ///
+    /// @param pipelines The pipelines promoted.
+    /// @param plan      What [#promotionProcessing] planned for them.
+    /// @return Those of them reading Events with no entry in the plan, in order.
+    List<DocRef> unplaced(final List<DocRef> pipelines, final List<Entry> plan) {
+        final Set<String> planned = new HashSet<>();
+        plan.forEach(entry -> planned.add(entry.pipeline().getUuid()));
+        return pipelines.stream()
+                .filter(pipeline -> !planned.contains(pipeline.getUuid())
+                                    && pipelineOutputs.reads(pipeline.getUuid()) == PipelineOutputs.Reads.EVENTS)
+                .toList();
+    }
+
+    // What a pipeline's sample filters selected: each sampled stream's feed and type, with the filter's Pipeline
+    // conditions (a working copy named by its original). For a pipeline reading Events, a sample by stream id alone
+    // is named by the pipeline that wrote those Events (otherwise only by the test feed they are in).
+    private Map<FeedAndType, List<ExpressionTerm>> sampled(final DocRef pipeline,
+                                                           final PipelineOutputs.Reads reads,
+                                                           final Map<String, String> originals) {
+        final Map<FeedAndType, List<ExpressionTerm>> targets = new LinkedHashMap<>();
+        for (final ProcessorFilter filter : filterWrites.filters(pipeline)) {
+            final ExpressionOperator expression = ProcessorFilterWrites.expressionOf(filter);
+            final List<Long> ids = List.copyOf(ProcessorFilterWrites.selectedIds(expression));
+            final List<Meta> metas = ids.isEmpty()
+                    ? List.of()
+                    : streamProcessing.metas(ids);
+            final List<ExpressionTerm> terms = ProcessorFilterWrites.pipelineTerms(expression);
+            for (final Meta meta : metas) {
+                final List<ExpressionTerm> named = terms.isEmpty()
+                                                   && reads == PipelineOutputs.Reads.EVENTS
+                                                   && NullSafe.isNonBlankString(meta.getPipelineUuid())
+                        ? List.of(ProcessorFilterWrites.pipelineTerm(new DocRef(PipelineDoc.TYPE,
+                                meta.getPipelineUuid(), pipelineName(meta.getPipelineUuid()))))
+                        : terms;
+                targets.putIfAbsent(new FeedAndType(meta.getFeedName(), meta.getTypeName()),
+                        toOriginals(named, originals));
+            }
+        }
+        return targets;
+    }
+
+    // The entries of a pipeline reading Events: those its samples name by their source pipeline; where they name
+    // none, the Events of each of the build's events pipelines, a filter for each. Never a feed of raw data, nor a
+    // test feed's Events named by the feed.
+    private static List<Entry> eventsEntries(final DocRef pipeline,
+                                             final Map<FeedAndType, List<ExpressionTerm>> targets,
+                                             final List<DocRef> eventsPipelines,
+                                             final Set<String> tests) {
+        targets.entrySet().removeIf(entry -> entry.getValue().isEmpty());
+        if (!targets.isEmpty()) {
+            return entriesOf(pipeline, targets, tests);
+        }
+        return eventsPipelines.stream()
+                .map(source -> new Entry(pipeline, List.of(), PipelineOutputs.EVENTS,
+                        List.of(ProcessorFilterWrites.pipelineTerm(source))))
+                .toList();
     }
 
     /// @param sources The build's source feeds.

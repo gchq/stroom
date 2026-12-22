@@ -18,8 +18,10 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
+import stroom.data.shared.StreamTypeNames;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 
@@ -105,11 +107,76 @@ class PipelineOutputs {
         }
     }
 
+    /// What a pipeline processes once promoted, by its stage ([PipelineShapes]): a translation (events or discovery)
+    /// reads its source feeds' Raw Events, a reference translation their Raw Reference, an indexing or forwarding
+    /// (CEF, Kafka) pipeline the Events of the events pipeline it follows, and a context loader nothing (another
+    /// pipeline's reference lookups run it).
+    ///
+    /// @param pipelineUuid A pipeline.
+    /// @return What it reads; [Reads#UNKNOWN] for another stage, or one that can't be read.
+    Reads reads(final String pipelineUuid) {
+        final String stage;
+        try {
+            stage = pipelineShapes.shape(pipelineUuid).stage();
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read what {} reads", pipelineUuid, e);
+            return Reads.UNKNOWN;
+        }
+        return switch (NullSafe.string(stage)) {
+            case "translation", "discovery" -> Reads.RAW_EVENTS;
+            case "reference" -> Reads.RAW_REFERENCE;
+            case "indexing", "forwarding" -> Reads.EVENTS;
+            case "loader" -> Reads.NOTHING;
+            default -> Reads.UNKNOWN;
+        };
+    }
+
+    /// @param pipelineUuid A pipeline.
+    /// @return True if it translates raw events into Events (its stage is translation); false if not, or it can't be
+    /// read.
+    boolean translatesEvents(final String pipelineUuid) {
+        try {
+            return "translation".equals(pipelineShapes.shape(pipelineUuid).stage());
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read whether {} translates events", pipelineUuid, e);
+            return false;
+        }
+    }
+
     /// @param pipelineUuid A pipeline.
     /// @return True if it indexes (Lucene or Elasticsearch).
     /// @throws PipelineUnreadableException if Stroom can't load the pipeline.
     boolean isIndexing(final String pipelineUuid) {
         return pipelineShapes.merged(pipelineUuid).elements().values().stream()
                 .anyMatch(INDEXING_ELEMENTS::contains);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a pipeline processes once promoted ([#reads]).
+    enum Reads {
+        /// The Events of the events pipeline it follows (indexing, forwarding).
+        EVENTS(PipelineOutputs.EVENTS),
+        /// Its source feeds' raw events (an events or discovery translation).
+        RAW_EVENTS(StreamTypeNames.RAW_EVENTS),
+        /// Its source feeds' raw reference data (a reference translation).
+        RAW_REFERENCE(StreamTypeNames.RAW_REFERENCE),
+        /// Nothing of its own: a context loader, run by another pipeline's reference lookups.
+        NOTHING(null),
+        /// Not told by its stage: read from its samples as before.
+        UNKNOWN(null);
+
+        private final String streamType;
+
+        Reads(final String streamType) {
+            this.streamType = streamType;
+        }
+
+        /// @return The stream type it reads, or null for [#NOTHING] and [#UNKNOWN].
+        String streamType() {
+            return streamType;
+        }
     }
 }

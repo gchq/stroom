@@ -274,6 +274,18 @@ final class ProcessingWorld {
                 .property("streamAppender", "streamType", "Events"));
     }
 
+    /// The pipeline as a reference translation (its StreamAppender writes Reference).
+    void reference(final String uuid) {
+        layers(uuid, layer(uuid, "xsltFilter", "XSLTFilter", "streamAppender", "StreamAppender")
+                .property("streamAppender", "streamType", "Reference"));
+    }
+
+    /// The pipeline as a CEF forwarder (its Events sent on to Kafka).
+    void forwarding(final String uuid) {
+        layers(uuid, layer(uuid, "xmlParser", "XMLParser", "xsltFilter", "XSLTFilter", "kafkaProducer",
+                "StandardKafkaProducer"));
+    }
+
     /// p1 as an Elasticsearch indexing pipeline writing to ecs-acme-v2 on ES_DEV.
     void elastic(final String uuid) {
         layers(uuid, layer(uuid, "xsltFilter", "XSLTFilter", "elasticIndexingFilter", "ElasticIndexingFilter")

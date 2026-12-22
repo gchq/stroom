@@ -493,6 +493,29 @@ class TestE2eForkedSchema extends AbstractE2eTest {
                 "stream_ids", List.of(eventsId)));
         dump("evaluate_pipeline cef", cefEvaluated);
         assertThat(map(cefEvaluated, "cef")).containsEntry("status", "checked").containsEntry("lines_stepped", 2);
+
+        // ### 6. Promoted: the Events pipeline reads the build's new feed, and the CEF pipeline, only stepped, the
+        // Events pipeline's Events (never the feed's raw data, nor nothing).
+        final String promotedTo = "System/E2E Fork CEF Promoted";
+        folder(promotedTo);
+        final Map<String, Object> destinations = new LinkedHashMap<>();
+        for (final String type : List.of("Feed", "Pipeline", "XSLT", "Documentation", "Index", "TextConverter")) {
+            destinations.put(type, promotedTo);
+        }
+        final Map<String, Object> promoted = agreed("promote_build", args("build", build, "destinations",
+                destinations));
+        dump("promote_build", promoted);
+        final List<Map<String, Object>> filters = list(promoted, "processing_filters");
+        assertThat(filters).as("the Events pipeline's filter: %s", filters)
+                .filteredOn(filter -> String.valueOf(filter.get("pipeline")).equals(feed + "-Events"))
+                .singleElement()
+                .satisfies(filter -> assertThat(filter).containsEntry("feed", feed)
+                        .containsEntry("stream_type", "Raw Events"));
+        assertThat(filters).as("the CEF pipeline's filter: %s", filters)
+                .filteredOn(filter -> String.valueOf(filter.get("pipeline")).equals(feed + "-CEF-File"))
+                .singleElement()
+                .satisfies(filter -> assertThat(filter).containsEntry("stream_type", "Events")
+                        .containsEntry("feed", null));
     }
 
     @Test

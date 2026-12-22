@@ -51,6 +51,10 @@ class TestPromotionProcessing {
     private static final DocRef TP = new DocRef("Pipeline", "tp", "Acme-Events");
     private static final DocRef IP = new DocRef("Pipeline", "ip", "Acme - Indexing");
     private static final DocRef SP = new DocRef("Pipeline", "sp", "Old-Events");
+    private static final DocRef ACME_EVENTS = new DocRef(PipelineDoc.TYPE, "ev1", "ACME-V1.0-Events");
+    private static final DocRef ACME_CEF = new DocRef(PipelineDoc.TYPE, "cef", "ACME-V1.0-CEF");
+    private static final DocRef ACME_INDEXING = new DocRef(PipelineDoc.TYPE, "ix1", "ACME-V1.0-Indexing");
+    private static final DocRef ACME_REFERENCE = new DocRef(PipelineDoc.TYPE, "ref1", "ACME-V1.0-Reference");
     private static final ExpressionTerm PIPELINE_TERM = ProcessorFilterWrites.pipelineTerm(ProcessingWorld.EV);
 
     private ProcessingWorld w;
@@ -288,7 +292,7 @@ class TestPromotionProcessing {
         w.feedAt("System/Feeds/Acme", "ACME-A", "feed-a", "Raw Events");
         w.feedAt("System/Feeds/Acme", "ACME-REF", "feed-ref", "Raw Reference");
         w.pipeline(TP, true, null);
-        w.translation("tp");
+        w.reference("tp");
         w.idFilter("tp", 3, 6);
         w.stream(6, "ACME-REF", "Raw Reference", null, null);
 
@@ -739,6 +743,133 @@ class TestPromotionProcessing {
         final Meta before = live.raw(72, LiveFeed.PROMOTED - 10 * LiveFeed.MINUTE);
         assertThat(StreamProcessing.willProcess(enabled, before)).isTrue();
         assertThat(StreamProcessing.willProcess(old, before)).isTrue();
+    }
+
+    @Test
+    void aForwarderOnlySteppedReadsTheEventsOfTheBuildsEventsPipelineNotTheRawFeed() {
+        // A CEF pipeline the build only stepped: otherwise it is given the source feed's Raw Events, which it can't
+        // read, and on a new feed nothing at all.
+        w.feedAt("System/Feeds/Acme", "ACME", "acme", "Raw Events");
+        w.pipeline(ACME_EVENTS, true, null);
+        w.translation("ev1");
+        w.idFilter("ev1", 3, 6);
+        w.stream(6, "ACME", "Raw Events", null, null);
+        w.pipeline(ACME_CEF, true, null);
+        w.forwarding("cef");
+
+        final List<PromotionProcessing.Entry> plan = w.promotion.promotionProcessing(List.of(ACME_EVENTS, ACME_CEF),
+                List.of("ACME"), List.of());
+
+        assertThat(said(plan)).containsExactly(
+                "ACME-V1.0-Events|[ACME]|Raw Events|[]",
+                "ACME-V1.0-CEF|[]|Events|[ev1]");
+    }
+
+    @Test
+    void anIndexingPipelineNeverRunReadsTheEventsOfTheBuildsEventsPipeline() {
+        w.feedAt("System/Feeds/Acme", "ACME", "acme", "Raw Events");
+        w.pipeline(ACME_EVENTS, true, null);
+        w.translation("ev1");
+        w.pipeline(ACME_INDEXING, true, null);
+        w.lucene("ix1", new DocRef("Index", "idx", "ACME-INDEX"));
+
+        final List<PromotionProcessing.Entry> plan = w.promotion.promotionProcessing(
+                List.of(ACME_EVENTS, ACME_INDEXING), List.of("ACME"), List.of());
+
+        assertThat(said(plan)).containsExactly(
+                "ACME-V1.0-Events|[ACME]|Raw Events|[]",
+                "ACME-V1.0-Indexing|[]|Events|[ev1]");
+    }
+
+    @Test
+    void anEventsReaderOfABuildWithSeveralEventsPipelinesReadsEachOnesEventsInAFilterOfItsOwn() {
+        final DocRef second = new DocRef(PipelineDoc.TYPE, "ev2", "ACME-V1.0-Events-B");
+        w.feedAt("System/Feeds/Acme", "ACME", "acme", "Raw Events");
+        w.pipeline(ACME_EVENTS, true, null);
+        w.translation("ev1");
+        w.pipeline(second, true, null);
+        w.translation("ev2");
+        w.pipeline(ACME_INDEXING, true, null);
+        w.lucene("ix1", new DocRef("Index", "idx", "ACME-INDEX"));
+
+        final List<PromotionProcessing.Entry> plan = w.promotion.promotionProcessing(
+                List.of(ACME_EVENTS, second, ACME_INDEXING), List.of("ACME"), List.of());
+
+        assertThat(said(plan)).filteredOn(line -> line.startsWith("ACME-V1.0-Indexing")).containsExactly(
+                "ACME-V1.0-Indexing|[]|Events|[ev1]",
+                "ACME-V1.0-Indexing|[]|Events|[ev2]");
+    }
+
+    @Test
+    void anEventsReaderOnlySteppedOnAWorkingCopysEventsReadsItsOriginals() {
+        // The working copy is deleted at promotion; its original goes on writing the Events.
+        w.pipeline(TP, false, null);
+        w.translation("tp");
+        w.pipeline(ACME_INDEXING, true, null);
+        w.lucene("ix1", new DocRef("Index", "idx", "ACME-INDEX"));
+
+        final List<PromotionProcessing.Entry> plan = w.promotion.promotionProcessing(List.of(ACME_INDEXING),
+                List.of("ACME"), List.of(), Map.of("wc", "tp"));
+
+        assertThat(said(plan)).containsExactly("ACME-V1.0-Indexing|[]|Events|[tp]");
+    }
+
+    @Test
+    void anEventsReadersSampleByStreamIdIsNamedByThePipelineThatMadeItsEvents() {
+        // A sample filter by stream id alone, its Events in the test feed: the Events are those of the pipeline that
+        // made them, not the test feed's.
+        w.pipeline(ACME_EVENTS, true, null);
+        w.translation("ev1");
+        w.pipeline(ACME_INDEXING, true, null);
+        w.lucene("ix1", new DocRef("Index", "idx", "ACME-INDEX"));
+        w.idFilter("ix1", 4, 8);
+        w.stream(8, "ACME-MCP-TEST", "Events", "ev1", null);
+
+        final List<PromotionProcessing.Entry> plan = w.promotion.promotionProcessing(List.of(ACME_INDEXING),
+                List.of("ACME"), List.of("ACME-MCP-TEST"));
+
+        assertThat(said(plan)).containsExactly("ACME-V1.0-Indexing|[]|Events|[ev1]");
+    }
+
+    @Test
+    void eachTranslationReadsOnlyItsOwnKindOfSourceFeedInABuildOfEventsAndReferenceData() {
+        w.feedAt("System/Feeds/Acme", "ACME", "acme", "Raw Events");
+        w.feedAt("System/Feeds/Acme", "ACME-REF", "acme-ref", "Raw Reference");
+        w.pipeline(ACME_EVENTS, true, null);
+        w.translation("ev1");
+        w.pipeline(ACME_REFERENCE, true, null);
+        w.reference("ref1");
+
+        assertThat(said(w.promotion.promotionProcessing(List.of(ACME_REFERENCE), List.of("ACME-REF"), List.of())))
+                .containsExactly("ACME-V1.0-Reference|[ACME-REF]|Raw Reference|[]");
+        assertThat(said(w.promotion.promotionProcessing(List.of(ACME_EVENTS, ACME_REFERENCE),
+                List.of("ACME", "ACME-REF"), List.of())))
+                .containsExactly(
+                        "ACME-V1.0-Events|[ACME]|Raw Events|[]",
+                        "ACME-V1.0-Reference|[ACME-REF]|Raw Reference|[]");
+        // Sampled from the other kind's feed: still only its own kind.
+        w.idFilter("ev1", 4, 7);
+        w.stream(7, "ACME-REF", "Raw Reference", null, null);
+        assertThat(said(w.promotion.promotionProcessing(List.of(ACME_EVENTS), List.of("ACME", "ACME-REF"),
+                List.of()))).containsExactly("ACME-V1.0-Events|[ACME]|Raw Events|[]");
+    }
+
+    @Test
+    void aContextLoaderIsGivenNoFilterAsAnotherPipelinesLookupsRunIt() {
+        final DocRef loader = new DocRef(PipelineDoc.TYPE, "ld", "ACME-V1.0-Context");
+        w.feedAt("System/Feeds/Acme", "ACME", "acme", "Raw Events");
+        w.pipeline(loader, true, null);
+        w.layers("ld", w.layer("ld", "xsltFilter", "XSLTFilter", "referenceDataFilter", "ReferenceDataFilter"));
+
+        assertThat(w.promotion.promotionProcessing(List.of(loader), List.of("ACME"), List.of())).isEmpty();
+    }
+
+    // Each entry as pipeline|feeds|stream type|the UUIDs of the source pipelines it names.
+    private static List<String> said(final List<PromotionProcessing.Entry> plan) {
+        return plan.stream()
+                .map(entry -> entry.pipeline().getName() + "|" + entry.feeds() + "|" + entry.streamType() + "|"
+                              + ProcessorFilterWrites.pipelineUuids(entry.extraTerms()))
+                .toList();
     }
 
 

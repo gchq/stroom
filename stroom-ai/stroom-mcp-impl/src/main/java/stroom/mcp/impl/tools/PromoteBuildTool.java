@@ -493,9 +493,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         docs.stream()
                 .filter(d -> PipelineDoc.TYPE.equals(d.get("type")) && d.get("working_copy_of") != null)
                 .forEach(d -> originals.put(String.valueOf(d.get("uuid")), String.valueOf(d.get("working_copy_of"))));
+        // The feeds the promoted pipelines process: those the build is for, and its own new feeds promoted with them
+        // (otherwise a pipeline only stepped on a new feed gets no filter at all).
+        final List<String> processedFeeds = withNewFeeds(buildFeeds, plan);
         // One index per feed, as the user chose: each indexing pipeline's filter selects its own feed's Events.
         final List<PromotionProcessing.Entry> planned = promotionProcessing.promotionProcessing(moving,
-                buildFeeds, keptFeeds, originals);
+                processedFeeds, keptFeeds, originals);
         final List<PromotionProcessing.Entry> processing = perFeedIndexesProvider == null
                 ? planned
                 : perFeedIndexesProvider.get().narrowed(build, planned);
@@ -530,6 +533,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<String> followOnSaid = followOns.stream().map(PromotionProcessing.FollowOn::said).toList();
         final List<String> warnings = new ArrayList<>(facts.buildChecks(docs));
         warnings.addAll(testFeedsNamed(docs, plan, testFeeds, sources));
+        for (final DocRef unplaced : promotionProcessing.unplaced(moving, planned)) {
+            warnings.add("No filter is made for '" + unplaced.getName() + "': it reads Events, and neither its "
+                         + "samples nor this build name the events pipeline whose Events it reads. Its filter is the "
+                         + "user's to make in Stroom (Type Events, and Pipeline that events pipeline)");
+        }
         final List<String> leftOut = moving.isEmpty()
                 ? List.of()
                 : promotionProcessing.leftOut(buildFeeds);
@@ -969,6 +977,19 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             }
         });
         return out;
+    }
+
+    // The feeds the build is for, with the build's own feeds the plan moves out of it (a new feed), each once
+    // whatever its case.
+    private static List<String> withNewFeeds(final List<String> buildFeeds, final List<PromotionLayout.Step> plan) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        buildFeeds.forEach(feed -> out.putIfAbsent(feed.toLowerCase(Locale.ROOT), feed));
+        plan.stream()
+                .filter(step -> PromotionLayout.MOVE.equals(step.action())
+                                && FeedDoc.TYPE.equals(step.doc().get("type")))
+                .map(step -> String.valueOf(step.doc().get("name")))
+                .forEach(feed -> out.putIfAbsent(feed.toLowerCase(Locale.ROOT), feed));
+        return List.copyOf(out.values());
     }
 
     // The build's documents nothing it promotes uses (PromotionUses): they stay in the build. An aggregated feed's

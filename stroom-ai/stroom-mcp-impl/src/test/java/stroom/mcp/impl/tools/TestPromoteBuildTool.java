@@ -130,6 +130,33 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void aNewFeedPromotedWithItsPipelinesIsAmongTheFeedsTheyProcess() {
+        // The build's own new feed is promoted with its pipelines: their filters select it (otherwise a pipeline only
+        // stepped on a new feed is given no filter at all).
+        exists("System/Feeds/Acme");
+        listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events", "Events"));
+
+        review(Map.of("Feed", "System/Feeds/Acme"));
+
+        Mockito.verify(processing, Mockito.atLeastOnce()).promotionProcessing(any(), eq(List.of("ACME")), any(),
+                any());
+    }
+
+    @Test
+    void aPromotedPipelineReadingEventsNoOneNamesIsSaidToHaveNoFilter() {
+        exists("System/Feeds/Acme");
+        listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "cef", "ACME-V1.0-CEF", "CEF"));
+        Mockito.when(processing.unplaced(any(), any())).thenReturn(List.of(new DocRef(PipelineDoc.TYPE, "cef",
+                "ACME-V1.0-CEF")));
+
+        final Map<String, Object> shown = review(Map.of("Feed", "System/Feeds/Acme"));
+
+        assertThat(shown.get("warnings")).asList().anySatisfy(warning -> assertThat(String.valueOf(warning))
+                .startsWith("No filter is made for 'ACME-V1.0-CEF': it reads Events, and neither its samples nor "
+                            + "this build name the events pipeline"));
+    }
+
+    @Test
     void aBuildIsNotPromotedWhileADocItWroteIsPending() {
         // Otherwise the agent can say the documentation is done and go on with nothing written.
         final ToolCallContext context = BuildToolCalls.context();

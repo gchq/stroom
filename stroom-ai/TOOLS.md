@@ -5049,10 +5049,16 @@ feed the build works from, the survey doc and the build record.
   promotion, over a client that can't show forms. An aggregated feed's index clash still open (above). A failure part
   way is refused with what was done before it and what is still in the build (each step is its own write),
   pointing the modules at the originals or recording the indexes in the registry included (`Not promoted: ...`).
-* **Notes**: `PromotionProcessing.promotionProcessing` decides what each pipeline goes on processing: the feeds and
-  stream types of its sample filters (the feed's own stream type, e.g. Raw Reference), or for a build on existing data
-  its source feeds, never a test feed (otherwise the promoted filter may select the test feed). An indexing
-  pipeline reading Events is filtered by its source pipeline (`Pipeline IS_DOC_REF`), not a feed. A pipeline with an
+* **Notes**: `PromotionProcessing.promotionProcessing` decides what each pipeline goes on processing by what it reads
+  (`PipelineOutputs.reads`, from its stage): an events or discovery translation reads its source feeds of type Raw
+  Events, a reference translation those of type Raw Reference (never another kind's feed, nor a test feed, whatever
+  it was sampled from); an indexing or forwarding (CEF, Kafka) pipeline reads `Type = Events` and
+  `Pipeline IS_DOC_REF <events pipeline>`, the events pipelines its sample filters name (a sample by stream id alone
+  named by the pipeline that wrote its Events), else each of the build's own events pipelines (a working copy's
+  original for a copy), a filter each; a context loader gets none (another pipeline's lookups run it); any other
+  stage as its samples say, with the source feeds beside them. The source feeds are the build's, with its own new
+  feeds promoted with it. A pipeline reading Events with no events pipeline to name gets no filter, and the review's
+  `warnings` say so (`No filter is made for '<pipeline>': it reads Events, ...`; `PromotionProcessing.unplaced`). A pipeline with an
   enabled filter already selecting what arrives, other than the build's own, gets no second one (it would process
 everything twice); the build's own filters never count as covering (`build_filters`, `disable_first`: below). An index read
   by a pipeline promoted with its events pipeline has the events pipeline's filter made first, and its
