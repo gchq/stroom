@@ -125,6 +125,40 @@ class TestDraftMapping extends DraftFixtures {
             """;
 
     @Test
+    void aFieldIsPlacedByItsNameOnlyWhereTheBuildsSchemaVersionHasTheElement() {
+        final String sample = """
+                {"CreationTime":"2026-12-01T10:00:00Z","Operation":"Send","UserId":"alice@example.com",\
+                "ClientIP":"10.0.0.1","SessionId":"a1b2c3d4-0001"}
+                {"CreationTime":"2026-12-01T10:05:00Z","Operation":"Send","UserId":"bob@example.com",\
+                "ClientIP":"10.0.0.2","SessionId":"a1b2c3d4-0002"}
+                """;
+
+        // Event-logging 3.5.2 has no EventSource/SessionId: the session id stays Data, and the draft generates.
+        final Map<String, Object> older = DraftFixtures.mappingOf(DraftMapping.draft(sample, "Exchange", "Exchange",
+                "Test", null, DetailCheck.elementsOf(DraftFixtures.SCHEMA_352), null));
+        assertThat(paths(older, "SessionId")).as("%s", older).doesNotContain("EventSource/SessionId")
+                .anySatisfy(path -> assertThat(path).endsWith("/Data"));
+        assertThat(generate(decided(older), DraftFixtures.SCHEMA_352, "3.5.2").problems())
+                .noneSatisfy(problem -> assertThat(problem).contains("SessionId"));
+
+        // 4.1.0 has it.
+        final Map<String, Object> newer = DraftFixtures.mappingOf(DraftMapping.draft(sample, "Exchange", "Exchange",
+                "Test", null, DetailCheck.elementsOf(DraftFixtures.SCHEMA), null));
+        assertThat(paths(newer, "SessionId")).containsExactly("EventSource/SessionId");
+    }
+
+    // The paths of a mapping's entries, common and each rule's, that read a field.
+    private static List<String> paths(final Map<String, Object> mapping, final String field) {
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        return entries.stream()
+                .filter(entry -> field.equals(entry.get("field")))
+                .map(entry -> (String) entry.get("path"))
+                .distinct()
+                .toList();
+    }
+
+    @Test
     void aFieldOnlyARecordOrTwoHoldIsWrittenByTheRuleTakingThemHoweverLongTheSample() {
         // A draft from a sample longer than a dry run reads (its records spread over the lines) must still write a rule
         // reading a field only records near the head hold, or processing logs it as read by no rule.

@@ -38,6 +38,15 @@ public interface DetailCheck extends Function<String, String> {
         return false;
     }
 
+    /// Whether the schema has an element at a path below Event (event-logging 3.5.2 has no EventSource/SessionId,
+    /// 4.1.0 has), for the draft to place a field by its name only where the build's version can hold it.
+    ///
+    /// @param path A plain path below Event to an element, e.g. `EventSource/SessionId`.
+    /// @return True if the schema has it, or where nothing is known.
+    default boolean hasElement(final String path) {
+        return true;
+    }
+
     /// @param schema The event-logging schema of the build's version.
     /// @return Its checks.
     static DetailCheck of(final EventSchema schema) {
@@ -45,6 +54,11 @@ public interface DetailCheck extends Function<String, String> {
             @Override
             public String apply(final String detail) {
                 return SourceNotes.detailProblem(schema, detail);
+            }
+
+            @Override
+            public boolean hasElement(final String path) {
+                return resolves(schema, path);
             }
 
             @Override
@@ -60,5 +74,34 @@ public interface DetailCheck extends Function<String, String> {
                                .anyMatch(child -> "Data".equals(child.name()));
             }
         };
+    }
+
+    /// The schema's elements alone, for a draft with no catalogue: no event_detail is checked ([#apply] gives null)
+    /// and no element is known to take Data, as with no check at all.
+    ///
+    /// @param schema The event-logging schema of the build's version.
+    /// @return Its check of which elements it has ([#hasElement(String)]).
+    static DetailCheck elementsOf(final EventSchema schema) {
+        return new DetailCheck() {
+            @Override
+            public String apply(final String detail) {
+                return null;
+            }
+
+            @Override
+            public boolean hasElement(final String path) {
+                return resolves(schema, path);
+            }
+        };
+    }
+
+    // Whether the schema has the element at the path below Event.
+    private static boolean resolves(final EventSchema schema, final String path) {
+        try {
+            schema.resolve(path);
+            return true;
+        } catch (final IllegalArgumentException e) {
+            return false;
+        }
     }
 }

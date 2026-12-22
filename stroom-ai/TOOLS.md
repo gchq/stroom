@@ -8395,7 +8395,9 @@ and streams it reads · Classes: `DraftTranslationMappingTool`, `DraftMapping`, 
 A starting translation mapping drafted from the sample, so the agent edits a valid mapping rather than writing one
 from nothing (a model asked to write one tends to send back the field inventory). `DraftMapping.draft` gives the
 input kind and layout from the profile, the obvious event-logging homes for fields by name (time with its pattern,
-host, client and server addresses and ports, user, event type, message: `FieldHomes`; with no host field, a note
+host, client and server addresses and ports, user, session, event type, message: `FieldHomes`; each home only where
+the build's schema version has its element (`DetailCheck.hasElement`: 3.5.2 has no EventSource/SessionId, so a
+session id stays Data there); with no host field, a note
 (`DraftMapping.noHostNote`) pairing each kind of device with its element, a host's name to Device/HostName first,
 its address to Device/IPAddress, Device/Name for something named rather than a network host, and what the build's
 schema says of HostName and Name, read from the schema as write_documentation's `schemas_say` (otherwise

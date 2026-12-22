@@ -1237,22 +1237,25 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
     }
 
-    // Why a catalogued event can't be its action element, and which elements take Data; the notes are followed
-    // unchecked rather than not at all when the schema can't be read. Only for a catalogue's notes (their event_types:
-    // checked for the notes' old `events`, which record_source_notes no longer keeps, it was never made, leaving an
-    // item's other keys at the action element though its element takes Data).
+    // Which elements the build's schema has, so a field is placed by its name only where its version has the element;
+    // and, for a catalogue's notes, why a catalogued event can't be its action element and which elements take Data
+    // (their event_types: checked for the notes' old `events`, which record_source_notes no longer keeps, it was
+    // never made, leaving an item's other keys at the action element though its element takes Data). Nothing is
+    // checked, and the notes are followed unchecked, when the schema can't be read.
     private DetailCheck detailCheck(final ToolCallContext context,
                                     final String build,
                                     final Map<String, Object> sourceNotes,
                                     final String version) {
-        if (SourceNotes.catalogue(sourceNotes) == null) {
-            return null;
-        }
         try {
             final EventSchema schema = eventVersions.eventSchema(context, build, version);
-            return DetailCheck.of(schema);
+            // Without a catalogue, only which elements the schema has: a field is placed by its name only where
+            // the build's version has the element.
+            return SourceNotes.catalogue(sourceNotes) == null
+                    ? DetailCheck.elementsOf(schema)
+                    : DetailCheck.of(schema);
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("The catalogue's event details not checked: {}", e.getMessage()));
+            LOGGER.debug(() -> LogUtil.message("The draft's elements not checked against the schema: {}",
+                    e.getMessage()));
             return null;
         }
     }

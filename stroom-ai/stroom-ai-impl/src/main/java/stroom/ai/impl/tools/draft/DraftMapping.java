@@ -1662,7 +1662,7 @@ public final class DraftMapping {
                     ? keyTime
                     : time();
             system(systemName, environment, timeField);
-            homes();
+            homes(detailCheck);
             users();
             correlated();
             final Kinds kinds = kinds();
@@ -3158,8 +3158,13 @@ public final class DraftMapping {
                     : otherwise;
         }
 
-        private void homes() {
+        // The fields placed by their names (FieldHomes), each home only where the build's schema has its element
+        // (event-logging 3.5.2 has no EventSource/SessionId): otherwise the field stays Data.
+        private void homes(final DetailCheck detailCheck) {
             for (final FieldHomes.Home home : FieldHomes.HOMES) {
+                if (detailCheck != null && !detailCheck.hasElement(home.path())) {
+                    continue;
+                }
                 // A name that is a user only by its values (subject) fits the user home when they read as one.
                 final boolean byValue = FieldHomes.USER_ID.equals(home.path());
                 // An address home by name only where the values are addresses too (a field named for an address holding
