@@ -2321,7 +2321,8 @@ final class PlacementCheck {
                 name));
         final Map<String, String> out = new LinkedHashMap<>();
         if (!shared.isEmpty()) {
-            out.put(CatalogueCheckResult.EVERY_OBJECT, described(objects.values().iterator().next(), shared::contains, Set.of(), kinds, 0));
+            out.put(CatalogueCheckResult.EVERY_OBJECT, described(objects.values().iterator().next(), shared::contains,
+                    Set.of(), kinds, 0));
         }
         final Set<String> sharedSet = Set.copyOf(shared);
         // The groups every object has (Classification, Groups, Permissions, Tags): left out below the first level too.
