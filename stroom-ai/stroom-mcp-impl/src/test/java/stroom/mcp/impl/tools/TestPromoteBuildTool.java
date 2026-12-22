@@ -969,6 +969,52 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void aFilterOutsideTheBuildTakingWhatItsPipelinesWriteIsAWarningAndLinkedOnTheCard() {
+        // An older pipeline's filter selecting feed ACME's Events with no Pipeline condition would index the promoted
+        // translation's Events too: said above the approval and linked on the card, never changed.
+        exists("System/Feeds/Acme");
+        world.inBuild(BUILD, FeedDoc.TYPE, "ACME", "f");
+        final DocRef events = world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-V1.0-Events", "ev");
+        listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events", "Events"));
+        Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
+                new PromotionProcessing.Entry(events, List.of("ACME"), "Raw Events", List.of())));
+        final ProcessorFilter legacy = ProcessorFilter.builder().id(12).pipelineUuid("old")
+                .pipelineName("OLD-Indexing").enabled(true).queryData(QueryData.builder().expression(
+                        ProcessorFilterWrites.allOf(List.of(ProcessorFilterWrites.term("Feed", "ACME"),
+                                ProcessorFilterWrites.term("Type", "Events")))).build()).build();
+        Mockito.when(processorFilters.all()).thenReturn(List.of(legacy));
+        final PipelineOutputs outputs = Mockito.mock(PipelineOutputs.class);
+        Mockito.when(outputs.writesOutput("ev")).thenReturn(true);
+        Mockito.when(outputs.outputStreamType("ev")).thenReturn("Events");
+        Mockito.when(outputs.outputFeed(any())).thenReturn(Optional.empty());
+        final StreamProcessing streams = Mockito.mock(StreamProcessing.class);
+        final PromotionSwitchOver switchOver = new PromotionSwitchOver(() -> processorFilters, new PipelineFeeds(
+                Mockito.mock(ProcessorFilterAccess.class), world.documentAccess, null), streams);
+        tool.setLegacyFilters(() -> new LegacyFilters(() -> processorFilters, () -> switchOver, outputs, streams,
+                world.guard()));
+        final Map<String, Object> destinations = Map.of("Feed", "/Feeds/Acme");
+
+        final Map<String, Object> shown = review(destinations);
+
+        final String warned = "Filter 12 of pipeline 'OLD-Indexing' (enabled), outside this build, has no Pipeline "
+                              + "condition and takes feed ACME's Events streams: it would process those this build "
+                              + "writes there too. Nothing is changed: what to do about it is yours, in Stroom (";
+        assertThat(shown.get("warnings")).asList().anySatisfy(warning -> assertThat(String.valueOf(warning))
+                .startsWith(warned));
+        assertThat(String.valueOf(((Map<?, ?>) approvalForm(destinations, shown.get("review_id")).get("details"))
+                .get("warnings"))).contains(warned.substring(1));
+        final Map<String, Object> promoted = promote(BuildToolCalls.user(Map.of("value", true)), destinations);
+        assertThat(promoted.get("promoted_with_warnings")).asList().anySatisfy(warning ->
+                assertThat(String.valueOf(warning)).startsWith(warned));
+        assertThat(String.valueOf(promoted.get("user_actions"))).contains("its filter 12 has no Pipeline "
+                                                                          + "condition and takes the Events streams "
+                                                                          + "this build writes to ACME");
+        // Nothing is changed.
+        assertThat(legacy.isEnabled()).isTrue();
+        Mockito.verify(processing, Mockito.never()).createFollowOnFilters(any(), any());
+    }
+
+    @Test
     void aDocumentNothingUsesIsPromotedWhenGivenAFolderOfItsOwn() {
         final Map<String, Object> destinations = new LinkedHashMap<>(buildWithAReplacedSplitter());
         destinations.put("old", "/Feeds/Acme/Old");

@@ -32,6 +32,7 @@ import stroom.documentation.shared.DocumentationDoc;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.Status;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.processor.shared.QueryData;
 import stroom.query.api.ExpressionOperator;
@@ -86,6 +87,32 @@ class TestCreateProcessorFilterTool {
         assertThat(result.isError()).isTrue();
         assertThat(result.text()).contains("no clean step of its current code recorded").contains("step_sample");
         assertThat(w.created).isEmpty();
+    }
+
+    @Test
+    void aFilterOutsideTheBuildTakingWhatTheProcessingWritesIsNamedInTheApproval() {
+        // An older pipeline's filter selecting feed ACME's Events with no Pipeline condition would take this
+        // processing's Events too: named in the approval's details, never changed. One naming its pipeline isn't.
+        translationInBuild(true);
+        w.stream(6, "ACME", "Raw Events", null, null);
+        w.pipeline(new DocRef(PipelineDoc.TYPE, "old", "OLD-Indexing"), false, null);
+        final ProcessorFilter legacy = ProcessorFilter.builder().id(12).pipelineUuid("old")
+                .pipelineName("OLD-Indexing").enabled(false).queryData(QueryData.builder().expression(
+                        ProcessorFilterWrites.allOf(List.of(ProcessorFilterWrites.term("Feed", "ACME"),
+                                ProcessorFilterWrites.term("Type", "Events")))).build()).build();
+        w.filters.computeIfAbsent("old", uuid -> new ArrayList<>()).add(legacy);
+        w.filter("old", 13, true, ProcessorFilterWrites.allOf(List.of(ProcessorFilterWrites.term("Type", "Events"),
+                ProcessorFilterWrites.pipelineTerm(new DocRef(PipelineDoc.TYPE, "prod", "ACME-Events")))),
+                ProcessingWorld.FEED_MADE);
+
+        final Gated gated = gatedThrough(Map.of("stream_ids", List.of(6)));
+
+        assertThat(details(gated.gates().getFirst()).get(CreateProcessorFilterTool.LEGACY_FILTERS)).asString()
+                .contains("filter 12 of pipeline 'OLD-Indexing' (disabled), outside this build, has no Pipeline "
+                          + "condition and takes feed ACME's Events streams: it would process those this build "
+                          + "writes there too. Nothing is changed")
+                .doesNotContain("filter 13");
+        assertThat(legacy.isEnabled()).isFalse();
     }
 
     @Test

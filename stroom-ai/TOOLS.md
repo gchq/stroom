@@ -5081,7 +5081,12 @@ feed the build works from, the survey doc and the build record.
   original for a copy), a filter each; a context loader gets none (another pipeline's lookups run it); any other
   stage as its samples say, with the source feeds beside them. The source feeds are the build's, with its own new
   feeds promoted with it. A pipeline reading Events with no events pipeline to name gets no filter, and the review's
-  `warnings` say so (`No filter is made for '<pipeline>': it reads Events, ...`; `PromotionProcessing.unplaced`). A pipeline with an
+  `warnings` say so (`No filter is made for '<pipeline>': it reads Events, ...`; `PromotionProcessing.unplaced`). A filter outside the build
+  with no Pipeline term that would take what the promoted pipelines write into a feed (their Events, Reference or
+  Error streams; selecting the feed by name, by dictionary or with no feed term) is a warning too (`LegacyFilters`:
+  `Filter <id> of pipeline '<p>' (enabled), outside this build, has no Pipeline condition and takes feed <f>'s
+  Events streams ... Nothing is changed`, with a link), in `promoted_with_warnings`, and linked on the card (`its
+  filter <id> has no Pipeline condition and takes the Events streams this build writes to <f>`); never changed. A pipeline with an
   enabled filter already selecting what arrives, other than the build's own, gets no second one (it would process
 everything twice); the build's own filters never count as covering (`build_filters`, `disable_first`: below). An index read
   by a pipeline promoted with its events pipeline has the events pipeline's filter made first, and its
@@ -7027,6 +7032,12 @@ build's own Lucene index needs Manage Index Shards; unlocked by View Data (readi
 runs; without it the index is taken to hold what they sent) · confirms itself · chat group processing · Classes:
 `CreateProcessorFilterTool`, `ProcessorFilterWrites`, `ProcessingSources`, `ProcessingApprovals`, `IndexingRuns`,
 `IndexTemplateAgreements`, `OutputFeeds`, `PipelineOutputs`, `UserActionEntries`, `BuildTestIndexes`
+
+Its approval's details name, first after what it selects, any processor filter outside the build that would take
+what this processing writes into a feed (`filters outside the build taking this output`, `LegacyFilters`): no
+Pipeline term, selecting the feed (by name, by dictionary, or with no feed term) and a type written there (Events or
+the like into the output's feed, Error beside each input; or any type). Each is said with its id, its pipeline,
+enabled or not, the types it takes and a link; nothing is changed. `reprocess_streams` names them the same way.
 
 A build pipeline whose indexing filter names a Lucene index outside the build (a working copy or new version of a
 production indexing pipeline) is pointed at a test index in the build first, `<INDEX>-MCP-TEST`, mirroring the
@@ -9664,6 +9675,10 @@ word). A group XSLT's `uuid` alone regenerates it as the group it is (its kept m
 in a form before anything is saved: the group gets a pipeline of its own (`<feed> <group>`, recorded on its rows
 then, so the group counts as placed), and "Where do the Events of group 'x' go?" ("Into the same feed (<feed>)", the
 default; or "To an output feed of its own (made next)"; the group's index is its own either way).
+A processor filter outside the build that would take the group's Events in that feed (no Pipeline term; selecting
+the feed by name, by dictionary or with no feed term; taking Events, or any type) is named above the question as a
+warning (`LegacyFilters`: its id, its pipeline, enabled or not, the types it takes, a link), and in the refusal
+without forms; nothing is changed, an output feed of its own being out of its reach.
 Without forms, or where its form couldn't be shown (the refusal says which), the call is refused,
 nothing saved, until `own_output_feed=true|false` says the user's answer, which is then read before any form is
 asked (otherwise, over `/mcp`, a client that can't show the form is refused on every call, the answer read only after it); given for a group already placed, it is

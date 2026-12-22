@@ -155,6 +155,38 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
                 shared.feedB().getName());
     }
 
+    @Test
+    void aFilterOutsideTheBuildTakingTheFeedsEventsWithNoPipelineConditionIsAWarningLeftAsItWas() {
+        // A legacy indexing pipeline's filter selects feed A's Events by feed and type alone: it would take the new
+        // version's Events too. Named above the approval and on the card, never changed.
+        final Shared shared = shared("LEGACYVPN");
+        final DocRef legacyPipeline = create(PipelineDoc.TYPE, "LEGACYVPN-Indexing", "System/Feeds/LEGACYVPN")
+                .getDocRef();
+        final ProcessorFilter legacy = createFilter(legacyPipeline.getUuid(), all(feedIs(shared.feedA()),
+                ExpressionTerm.builder().field(MetaFields.FIELD_TYPE).condition(Condition.EQUALS).value("Events")
+                        .build()), true);
+
+        final Promoted promoted = promoteForA(shared, "legacyvpn-v1-1");
+
+        final String warned = "ilter " + legacy.getId() + " of pipeline 'LEGACYVPN-Indexing' (enabled), outside "
+                              + "this build, has no Pipeline condition and takes feed " + shared.feedA().getName()
+                              + "'s Events streams: it would process those this build writes there too. Nothing "
+                              + "is changed: what to do about it is yours, in Stroom";
+        assertThat(promoted.review()).as("shown above the approval form").contains(warned);
+        assertThat(String.valueOf(promoted.result().get("promoted_with_warnings"))).contains(warned);
+        assertThat(list(promoted.result(), "user_actions")).anySatisfy(action -> {
+            assertThat(action).containsEntry("id", "link-" + legacyPipeline.getUuid());
+            assertThat(String.valueOf(action.get("summary"))).contains("its filter " + legacy.getId()
+                                                                       + " has no Pipeline condition and takes the "
+                                                                       + "Events streams this build writes to "
+                                                                       + shared.feedA().getName());
+        });
+        // Left as it was.
+        assertThat(filter(legacy.getId()).isEnabled()).isTrue();
+        assertThat(termsOf(filter(legacy.getId()))).containsExactly("Feed IS_DOC_REF " + shared.feedA().getName(),
+                "Type EQUALS Events");
+    }
+
     // What both forms of the old selection share: the new filter for A only, by reference, disabled, the old filter
     // said as a fact; B stays with V1.0; no filter button, the pipelines linked; A reported selected twice.
     private void assertSwitchOver(final Promoted promoted, final ProcessorFilter old, final Shared shared) {

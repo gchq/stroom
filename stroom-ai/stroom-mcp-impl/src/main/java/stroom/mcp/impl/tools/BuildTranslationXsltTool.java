@@ -197,6 +197,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     // Records the translation's rules kept as Unknown in the build's catalogue; none in tests that make the tool
     // themselves.
     private Provider<CatalogueNotes> catalogueNotes;
+    // Finds the filters outside the build that would take a group's Events in its feed; none in tests that make the
+    // tool themselves.
+    private Provider<LegacyFilters> legacyFilters;
 
     @Inject
     BuildTranslationXsltTool(final TranslationDocs translationDocs,
@@ -276,6 +279,13 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     @Inject
     void setCatalogueNotes(final Provider<CatalogueNotes> catalogueNotes) {
         this.catalogueNotes = catalogueNotes;
+    }
+
+    /// @param legacyFilters Finds the filters outside the build that would take a new group's Events written into
+    ///                      its feed: said above the form asking where they go, never changed.
+    @Inject
+    void setLegacyFilters(final Provider<LegacyFilters> legacyFilters) {
+        this.legacyFilters = legacyFilters;
     }
 
     @Override
@@ -2072,11 +2082,14 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 : String.join(", ", types.subList(0, Consent.LINES_SHOWN)) + " and " + (types.size()
                                                                                        - Consent.LINES_SHOWN)
                   + " more";
+        // Filters outside the build that would take the group's Events written into the feed: said first, as the
+        // user's to change or not, in Stroom (an output feed of its own is out of their reach).
+        final String legacy = legacyInFeed(context, b.group.feed());
         // Short: form wording short and concise.
         final Optional<String> chosen = consent.choose(call, context.formTitled("New source type group"),
                 ToolName.BUILD_TRANSLATION_XSLT.id(),
-                "Source type group '" + b.group.group() + "' (" + named + ") is new, with a pipeline of its own, '"
-                + pipeline + "'. Where do its Events go?", feeds, question);
+                legacy + "Source type group '" + b.group.group() + "' (" + named + ") is new, with a pipeline of its "
+                + "own, '" + pipeline + "'. Where do its Events go?", feeds, question);
         if (chosen.isPresent()) {
             final boolean own = feeds.get(1).equals(chosen.get());
             UnsavedChoices.remember(context, placementTarget(b), PLACEMENT_CHOSEN, Map.of(b.group.group(),
@@ -2087,12 +2100,32 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 question)) {
             throw new ToolRefusal(consent.whyInChat(context, ToolName.BUILD_TRANSLATION_XSLT.id(), question)
                     + ". Group '" + b.group.group()
-                                  + "' is new: it gets a pipeline of its own ('" + pipeline + "'). Ask the user "
-                                  + "where its Events go: " + String.join("; ", feeds) + ". Then call again with "
+                                  + "' is new: it gets a pipeline of its own ('" + pipeline + "'). " + legacy
+                                  + "Ask the user where its Events go: " + String.join("; ", feeds)
+                                  + ". Then call again with "
                                   + OWN_OUTPUT_FEED_ARG + "=false (the same feed) or true (an output feed of its "
                                   + "own), as they said. Nothing was saved.");
         }
         return new SourceTypeGroups.Placement(request.ownOutputFeed());
+    }
+
+    // The filters outside the build that would take Events written into the feed, said as a warning ending in a space;
+    // empty for none, or where they can't be read.
+    private String legacyInFeed(final ToolCallContext context, final String feed) {
+        if (legacyFilters == null || NullSafe.isBlankString(feed)) {
+            return "";
+        }
+        try {
+            final List<String> said = LegacyFilters.said(legacyFilters.get().selecting(Map.of(feed,
+                    Set.of(ProcessorFilters.EVENTS)), uuid -> false), context.links());
+            return said.isEmpty()
+                    ? ""
+                    : "Warning: " + String.join(" ", said) + ". Into the same feed, it would take this group's "
+                      + "Events too; an output feed of its own is out of its reach. ";
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The filters outside the build couldn't be read: {}", e.getMessage()));
+            return "";
+        }
     }
 
     // What the user's choice of where a new group's Events go is kept under until it is saved.

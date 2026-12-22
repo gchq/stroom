@@ -27,6 +27,8 @@ import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.processor.shared.ProcessorFilter;
+import stroom.processor.shared.QueryData;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 
@@ -149,6 +151,30 @@ class TestReprocessStreamsTool {
                 .contains("Enabled filter 31 of 'Acme' reads this pipeline's Events by their pipeline",
                         "the new Events are indexed as they are written, with no create_processor_filter for them")
                 .doesNotContain("create_processor_filter on the indexing pipeline with the new Events stream ids");
+    }
+
+    @Test
+    void aFilterOutsideTheBuildTakingWhatTheReprocessWritesIsNamedInTheApproval() {
+        // An older pipeline's filter selecting the input feed's Events with no Pipeline condition would take the
+        // reprocess's Events too: named in the approval's details, never changed.
+        translationInBuild();
+        w.idFilter("p1", 3, 5);
+        final DocRef old = new DocRef(PipelineDoc.TYPE, "old", "OLD-Indexing");
+        w.pipeline(old, false, null);
+        final ProcessorFilter legacy = ProcessorFilter.builder().id(12).pipelineUuid("old")
+                .pipelineName(old.getName()).enabled(true).queryData(QueryData.builder().expression(
+                        ProcessorFilterWrites.allOf(List.of(ProcessorFilterWrites.term("Feed", "ACME"),
+                                ProcessorFilterWrites.term("Type", "Events")))).build()).build();
+        w.filters.computeIfAbsent("old", uuid -> new ArrayList<>()).add(legacy);
+
+        final Gated gated = reprocessed(Map.of("stream_ids", List.of(5)));
+
+        assertThat(String.valueOf(TestCreateProcessorFilterTool.details(gated.gates().getFirst())
+                .get(CreateProcessorFilterTool.LEGACY_FILTERS))).contains("filter 12 of pipeline 'OLD-Indexing' "
+                                                                          + "(enabled), outside this build, has no "
+                                                                          + "Pipeline condition and takes feed",
+                "Events streams", "Nothing is changed");
+        assertThat(legacy.isEnabled()).isTrue();
     }
 
     @Test

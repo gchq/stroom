@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
 import stroom.data.shared.StreamTypeNames;
+import stroom.docref.DocRef;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -27,6 +28,7 @@ import jakarta.inject.Inject;
 
 import java.util.Collection;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /// What processing a stream with a pipeline writes, read from its elements and properties as Stroom runs it: an output
@@ -77,6 +79,35 @@ class PipelineOutputs {
             }
         }
         return EVENTS;
+    }
+
+    /// @param pipelineUuid A pipeline.
+    /// @return The feed its stream appender writes to, by name; empty when it names none (its output goes into the
+    /// input's feed), or the pipeline can't be read.
+    Optional<String> outputFeed(final String pipelineUuid) {
+        final MergedPipeline merged;
+        try {
+            merged = pipelineShapes.merged(pipelineUuid);
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read the output feed of {}", pipelineUuid, e);
+            return Optional.empty();
+        }
+        final Map<String, String> types = merged.elements();
+        for (final Map.Entry<ElementProperty, Object> entry : merged.properties().entrySet()) {
+            final ElementProperty property = entry.getKey();
+            if ("StreamAppender".equals(types.get(property.element())) && "feed".equals(property.name())) {
+                final Object value = entry.getValue();
+                final String name = value instanceof final DocRef ref
+                        ? ref.getName()
+                        : value instanceof final Map<?, ?> map
+                                ? NullSafe.get(map.get("name"), String::valueOf)
+                                : null;
+                if (NullSafe.isNonBlankString(name)) {
+                    return Optional.of(name);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /// Whether processing a stream gives an output stream: a StreamAppender, and no indexing. An indexing

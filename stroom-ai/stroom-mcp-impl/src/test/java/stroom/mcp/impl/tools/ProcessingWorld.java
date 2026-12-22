@@ -137,6 +137,8 @@ final class ProcessingWorld {
     final PromotionProcessing promotion;
     // The code each indexing pipeline last indexed with, kept in its build record entry.
     final IndexingCode indexingCode;
+    // The filters outside a build that would take what its processing writes, read from this world's filters.
+    final LegacyFilters legacyFilters;
 
     ProcessingWorld() {
         final FeedAccess feedAccess = Mockito.mock(FeedAccess.class);
@@ -169,6 +171,14 @@ final class ProcessingWorld {
         promotion = new PromotionProcessing(filterWrites, streamProcessing, pipelineOutputs, agreements,
                 indexingRuns, pipelineDocs, productionIndexes, () -> FEED_MADE + 100_000_000L);
         promotion.setExistingIndexes(() -> existingIndexes);
+        final ProcessorFilters processorFilters = Mockito.mock(ProcessorFilters.class);
+        Mockito.when(processorFilters.all()).thenAnswer(inv -> filters.values().stream()
+                .flatMap(List::stream)
+                .toList());
+        final PromotionSwitchOver switchOver = new PromotionSwitchOver(() -> processorFilters,
+                new PipelineFeeds(processorFilterAccess, world.documentAccess, feeds.streamReader), streamProcessing);
+        legacyFilters = new LegacyFilters(() -> processorFilters, () -> switchOver, pipelineOutputs, streamProcessing,
+                world.guard());
         wireStreams();
         wireFilters();
         Mockito.when(indexResource.deleteIndexShards(anyString(), any())).thenAnswer(inv -> {
@@ -187,6 +197,7 @@ final class ProcessingWorld {
         tool.setIndexingCode(() -> indexingCode);
         tool.setSurveyDocuments(() -> new SurveyDocuments(world.guard(), world.documentAccess,
                 new DocumentWrites(world.documentAccess)));
+        tool.setLegacyFilters(() -> legacyFilters);
         tool.setClock(() -> NOW);
         return tool;
     }
@@ -197,6 +208,7 @@ final class ProcessingWorld {
                 agreements, sampleStreamTexts, feeds.consent, feeds.plan, world.records());
         tool.setClusterTemplates(() -> clusterTemplates);
         tool.setIndexingCode(() -> indexingCode);
+        tool.setLegacyFilters(() -> legacyFilters);
         return tool;
     }
 

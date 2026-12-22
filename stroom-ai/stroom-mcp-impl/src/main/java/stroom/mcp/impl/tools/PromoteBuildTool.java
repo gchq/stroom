@@ -142,6 +142,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     // Which old filters select the build's feeds, and how much the feeds hold; none in tests that make the tool
     // themselves.
     private Provider<PromotionSwitchOver> switchOverProvider;
+    // Finds the filters outside the build that would take what its promoted pipelines write; none in tests that make
+    // the tool themselves.
+    private Provider<LegacyFilters> legacyFiltersProvider;
     private Provider<FeedVolumes> feedVolumesProvider;
     // The promoted pipelines' inheritance; none in tests that make the tool themselves.
     private Provider<PipelineInheritance> inheritanceProvider;
@@ -218,6 +221,15 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     void setSwitchOver(final Provider<PromotionSwitchOver> switchOver, final Provider<FeedVolumes> feedVolumes) {
         this.switchOverProvider = switchOver;
         this.feedVolumesProvider = feedVolumes;
+    }
+
+    /// Finds the processor filters outside the build that would take what its promoted pipelines write (set by
+    /// injection; none in tests that make the tool themselves): named as warnings, never changed.
+    ///
+    /// @param legacyFilters Finds them.
+    @Inject
+    void setLegacyFilters(final Provider<LegacyFilters> legacyFilters) {
+        this.legacyFiltersProvider = legacyFilters;
     }
 
     /// Says which template each promoted pipeline inherits from (kept as it is), flagged where it isn't its
@@ -570,6 +582,10 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                          + "exists, so the promoted pipelines' filters leave it out (a filter names each feed by "
                          + "reference)");
         }
+        // Filters outside the build with no Pipeline condition that take what the promoted pipelines write: named, as
+        // the user's to change or not, in Stroom.
+        final List<LegacyFilters.Legacy> legacy = legacyFilters(processing, inBuild, movedEarlier, originals);
+        warnings.addAll(LegacyFilters.said(legacy, context.links()));
         final List<String> blocking = warnings.stream().filter(w -> w.endsWith(BuildChecks.BLOCKS)).toList();
         if (!blocking.isEmpty()) {
             throw new ToolRefusal("Not promoted: " + String.join(" ", blocking) + ". Do it in the build first, then "
@@ -921,10 +937,16 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> followOnFilters = followOns.isEmpty()
                 ? List.of()
                 : promotionProcessing.createFollowOnFilters(context.links(), followOns);
-        final List<PromotionLinks.Artefact> artefacts = artefacts(plan, processing, filters, followOns,
+        final List<PromotionLinks.Artefact> artefacts = new ArrayList<>(artefacts(plan, processing, filters, followOns,
                 followOnFilters, predecessors, overlaps).stream()
                 .map(this::named)
-                .toList();
+                .toList());
+        legacy.forEach(found -> artefacts.add(new PromotionLinks.Artefact(found.pipeline(), "its filter "
+                                                                            + found.filterId() + " has no Pipeline "
+                                                                            + "condition and takes the "
+                                                                            + String.join(", ", found.types())
+                                                                            + " streams this build writes to "
+                                                                            + String.join(", ", found.feeds()))));
         // What the tidy-up deleted isn't left in the workspace (otherwise the test feed is listed as left, and as
         // deleted).
         final Set<String> tidiedAway = tidy.deleted(tidied);
@@ -1097,6 +1119,39 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                     .ifPresent(left -> out.putIfAbsent(left.index(), left));
         }
         return List.copyOf(out.values());
+    }
+
+    // The filters outside the build that would take what its promoted pipelines write: each translation's output into
+    // its feeds, and each pipeline's Error streams beside its input (an Events reader's input the translations'
+    // feeds). The build's pipelines, those moved earlier and the originals its working copies are written back over
+    // are its own.
+    private List<LegacyFilters.Legacy> legacyFilters(final List<PromotionProcessing.Entry> processing,
+                                                     final Set<String> inBuild,
+                                                     final List<DocRef> movedEarlier,
+                                                     final Map<String, String> originals) {
+        if (legacyFiltersProvider == null || processing.isEmpty()) {
+            return List.of();
+        }
+        final LegacyFilters legacyFilters = legacyFiltersProvider.get();
+        final Set<String> sourceFeeds = new LinkedHashSet<>();
+        processing.forEach(entry -> sourceFeeds.addAll(entry.feeds()));
+        final Map<String, Set<String>> writes = new LinkedHashMap<>();
+        for (final PromotionProcessing.Entry entry : processing) {
+            legacyFilters.writes(entry.pipeline(), entry.feeds().isEmpty()
+                            ? sourceFeeds
+                            : entry.feeds(), null)
+                    .forEach((feed, types) -> writes.computeIfAbsent(feed, ignored -> new LinkedHashSet<>())
+                            .addAll(types));
+        }
+        final Set<String> ours = new LinkedHashSet<>(inBuild);
+        movedEarlier.forEach(pipeline -> ours.add(pipeline.getUuid()));
+        ours.addAll(originals.values());
+        try {
+            return legacyFilters.selecting(writes, ours::contains);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The filters outside the build couldn't be read: {}", e.getMessage()));
+            return List.of();
+        }
     }
 
     // The pipelines an earlier promotion of the build moved out of it before it stopped part way, still outside it,

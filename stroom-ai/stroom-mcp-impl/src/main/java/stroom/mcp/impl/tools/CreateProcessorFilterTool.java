@@ -69,6 +69,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CreateProcessorFilterTool.class);
 
+    /// The approval's detail naming the filters outside the build that would take what the processing writes.
+    static final String LEGACY_FILTERS = "filters outside the build taking this output";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String FEED_ARG = "feed";
@@ -121,6 +123,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     private Provider<ClusterTemplates> clusterTemplatesProvider;
     // Indexing held while check_events fails its Events; none in tests that make the tool themselves.
     private Provider<IndexingHolds> holdsProvider;
+    // Finds the filters outside the build that would take what the processing writes; none in tests that make the
+    // tool themselves.
+    private Provider<LegacyFilters> legacyFiltersProvider;
     // Dates the code processed; none in tests that make the tool themselves.
     private Provider<EventsFreshness> freshnessProvider;
     // The code an indexing pipeline last indexed with; none in tests that make the tool themselves (a further run
@@ -174,6 +179,13 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     @Inject
     void setClusterTemplates(final Provider<ClusterTemplates> clusterTemplates) {
         this.clusterTemplatesProvider = clusterTemplates;
+    }
+
+    /// @param legacyFilters Finds the filters outside the build that would take what the processing writes into a
+    ///                      feed: named in the approval's details, never changed.
+    @Inject
+    void setLegacyFilters(final Provider<LegacyFilters> legacyFilters) {
+        this.legacyFiltersProvider = legacyFilters;
     }
 
     /// @param holds Holds indexing while check_events reports `ok: false` for the Events it would index.
@@ -430,6 +442,15 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                                                 + "use another name, decline and say which)"));
         testIndexes.forEach(test -> details.put("indexes into", "test index " + test.name() + " in the build, not "
                                                                 + "the production index " + test.productionName()));
+        // Filters outside the build that would take what this processing writes into a feed: said before the rest, as
+        // the user's to change or not, in Stroom.
+        final List<String> legacy = legacyFiltersProvider == null
+                ? List.of()
+                : legacyFiltersProvider.get().saidFor(context.links(), ref, streamIds, feed,
+                        output.map(OutputFeeds.OutputFeed::name).orElse(null));
+        if (!legacy.isEmpty()) {
+            details.put(LEGACY_FILTERS, new Consent.Listed(legacy));
+        }
         if (pipelineOutputs.sendsToKafka(pipelineUuid)) {
             // Stepping sends nothing; processing does: the destination (ArcSight, say) receives these records.
             details.put("sends", "each processed Event as a Kafka record, through the pipeline's KafkaConfig: the "

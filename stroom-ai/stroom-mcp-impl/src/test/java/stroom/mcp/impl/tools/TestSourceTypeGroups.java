@@ -43,6 +43,7 @@ import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.HasData;
@@ -61,6 +62,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1725,6 +1727,30 @@ class TestSourceTypeGroups {
         // Saved again in the build: placed, so it isn't asked again.
         world.call(tool, asked);
         assertThat(placementForms()).hasSize(1);
+    }
+
+    @Test
+    void aFilterOutsideTheBuildTakingTheFeedsEventsIsAWarningAboveTheQuestionWhereTheGroupsEventsGo() {
+        // An older pipeline's filter (Feed PEGA, Type Events, no Pipeline condition) would take this group's Events
+        // written into PEGA: said first; nothing is changed.
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA security'", "To an output feed of its own (made next)");
+        final LegacyFilters legacyFilters = Mockito.mock(LegacyFilters.class);
+        Mockito.when(legacyFilters.selecting(eq(Map.of("PEGA", Set.of("Events"))), any())).thenReturn(List.of(
+                new LegacyFilters.Legacy(12, new DocRef(PipelineDoc.TYPE, "old", "OLD-Indexing"), true,
+                        List.of("PEGA"), List.of("Events"))));
+        tool.setLegacyFilters(() -> legacyFilters);
+        final Map<String, Object> asked = new LinkedHashMap<>(args(security(), "PEGA security",
+                List.of("PegaSecurityEvent")));
+        asked.remove("own_output_feed");
+
+        world.call(tool, asked);
+
+        assertThat(placementForms()).singleElement().satisfies(form -> assertThat(form).contains(
+                "Warning: Filter 12 of pipeline 'OLD-Indexing' (enabled), outside this build, has no Pipeline "
+                + "condition and takes feed PEGA's Events streams", "Nothing is changed",
+                "Into the same feed, it would take this group's Events too; an output feed of its own is out of its "
+                + "reach. Source type group 'PEGA security'"));
     }
 
     @Test

@@ -70,6 +70,9 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
     private final BuildRecords buildRecords;
     // Indexing held while check_events fails its Events; none in tests that make the tool themselves.
     private Provider<IndexingHolds> holdsProvider;
+    // Finds the filters outside the build that would take what the processing writes; none in tests that make the
+    // tool themselves.
+    private Provider<LegacyFilters> legacyFiltersProvider;
     // Dates the code processed; none in tests that make the tool themselves.
     private Provider<EventsFreshness> freshnessProvider;
     // Reads the cluster's index templates; none in tests that make the tool themselves.
@@ -97,6 +100,13 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         this.consent = consent;
         this.plan = plan;
         this.buildRecords = buildRecords;
+    }
+
+    /// @param legacyFilters Finds the filters outside the build that would take what the processing writes into a
+    ///                      feed: named in the approval's details, never changed.
+    @Inject
+    void setLegacyFilters(final Provider<LegacyFilters> legacyFilters) {
+        this.legacyFiltersProvider = legacyFilters;
     }
 
     /// @param holds Holds indexing while check_events reports `ok: false` for the Events it would index.
@@ -245,7 +255,7 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                                                  && CreateProcessorFilterTool.newVersion(buildRecords, plan, ref);
             indexingRuns.refuseUnsafeIndex(pipeline, destination, firstRunOfNewVersion);
         }
-        sources.buildFeedsOnly(ref, streamIds, null);
+        final Optional<OutputFeeds.OutputFeed> output = sources.buildFeedsOnly(ref, streamIds, null);
         // A build's indexing pipeline indexes into the build's test index, never a production one.
         final List<BuildTestIndexes.TestIndex> testIndexes = sources.buildIndexesOnly(ref);
         final ProcessingSources.EventsSource source = sources.eventsSource(call, context, pipeline,
@@ -259,6 +269,15 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         testIndexes.forEach(test -> details.put("indexes into", "test index " + test.name() + " in the build, not "
                                                                 + "the production index " + test.productionName()));
         details.put("streams", streamIds);
+        // Filters outside the build that would take what this processing writes into a feed: the user's to change or
+        // not, in Stroom.
+        final List<String> legacy = legacyFiltersProvider == null
+                ? List.of()
+                : legacyFiltersProvider.get().saidFor(context.links(), ref, streamIds, null,
+                        output.map(OutputFeeds.OutputFeed::name).orElse(null));
+        if (!legacy.isEmpty()) {
+            details.put(CreateProcessorFilterTool.LEGACY_FILTERS, new Consent.Listed(legacy));
+        }
         if (source.pipeline() != null) {
             details.put("only Events from pipeline", source.pipeline().getName());
         }
