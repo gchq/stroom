@@ -224,7 +224,8 @@ final class MappingSampleCheck {
                 : checkExtractions(mapping, samples, splitter, found.records(), deadline, clock);
         // Kept for a check again only when it finished within its time: one cut short may get further.
         final boolean extractionsWhole = extractionsAlike || !clock.instant().isAfter(deadline);
-        problems.addAll(extractions.problems());
+        // An extraction that took too long is said once, as the local check said it already.
+        extractions.problems().stream().filter(problem -> !problems.contains(problem)).forEach(problems::add);
         warnings.addAll(extractions.warnings());
         if (inferred) {
             // Read with a guess at the converter, a field the guess doesn't name may be one the build's own

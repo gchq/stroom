@@ -149,6 +149,16 @@ public final class CheckedRecords {
                 : all.get(n);
     }
 
+    /// @return A problem for each extraction that took too long over the records (its values "" in each), naming
+    /// it and its pattern ([LocalCheck#extractedTimed(List, List)]); none when the mapping has no extract entries.
+    public List<String> extractionProblems() {
+        if (mapping().extract().isEmpty()) {
+            return List.of();
+        }
+        extracted.of(mapping(), records);
+        return extracted.problems;
+    }
+
     /// @param n A record's index.
     /// @return The rule taking it, as [LocalCheck#ruleOf(TranslationMapping, Object, Map)] names it.
     public String ruleOf(final int n) {
@@ -215,16 +225,19 @@ public final class CheckedRecords {
     private static final class Extracted {
 
         private List<Map<String, String>> values;
+        private List<String> problems = List.of();
 
         private List<Map<String, String>> of(final TranslationMapping mapping, final List<Object> records) {
             if (values == null) {
+                // Each extraction over every record within a time limit of its own.
+                final LocalCheck.TimedExtraction timed = LocalCheck.extractedTimed(mapping.extract(), records);
                 final List<Map<String, String>> out = new ArrayList<>(records.size());
-                for (final Object record : records) {
-                    final Map<String, String> found = LocalCheck.extractedValues(mapping, record);
+                for (final Map<String, String> found : timed.values()) {
                     out.add(found == null
                             ? null
                             : Collections.unmodifiableMap(found));
                 }
+                problems = List.copyOf(timed.problems());
                 values = Collections.unmodifiableList(out);
             }
             return values;

@@ -12155,7 +12155,10 @@ whatever tool is calling.
   (`SafePattern.REGEX_TIME_LIMIT`, or the call's own limit if sooner). Why: one that backtracks catastrophically reads
   the same characters for ever. The tool says `The pattern '...' took too long to match (more than 10 s) and was
   stopped: it backtracks too much. Make it simpler: ...`; `build_data_splitter`, `build_translation_xslt` and
-  `draft_translation_mapping` give it as their refusal, `XPathChecks` as the extraction's problem. Saxon's regex
+  `draft_translation_mapping` give it as their refusal, `XPathChecks` as the extraction's problem. The mapping's
+  sample check (`LocalCheck.checkMapping`) runs each extraction over every record within a limit of its own first
+  (`LocalCheck.extractedTimed`): one that takes too long is a problem, `extract[<i>] (<field>): The pattern '...'
+  took too long ...`, its values empty, and the rest of the check goes on. Saxon's regex
   engine copies the text before matching and checks no time limit, so each text is first matched by the same regex
   in Java (close to XPath's flavour) through the deadline, and `LockedSaxon` lowers Saxon's own backtracking limit to
   a million (`REGEX_BACKTRACKING_LIMIT`, Saxon's default being ten million) for what Java can't read and for

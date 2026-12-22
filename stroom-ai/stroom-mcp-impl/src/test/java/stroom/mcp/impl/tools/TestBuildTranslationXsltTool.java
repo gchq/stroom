@@ -976,7 +976,7 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
-    void aBuildWhosePatternTakesTooLongIsRefusedSayingItsChangesAreKeptAndWhatTheNextChangesApplyTo() {
+    void aBuildWhoseExtractionTakesTooLongNamesItAndSaysWhatTheNextChangesApplyTo() {
         final String words = "the quarterly results for the regional sales team and the auditors please review "
                              + "attached";
         final String sample = "time,action,user,result,sid,host\n"
@@ -988,13 +988,16 @@ class TestBuildTranslationXsltTool {
         final Map<String, Object> changes = Map.of("extract", List.of(Map.of("field", "sid", "regex",
                 "^(\\w+?\\s?)*?:\\s*(.*?)$", "names", List.of("prefix", "rest"))));
 
-        final Map<String, Object> refused = world.call(tool, Map.of("uuid", uuid, "changes", changes, "sample",
+        final Map<String, Object> failed = world.call(tool, Map.of("uuid", uuid, "changes", changes, "sample",
                 sample));
 
-        assertThat((String) refused.get("error")).as("%s", refused)
-                .contains("took too long to match", "This call's changes are kept, not saved:",
-                        "Next changes apply to: this call's mapping (with any changes it applied), kept for XSLT "
-                        + uuid);
+        assertThat(failed).as("%s", failed).containsEntry("ok", false).doesNotContainKey("error");
+        assertThat(JsonValues.strings(failed.get("problems")))
+                .filteredOn(problem -> problem.contains("took too long to match"))
+                .singleElement().asString()
+                .startsWith("sample: extract[0] (sid): The pattern '^(\\w+?\\s?)*?:\\s*(.*?)$' took too long");
+        assertThat((String) failed.get("next_changes_apply_to"))
+                .startsWith("this call's mapping (with any changes it applied), kept for XSLT " + uuid);
     }
 
     @Test

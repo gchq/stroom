@@ -48,6 +48,7 @@ import stroom.ai.impl.tools.sample.XmlPaths;
 import stroom.ai.impl.tools.sample.XmlTree;
 import stroom.ai.impl.tools.validation.CloseMatches;
 import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.ai.impl.workspace.PatternTimeoutException;
 import stroom.ai.impl.workspace.SafePattern;
 
 import java.util.ArrayList;
@@ -768,37 +769,97 @@ public final class LocalCheck {
     /// @return The values by name, or null when one can't be run here (an xpath source, an invalid regex).
     public static Map<String, String> extractedValues(final List<Extraction> extractions, final Object record,
                                                       final PairMatches matches) {
+        if (!runnable(extractions)) {
+            return null;
+        }
         final Map<String, String> values = new LinkedHashMap<>();
         for (final Extraction ex : extractions) {
-            if (ex.xpath() != null || ex.field() == null || ex.field().isEmpty()) {
-                return null;
-            }
-            final String text = values.containsKey(ex.field())
-                    ? values.get(ex.field())
-                    : valueOf(record, ex.field());
-            if (ex.isPairs()) {
-                pairValues(ex, matches.pairs(text == null
-                        ? ""
-                        : text, ex.pairs().style()), values);
-                continue;
-            }
-            final Pattern pattern = compiled(ex.regex(), regexFlags(ex.flags()));
-            if (pattern == null) {
-                return null;
-            }
-            final String[] found = matches.firstMatch(pattern, text == null
-                    ? ""
-                    : text, true);
-            for (int i = 1; i <= ex.names().size(); i++) {
-                final String name = ex.names().get(i - 1);
-                if (name != null && !name.isEmpty()) {
-                    values.put(name, found != null && i <= found.length
-                            ? nonNull(found[i - 1])
-                            : "");
-                }
-            }
+            extractInto(ex, record, values, matches);
         }
         return values;
+    }
+
+    /// Each record's values from the extractions, as [#extractedValues(List, Object, PairMatches)] gives them, but
+    /// entry by entry over all the records, each entry's regex within a time limit of its own
+    /// ([SafePattern#limited(String, java.util.function.Supplier)]): an entry that takes too long gives "" for its
+    /// names in every record and a problem naming it and its pattern, and the entries after it are run all the same.
+    ///
+    /// @param extractions The extract entries, in order.
+    /// @param records     The records.
+    /// @return Each record's values (null for each when an entry can't be run here: an xpath source, an invalid
+    /// regex), and the problems of the entries that took too long.
+    public static TimedExtraction extractedTimed(final List<Extraction> extractions, final List<Object> records) {
+        if (!runnable(extractions)) {
+            return new TimedExtraction(Collections.nCopies(records.size(), null), List.of());
+        }
+        final List<Map<String, String>> values = new ArrayList<>(records.size());
+        records.forEach(record -> values.add(new LinkedHashMap<>()));
+        final List<String> problems = new ArrayList<>();
+        for (int i = 0; i < extractions.size(); i++) {
+            final Extraction ex = extractions.get(i);
+            final Runnable each = () -> {
+                for (int n = 0; n < records.size(); n++) {
+                    extractInto(ex, records.get(n), values.get(n), PairMatches.none());
+                }
+            };
+            if (ex.isPairs()) {
+                each.run();
+                continue;
+            }
+            try {
+                SafePattern.limited(ex.regex(), () -> {
+                    each.run();
+                    return null;
+                });
+            } catch (final PatternTimeoutException e) {
+                // Said as the XSLT check says it of an extraction, so the agent knows which entry to change.
+                problems.add("extract[" + i + "] (" + ex.field() + "): " + e.getMessage());
+                values.forEach(found -> ex.names().stream()
+                        .filter(LocalCheck::hasText)
+                        .forEach(name -> found.put(name, "")));
+            }
+        }
+        return new TimedExtraction(values, problems);
+    }
+
+    // Whether every extraction can be run here: on a field, its regex (a pairs entry has none) one that compiles.
+    private static boolean runnable(final List<Extraction> extractions) {
+        for (final Extraction ex : extractions) {
+            if (ex.xpath() != null || !hasText(ex.field())) {
+                return false;
+            }
+            if (!ex.isPairs() && compiled(ex.regex(), regexFlags(ex.flags())) == null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // One extraction's values for a record, put with those of the entries before it (which it may read).
+    private static void extractInto(final Extraction ex,
+                                    final Object record,
+                                    final Map<String, String> values,
+                                    final PairMatches matches) {
+        final String text = values.containsKey(ex.field())
+                ? values.get(ex.field())
+                : valueOf(record, ex.field());
+        if (ex.isPairs()) {
+            pairValues(ex, matches.pairs(text == null
+                    ? ""
+                    : text, ex.pairs().style()), values);
+            return;
+        }
+        final String[] found = matches.firstMatch(compiled(ex.regex(), regexFlags(ex.flags())), text == null
+                ? ""
+                : text, true);
+        for (int i = 1; i <= ex.names().size(); i++) {
+            final String name = ex.names().get(i - 1);
+            if (name != null && !name.isEmpty()) {
+                values.put(name, found != null && i <= found.length
+                        ? nonNull(found[i - 1])
+                        : "");
+            }
+        }
     }
 
     // A pairs entry's values: each field the value its key is given its time, as the XSLT reads it ("" where not
@@ -2023,6 +2084,9 @@ public final class LocalCheck {
     /// @return As the other.
     /// @throws stroom.ai.impl.workspace.PatternTimeoutException if the mapping's regexes take too long to match.
     public static Map<String, Object> checkMapping(final CheckedRecords checked) {
+        // The extractions first, each within its own time limit: one that takes too long is a problem naming it,
+        // not the whole check stopped by a pattern it can't name.
+        checked.extracted();
         return SafePattern.limited(null, () -> new MappingCheck(checked).check());
     }
 
@@ -2153,6 +2217,7 @@ public final class LocalCheck {
             if (records.isEmpty()) {
                 return dict("records", 0, "problems", problems, "warnings", warnings, "fields_seen", List.of());
             }
+            problems.addAll(checked.extractionProblems());
             final List<String> seen = seenFields();
             checkWrappers(seen);
             final Map<Wanted, List<String>> wanted = wanted();
@@ -2164,7 +2229,7 @@ public final class LocalCheck {
             checkLeftOver();
             unread(wanted, seen, suggested);
             // Once a record, not once a check: e.g. 60 extract entries over 8,600 records take 9 s, three times
-            // over. Worked out here, within the check's time limit for regexes.
+            // over. Worked out before the check (checkMapping), each entry within its own time limit.
             checked.extracted();
             problems.addAll(sharedTypeIds(checked));
             final Coverage coverage = unknownCoverage(checked);
@@ -2763,6 +2828,14 @@ public final class LocalCheck {
                                + "and TypeId were not checked for them; step_sample shows what they become");
             }
         }
+    }
+
+    /// Each record's extracted values, and the problems of the extractions that took too long.
+    ///
+    /// @param values   Each record's values (not to be changed), or null for each when they can't be run here.
+    /// @param problems One for each extraction that took too long, naming it and its pattern.
+    public record TimedExtraction(List<Map<String, String>> values, List<String> problems) {
+
     }
 
     private record RequiredCount(String rule,

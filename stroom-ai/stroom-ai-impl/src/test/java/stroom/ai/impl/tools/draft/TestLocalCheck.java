@@ -63,6 +63,47 @@ class TestLocalCheck extends DraftFixtures {
     }
 
     @Test
+    void anExtractionThatTakesTooLongIsAProblemNamingItAndTheRestIsChecked() {
+        // Twenty extractions that match at once, then one whose regex backtracks for far longer than its time limit
+        // on each record's subject.
+        final List<Object> extract = new ArrayList<>();
+        final StringBuilder body = new StringBuilder();
+        for (int i = 0; i < 20; i++) {
+            extract.add(Map.of("field", "Body", "regex", "word" + i + "=(\\S+)", "names", List.of("w" + i)));
+            body.append("word").append(i).append("=v").append(i).append(' ');
+        }
+        final String slow = "^(\\w+?\\s?)*?:\\s*(.*?)$";
+        extract.add(Map.of("field", "Subject", "regex", slow, "names", List.of("prefix", "rest")));
+        final Map<String, Object> given = new LinkedHashMap<>();
+        given.put("input", "json");
+        given.put("extract", extract);
+        given.put("common", List.of(Map.of("path", "EventTime/TimeCreated", "field", "Time")));
+        given.put("events", List.of(Map.of("name", "send", "fields", List.of(
+                Map.of("path", "EventDetail/Send/Subject", "field", "rest"),
+                Map.of("path", "EventDetail/Send/Source/Device/HostName", "field", "w0"),
+                Map.of("path", "EventDetail/Send/Destination/Device/HostName", "field", "w19")))));
+        final TranslationMapping mapping = TranslationMapping.parse(given);
+        final String subject = "Re fwd the quarterly results for the regional sales team and the auditors please "
+                               + "review attached";
+        final List<Object> records = new ArrayList<>();
+        for (int n = 0; n < 5; n++) {
+            records.add(Map.of("Time", "2026-12-18T00:00:00Z", "Body", body.toString(), "Subject", subject + " " + n));
+        }
+
+        final long started = System.nanoTime();
+        final CheckedRecords checked = CheckedRecords.of(mapping, records);
+        final Map<String, Object> check = LocalCheck.checkMapping(checked);
+        final long seconds = (System.nanoTime() - started) / 1_000_000_000L;
+
+        assertThat(problems(check)).as("%s", check).anySatisfy(problem -> assertThat(problem)
+                .startsWith("extract[20] (Subject): The pattern '" + slow + "' took too long to match"));
+        assertThat(seconds).isLessThan(30);
+        // The extractions before it give their values all the same, and the slow one's are empty.
+        assertThat(checked.extracted(0)).containsEntry("w0", "v0").containsEntry("w19", "v19")
+                .containsEntry("prefix", "").containsEntry("rest", "");
+    }
+
+    @Test
     void startsWithContainsAndNotTellARecordsRule() {
         final TranslationMapping m = mapping(json("""
                 {"input": "json", "json_layout": "lines",
