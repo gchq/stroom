@@ -1556,6 +1556,7 @@ final class PlacementCheck {
         typed.stream().filter(names::contains).forEach(valued::add);
         final Map<String, List<String>> values = fieldValues(valued, recognised);
         values.putAll(pairValues(valued, recognised));
+        values.putAll(itemValues(valued, recognised));
         return new Typing(typedCount, data.size(), fill, kept, account, values);
     }
 
@@ -1580,6 +1581,35 @@ final class PlacementCheck {
                         }
                     });
             byName.forEach((name, held) -> out.put(Typing.pairKey(list, name),
+                    List.copyOf(held).subList(0, Math.min(held.size(), Typing.MOST_VALUES + 1))));
+        }
+        return out;
+    }
+
+    // Each array of objects' items' keys' distinct values in the records, keyed as Typing.itemKey says them: what a
+    // group's field reading that key writes, for the vetting to judge a group by (the array's own values run each
+    // item's keys together, e.g. 'al@acme.comAlMember'). A key holding an object or a list is left out.
+    private Map<String, List<String>> itemValues(final Set<String> fields, final BitSet recognised) {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        for (final String array : fields) {
+            if (itemKeys(array, recognised, true) == null) {
+                continue;
+            }
+            final Map<String, Set<String>> byKey = new LinkedHashMap<>();
+            for (final Object value : heldBy(array, recognised)) {
+                for (final Map<?, ?> item : objects(value)) {
+                    item.forEach((key, held) -> {
+                        if (held != null && !(held instanceof Map<?, ?>) && !(held instanceof List<?>)) {
+                            final String text = String.valueOf(held);
+                            if (!text.isBlank() && !nil.contains(ToolText.strip(text))) {
+                                byKey.computeIfAbsent(String.valueOf(key), ignored -> new LinkedHashSet<>())
+                                        .add(text);
+                            }
+                        }
+                    });
+                }
+            }
+            byKey.forEach((key, held) -> out.put(Typing.itemKey(array, key),
                     List.copyOf(held).subList(0, Math.min(held.size(), Typing.MOST_VALUES + 1))));
         }
         return out;

@@ -834,6 +834,16 @@ public record CatalogueCheckResult(Map<String, Count> counts,
             return list + " (" + name + ")";
         }
 
+        /// The key an array of objects' items' key is said by in [#values()]: what a group's field reading that key
+        /// writes.
+        ///
+        /// @param array The array, e.g. `event.Folders`.
+        /// @param key   A key of its items, e.g. `Path`.
+        /// @return E.g. `event.Folders[].Path`.
+        public static String itemKey(final Object array, final Object key) {
+            return array + "[]." + key;
+        }
+
         /// Copies the fill rates and values, in order.
         public Typing {
             fill = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(fill, Map.of())));

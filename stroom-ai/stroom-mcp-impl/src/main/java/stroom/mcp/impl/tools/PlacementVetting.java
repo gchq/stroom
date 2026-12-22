@@ -16,7 +16,9 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.EventType;
@@ -200,10 +202,26 @@ final class PlacementVetting {
         return out.toString().stripTrailing();
     }
 
-    // A pair's own values (its list's run each pair's name and value together), else its field's or list's.
+    // A pair's own values (its list's run each pair's name and value together), a group's by each key it maps (its
+    // array's run each item's keys together), else its field's or list's.
     private static List<String> valuesOf(final CatalogueCheckResult check,
                                          final String typeId,
                                          final Map<String, Object> placement) {
+        if (placement.get(Placement.FOR_EACH) instanceof final Map<?, ?> forEach) {
+            final List<String> byKey = new ArrayList<>();
+            for (final Map<String, Object> field : JsonValues.maps(placement.get(Placement.FIELDS))) {
+                final String key = ToolText.str(field.get(Placement.FIELD));
+                final List<String> own = key == null
+                        ? List.of()
+                        : values(check, typeId, CatalogueCheckResult.Typing.itemKey(forEach.get("array"), key));
+                if (!own.isEmpty()) {
+                    byKey.add(key + ": " + String.join(", ", own));
+                }
+            }
+            if (!byKey.isEmpty()) {
+                return List.of(String.join("; ", byKey));
+            }
+        }
         if (placement.get(Placement.PAIR) instanceof final Map<?, ?> pair) {
             final List<String> own = values(check, typeId,
                     CatalogueCheckResult.Typing.pairKey(pair.get("list"), pair.get("name")));

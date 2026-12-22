@@ -6746,7 +6746,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   why ("fills an element the schema requires in only N of M records: ..."). Above a set's table the confirmation also lists
   its event types' Data fields still to account for (neither placed nor kept as Data with why) as **Fields left as
   Data without a reason**, at most 10, taken from each event type in turn (`CatalogueEventTypesTool.unaccounted`). A pair placement is vetted by its own
-  values (the check's `values`, keyed `<list> (<name>)` as `fill` is), not its list's. The section's table has a Now column: Left as Data, Applied: the
+  values (the check's `values`, keyed `<list> (<name>)` as `fill` is), not its list's. A group (`for_each` with `fields`) is vetted by
+  each key it maps, that key's own values in the items (keyed `<array>[].<key>`; `Id: 'AAMk..', ..; Path: '\Inbox', ..`, at
+  most 4 a key), not its array's, whose values run each item's keys together. The section's table has a Now column: Left as Data, Applied: the
   schema requires its element, or Placed by the agent (the type writes its field anywhere). Then raised, never
   blocking: `focused_look` (`by_type`, `open`: the fields the look places still open, those the vetting set aside
   left out) and `placement_review` (`findings`, at most 30, 4 a type: a change of action

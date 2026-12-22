@@ -1000,6 +1000,30 @@ class TestPlacementCheck {
     }
 
     @Test
+    void aGroupsItemsValuesAreKeptByKeyForTheVetting() {
+        // Otherwise the vetting of a group placement is shown only the array's values, each item's keys run together,
+        // and doubts it for that ("values combine folder path, GUID and item id").
+        final EventType added = type("Update-TeamMember", "Update", "MemberAdded", List.of());
+        final List<String> lines = new ArrayList<>();
+        for (int n = 0; n < 2; n++) {
+            lines.add(line("MemberAdded", "UserId", "jo@acme.com", "Members",
+                    List.of(member("al" + n + "@acme.com", "Al " + n), member("bo@acme.com", "Bo"))));
+        }
+        final CatalogueSample members = CatalogueSample.read(READING, String.join("\n", lines), null,
+                LocalCheck.JSON_PARSER_CUT, null);
+
+        final Map<String, List<String>> values = CatalogueCheck.check(catalogue(added), members, SCHEMA).typing()
+                .get("Update-TeamMember").values();
+
+        assertThat(values.get(CatalogueCheckResult.Typing.itemKey("event.Members", "UPN")))
+                .containsExactly("al0@acme.com", "bo@acme.com", "al1@acme.com");
+        assertThat(values.get(CatalogueCheckResult.Typing.itemKey("event.Members", "DisplayName")))
+                .containsExactly("Al 0", "Bo", "Al 1");
+        assertThat(values.get(CatalogueCheckResult.Typing.itemKey("event.Members", "Role")))
+                .containsExactly("Member");
+    }
+
+    @Test
     void anArrayOfObjectsReadByAGroupIsAccepted() {
         final EventType ok = type("Update-InboxRule", "Update", "UpdateInboxRules", List.of(
                 Map.of("path", "After/Configuration", "for_each", Map.of("array", "event.Parameters"),

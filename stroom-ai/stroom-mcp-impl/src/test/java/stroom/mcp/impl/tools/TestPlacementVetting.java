@@ -17,10 +17,12 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -109,6 +111,36 @@ class TestPlacementVetting {
         assertThat(PlacementVetting.Kind.of("CHECK")).isEqualTo(PlacementVetting.Kind.CHECK);
         assertThat(PlacementVetting.Kind.of("unsure")).isNull();
         assertThat(PlacementVetting.Kind.of(null)).isNull();
+    }
+
+    @Test
+    void aGroupIsAskedWithEachKeysOwnValuesNotItsArraysRunTogether() {
+        // The array's values run each item's keys together ('AAMk1\\InboxAAMk2'), and the vetting doubted groups for
+        // that alone.
+        final Map<String, List<String>> values = new LinkedHashMap<>();
+        values.put("event.Folders", List.of("AAMk1\\Inbox", "AAMk2\\Sent Items"));
+        values.put(CatalogueCheckResult.Typing.itemKey("event.Folders", "Id"), List.of("AAMk1", "AAMk2", "AAMk3",
+                "AAMk4", "AAMk5"));
+        values.put(CatalogueCheckResult.Typing.itemKey("event.Folders", "Path"), List.of("\\Inbox", "\\Sent Items"));
+        final CatalogueCheckResult check = new CatalogueCheckResult(Map.of(), List.of(),
+                CatalogueCheckResult.Uncatalogued.NONE, CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(),
+                List.of(), List.of(), List.of(), Map.of("View-Folders", new CatalogueCheckResult.Typing(0, 1, Map.of(),
+                0, null, values)));
+        final Map<String, Object> group = Map.of("path", "Folder", "for_each", Map.of("array", "event.Folders"),
+                "fields", List.of(Map.of("path", "Id", "field", "Id"), Map.of("path", "Path", "field", "Path")));
+
+        final String question = PlacementVetting.question(List.of(new PlacementVetting.Asked(1, "View-Folders",
+                group)), null, check);
+
+        assertThat(question).isEqualTo("""
+                Event type View-Folders:
+                id 1: field event.Folders[] -> Folder (Id -> Id, Path -> Path); values: Id: 'AAMk1', 'AAMk2', \
+                'AAMk3', 'AAMk4'; Path: '\\Inbox', '\\Sent Items'""");
+        // A key the check holds no values of: the array's values as before.
+        final Map<String, Object> unknown = Map.of("path", "Folder", "for_each", Map.of("array", "event.Folders"),
+                "fields", List.of(Map.of("path", "Name", "field", "DisplayName")));
+        assertThat(PlacementVetting.question(List.of(new PlacementVetting.Asked(1, "View-Folders", unknown)), null,
+                check)).endsWith("values: 'AAMk1\\Inbox', 'AAMk2\\Sent Items'");
     }
 
     @Test
