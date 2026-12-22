@@ -440,6 +440,82 @@ class TestUserActionService {
     }
 
     @Test
+    void dismissingACardLeavesItsPendingStepsToTheUserAndTellsTheModel() {
+        final UserActionRecord drop = drop("DELETE ecs-acme-v1", CLUSTER);
+        final UserActionRecord open = UserActionRecord.builder()
+                .id("open")
+                .action(UserActions.OPEN_DOCUMENT)
+                .label("Open Pipeline 'Acme-Events'")
+                .doc(PIPELINE)
+                .expiresMs(Long.MAX_VALUE)
+                .build()
+                .withStatus(Status.DONE, "Opened.");
+        final UserActionRecord enable = enable(Status.PENDING, Long.MAX_VALUE).copy()
+                .after(List.of(drop.label()))
+                .build();
+        final String stored = storeResults(List.of(drop, open, enable));
+
+        final AiChatMessage dismissed = service.dismissUserActions(CHAT, MESSAGE);
+
+        final List<UserActionRecord> written = written(stored);
+        assertThat(written).extracting(UserActionRecord::id, UserActionRecord::status, UserActionRecord::outcome)
+                .containsExactly(
+                        tuple("drop", Status.DISMISSED, "Left to you."),
+                        tuple("open", Status.DONE, "Opened."),
+                        tuple("enable-31", Status.DISMISSED, "Left to you."));
+        assertThat(JsonUtil.readValue(dismissed.getMessage(), ToolResultRecord.class).userActions())
+                .isEqualTo(written);
+        // Nothing is done in Stroom.
+        Mockito.verifyNoInteractions(processorFilterService, indexPresence);
+        Mockito.verify(auditLog).userAction(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq("Dismiss steps card"),
+                Mockito.contains("Enable processor filter 31 on pipeline 'Acme-Events'"), Mockito.eq("Left to you."),
+                Mockito.eq(true));
+        Mockito.verify(aiService).storeMessage(CHAT, AiMessageType.STEER_MESSAGE, "I dismissed the steps card: I'll "
+                + "do the rest myself in Stroom (Elasticsearch request, for the cluster admin to copy; Enable "
+                + "processor filter 31 on pipeline 'Acme-Events').");
+    }
+
+    @Test
+    void aDismissedStepsButtonDoesNothing() {
+        storeResult(enable(Status.PENDING, Long.MAX_VALUE).withStatus(Status.DISMISSED, "Left to you."));
+
+        final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "enable-31");
+
+        assertThat(result.isDone()).isFalse();
+        assertThat(result.getMessage()).contains("You dismissed this step");
+        Mockito.verifyNoInteractions(processorFilterService);
+    }
+
+    @Test
+    void dismissingACardWithNothingPendingChangesNothing() {
+        final String stored = storeResult(enable(Status.DONE, Long.MAX_VALUE));
+
+        assertThat(service.dismissUserActions(CHAT, MESSAGE).getMessage()).isEqualTo(stored);
+        Mockito.verify(aiDao, Mockito.never()).compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(),
+                Mockito.anyString());
+        Mockito.verifyNoInteractions(auditLog);
+        Mockito.verify(aiService, Mockito.never()).storeMessage(Mockito.anyInt(), Mockito.any(), Mockito.anyString());
+    }
+
+    @Test
+    void onlyTheChatsOwnerCanDismissItsCard() {
+        storeResult(enable(Status.PENDING, Long.MAX_VALUE));
+        Mockito.doThrow(new AuthenticationException("Not your chat")).when(aiService).verifyOwnership(CHAT);
+
+        assertThatThrownBy(() -> service.dismissUserActions(CHAT, MESSAGE))
+                .isInstanceOf(AuthenticationException.class);
+        Mockito.verifyNoInteractions(aiDao);
+    }
+
+    @Test
+    void aCardNotInTheChatIsNotDismissed() {
+        storeResult(enable(Status.PENDING, Long.MAX_VALUE));
+
+        assertThat(service.dismissUserActions(CHAT, MESSAGE + 1)).isNull();
+        Mockito.verify(aiService, Mockito.never()).storeMessage(Mockito.anyInt(), Mockito.any(), Mockito.anyString());
+    }
+
+    @Test
     void aButtonIsRefusedWhileAStepOfItsCardThatComesFirstIsNotDone() {
         final UserActionRecord drop = drop("DELETE ecs-acme-v1", CLUSTER);
         final UserActionRecord enable = enable(Status.PENDING, Long.MAX_VALUE).copy()

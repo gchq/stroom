@@ -316,6 +316,15 @@ public interface AskStroomAiResource extends RestResource, DirectRestService {
                                      @PathParam("messageId") int messageId);
 
     @POST
+    @Path("/dismissUserActions/{chatId}/{messageId}")
+    @Operation(
+            summary = "Dismiss a tool result's steps card, leaving its pending steps to the user to do in Stroom. "
+                      + "Returns the message as it now is",
+            operationId = "dismissAiUserActions")
+    AiChatMessage dismissUserActions(@PathParam("chatId") int chatId,
+                                     @PathParam("messageId") int messageId);
+
+    @POST
     @Path("/setDefaultAskStroomAIConfig")
     @Operation(
             summary = "Set the default Stroom AI config to use for asking questions",

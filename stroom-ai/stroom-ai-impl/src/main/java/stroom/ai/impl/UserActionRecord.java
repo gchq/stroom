@@ -163,7 +163,9 @@ public record UserActionRecord(String id,
     public enum Status {
         PENDING,
         DONE,
-        FAILED
+        FAILED,
+        /// Left to the user, who dismissed the card: they do it (or not) themselves in Stroom.
+        DISMISSED
     }
 
 

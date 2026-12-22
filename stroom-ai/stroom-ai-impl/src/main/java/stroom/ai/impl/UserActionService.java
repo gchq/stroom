@@ -101,6 +101,10 @@ public class UserActionService {
     static final String DOCUMENTATION_CHANGED = "The documentation has been saved with other text since this was "
                                                 + "proposed. Ask again for a change to the current documentation.";
     private static final String NOT_IN_CHAT = "This action is not in the chat.";
+    /// What a step says once the user dismissed its card.
+    static final String LEFT_TO_YOU = "Left to you.";
+    static final String DISMISS_COMMAND = "Dismiss steps card";
+    private static final String DISMISSED = "You dismissed this step, leaving it to you to do in Stroom.";
     // How often a card's steps are changed again when the message changed as they were (e.g. a click elsewhere).
     private static final int MAX_CARD_UPDATES = 3;
 
@@ -176,9 +180,7 @@ public class UserActionService {
             return new AiUserActionResult(false, NOT_IN_CHAT, null);
         }
         if (action.status() != Status.PENDING) {
-            return new AiUserActionResult(false, OTHER_EXTRACTION_USED.equals(action.outcome())
-                    ? OTHER_EXTRACTION_USED
-                    : "This has already been done.", null);
+            return new AiUserActionResult(false, notPending(action), null);
         }
         if (System.currentTimeMillis() > action.expiresMs()) {
             return new AiUserActionResult(false, "This button has expired. Ask again for an up-to-date one.", null);
@@ -255,6 +257,31 @@ public class UserActionService {
         return update.message();
     }
 
+    /// Leaves a card's pending steps to the user, who dismissed the card to do the rest themselves in Stroom: each is
+    /// marked DISMISSED, "Left to you.", so its button is gone and the card no longer waits for them. Nothing is done
+    /// in Stroom. The dismissal is audited, and the model told with a steer message.
+    ///
+    /// @param chatId    The chat, which the user must own.
+    /// @param messageId The tool result message the card is of.
+    /// @return The message as it now is, or null if it is not a tool result in the chat.
+    public AiChatMessage dismissUserActions(final int chatId, final int messageId) {
+        aiService.verifyOwnership(chatId);
+        final CardUpdate update = updateCard(chatId, messageId, action -> action.status() == Status.PENDING
+                ? action.withStatus(Status.DISMISSED, LEFT_TO_YOU)
+                : action);
+        if (!update.changed().isEmpty()) {
+            final List<String> steps = update.changed().stream()
+                    .map(UserActionRecord::label)
+                    .toList();
+            auditLog.userAction(ToolSession.chat(chatId), DISMISS_COMMAND, "Dismissed the steps card, leaving to the "
+                    + "user: " + String.join("; ", steps), LEFT_TO_YOU, true);
+            // So the model knows on its next turn (or now, if it is working).
+            aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, "I dismissed the steps card: I'll do the "
+                    + "rest myself in Stroom (" + String.join("; ", steps) + ").");
+        }
+        return update.message();
+    }
+
     /// Writes the search extraction a `create_extraction_pipeline` button proposed (its XSLT and pipeline), with the
     /// name and folder the user chose, or the change to a table's extraction pipeline a `change_extraction_pipeline`
     /// button proposed (its XSLT, in place), once the user has chosen the name and folder, or written the change
@@ -286,9 +313,7 @@ public class UserActionService {
         }
         final boolean change = UserActions.CHANGE_EXTRACTION_PIPELINE.equals(action.action());
         if (action.status() != Status.PENDING) {
-            return AiWriteExtractionResult.failed(OTHER_EXTRACTION_USED.equals(action.outcome())
-                    ? OTHER_EXTRACTION_USED
-                    : "This has already been done.");
+            return AiWriteExtractionResult.failed(notPending(action));
         }
         if (System.currentTimeMillis() > action.expiresMs()) {
             return AiWriteExtractionResult.failed("This button has expired. Ask again for an up-to-date one.");
@@ -1211,6 +1236,16 @@ public class UserActionService {
             }
         }
         return pending;
+    }
+
+    // Why a step that isn't pending can't be used.
+    private static String notPending(final UserActionRecord action) {
+        if (action.status() == Status.DISMISSED) {
+            return DISMISSED;
+        }
+        return OTHER_EXTRACTION_USED.equals(action.outcome())
+                ? OTHER_EXTRACTION_USED
+                : "This has already been done.";
     }
 
     private static boolean isExtraction(final UserActionRecord action) {

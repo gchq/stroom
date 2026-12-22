@@ -54,6 +54,12 @@ class TestUserActionsUi {
     }
 
     @Test
+    void aDismissedStepHasNoButtonAndSaysItIsLeftToTheUser() {
+        assertThat(UserActionsUi.isPending(UserActionsUi.DISMISSED, 2_000, 1_000)).isFalse();
+        assertThat(UserActionsUi.outcomeText(UserActionsUi.DISMISSED, "Left to you.")).isEqualTo("Left to you.");
+    }
+
+    @Test
     void aCardIsBroughtUpToDateOnlyForStepsStroomCanSeeAreDone() {
         // A filter enabled or disabled by hand, or an index that doesn't exist to drop.
         assertThat(UserActionsUi.isCheckedInStroom(UserActionsUi.ENABLE_PROCESSOR_FILTER)).isTrue();

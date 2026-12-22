@@ -136,6 +136,13 @@ final class UserActionsUi {
         return "PENDING".equals(status) && expiresMs > nowMs;
     }
 
+    /// A step's status once the user dismissed its card, leaving it to them to do in Stroom.
+    static final String DISMISSED = "DISMISSED";
+    /// The text of the button that dismisses a card with steps still to take.
+    static final String DISMISS_TEXT = "Dismiss";
+    /// What the button that dismisses a card does, as its tooltip.
+    static final String DISMISS_TITLE = "Leave the remaining steps to me: I'll do them myself in Stroom";
+
     /// @param action An action.
     /// @return True if the server can tell, by looking at Stroom, whether its step has been done already: a
     /// filter's step (the filter already in the state it wants), or an Elasticsearch request (a drop's name looked up

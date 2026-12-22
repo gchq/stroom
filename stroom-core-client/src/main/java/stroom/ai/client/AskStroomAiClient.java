@@ -635,6 +635,24 @@ public class AskStroomAiClient {
                 .exec();
     }
 
+    /// Dismisses a steps card, leaving its pending steps to the user to do in Stroom.
+    ///
+    /// @param chatId             The chat.
+    /// @param messageId          The tool result message the card is of.
+    /// @param consumer           Given the message as it now is, or null if it isn't in the chat.
+    /// @param taskMonitorFactory Shows that it is being dismissed.
+    void dismissUserActions(final int chatId,
+                            final int messageId,
+                            final Consumer<AiChatMessage> consumer,
+                            final TaskMonitorFactory taskMonitorFactory) {
+        restFactory
+                .create(RESOURCE)
+                .method(res -> res.dismissUserActions(chatId, messageId))
+                .onSuccess(consumer)
+                .taskMonitorFactory(taskMonitorFactory)
+                .exec();
+    }
+
     /// Puts StroomQL in a query the user has just created, e.g. with a query the agent proposed.
     ///
     /// @param docRef             The new query.

@@ -350,6 +350,13 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
         return userActionServiceProvider.get().refreshUserActions(chatId, messageId);
     }
 
+    // Logged by UserActionService, as dismissing steps suggested in the chat.
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
+    @Override
+    public AiChatMessage dismissUserActions(final int chatId, final int messageId) {
+        return userActionServiceProvider.get().dismissUserActions(chatId, messageId);
+    }
+
     @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public Boolean setDefaultAskStroomAIConfig(final AskStroomAiConfig config) {

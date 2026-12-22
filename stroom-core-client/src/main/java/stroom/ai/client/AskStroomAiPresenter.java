@@ -268,6 +268,8 @@ public class AskStroomAiPresenter
     private static final String USER_ACTION_ID_ATTRIBUTE = "data-user-action-id";
     // On an applied code change's Undo apply button: the tool result message the action is in.
     private static final String USER_ACTION_UNDO_ATTRIBUTE = "data-user-action-undo";
+    // On a steps card's Dismiss button: the tool result message the card is of.
+    private static final String DISMISS_USER_ACTIONS_ATTRIBUTE = "data-dismiss-user-actions";
     // A tool result's buttons are shown in a card of their own, outside the tool call's entry.
     private static final String USER_ACTIONS_ID_SUFFIX = "-actions";
     // The id of the table a tool result gave for the user, shown after it.
@@ -703,6 +705,13 @@ public class AskStroomAiPresenter
                     if (NullSafe.isNonBlankString(undoMessage)) {
                         onUndoCodeChange(button, Integer.parseInt(undoMessage),
                                 button.getAttribute(USER_ACTION_ID_ATTRIBUTE));
+                        return;
+                    }
+
+                    // Dismissing a steps card, leaving its steps to the user.
+                    final String dismissMessage = button.getAttribute(DISMISS_USER_ACTIONS_ATTRIBUTE);
+                    if (NullSafe.isNonBlankString(dismissMessage)) {
+                        onDismissUserActions(button, Integer.parseInt(dismissMessage));
                         return;
                     }
 
@@ -2852,6 +2861,13 @@ public class AskStroomAiPresenter
                     ? "Steps for you to take"
                     : "Steps for you"), Attribute.className("ai-approval-title"));
             rows.forEach(row -> row.accept(card));
+            if (needsYou) {
+                // The user may do the rest themselves in Stroom (e.g. after editing a filter by hand).
+                card.div(line -> line.elem(UserActionsUi.DISMISS_TEXT, BUTTON,
+                        Attribute.className("allow-focus ai-approval-button ai-approval-button--deny"),
+                        new Attribute(DISMISS_USER_ACTIONS_ATTRIBUTE, String.valueOf(msg.getId())),
+                        Attribute.title(UserActionsUi.DISMISS_TITLE)), Attribute.className("ai-user-action-buttons"));
+            }
             card.div(footer -> timestamp(footer, msg.getCreateTimeMs(), nowMs),
                     Attribute.className("ai-message-footer"));
         }, Attribute.className("ai-message ai-message--approval ai-message--user-actions" + (needsYou
@@ -2877,6 +2893,27 @@ public class AskStroomAiPresenter
         if (checkedInStroom && refreshedUserActions.add(msg.getId())) {
             refreshUserActions(msg);
         }
+    }
+
+    // Leaves a steps card's pending steps to the user, on the server, and draws the card as it now is: its steps with
+    // their outcomes, no buttons, no longer waiting for the user.
+    private void onDismissUserActions(final Element button, final int messageId) {
+        if (currentChat == null) {
+            return;
+        }
+        button.setAttribute("disabled", "disabled");
+        final int chatId = currentChat.getId();
+        askStroomAiClient.dismissUserActions(chatId, messageId, updated -> {
+            if (updated == null || currentChat == null || currentChat.getId() != chatId) {
+                button.removeAttribute("disabled");
+                return;
+            }
+            renderedMessages.put(messageId, updated);
+            appendUserActionsCard(getView().getMarkdownContainer().getElement(), updated,
+                    System.currentTimeMillis());
+            // Fetch the note of what was done.
+            pollAfterAnswer();
+        }, this);
     }
 
     // Asks the server to bring a steps card up to date with what is already done in Stroom (a filter enabled by hand,
