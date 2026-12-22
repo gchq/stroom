@@ -4976,6 +4976,11 @@ Enabling, ending or splitting filters is yours, in Stroom` (`PromotionProcessing
 the agent say the `feed_streams` as those existing streams, the approval form lists `new filters`, and the result's
 `next` says it.
 
+A promotion that stops part way (a move refused, say) has made no filter yet: filters are made once everything is
+moved. The pipelines it moved before it stopped are kept in the build's record (`BuildRecords.MOVED_WITHOUT_FILTERS`)
+and named in the refusal; the next promote_build of the build plans and makes their filters with the rest's (each
+still outside the build and readable), then forgets them, so none gets a second.
+
 **Tidy-up** (`PromotionTidyUp`), on by default. What it will do is read on both calls,
 before anything moves (`plan`), and listed in the review's `tidy_up` and at the end of the layout tree (`Tidy-up after
 promotion (the user can untick it in the approval):`), so the approval, bound to the tree, is bound to it too. The

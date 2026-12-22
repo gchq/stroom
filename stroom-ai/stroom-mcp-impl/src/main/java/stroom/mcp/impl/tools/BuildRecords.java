@@ -27,6 +27,7 @@ import stroom.docref.DocRef;
 import stroom.docstore.shared.AbstractDoc;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.explorer.api.ExplorerService;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -134,6 +135,9 @@ public class BuildRecords {
     /// The record's key for the stages the user said the build is not to do (build_status skip_stage=), as the plan
     /// names them (kept in the record, not one node's memory).
     public static final String SKIPPED_STAGES = "skipped_stages";
+    /// The record's key for the pipelines a promotion moved out of the build before it stopped part way, given no
+    /// filter yet: the next promotion of the build makes theirs.
+    public static final String MOVED_WITHOUT_FILTERS = "moved_without_filters";
     /// The record's key for the indexing choices the user made in forms (`backend`, `naming`).
     public static final String INDEXING_CHOICES = "indexing_choices";
     /// The key of the roots the user chose for each role's documents at promotion.
@@ -553,6 +557,55 @@ public class BuildRecords {
             final Map<String, Object> outputs = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(INPUT_DIGESTS)));
             outputs.put(output, new LinkedHashMap<>(digests));
             state.put(INPUT_DIGESTS, outputs);
+        });
+    }
+
+    /// @param build A build's name, or null.
+    /// @return The pipelines a promotion of the build moved out of it before it stopped part way, given no filter yet
+    /// ([#MOVED_WITHOUT_FILTERS]), in the order moved; empty when none.
+    public List<DocRef> movedWithoutFilters(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return List.of();
+        }
+        final List<DocRef> out = new ArrayList<>();
+        if (load(build).get(MOVED_WITHOUT_FILTERS) instanceof final List<?> moved) {
+            for (final Object item : moved) {
+                if (item instanceof final Map<?, ?> pipeline && pipeline.get("uuid") != null) {
+                    out.add(new DocRef(PipelineDoc.TYPE, String.valueOf(pipeline.get("uuid")),
+                            NullSafe.get(pipeline.get("name"), String::valueOf)));
+                }
+            }
+        }
+        return out;
+    }
+
+    /// Keeps the pipelines a promotion moved out of the build before it stopped part way, beside any kept before, so
+    /// the next promotion of the build makes their filters; an empty list forgets them (their filters made).
+    ///
+    /// @param build     A build's name.
+    /// @param pipelines The pipelines moved without a filter, or none.
+    /// @return The record as saved.
+    public Map<String, Object> rememberMovedWithoutFilters(final String build, final List<DocRef> pipelines) {
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> {
+            if (pipelines.isEmpty()) {
+                state.remove(MOVED_WITHOUT_FILTERS);
+                return;
+            }
+            final Map<String, Map<String, Object>> moved = new LinkedHashMap<>();
+            if (state.get(MOVED_WITHOUT_FILTERS) instanceof final List<?> kept) {
+                kept.stream()
+                        .filter(item -> item instanceof Map<?, ?> map && map.get("uuid") != null)
+                        .forEach(item -> moved.put(String.valueOf(((Map<?, ?>) item).get("uuid")),
+                                asMap((Map<?, ?>) item)));
+            }
+            for (final DocRef pipeline : pipelines) {
+                final Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("uuid", pipeline.getUuid());
+                entry.put("name", pipeline.getName());
+                moved.put(pipeline.getUuid(), entry);
+            }
+            state.put(MOVED_WITHOUT_FILTERS, new ArrayList<>(moved.values()));
         });
     }
 

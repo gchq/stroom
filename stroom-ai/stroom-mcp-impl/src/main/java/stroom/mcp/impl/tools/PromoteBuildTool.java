@@ -482,10 +482,16 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 }
             }
         }
-        final List<DocRef> moving = plan.stream()
+        // The pipelines this promotion moves, and those an earlier one moved before it stopped part way (it stopped
+        // before making any filter): theirs are made now.
+        final List<DocRef> movedEarlier = movedEarlier(build);
+        final List<DocRef> moving = new ArrayList<>(plan.stream()
                 .filter(p -> PromotionLayout.MOVE.equals(p.action()) && PipelineDoc.TYPE.equals(p.doc().get("type")))
                 .map(p -> ref(p.doc()))
-                .toList();
+                .toList());
+        movedEarlier.stream()
+                .filter(earlier -> moving.stream().noneMatch(p -> p.getUuid().equals(earlier.getUuid())))
+                .forEach(moving::add);
         final List<String> keptFeeds = plan.stream()
                 .filter(p -> PromotionLayout.KEEP.equals(p.action()) && FeedDoc.TYPE.equals(p.doc().get("type")))
                 .map(p -> String.valueOf(p.doc().get("name")))
@@ -835,7 +841,21 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                         : String.join("; ", done)));
             }
         }
-        carryOut(build, docs, plan, folders, creating, done);
+        try {
+            carryOut(build, docs, plan, folders, creating, done);
+        } catch (final ToolRefusal e) {
+            // The pipelines moved before it stopped are kept in the build's record: the next promote_build makes
+            // their filters with the rest.
+            final List<DocRef> movedNow = movedOutOfTheBuild(plan);
+            if (movedNow.isEmpty()) {
+                throw e;
+            }
+            buildRecords.rememberMovedWithoutFilters(build, movedNow);
+            throw new ToolRefusal(e.getMessage() + " The pipelines moved before it stopped ("
+                                  + String.join(", ", movedNow.stream().map(DocRef::getName).toList())
+                                  + ") have no processor filter yet: the next promote_build of this build makes "
+                                  + "theirs with the rest.");
+        }
         if (!referenceChanges.isEmpty()) {
             done.addAll(referencesProvider.get().apply(referenceChanges));
         }
@@ -875,11 +895,15 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final Set<String> moved = plan.stream()
                 .filter(p -> PromotionLayout.MOVE.equals(p.action()))
                 .map(p -> String.valueOf(p.doc().get("uuid")))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        movedEarlier.forEach(earlier -> moved.add(earlier.getUuid()));
         // Every filter promotion makes is disabled and reads every stream of its selection once enabled.
         final List<Map<String, Object>> filters = promotionProcessing.createPromotionFilters(context.links(),
                 processing, moved);
         PromotionSwitchOver.note(overlaps, filters);
+        if (!movedEarlier.isEmpty()) {
+            forgetMovedEarlier(build);
+        }
         final List<Map<String, Object>> followOnFilters = followOns.isEmpty()
                 ? List.of()
                 : promotionProcessing.createFollowOnFilters(context.links(), followOns);
@@ -1055,6 +1079,50 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                     .ifPresent(left -> out.putIfAbsent(left.index(), left));
         }
         return List.copyOf(out.values());
+    }
+
+    // The pipelines an earlier promotion of the build moved out of it before it stopped part way, still outside it,
+    // given no filter yet (BuildRecords.MOVED_WITHOUT_FILTERS).
+    private List<DocRef> movedEarlier(final String build) {
+        try {
+            return buildRecords.movedWithoutFilters(build).stream()
+                    .filter(pipeline -> guard.buildOf(pipeline).isEmpty()
+                                        && documentAccess.read(pipeline, PipelineDoc.class).isPresent())
+                    .toList();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The pipelines moved by an earlier promotion of {} couldn't be read: "
+                                               + "{}", build, e.getMessage()));
+            return List.of();
+        }
+    }
+
+    // Forgets the pipelines an earlier promotion moved, their filters made; the record may have gone with the build.
+    private void forgetMovedEarlier(final String build) {
+        try {
+            buildRecords.rememberMovedWithoutFilters(build, List.of());
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The record of build {} kept the pipelines moved earlier: {}", build,
+                    e.getMessage()));
+        }
+    }
+
+    // The pipelines the plan moves that are out of the build now (a promotion stopped part way).
+    private List<DocRef> movedOutOfTheBuild(final List<PromotionLayout.Step> plan) {
+        final List<DocRef> out = new ArrayList<>();
+        for (final PromotionLayout.Step step : plan) {
+            if (PromotionLayout.MOVE.equals(step.action()) && PipelineDoc.TYPE.equals(step.doc().get("type"))) {
+                final DocRef pipeline = ref(step.doc());
+                try {
+                    if (guard.buildOf(pipeline).isEmpty()) {
+                        out.add(pipeline);
+                    }
+                } catch (final RuntimeException e) {
+                    // Where it is can't be told: not said to be moved.
+                    LOGGER.debug(() -> LogUtil.message("Where {} is couldn't be read: {}", pipeline, e.getMessage()));
+                }
+            }
+        }
+        return out;
     }
 
     // The feeds the build is for, with the build's own feeds the plan moves out of it (a new feed), each once

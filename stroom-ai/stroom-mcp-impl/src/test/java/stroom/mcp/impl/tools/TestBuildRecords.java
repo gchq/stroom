@@ -95,6 +95,21 @@ class TestBuildRecords {
     }
 
     @Test
+    void thePipelinesAPromotionMovedBeforeItStoppedAreKeptUntilTheirFiltersAreMade() {
+        assertThat(records.movedWithoutFilters(BUILD)).isEmpty();
+        records.rememberMovedWithoutFilters(BUILD, List.of(new DocRef(PipelineDoc.TYPE, "p", "ACME-Events")));
+        // A second stop adds to them, each once.
+        records.rememberMovedWithoutFilters(BUILD, List.of(new DocRef(PipelineDoc.TYPE, "p", "ACME-Events"),
+                new DocRef(PipelineDoc.TYPE, "q", "ACME-CEF")));
+        assertThat(new BuildWorldReader(world).records().movedWithoutFilters(BUILD)).containsExactly(
+                new DocRef(PipelineDoc.TYPE, "p", "ACME-Events"), new DocRef(PipelineDoc.TYPE, "q", "ACME-CEF"));
+        // None given: forgotten, their filters made.
+        records.rememberMovedWithoutFilters(BUILD, List.of());
+        assertThat(records.movedWithoutFilters(BUILD)).isEmpty();
+        assertThat(records.movedWithoutFilters(null)).isEmpty();
+    }
+
+    @Test
     void stagesSkippedAndIndexPlansAreKeptInTheRecordForAnyNode() {
         // Not kept in one node's memory, where skip_stage and an amended index plan would be lost to another node or a
         // restart.

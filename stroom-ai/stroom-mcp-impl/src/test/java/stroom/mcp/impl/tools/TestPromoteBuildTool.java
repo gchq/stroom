@@ -42,6 +42,8 @@ import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocDependencyService;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.explorer.shared.BulkActionResult;
+import stroom.explorer.shared.ExplorerNode;
 import stroom.explorer.shared.PermissionInheritance;
 import stroom.feed.shared.FeedDoc;
 import stroom.index.shared.IndexResource;
@@ -154,6 +156,57 @@ class TestPromoteBuildTool {
         assertThat(shown.get("warnings")).asList().anySatisfy(warning -> assertThat(String.valueOf(warning))
                 .startsWith("No filter is made for 'ACME-V1.0-CEF': it reads Events, and neither its samples nor "
                             + "this build name the events pipeline"));
+    }
+
+    @Test
+    void aPromotionCalledAgainAfterStoppingPartWayMakesTheFiltersOfThePipelinesTheFirstCallMoved() {
+        exists("System/Feeds/Acme");
+        final DocRef pipeline = world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-V1.0-Events", "p");
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-V1.0-Zcef", "x");
+        listed(doc(PipelineDoc.TYPE, "p", "ACME-V1.0-Events", null), doc(PipelineDoc.TYPE, "x", "ACME-V1.0-Zcef",
+                null));
+        // Moving the second pipeline fails (a permission refused, say); every other move is done.
+        Mockito.doAnswer(inv -> {
+            final List<ExplorerNode> moved = inv.getArgument(0);
+            final ExplorerNode destination = inv.getArgument(1);
+            if (moved.stream().anyMatch(node -> "x".equals(node.getUuid()))) {
+                throw new RuntimeException("you do not have permission to move 'x'");
+            }
+            moved.forEach(node -> world.move(node.getUuid(), destination.getUuid()));
+            return new BulkActionResult(moved, "");
+        }).when(world.explorerService).move(any(), any(), any(PermissionInheritance.class));
+        final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
+
+        final String refused = docs.refusal(tool, BuildToolCalls.answering(Map.of("value", true)),
+                DocumentationWorld.args(args(destinations, review(destinations).get("review_id"))));
+
+        assertThat(world.guard().buildOf(pipeline)).as("moved by the first call").isEmpty();
+        assertThat(refused).contains("The promotion stopped while", "The pipelines moved before it stopped "
+                                     + "(ACME-V1.0-Events) have no processor filter yet: the next promote_build of "
+                                     + "this build makes theirs with the rest.");
+        // The build's documents as the build lists them now: what is still in its folder.
+        docs.facts.docs.removeIf(d -> world.guard().buildOf(new DocRef(String.valueOf(d.get("type")),
+                String.valueOf(d.get("uuid")))).isEmpty());
+        Mockito.doAnswer(inv -> {
+            final List<ExplorerNode> moved = inv.getArgument(0);
+            final ExplorerNode destination = inv.getArgument(1);
+            moved.forEach(node -> world.move(node.getUuid(), destination.getUuid()));
+            return new BulkActionResult(moved, "");
+        }).when(world.explorerService).move(any(), any(), any(PermissionInheritance.class));
+
+        promote(BuildToolCalls.user(Map.of("value", true)), destinations);
+
+        // The second call plans and makes the filters of both: the one it moved, and the one the first call moved.
+        final ArgumentCaptor<List<DocRef>> planned = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(processing, Mockito.atLeastOnce()).promotionProcessing(planned.capture(), any(), any(),
+                any());
+        assertThat(planned.getAllValues().getLast()).extracting(DocRef::getUuid).containsExactlyInAnyOrder("x", "p");
+        // Made once, by the second call alone (the first stopped before any filter was made), and forgotten once
+        // made: never a second filter for the same pipeline.
+        final ArgumentCaptor<Set<String>> moved = ArgumentCaptor.forClass(Set.class);
+        Mockito.verify(processing).createPromotionFilters(any(), any(), moved.capture());
+        assertThat(moved.getValue()).contains("p", "x");
+        assertThat(world.records().movedWithoutFilters(BUILD)).isEmpty();
     }
 
     @Test
