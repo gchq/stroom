@@ -120,6 +120,34 @@ class TestMappingSampleCheck {
     }
 
     @Test
+    void aFieldOnlyARuleNoSampleRecordReachesReadsIsSaidNotRefusedAsASlip() {
+        // A share revoked is kept from the vendor documentation with no record in the sample: its rule reads the
+        // documentation's fields, one of them close to a sampled one's name. The sample can't tell a slip there; the
+        // same near miss in a rule the sample reaches is refused.
+        final String sample = "{\"ts\": \"2026-12-01T09:00:00Z\", \"event\": \"file_download\", "
+                              + "\"file\": {\"path\": \"/a\"}}\n";
+        final Map<String, Object> json = JsonUtil.readValue("""
+                {"input": "json", "json_layout": "lines",
+                 "common": [{"path": "EventTime/TimeCreated", "field": "ts"}],
+                 "events": [{"name": "download", "when": [{"field": "event", "equals": "file_download"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "View-File"},
+                                        {"path": "EventDetail/View/Object/Id", "field": "file.paht"}]},
+                            {"name": "share revoked", "when": [{"field": "event", "equals": "share_revoked"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Delete-Share"},
+                                        {"path": "EventDetail/Delete/Data", "data_name": "path",
+                                         "field": "share.path"}]}]}""", Map.class);
+
+        final Map<String, Object> checked = MappingSampleCheck.check(TranslationMapping.fromJson(json),
+                List.of(sample), null, TranslationWorld.SCHEMA, false, Clock.systemUTC());
+
+        assertThat(strings(checked.get("problems"))).anyMatch(problem -> problem.startsWith("field 'file.paht'"))
+                .noneMatch(problem -> problem.startsWith("field 'share.path'"));
+        assertThat(strings(checked.get("warnings"))).anyMatch(warning -> warning.startsWith("field 'share.path'")
+                && warning.endsWith("(read only by rules no sample record reaches: check it against the vendor "
+                                    + "documentation's field names)"));
+    }
+
+    @Test
     void aRuleWhoseConditionsCanNeverHoldTogetherIsWarnedOfNotRefused() {
         // A rule's two conditions on one field with different values, meant as either, take no record. Told from the
         // mapping, whatever the sample holds; a warning, as a field holding several values (a repeated element, an

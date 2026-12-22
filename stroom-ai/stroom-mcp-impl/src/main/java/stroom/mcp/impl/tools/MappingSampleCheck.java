@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.DropRule;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.Extraction;
+import stroom.ai.impl.tools.generation.FieldGroup;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.MappedCodes;
 import stroom.ai.impl.tools.generation.MappingFacts;
@@ -46,6 +47,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -227,6 +229,18 @@ final class MappingSampleCheck {
         // An extraction that took too long is said once, as the local check said it already.
         extractions.problems().stream().filter(problem -> !problems.contains(problem)).forEach(problems::add);
         warnings.addAll(extractions.warnings());
+        // A field only rules no sample record reaches read (an event type kept from the vendor documentation, its
+        // fields read from the documentation's labels and examples) can't be told a slip by the sample: said, not
+        // refused.
+        final Set<String> onlyUnreached = readOnlyByRules(mapping, unreached);
+        final List<String> notJudged = problems.stream()
+                .filter(p -> p.startsWith("field '") && p.contains(" is in none of the ")
+                             && onlyUnreached.contains(p.substring("field '".length(), p.indexOf('\'', "field '"
+                        .length()))))
+                .toList();
+        problems.removeAll(notJudged);
+        notJudged.forEach(p -> warnings.add(p + " (read only by rules no sample record reaches: check it against the "
+                                            + "vendor documentation's field names)"));
         if (inferred) {
             // Read with a guess at the converter, a field the guess doesn't name may be one the build's own
             // converter does (e.g. a hand-written syslog splitter's 'pwd' would be refused, as the inferred one has no
@@ -273,6 +287,43 @@ final class MappingSampleCheck {
     /// @param samples  The sample's texts.
     /// @param splitter The Data Splitter spec, or null.
     /// @return The warnings.
+    // The fields read only by the rules named (none of their records in the sample): not by the common entries, any
+    // other rule, or a condition, drop rule or extraction.
+    private static Set<String> readOnlyByRules(final TranslationMapping mapping, final List<String> rules) {
+        if (rules.isEmpty()) {
+            return Set.of();
+        }
+        final Set<String> theirs = new HashSet<>();
+        final Set<String> others = new HashSet<>();
+        FieldGroup.everyEntry(mapping.common()).forEach(entry -> others.addAll(fieldsOf(entry)));
+        for (final EventRule rule : mapping.events()) {
+            final Set<String> into = rules.contains(rule.name())
+                    ? theirs
+                    : others;
+            FieldGroup.everyEntry(rule.fields()).forEach(entry -> into.addAll(fieldsOf(entry)));
+            rule.when().forEach(condition -> others.add(condition.field()));
+        }
+        mapping.dropWhen().forEach(drop -> drop.when().forEach(condition -> others.add(condition.field())));
+        mapping.extract().forEach(extraction -> others.add(extraction.field()));
+        theirs.removeAll(others);
+        return theirs;
+    }
+
+    // The input fields an entry reads by name.
+    private static List<String> fieldsOf(final FieldMapping entry) {
+        final List<String> out = new ArrayList<>();
+        if (entry.field() != null && !entry.field().isBlank()) {
+            out.add(entry.field());
+        }
+        if (entry.anyOf() != null) {
+            out.addAll(entry.anyOf());
+        }
+        if (entry.join() != null) {
+            out.addAll(entry.join());
+        }
+        return out;
+    }
+
     static List<String> checkXPaths(final TranslationMapping mapping,
                                     final List<String> samples,
                                     final SplitterSpec splitter) {
