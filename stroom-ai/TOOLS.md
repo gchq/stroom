@@ -4989,7 +4989,12 @@ choice, `Tidy up the build's test data after promotion (as listed in the chat)`,
 review), nothing is tidied. Items, in the order carried out after promotion: (1) each test feed's unlocked streams
 marked deleted (`MetaService.updateStatus` with the feed's Data tab expression, `MetaExpressionUtil.createFeedExpression`,
 as the Data screen's Delete marks them: logical, data retention purges them; the review gives their count and total
-`File Size`), (2) each Lucene test index's shards deleted on every node (`IndexResource.reset`, as the Index Shards
+`File Size`), (1b) a new feed the build promotes (moved by the plan, in the build's workspace, tagged `mcp-managed`):
+its sample streams, the raw streams with no parent carrying the `UploadedBy` receipt header Stroom's Upload sets (the
+Data screen's Upload, and `upload_sample` through it), never one received from a source, and the streams the
+build's pipelines made from them at any depth (by `Parent Id` and the pipeline that made each, read again once
+promoted), marked deleted the same way; the feed itself is promoted, and a feed of more than 200 streams is passed
+over, said (`new feed's sample streams`, `streams_marked_deleted`, no `deleted`), (2) each Lucene test index's shards deleted on every node (`IndexResource.reset`, as the Index Shards
 screen deletes them; the review gives their count), (3) the documents deleted as the user: dashboards, then index
 docs (an Elastic Index doc recorded as a test index is deleted as a doc only, never its index on the cluster), then
 feeds. A failure is kept to its item: its later steps are skipped and it stays (a dashboard stays while an index it

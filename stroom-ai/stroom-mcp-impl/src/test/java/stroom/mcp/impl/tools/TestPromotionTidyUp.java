@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.dashboard.shared.ComponentConfig;
 import stroom.dashboard.shared.DashboardConfig;
 import stroom.dashboard.shared.DashboardDoc;
@@ -39,13 +40,16 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -312,6 +316,68 @@ class TestPromotionTidyUp {
     }
 
     @Test
+    void aNewFeedsUploadedSamplesAndTheBuildsOutputsFromThemGoWhileTheFeedIsPromoted() {
+        // The build's new feed is promoted: its sample streams (uploaded through Stroom's Upload) and the Events and
+        // Error streams the build's pipelines made from them are marked deleted, or the promoted filters, once
+        // enabled, process the samples into production; a stream received from the source (no UploadedBy), and what
+        // a pipeline outside the build made, are left.
+        final DocRef feed = inBuild(FeedDoc.TYPE, "ACME", "nf");
+        inBuild(PipelineDoc.TYPE, "ACME-Events", "ev");
+        inBuild(PipelineDoc.TYPE, "ACME-Indexing", "ix");
+        final StreamReader streamReader = Mockito.mock(StreamReader.class);
+        tidyUp.setStreamReader(() -> streamReader);
+        final Map<Long, Meta> metas = new LinkedHashMap<>();
+        metas.put(1L, meta(1L, null, null));
+        metas.put(2L, meta(2L, null, null));
+        // Received from the source.
+        metas.put(3L, meta(3L, null, null));
+        // The build's Events from 1, and the indexing Error from those; another pipeline's Events from 2.
+        metas.put(11L, meta(11L, 1L, "ev"));
+        metas.put(12L, meta(12L, 11L, "ix"));
+        metas.put(13L, meta(13L, 2L, "elsewhere"));
+        Mockito.when(streamReader.streamAttributes(Mockito.anyLong())).thenAnswer(inv -> {
+            final long id = inv.getArgument(0);
+            return Map.of("attributes", id == 3L
+                    ? Map.of("Feed", "ACME")
+                    : Map.of("Feed", "ACME", "UploadedBy", "admin"));
+        });
+        Mockito.when(metaService.find(any(FindMetaCriteria.class))).thenAnswer(inv -> {
+            final Map<String, String> terms = terms(inv.getArgument(0, FindMetaCriteria.class).getExpression());
+            final List<Meta> found = metas.values().stream()
+                    .filter(meta -> terms.containsKey("Parent Id")
+                            ? String.valueOf(meta.getParentMetaId()).equals(terms.get("Parent Id"))
+                            : terms.containsKey("Feed"))
+                    .toList();
+            return new ResultPage<>(found);
+        });
+        final List<PromotionLayout.Step> moved = docs.stream()
+                .map(doc -> new PromotionLayout.Step(doc, PromotionLayout.MOVE, "System/Feeds/Acme", null))
+                .toList();
+
+        final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, moved, Set.of(), List.of());
+
+        assertThat(plan.said()).containsExactly("new feed's sample streams 'ACME': its 2 uploaded sample stream(s) "
+                                                + "and 2 stream(s) the build's pipelines made from them marked "
+                                                + "deleted, as Stroom's Data screen deletes them (data retention "
+                                                + "purges them later); the feed is promoted, and any other stream in "
+                                                + "it is left");
+        assertThat(plan.items()).singleElement().extracting(PromotionTidyUp.Item::doc).isEqualTo(feed);
+
+        // Once promoted: those four, and nothing else, marked deleted; the feed itself kept.
+        Mockito.when(metaService.updateStatus(any(FindMetaCriteria.class), Mockito.<Status>isNull(),
+                eq(Status.DELETED))).thenReturn(4);
+        final List<Map<String, Object>> tidied = tidyUp.apply(BUILD, plan);
+
+        final ArgumentCaptor<FindMetaCriteria> deleted = ArgumentCaptor.forClass(FindMetaCriteria.class);
+        Mockito.verify(metaService).updateStatus(deleted.capture(), Mockito.isNull(), eq(Status.DELETED));
+        assertThat(terms(deleted.getValue().getExpression()).get("Id").split(","))
+                .containsExactlyInAnyOrder("1", "2", "11", "12");
+        assertThat(tidied).singleElement().satisfies(result -> assertThat(result)
+                .containsEntry("streams_marked_deleted", 4L).doesNotContainKey("deleted"));
+        assertThat(world.nodes.get("nf")).isNotNull();
+    }
+
+    @Test
     void theReviewSaysEachItemAndTheArgumentTurnsItOff() {
         final PromotionTidyUp.Item feed = new PromotionTidyUp.Item(PromotionTidyUp.Kind.FEED,
                 new DocRef(FeedDoc.TYPE, "a", "A-MCP-TEST"), 3, null, 0, Set.of());
@@ -327,6 +393,23 @@ class TestPromotionTidyUp {
         assertThat(PromotionTidyUp.Plan.OFF.on()).isFalse();
         assertThat(PromotionTidyUp.Plan.OFF.offeredIn(Consent.Request.approval("promote_build", "Promote",
                 Map.of())).options()).isEmpty();
+    }
+
+    // Each term of an expression, at any depth, as field to value.
+    private static Map<String, String> terms(final ExpressionItem item) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        if (item instanceof final ExpressionTerm term) {
+            out.put(term.getField(), term.getValue());
+        } else if (item instanceof final ExpressionOperator operator) {
+            NullSafe.list(operator.getChildren()).forEach(child -> out.putAll(terms(child)));
+        }
+        return out;
+    }
+
+    // A stream of feed ACME, made from the parent given by the pipeline given (none for one received or uploaded).
+    private static Meta meta(final long id, final Long parent, final String pipeline) {
+        return Meta.builder().id(id).feedName("ACME").parentDataId(parent).pipelineUuid(pipeline)
+                .status(Status.UNLOCKED).build();
     }
 
     // The document named depends on the one given (only).

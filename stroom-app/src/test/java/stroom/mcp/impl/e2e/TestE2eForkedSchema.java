@@ -19,6 +19,7 @@ package stroom.mcp.impl.e2e;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.docref.DocRef;
 import stroom.mcp.impl.McpTestClient;
+import stroom.meta.shared.Status;
 import stroom.pipeline.PipelineStore;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
@@ -516,6 +517,11 @@ class TestE2eForkedSchema extends AbstractE2eTest {
                 .singleElement()
                 .satisfies(filter -> assertThat(filter).containsEntry("stream_type", "Events")
                         .containsEntry("feed", null));
+        // The new feed is promoted without its sample: the uploaded stream and the Events made from it are marked
+        // deleted by the tidy-up, so the promoted filters, once enabled, never process them into production.
+        assertThat(String.valueOf(promoted.get("tidied_up"))).as("tidied up").contains("streams_marked_deleted");
+        assertThat(status(raw)).as("the uploaded sample").isEqualTo(Status.DELETED);
+        assertThat(status(eventsId)).as("the build's Events from it").isEqualTo(Status.DELETED);
     }
 
     @Test

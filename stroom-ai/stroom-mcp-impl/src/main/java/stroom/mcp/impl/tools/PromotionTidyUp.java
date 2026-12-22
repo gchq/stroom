@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.dashboard.shared.ComponentConfig;
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.QueryComponentSettings;
@@ -52,7 +53,9 @@ import stroom.util.shared.Selection;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -60,6 +63,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /// The tidy-up at promotion (on by default, the user can untick it in the approval or pass `tidy_up=false`): what the
@@ -67,7 +71,9 @@ import java.util.Set;
 /// deleted, as Stroom's Data screen deletes them (logically: data retention purges them later; nothing is deleted
 /// physically), each of its Lucene test indexes has its shards deleted, as the Index Shards screen deletes them, and
 /// then the test documents themselves are deleted: the test feeds, the test index docs (an Elastic Index doc's index on
-/// the cluster is never touched) and the verification dashboards made on them. Strictly in that order, each step only
+/// the cluster is never touched) and the verification dashboards made on them. A new feed promoted with the build has
+/// the sample streams uploaded to it, and what the build's pipelines made from them, marked deleted the same way; the
+/// feed itself stays promoted. Strictly in that order, each step only
 /// after the one before it succeeded for that item; a failure is said and that item's later steps skipped, the others
 /// carry on.
 ///
@@ -96,6 +102,13 @@ class PromotionTidyUp {
     private static final int MAX_STREAMS_SIZED = 10_000;
     // The most documents read as using one test document.
     private static final int MAX_DEPENDANTS = 500;
+    // The most streams of a new feed read for their receipt headers; a feed with more is passed over.
+    private static final int MAX_SAMPLE_STREAMS = 200;
+    // The most streams made from a new feed's samples, at any depth.
+    private static final int MAX_SAMPLE_OUTPUTS = 2_000;
+    // The receipt header Stroom's Upload sets on what it stores (the Data screen's Upload, and upload_sample through
+    // it): never set on data received from a source.
+    private static final String UPLOADED_BY = FeedUploads.UPLOADED_BY;
 
     private final WriteGuard guard;
     private final BuildRecords records;
@@ -104,6 +117,9 @@ class PromotionTidyUp {
     private final Provider<MetaService> metaServiceProvider;
     private final Provider<IndexResource> indexResourceProvider;
     private final Provider<DocDependencyService> dependenciesProvider;
+    // Reads a stream's receipt headers, telling the build's uploaded samples in its new feed; none in tests that make
+    // this themselves.
+    private Provider<StreamReader> streamReaderProvider;
 
     /// @param guard                    Says which build a document is in, and deletes the test documents as the
     ///                                 user.
@@ -128,6 +144,15 @@ class PromotionTidyUp {
         this.metaServiceProvider = metaServiceProvider;
         this.indexResourceProvider = indexResourceProvider;
         this.dependenciesProvider = dependenciesProvider;
+    }
+
+    /// Reads a stream's receipt headers (set by injection; none in tests that make this themselves): a new feed's
+    /// sample streams are told by the header Stroom's Upload sets ([#UPLOADED_BY]).
+    ///
+    /// @param streamReader Reads a stream's receipt headers, as the user.
+    @Inject
+    void setStreamReader(final Provider<StreamReader> streamReader) {
+        this.streamReaderProvider = streamReader;
     }
 
     /// The build's test documents, never promoted: its test feeds (named as the tools name one,
@@ -252,7 +277,7 @@ class PromotionTidyUp {
         }
         final Set<String> tidiedIndexes = new HashSet<>();
         items.stream()
-                .filter(item -> item.kind() != Kind.FEED)
+                .filter(item -> item.kind() == Kind.LUCENE_INDEX || item.kind() == Kind.ELASTIC_INDEX)
                 .forEach(item -> tidiedIndexes.add(item.doc().getUuid()));
         for (final Map<String, Object> doc : dashboards) {
             final DocRef ref = ref(doc);
@@ -273,6 +298,30 @@ class PromotionTidyUp {
                 movedPipelines.add(uuid);
             }
         });
+        // A new feed the promotion moves: the sample streams uploaded to it while it was the build's, and what the
+        // build's pipelines made from them, go; the feed itself is promoted.
+        final Set<String> pipelines = new HashSet<>();
+        docs.stream()
+                .filter(doc -> PipelineDoc.TYPE.equals(doc.get("type")))
+                .forEach(doc -> pipelines.add(String.valueOf(doc.get("uuid"))));
+        for (final Map<String, Object> doc : docs) {
+            final String uuid = String.valueOf(doc.get("uuid"));
+            if (!FeedDoc.TYPE.equals(moving.get(uuid)) || doc.get("working_copy_of") != null) {
+                continue;
+            }
+            final DocRef ref = ref(doc);
+            try {
+                if (!build.equals(guard.buildOf(ref).orElse(null)) || !guard.tags(ref).contains(WriteGuard.MANAGED)) {
+                    continue;
+                }
+                sampleItem(ref, pipelines).ifPresent(items::add);
+            } catch (final TooManyStreams e) {
+                passedOver.add(Kind.SAMPLE_STREAMS.said() + " '" + ref.getName() + "': " + e.getMessage());
+            } catch (final RuntimeException e) {
+                passedOver.add(Kind.SAMPLE_STREAMS.said() + " '" + ref.getName() + "': they couldn't be read ("
+                               + reason(e) + ")");
+            }
+        }
         return new Plan(true, List.copyOf(items), List.copyOf(passedOver), Set.copyOf(movedPipelines));
     }
 
@@ -343,6 +392,10 @@ class PromotionTidyUp {
         }
         // 0. What uses each item, now the build is promoted: a promoted document using it keeps it.
         for (final Item item : plan.items()) {
+            if (item.kind() == Kind.SAMPLE_STREAMS) {
+                // The feed is promoted: what uses it now is production's, and only the build's samples go.
+                continue;
+            }
             final String outside = usedOutsideNow(build, item, plan.movedPipelines());
             if (outside != null) {
                 final Map<String, Object> result = results.get(item.doc().getUuid());
@@ -357,6 +410,18 @@ class PromotionTidyUp {
                 step(item, results, failed, "marking its streams deleted", "streams_marked_deleted",
                         () -> (long) metaServiceProvider.get().updateStatus(new FindMetaCriteria(
                                 MetaExpressionUtil.createFeedExpression(item.doc())), null, Status.DELETED));
+            }
+        }
+        // 1b. A new feed's sample streams and what the build's pipelines made from them (made since the review too),
+        // marked deleted the same way.
+        for (final Item item : plan.items()) {
+            if (item.kind() == Kind.SAMPLE_STREAMS && item.samples() != null) {
+                step(item, results, failed, "marking its sample streams deleted", "streams_marked_deleted", () -> {
+                    final Set<Long> ids = new LinkedHashSet<>(item.samples().uploaded());
+                    ids.addAll(outputsOf(item.samples().uploaded(), item.samples().pipelines()));
+                    return (long) metaServiceProvider.get().updateStatus(new FindMetaCriteria(
+                            MetaExpressionUtil.createDataIdSetExpression(ids)), null, Status.DELETED);
+                });
             }
         }
         // 2. Each Lucene test index's shards, deleted as the Index Shards screen deletes them, on every node.
@@ -559,6 +624,62 @@ class PromotionTidyUp {
     }
 
     // A test feed with its unlocked streams' count and size, as its Data tab finds them.
+    // A new feed's sample streams: its raw streams Stroom's Upload stored (the UploadedBy receipt header), never a
+    // stream received from a source, with the streams the build's pipelines made from them; empty for none, or where
+    // its streams' headers can't be read.
+    private Optional<Item> sampleItem(final DocRef feed, final Set<String> pipelines) {
+        if (streamReaderProvider == null) {
+            return Optional.empty();
+        }
+        final MetaService metaService = metaServiceProvider.get();
+        final FindMetaCriteria criteria = new FindMetaCriteria(MetaExpressionUtil.createFeedExpression(feed));
+        criteria.setPageRequest(new PageRequest(0, MAX_SAMPLE_STREAMS + 1));
+        final List<Meta> metas = NullSafe.list(NullSafe.get(metaService.find(criteria), ResultPage::getValues));
+        final List<Meta> raw = metas.stream()
+                .filter(meta -> meta.getParentMetaId() == null && meta.getStatus() == Status.UNLOCKED)
+                .toList();
+        if (metas.size() > MAX_SAMPLE_STREAMS) {
+            throw new TooManyStreams("more than " + MAX_SAMPLE_STREAMS + " streams to tell the uploaded samples "
+                                     + "from (they stay with the feed: delete them in Stroom's Data screen)");
+        }
+        final StreamReader streamReader = streamReaderProvider.get();
+        final List<Long> uploaded = new ArrayList<>();
+        for (final Meta meta : raw) {
+            final Object headers = streamReader.streamAttributes(meta.getId()).get("attributes");
+            if (headers instanceof final Map<?, ?> map && map.containsKey(UPLOADED_BY)) {
+                uploaded.add(meta.getId());
+            }
+        }
+        if (uploaded.isEmpty()) {
+            return Optional.empty();
+        }
+        final List<Long> outputs = outputsOf(uploaded, pipelines);
+        return Optional.of(new Item(Kind.SAMPLE_STREAMS, feed, uploaded.size() + outputs.size(), null, 0,
+                Set.of(), new Samples(List.copyOf(uploaded), Set.copyOf(pipelines))));
+    }
+
+    // The streams the build's pipelines made from the given streams, at any depth (Events, then what reads those):
+    // each still there, by its parent stream and the pipeline that made it.
+    private List<Long> outputsOf(final List<Long> parents, final Set<String> pipelines) {
+        final MetaService metaService = metaServiceProvider.get();
+        final List<Long> out = new ArrayList<>();
+        final Set<Long> seen = new HashSet<>(parents);
+        final Deque<Long> pending = new ArrayDeque<>(parents);
+        while (!pending.isEmpty() && out.size() < MAX_SAMPLE_OUTPUTS) {
+            final long parent = pending.poll();
+            final FindMetaCriteria criteria = new FindMetaCriteria(MetaExpressionUtil.createParentIdExpression(
+                    parent, Status.UNLOCKED));
+            criteria.setPageRequest(new PageRequest(0, MAX_SAMPLE_OUTPUTS));
+            for (final Meta child : NullSafe.list(NullSafe.get(metaService.find(criteria), ResultPage::getValues))) {
+                if (pipelines.contains(child.getPipelineUuid()) && seen.add(child.getId())) {
+                    out.add(child.getId());
+                    pending.add(child.getId());
+                }
+            }
+        }
+        return out;
+    }
+
     private Item feedItem(final DocRef feed) {
         final MetaService metaService = metaServiceProvider.get();
         long count = 0;
@@ -653,7 +774,10 @@ class PromotionTidyUp {
         /// An Elastic Index doc made for testing: the doc deleted, its index on the cluster left as it is.
         ELASTIC_INDEX("test index doc"),
         /// A verification dashboard on test indexes: deleted.
-        DASHBOARD("verification dashboard");
+        DASHBOARD("verification dashboard"),
+        /// A new feed the build promotes: the sample streams uploaded to it while it was the build's, and what the
+        /// build's pipelines made from them, marked deleted; the feed itself is promoted.
+        SAMPLE_STREAMS("new feed's sample streams");
 
         private final String said;
 
@@ -675,7 +799,21 @@ class PromotionTidyUp {
     /// @param bytes    Their total size, or null when it isn't known.
     /// @param shards   A Lucene test index's shards.
     /// @param searched The indexes a dashboard searches.
-    record Item(Kind kind, DocRef doc, long streams, Long bytes, int shards, Set<String> searched) {
+    /// @param samples  A new feed's uploaded sample streams, or null for another kind.
+    record Item(Kind kind, DocRef doc, long streams, Long bytes, int shards, Set<String> searched, Samples samples) {
+
+        /// One thing tidied up, other than a new feed's sample streams.
+        ///
+        /// @param kind     What it is.
+        /// @param doc      Its document.
+        /// @param streams  A test feed's unlocked streams.
+        /// @param bytes    Their total size, or null when it isn't known.
+        /// @param shards   A Lucene test index's shards.
+        /// @param searched The indexes a dashboard searches.
+        Item(final Kind kind, final DocRef doc, final long streams, final Long bytes, final int shards,
+             final Set<String> searched) {
+            this(kind, doc, streams, bytes, shards, searched, null);
+        }
 
         /// @return What it is and what will be done to it, without the counts that change as processing goes on: what
         /// the approval is bound to.
@@ -686,6 +824,8 @@ class PromotionTidyUp {
                 case LUCENE_INDEX -> named + ": its shards deleted, then the index doc deleted";
                 case ELASTIC_INDEX -> named + ": deleted (its index on the cluster is left as it is)";
                 case DASHBOARD -> named + ": deleted";
+                case SAMPLE_STREAMS -> named + ": the streams uploaded to it while it was the build's, and what the "
+                                       + "build's pipelines made from them, marked deleted (the feed is promoted)";
             };
         }
 
@@ -700,7 +840,28 @@ class PromotionTidyUp {
                 case LUCENE_INDEX -> named + ": its " + shards + " shard(s) deleted, then the index doc deleted";
                 case ELASTIC_INDEX -> named + ": deleted (its index on the cluster is left as it is)";
                 case DASHBOARD -> named + ": deleted";
+                case SAMPLE_STREAMS -> named + ": its " + samples.uploaded().size() + " uploaded sample stream(s) and "
+                                       + (streams - samples.uploaded().size()) + " stream(s) the build's pipelines "
+                                       + "made from them marked deleted, as Stroom's Data screen deletes them (data "
+                                       + "retention purges them later); the feed is promoted, and any other stream "
+                                       + "in it is left";
             };
+        }
+    }
+
+    /// A new feed's sample streams ([Kind#SAMPLE_STREAMS]).
+    ///
+    /// @param uploaded  The raw streams Stroom's Upload stored in it, by id.
+    /// @param pipelines The build's pipelines, by UUID: only what they made from the samples goes with them.
+    record Samples(List<Long> uploaded, Set<String> pipelines) {
+
+    }
+
+    // More streams in a new feed than are read to tell its uploaded samples.
+    private static final class TooManyStreams extends RuntimeException {
+
+        TooManyStreams(final String message) {
+            super(message);
         }
     }
 
