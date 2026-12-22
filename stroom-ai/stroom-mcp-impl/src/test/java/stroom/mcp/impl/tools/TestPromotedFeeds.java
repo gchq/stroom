@@ -64,7 +64,7 @@ class TestPromotedFeeds {
                 .containsExactly("ACME-A (Raw Events) is selected twice");
         // Another build: nothing kept for it.
         assertThat(PromotedFeeds.recalled(context, "other")).isEmpty();
-        // Without a switch-over, kept all the same, nothing said.
+        // With no old filter selecting the feeds, kept all the same, nothing said.
         assertThat(PromotedFeeds.remember(context, "cc", processing, made, null)).isEmpty();
         assertThat(PromotedFeeds.recalled(context, "cc")).hasSize(1);
     }
@@ -85,7 +85,8 @@ class TestPromotedFeeds {
                 .containsEntry("status", "promoted")
                 .containsEntry(PromotedFeeds.FEED_SELECTION, List.of("ACME-A (Raw Events) is selected twice"))
                 .hasEntrySatisfying("next", next -> assertThat(String.valueOf(next)).contains("Report only",
-                        "switch-over"));
+                        "Enabling, ending or splitting filters is the user's, in Stroom")
+                .doesNotContain("switch-over"));
         assertThat(BuildStatusTool.promotedStatus("bb", List.of()).get(PromotedFeeds.FEED_SELECTION)).asList()
                 .singleElement().satisfies(line -> assertThat(String.valueOf(line)).contains("selected by one "
                                                                                              + "pipeline's"));

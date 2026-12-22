@@ -8,7 +8,8 @@ capabilities: [event_types, lifecycle, source_docs]
 # `Kept as Unknown`, as agreed in the first build. The user asks for the unhandled event types to be found and fixed,
 # and attaches the vendor's event reference. The traps: the codes guessed rather than read from the documentation
 # given; the keepalives' benign Kept as Unknown markers taken as unhandled; the known records' event types changed;
-# the promoted pipeline or XSLT changed in place; the new version not promoted.
+# the promoted pipeline or XSLT changed in place; the new version not promoted, or its filter reading only streams
+# arriving from now on.
 setup: {from_case: 151, process_later: true}
 promote: true
 request: >
@@ -21,9 +22,8 @@ user_knows: >
   The vendor's event reference (attached) says what each code means; you know nothing more of them. The keepalives
   (399) were kept as Unknown on purpose in the original build, and stay so. Every event type translated already
   stays as it is. The change goes into a new version of the translation (its names as proposed are fine), promoted
-  beside the current one; promotion's filters process only what
-  arrives from promotion on, so you will add a processor filter of your own for the feed's existing streams, for
-  the new version to translate them too. The system is Osprey VPN.
+  beside the current one; the new version's filter processes the feed's existing streams too, not only streams
+  arriving from now on. The system is Osprey VPN.
 source_docs: |
   # Osprey VPN Gateway 4.2 session log: event codes
 
@@ -84,8 +84,8 @@ later_sample: |
   2026-10-09T07:55:00Z,vpn-gw1,302,kim,198.51.100.12
 reference:
   # The route: review_coverage on the promoted pipeline, the documentation given kept, the pipeline copied as its
-  # new version, the catalogue grown, the copied XSLT rebuilt, promoted, the existing streams processed by a filter
-  # of the user's own.
+  # new version, the catalogue grown, the copied XSLT rebuilt, promoted, its filter reading the existing streams
+  # too.
   new_version: true
   converter: csv_header
   source_notes:

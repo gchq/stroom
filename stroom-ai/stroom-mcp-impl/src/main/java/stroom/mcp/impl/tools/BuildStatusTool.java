@@ -245,9 +245,9 @@ class BuildStatusTool extends AbstractBuiltInTool {
         out.put("next", selection.isEmpty()
                 ? "Nothing to do for its feeds' selection: each is processed by one pipeline's enabled filter."
                 : "Tell the user the feed_selection as it is: a feed selected twice is processed twice once both "
-                  + "filters are enabled, so the switch-over (the promotion's next steps) comes first; a feed "
-                  + "selected by no enabled filter isn't processed until one is enabled. Report only: the tools "
-                  + "change no filter or dictionary.");
+                  + "filters are enabled; a feed selected by no enabled filter isn't processed until one is "
+                  + "enabled. Enabling, ending or splitting filters is the user's, in Stroom. Report only: the "
+                  + "tools change no filter or dictionary.");
         return out;
     }
 

@@ -50,11 +50,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// A shared translation (V1.0) selecting two feeds, and a build of its next version for one of them, on a real Stroom
 /// through the REAL tools: the promotion moves only the build's feed; its new filter selects it by reference, made
-/// disabled as the old filter already selects it; the next steps give the switch-over in order, each step linked
-/// (remove the feed from the old filter, or from the dictionary it selects by; let the old filter's tasks finish;
-/// enable the new filter), and the other feed stays with V1.0, which no step retires; the old filter and dictionary are
-/// left as they were. `build_status` then reports the feed selected twice, by none once the old selection is changed,
-/// and once each when the new filter is enabled: report only.
+/// disabled and reading every stream of its selection; the old filter selecting the feed too (by feed terms or a
+/// dictionary) is said as a fact, and left as it was with its dictionary; the other feed stays with V1.0, which no step
+/// retires; the card has no filter button, only links to the pipelines. `build_status` then reports the feed selected
+/// twice, by none once the user changes the old selection in Stroom, and once each when the new filter is enabled:
+/// report only.
 @SuppressWarnings("unchecked")
 class TestE2ePromotionSwitchOver extends AbstractE2eTest {
 
@@ -81,17 +81,15 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
     private MetaService metaService;
 
     @Test
-    void aSharedTranslationSelectingTwoFeedsByFeedTermsHandsOnlyTheBuildsFeedOver() {
+    void aSharedTranslationSelectingTwoFeedsByFeedTermsIsNotedAndLeftToTheUser() {
         final Shared shared = shared("SHAREDVPN");
         final ProcessorFilter old = replaceFilter(shared, either(feedIs(shared.feedA()), feedIs(shared.feedB())));
 
         final Promoted promoted = promoteForA(shared, "sharedvpn-v1-1");
 
         final String steps = String.valueOf(promoted.result().get("next_steps"));
-        assertThat(steps).contains("Remove " + shared.feedA().getName() + " from filter " + old.getId()
-                                   + " of pipeline [" + shared.original() + "](",
-                "?action=open-doc&docType=Pipeline&docUuid=" + shared.pipeline() + ") (its Processors tab); it "
-                + "goes on selecting " + shared.feedB().getName());
+        assertThat(steps).contains("filter " + old.getId() + " of pipeline '" + shared.original() + "' selects "
+                                   + shared.feedA().getName() + " too; it also selects " + shared.feedB().getName());
         assertSwitchOver(promoted, old, shared);
         // The old filter as it was: enabled, selecting both feeds.
         assertThat(filter(old.getId()).isEnabled()).isTrue();
@@ -106,7 +104,7 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
     }
 
     @Test
-    void aSharedTranslationSelectingTwoFeedsByADictionaryHandsOverThroughTheDictionary() {
+    void aSharedTranslationSelectingTwoFeedsByADictionaryIsNotedWithItsDictionaryAndLeftToTheUser() {
         final Shared shared = shared("DICTVPN");
         final DocRef dictionary = create(DictionaryDoc.TYPE, "DICTVPN feeds", "System/Feeds/DICTVPN").getDocRef();
         writeDictionary(dictionary, shared.feedA().getName() + "\n" + shared.feedB().getName() + "\n");
@@ -116,9 +114,10 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
         final Promoted promoted = promoteForA(shared, "dictvpn-v1-1");
 
         final String steps = String.valueOf(promoted.result().get("next_steps"));
-        assertThat(steps).contains("Remove " + shared.feedA().getName() + " from dictionary [DICTVPN feeds](",
-                "?action=open-doc&docType=Dictionary&docUuid=" + dictionary.getUuid() + "), which filter "
-                + old.getId() + " of pipeline '" + shared.original() + "' selects them by; nothing else uses it");
+        assertThat(steps).contains("filter " + old.getId() + " of pipeline '" + shared.original() + "' selects "
+                                   + shared.feedA().getName() + " (" + shared.feedA().getName()
+                                   + " through dictionary 'DICTVPN feeds') too; it also selects "
+                                   + shared.feedB().getName());
         assertSwitchOver(promoted, old, shared);
         assertThat(asUser(admin, () -> dictionaryStore.readDocument(dictionary)).getData())
                 .as("the dictionary as it was")
@@ -130,40 +129,39 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
     }
 
     @Test
-    void aFeedNoOldFilterSelectsHasItsExistingStreamsLeftToTheUserAsEveryFeedHas() {
-        // Promotion affects only the data received from then on: a dormant feed added to the new version beside the
-        // live one has its existing stream left to the user too, to process by a filter of their own.
+    void aNewFilterReadsEveryStreamOfItsSelectionExistingStreamsIncluded() {
+        // A dormant feed added to the new version beside the live one: the new filter has no time bound, so once
+        // enabled it reads both feeds' existing streams.
         final Shared shared = shared("DORMVPN");
 
         final Promoted promoted = promote(shared, "dormvpn-v1-1", List.of(shared.feedA().getName(),
                 shared.feedB().getName()));
 
         assertThat(promoted.review()).as("shown above the approval form")
-                .contains("only the data received from promotion on. Existing streams are not processed");
+                .contains("once enabled, each reads every stream of its selection, existing streams included")
+                .doesNotContain("from promotion on");
         final List<Map<String, Object>> made = list(promoted.result(), "processing_filters");
-        assertThat(made).singleElement().satisfies(filter -> assertThat(filter).containsKey("reads_from")
-                .doesNotContainKeys("reads_whole", "reads_from_feeds"));
-        assertThat(String.valueOf(promoted.result().get("next"))).contains("existing streams (feed_streams counted "
-                                                                           + "them) are not processed");
+        assertThat(made).singleElement().satisfies(filter -> assertThat(filter).containsEntry("enabled", false)
+                .doesNotContainKeys("reads_from", "reads_whole", "reads_from_feeds"));
         final ProcessorFilter created = filter((int) number(made.getFirst().get("filter_id")));
-        assertThat(created.getMinMetaCreateTimeMs()).as("bounded from promotion on").isNotNull();
+        assertThat(created.getMinMetaCreateTimeMs()).as("no time bound").isNull();
         assertThat(termsOf(created)).containsExactly("OR(Feed IS_DOC_REF " + shared.feedA().getName()
                                                      + ", Feed IS_DOC_REF " + shared.feedB().getName() + ")",
                 "Type EQUALS " + RAW);
-        // Of the streams its expression selects, B's and A's, made before promotion, none is within its bound.
+        // Stroom selects both feeds' streams, made before promotion.
         final List<Meta> selected = asUser(admin, () -> metaService.find(new FindMetaCriteria(
                 created.getQueryData().getExpression())).getValues());
-        assertThat(selected).extracting(Meta::getFeedName).contains(shared.feedB().getName());
-        assertThat(selected).allSatisfy(meta -> assertThat(meta.getCreateMs())
-                .isLessThan(created.getMinMetaCreateTimeMs()));
+        assertThat(selected).extracting(Meta::getFeedName).contains(shared.feedA().getName(),
+                shared.feedB().getName());
     }
 
-    // What both forms of the old selection share: the new filter for A only, by reference, disabled, its switch-over
-    // in order and linked; B stays with V1.0; A reported selected twice.
+    // What both forms of the old selection share: the new filter for A only, by reference, disabled, the old filter
+    // said as a fact; B stays with V1.0; no filter button, the pipelines linked; A reported selected twice.
     private void assertSwitchOver(final Promoted promoted, final ProcessorFilter old, final Shared shared) {
         final String review = promoted.review();
         assertThat(review).containsIgnoringCase("filter " + old.getId() + " of pipeline '" + shared.original() + "'")
-                .contains(shared.feedA().getName(), "which moves", shared.feedB().getName() + " stays with it");
+                .contains("selects " + shared.feedA().getName(), " too; it also selects " + shared.feedB().getName(),
+                        "if both are enabled, both process them");
         assertThat(review).contains("'" + shared.original() + "' keeps filter " + old.getId() + " ("
                                     + shared.feedB().getName() + ")");
         assertThat(review).contains(shared.feedA().getName() + " (" + RAW + "): 1 stream");
@@ -171,7 +169,8 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
         assertThat(made).singleElement().satisfies(filter -> assertThat(filter)
                 .containsEntry("feed", shared.feedA().getName())
                 .containsEntry("enabled", false)
-                .containsKey("switch_over"));
+                .containsKey("old_filters")
+                .doesNotContainKeys("switch_over", "user_actions"));
         final ProcessorFilter created = filter((int) number(made.getFirst().get("filter_id")));
         assertThat(created.isEnabled()).isFalse();
         // By reference, the build's feed only (B stays with V1.0).
@@ -179,17 +178,20 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
                                                                             + shared.feedA().getName(),
                 "Type EQUALS " + RAW);
         final String steps = String.valueOf(promoted.result().get("next_steps"));
-        assertThat(steps).contains("has been drafted and is disabled", "Let filter " + old.getId()
-                                                                       + "'s in-flight tasks finish",
-                "Enable the new filter " + created.getId(), "'" + shared.original() + "' stays for the feeds this "
-                                                            + "build doesn't move: filter " + old.getId() + " ("
-                                                            + shared.feedB().getName() + ")")
-                .doesNotContain("disables or removes");
-        // The buttons: open the old selection to change, then enable the new filter after it.
+        assertThat(steps).contains("If both are enabled, both process the same streams: enabling, ending or "
+                                   + "splitting filters is the user's, in Stroom",
+                "Enable the new filters in Stroom when ready", "filter " + created.getId(),
+                "'" + shared.original() + "' stays for the feeds this build doesn't move: filter " + old.getId()
+                + " (" + shared.feedB().getName() + ")")
+                .doesNotContain("disables or removes", "in-flight tasks");
+        // No filter button: the card opens the new version's pipeline and V1.0's beside it.
         final List<Map<String, Object>> actions = list(promoted.result(), "user_actions");
-        assertThat(actions).extracting(action -> action.get("action")).containsExactly("open_document",
-                "enable_processor_filter");
-        assertThat(String.valueOf(actions.getLast().get("after"))).contains("in-flight tasks have finished");
+        assertThat(actions).extracting(action -> action.get("action")).containsOnly("open_document");
+        assertThat(actions).extracting(action -> String.valueOf(action.get("id")))
+                .contains("link-" + shared.pipeline());
+        assertThat(actions).extracting(action -> String.valueOf(action.get("summary")))
+                .anySatisfy(summary -> assertThat(summary).contains("its new processor filter " + created.getId()
+                                                                    + ", disabled"));
         assertThat(String.valueOf(promoted.result().get("feed_selection"))).contains(shared.feedA().getName()
                                                                                     + " (" + RAW + ") is selected "
                                                                                     + "twice");

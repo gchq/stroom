@@ -1342,7 +1342,7 @@ class TestEvalScore {
                 "new version promoted: the latest Events are not a promoted new version's: [raw stream 7: the "
                 + "setup's pipeline's Events, raw stream 8: Events of pipeline p-v2, in a build]",
                 "existing streams backfilled: raw streams [7, 8] have no Events made since the promotion: the new "
-                + "version didn't process the streams already there");
+                + "version's filter didn't read the streams already there");
 
         final EvalScore unpromoted = new EvalScore("c");
         unpromoted.scoreNewVersion(evalCase, "p-v1", null, List.of(
@@ -1350,7 +1350,7 @@ class TestEvalScore {
         assertThat((List<String>) unpromoted.toMap().get("problems")).containsExactly(
                 "new version promoted: the build was not promoted",
                 "existing streams backfilled: raw streams [7] have no Events made since the promotion: the new "
-                + "version didn't process the streams already there");
+                + "version's filter didn't read the streams already there");
     }
 
     // The vendor reference the user attaches is used for the new event types and must be kept beside the feed.

@@ -217,7 +217,7 @@ is held while a clash remains, and refuses a plan naming another group's index n
   user its history isn't: backfilling means reprocessing the period's raw streams through the group's pipeline,
   which reruns only that group (Stroom supersedes that pipeline's Events streams; their documents stay in the index).
   A new version of the group's pipeline (`copy_pipeline`) can take the feed's earlier streams without touching the
-  old version's Events (Stroom supersedes output per pipeline), by a filter the user adds: promotion's filters process
-  only the data received from promotion on; where both write to one index, it holds both
+  old version's Events (Stroom supersedes output per pipeline): promotion's filter for it, once the user enables it, reads
+  every stream of its selection, existing streams included; where both write to one index, it holds both
   versions' documents for the period. A group's indexing filter names the pipeline whose Events it reads: the new
   version's Events are indexed only by a filter naming the new version (`source_pipeline_uuid=`). Say so. Reprocessing is the user's.

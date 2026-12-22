@@ -78,9 +78,7 @@ import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.processor.api.ProcessorFilterService;
-import stroom.processor.shared.CreateProcessFilterRequest;
 import stroom.processor.shared.ProcessorFilter;
-import stroom.processor.shared.ProcessorType;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -2645,10 +2643,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             final Map<String, Object> promoted = promote(build, destinations);
             answering(choosing("Keep as is"));
             if (newVersion) {
-                // Production at work: the promoted filters enabled, as the user would, and the feed processed. The
-                // promoted filters read only what arrives from promotion on: the existing streams the case's user
-                // wants translated by the new version are theirs to process, by a filter of their own.
-                processExistingStreamsAsTheUserWould(enablePromotedFilters(promoted));
+                // Production at work: the promoted filters enabled, as the user would, and the feed processed.
+                enablePromotedFilters(promoted);
                 processAll();
                 flushIndexShards();
                 scoreNewVersion(evalCase, score, setup, client.called().subList(firstCall, client.called().size()));
@@ -3759,16 +3755,18 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return promoted;
     }
 
-    /// Enables each processor filter a promotion's `user_actions` hand the user (`enable_processor_filter`), as the
-    /// user would in Stroom.
+    /// Enables each processor filter a promotion made, disabled (its `processing_filters` and
+    /// `follow_on_filters`), as the user would in Stroom.
     ///
     /// @param promoted promote_build's answer once promoted.
     /// @return The filters enabled.
     List<Integer> enablePromotedFilters(final Map<String, Object> promoted) {
         final List<Integer> enabled = new ArrayList<>();
-        for (final Map<String, Object> action : list(promoted, "user_actions")) {
-            if ("enable_processor_filter".equals(action.get("action")) && action.get("filter_id") != null) {
-                final int filterId = (int) number(action.get("filter_id"));
+        final List<Map<String, Object>> made = new ArrayList<>(list(promoted, "processing_filters"));
+        made.addAll(list(promoted, "follow_on_filters"));
+        for (final Map<String, Object> filter : made) {
+            if (filter.get("filter_id") != null) {
+                final int filterId = (int) number(filter.get("filter_id"));
                 if (!enabled.contains(filterId)) {
                     enabled.add(filterId);
                     asUser(admin, () -> processorFilterService.setEnabled(filterId, true));
@@ -3776,30 +3774,6 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
         }
         return enabled;
-    }
-
-    /// Adds, as the user would in Stroom, a filter of their own beside each promoted filter: the same pipeline and
-    /// selection, the streams created before the promoted filter's start (promotion leaves the existing streams to
-    /// the user), enabled.
-    ///
-    /// @param promotedFilters The promoted filters, enabled ([#enablePromotedFilters]).
-    void processExistingStreamsAsTheUserWould(final List<Integer> promotedFilters) {
-        final List<ProcessorFilter> all = asUser(admin, () -> processorFilterService.find(
-                new ExpressionCriteria(ExpressionOperator.builder().build())).getValues());
-        for (final ProcessorFilter filter : all) {
-            if (!promotedFilters.contains(filter.getId()) || filter.getMinMetaCreateTimeMs() == null) {
-                continue;
-            }
-            asUser(admin, () -> processorFilterService.create(CreateProcessFilterRequest.builder()
-                    .processorType(ProcessorType.PIPELINE)
-                    .pipeline(new DocRef(PipelineDoc.TYPE, filter.getPipelineUuid()))
-                    .queryData(filter.getQueryData())
-                    .enabled(true)
-                    .priority(filter.getPriority())
-                    .maxProcessingTasks(filter.getMaxProcessingTasks())
-                    .maxMetaCreateTimeMs(filter.getMinMetaCreateTimeMs() - 1)
-                    .build()));
-        }
     }
 
     /// Scores a later build's new version ([EvalScore#scoreNewVersion]) once it is promoted and its filters enabled:

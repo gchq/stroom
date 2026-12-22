@@ -16,14 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.UserActions;
-import stroom.ai.impl.tools.StroomLinks;
-import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
-import stroom.docstore.api.DocDependencyService;
-import stroom.importexport.shared.Dependency;
-import stroom.importexport.shared.DependencyCriteria;
 import stroom.meta.shared.MetaFields;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.Processor;
@@ -33,12 +27,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
-import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
-import stroom.util.shared.PageRequest;
-import stroom.util.shared.ResultPage;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -46,7 +35,6 @@ import jakarta.inject.Provider;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -57,40 +45,35 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
-/// How a promotion's new filters take over feeds that filters outside the build already select: a new version moves
-/// only the build's feeds; the earlier version keeps the rest. Where an old filter (any pipeline's) selects any of a
-/// new filter's feeds, the new filter is made disabled and the switch-over is the user's, as in-flight tasks make it
-/// unsafe for the tools: remove the feeds from the old filter (or from the dictionary it selects them by, naming the
-/// dictionary's other users), let the old filter's in-flight tasks finish, then enable the new filter, each step
-/// linked. The tools change no old filter or dictionary.
+/// Which filters outside the build already select a promotion's new filters' feeds, said as facts: a new version's
+/// filter selects only the build's feeds, the earlier version's filters the rest too. Every filter promotion makes is
+/// disabled and reads every stream of its selection once enabled, so where an old filter (any pipeline's) selects the
+/// same feeds, both process the same streams if both are enabled. Enabling, ending or splitting filters is the
+/// user's, in Stroom: the tools change no old filter or dictionary.
 ///
 /// Relationships are read live from the filters' expressions ([PipelineFeeds]), never from Stroom's dependency
-/// service, which records only a filter's `docRef` terms; only a dictionary's other documents come from it.
+/// service, which records only a filter's `docRef` terms.
 class PromotionSwitchOver {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PromotionSwitchOver.class);
-
-    /// The most documents using a dictionary named.
-    static final int MAX_DICTIONARY_USERS = 20;
+    /// The key of a promoted filter's result listing the old filters selecting its feeds.
+    static final String OLD_FILTERS = "old_filters";
+    /// What a new filter does beside an old filter selecting the same feeds, said as a fact.
+    static final String BOTH_ENABLED = "selects the same streams: if both are enabled, both process them";
     private static final Pattern WILDCARD = Pattern.compile("[*?]");
 
     private final Provider<ProcessorFilters> processorFiltersProvider;
     private final PipelineFeeds pipelineFeeds;
-    private final Provider<DocDependencyService> dependenciesProvider;
     private final StreamProcessing streamProcessing;
 
     /// @param processorFiltersProvider Reads every processor filter the user can see.
     /// @param pipelineFeeds            Reads the feeds a filter selects, its dictionaries' lines among them.
-    /// @param dependenciesProvider     Finds the documents using a dictionary.
     /// @param streamProcessing         Counts a filter's tasks still to finish.
     @Inject
     PromotionSwitchOver(final Provider<ProcessorFilters> processorFiltersProvider,
                         final PipelineFeeds pipelineFeeds,
-                        final Provider<DocDependencyService> dependenciesProvider,
                         final StreamProcessing streamProcessing) {
         this.processorFiltersProvider = processorFiltersProvider;
         this.pipelineFeeds = pipelineFeeds;
-        this.dependenciesProvider = dependenciesProvider;
         this.streamProcessing = streamProcessing;
     }
 
@@ -113,7 +96,7 @@ class PromotionSwitchOver {
                 for (final ProcessorFilter filter : all) {
                     if (!ours.test(filter.getPipelineUuid())
                         && !Objects.equals(filter.getPipelineUuid(), entry.pipeline().getUuid())) {
-                        selection(filter, entry.feeds(), entry.streamType(), all, known).ifPresent(found::add);
+                        selection(filter, entry.feeds(), entry.streamType(), known).ifPresent(found::add);
                     }
                 }
             }
@@ -122,21 +105,18 @@ class PromotionSwitchOver {
         return out;
     }
 
-    /// How an old filter selects any of the feeds: which it selects (moving to the new filter), which others it
-    /// selects (staying with it), and by what (its own terms, a dictionary, or a condition whose feeds can't be
-    /// listed).
+    /// How an old filter selects any of the feeds: which of them it selects, which others it selects, and by what
+    /// (its own terms, a dictionary, or a condition whose feeds can't be listed).
     ///
     /// @param filter     A processor filter outside the build.
     /// @param feeds      The new filter's feeds.
     /// @param streamType The new filter's stream type.
-    /// @param all        Every filter, for a dictionary's other users.
     /// @param known      Dictionaries and streams already read.
     /// @return How it selects them; empty when it selects none of them, by stream id (a sample), or another pipeline's
     /// Events (a follow-on: see [PromotionProcessing#followOns]).
     Optional<OldSelection> selection(final ProcessorFilter filter,
                                      final List<String> feeds,
                                      final String streamType,
-                                     final List<ProcessorFilter> all,
                                      final Map<Object, Object> known) {
         // A filter with no condition selects every stream.
         final ExpressionOperator expression = Objects.requireNonNullElseGet(
@@ -172,7 +152,7 @@ class PromotionSwitchOver {
                 if (Condition.IN_DICTIONARY.equals(term.getCondition()) && term.getDocRef() != null) {
                     final DocRef dictionary = new DocRef(DictionaryDoc.TYPE, term.getDocRef().getUuid(),
                             term.getDocRef().getName());
-                    dictionaryUse(dictionaries, dictionary, filter, all).moving().add(feed);
+                    dictionaryUse(dictionaries, dictionary).moving().add(feed);
                 } else if (!inTerms.contains(feed)) {
                     inTerms.add(feed);
                 }
@@ -189,8 +169,8 @@ class PromotionSwitchOver {
                         : unlisted(expression, known)));
     }
 
-    /// What the review says of the old filters selecting the new filters' feeds: per filter, the feeds that move and
-    /// those that stay.
+    /// What the review says of the old filters selecting the new filters' feeds: per filter, the new filter's feeds
+    /// it selects and the others it selects, and that both process the same streams if both are enabled.
     ///
     /// @param plan     What [PromotionProcessing#promotionProcessing] planned.
     /// @param overlaps What [#overlaps] found, in the plan's order.
@@ -199,112 +179,23 @@ class PromotionSwitchOver {
         final List<String> out = new ArrayList<>();
         for (int i = 0; i < plan.size() && i < overlaps.size(); i++) {
             for (final OldSelection selection : overlaps.get(i)) {
-                out.add(selection.said() + ": the new filter of '" + plan.get(i).pipeline().getName() + "' is made "
-                        + "disabled, the switch-over the user's");
+                out.add(selection.said() + ": the new filter of '" + plan.get(i).pipeline().getName() + "' "
+                        + BOTH_ENABLED);
             }
         }
         return out;
     }
 
-    /// As [#handOver(StroomLinks, List, List, List, ToolTimeZone)], with no new filter's start time known: the
-    /// steps say the risk without the time to end the old filter at.
+    /// Notes on each new filter whose feeds old filters select which they are ([#OLD_FILTERS]), as facts; nothing
+    /// else is changed, the old filters least of all.
     ///
-    /// @param links    How the caller links to Stroom.
     /// @param overlaps What [#overlaps] found, in the plan's order.
     /// @param made     What [PromotionProcessing#createPromotionFilters] made, in the plan's order: changed in place.
-    void handOver(final StroomLinks links,
-                  final List<List<OldSelection>> overlaps,
-                  final List<Map<String, Object>> made) {
-        handOver(links, overlaps, made, List.of(), ToolTimeZone.UTC);
-    }
-
-    /// The switch-over, for each new filter whose feeds old filters select: its steps (said in order, each linked) and
-    /// its buttons, the new filter's enable button last, after the others. The new filter is disabled, as every filter
-    /// promotion makes; nothing else is changed: the switch-over stays the user's. Every new filter's switch-over is
-    /// given, a build's own filter never taken as covering the feed ([PromotionProcessing#buildFilters]).
-    ///
-    /// The steps say what a switch-over by disabling costs: streams arriving between promotion and the old filter's
-    /// change are processed by both versions, and those the old filter had not taken when disabled by neither. Where
-    /// the new filter reads from a time T and the old filter selects only the feeds that move, the old filter is ended
-    /// rather than disabled: its max create time set just before T (Stroom includes both ends of a filter's window), so
-    /// it finishes every stream created before T and takes none from T on, which the new filter takes.
-    ///
-    /// @param links      How the caller links to Stroom.
-    /// @param overlaps   What [#overlaps] found, in the plan's order.
-    /// @param made       What [PromotionProcessing#createPromotionFilters] made, in the plan's order: changed in
-    ///                   place.
-    /// @param startTimes The time each new filter reads from (its min create time), in the plan's order; null, or
-    ///                   none given, where it reads every stream.
-    /// @param zone       The zone the times are said in: the user's.
-    void handOver(final StroomLinks links,
-                  final List<List<OldSelection>> overlaps,
-                  final List<Map<String, Object>> made,
-                  final List<Long> startTimes,
-                  final ToolTimeZone zone) {
+    static void note(final List<List<OldSelection>> overlaps, final List<Map<String, Object>> made) {
         for (int i = 0; i < made.size() && i < overlaps.size(); i++) {
-            final Map<String, Object> result = made.get(i);
-            final List<OldSelection> old = overlaps.get(i);
-            if (old.isEmpty()) {
-                continue;
+            if (!overlaps.get(i).isEmpty()) {
+                made.get(i).put(OLD_FILTERS, overlaps.get(i).stream().map(OldSelection::said).toList());
             }
-            final Object filterId = result.get("filter_id");
-            final Long start = i < startTimes.size()
-                    ? startTimes.get(i)
-                    : null;
-            final List<String> steps = new ArrayList<>();
-            final List<Map<String, Object>> actions = new ArrayList<>();
-            final List<String> after = new ArrayList<>();
-            final Set<String> dictionariesSaid = new LinkedHashSet<>();
-            if (result.get(PromotionProcessing.BUILD_FILTERS_RUNNING) != null) {
-                steps.add(String.valueOf(result.get(PromotionProcessing.BUILD_FILTERS_RUNNING)));
-            }
-            for (final OldSelection selection : old) {
-                final boolean ended = start != null && selection.onlyMoving();
-                steps.add(ended
-                        ? selection.end(links, filterId, start, zone)
-                        : selection.change(links, dictionariesSaid) + ". " + selection.risk(filterId, start, zone));
-                for (final Map<String, Object> action : ended
-                        ? selection.endActions(links, start, zone)
-                        : selection.actions(links)) {
-                    if (actions.stream().noneMatch(other -> Objects.equals(other.get("id"), action.get("id")))) {
-                        actions.add(action);
-                        after.add(String.valueOf(action.get("id")));
-                    }
-                }
-            }
-            for (final OldSelection selection : old) {
-                if (start != null && selection.onlyMoving()) {
-                    // Ended at T, it may go on with what it has left from before T: nothing waits on it.
-                    continue;
-                }
-                final int open = openTasks(selection);
-                steps.add("Let filter " + selection.filterId() + "'s in-flight tasks finish (" + open + (open
-                        >= StreamProcessing.MAX_TASKS
-                        ? " or more"
-                        : "") + " open now for " + String.join(", ", selection.moving()) + "; processing_status "
-                          + "shows them): " + links.document(selection.pipeline()));
-                after.add("filter " + selection.filterId() + "'s in-flight tasks have finished");
-            }
-            steps.add("Enable the new filter " + filterId + " ('" + result.get("pipeline") + "'): "
-                      + NullSafe.string(Objects.toString(result.get("pipeline_link"), "")));
-            result.put("switch_over", steps);
-            result.put("enabled", false);
-            @SuppressWarnings("unchecked") final List<Map<String, Object>> existing =
-                    (List<Map<String, Object>>) result.get(UserActionEntries.USER_ACTIONS);
-            final List<Map<String, Object>> buttons = new ArrayList<>(actions);
-            if (existing != null) {
-                for (final Map<String, Object> action : existing) {
-                    if (UserActions.ENABLE_PROCESSOR_FILTER.equals(action.get("action"))) {
-                        @SuppressWarnings("unchecked") final List<String> before =
-                                (List<String>) action.computeIfAbsent("after", key -> new ArrayList<String>());
-                        final List<String> ordered = new ArrayList<>(before);
-                        ordered.addAll(after);
-                        action.put("after", ordered);
-                    }
-                    buttons.add(action);
-                }
-            }
-            result.put(UserActionEntries.USER_ACTIONS, buttons);
         }
     }
 
@@ -372,8 +263,7 @@ class PromotionSwitchOver {
             if (pipelines.size() > 1) {
                 out.add(feed + " (" + streamType + ") is selected twice, by filters of " + pipelines.size()
                         + " pipelines: " + named(selecting) + ". Once both are enabled, each of its streams is "
-                        + "processed by each: until the old selection is changed (the switch-over in the "
-                        + "promotion's next steps), leave the new filter disabled");
+                        + "processed by each: enabling, ending or splitting them is the user's, in Stroom");
             }
             if (running.isEmpty()) {
                 out.add(feed + " (" + streamType + ") is selected by no enabled filter, so its new streams aren't "
@@ -397,72 +287,16 @@ class PromotionSwitchOver {
         return out;
     }
 
-    // The tasks still open of an old filter for the feeds that move; 0 when they can't be read.
-    private int openTasks(final OldSelection selection) {
-        try {
-            return streamProcessing.openTasks(selection.filterId(), selection.moving());
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Tasks of filter {} not read: {}", selection.filterId(),
-                    e.getMessage()));
-            return 0;
-        }
-    }
-
-    // The dictionary's use by the filter, added if not there yet, with the dictionary's other users.
-    private DictionaryUse dictionaryUse(final List<DictionaryUse> uses,
-                                        final DocRef dictionary,
-                                        final ProcessorFilter filter,
-                                        final List<ProcessorFilter> all) {
+    // The dictionary's use by the filter, added if not there yet.
+    private static DictionaryUse dictionaryUse(final List<DictionaryUse> uses, final DocRef dictionary) {
         for (final DictionaryUse use : uses) {
             if (use.dictionary().getUuid().equals(dictionary.getUuid())) {
                 return use;
             }
         }
-        final DictionaryUse use = new DictionaryUse(dictionary, new ArrayList<>(), otherUsers(dictionary, filter,
-                all));
+        final DictionaryUse use = new DictionaryUse(dictionary, new ArrayList<>());
         uses.add(use);
         return use;
-    }
-
-    // What else uses a dictionary, found live: other filters naming it, and the documents Stroom records as using it
-    // (an XSLT, another dictionary importing it).
-    private List<String> otherUsers(final DocRef dictionary, final ProcessorFilter filter,
-                                    final List<ProcessorFilter> all) {
-        final Set<String> out = new LinkedHashSet<>();
-        for (final ProcessorFilter other : all) {
-            if (Objects.equals(other.getId(), filter.getId())) {
-                continue;
-            }
-            final boolean names = PipelineFeeds.filterTerms(ProcessorFilterWrites.expressionOf(other)).stream()
-                    .anyMatch(term -> Condition.IN_DICTIONARY.equals(term.getCondition())
-                                      && dictionary.getUuid().equals(NullSafe.get(term.getDocRef(),
-                            DocRef::getUuid)));
-            if (names) {
-                out.add("filter " + other.getId() + " of pipeline '" + NullSafe.nonBlankStringElse(
-                        other.getPipelineName(), other.getPipelineUuid()) + "'");
-            }
-        }
-        try {
-            final DependencyCriteria criteria = new DependencyCriteria();
-            criteria.setPageRequest(new PageRequest(0, MAX_DICTIONARY_USERS));
-            criteria.setPartialName(DependencyCriteria.FIELD_DEF_TO_UUID.getFilterQualifier() + ":="
-                                    + dictionary.getUuid());
-            final ResultPage<Dependency> page = dependenciesProvider.get().fetchDependencies(criteria, Set.of());
-            for (final Dependency dependency : NullSafe.list(NullSafe.get(page, ResultPage::getValues))) {
-                final DocRef from = dependency.getFrom();
-                if (from == null || dependency.getTo() == null
-                    || !dictionary.getUuid().equals(dependency.getTo().getUuid())
-                    || ProcessorFilter.ENTITY_TYPE.equals(from.getType())) {
-                    // A processor filter is named by its id, above.
-                    continue;
-                }
-                out.add(from.getType() + " '" + NullSafe.nonBlankStringElse(from.getName(), from.getUuid()) + "'");
-            }
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("The users of dictionary {} not read: {}", dictionary,
-                    e.getMessage()));
-        }
-        return out.stream().limit(MAX_DICTIONARY_USERS).toList();
     }
 
     /// Whether a filter's expression may select a stream of the feed and type: exactly for the feed conditions the
@@ -590,10 +424,10 @@ class PromotionSwitchOver {
     /// @param filterId     The old filter.
     /// @param pipeline     Its pipeline.
     /// @param running      True if it is enabled (its processor too).
-    /// @param moving       The new filter's feeds it selects (or may: see `unlisted`), which move.
-    /// @param staying      The other feeds it selects, which stay with it.
-    /// @param inTerms      The moving feeds its own terms name.
-    /// @param dictionaries The dictionaries it selects moving feeds by.
+    /// @param moving       The new filter's feeds it selects (or may: see `unlisted`).
+    /// @param staying      The other feeds it selects.
+    /// @param inTerms      The new filter's feeds its own terms name.
+    /// @param dictionaries The dictionaries it selects the new filter's feeds by.
     /// @param unlisted     Why its feeds can't be listed, or null when they can.
     record OldSelection(int filterId,
                         DocRef pipeline,
@@ -607,10 +441,10 @@ class PromotionSwitchOver {
         /// @param filterId     The old filter.
         /// @param pipeline     Its pipeline.
         /// @param running      True if it runs.
-        /// @param moving       The feeds that move.
-        /// @param staying      The feeds that stay.
-        /// @param inTerms      The moving feeds its own terms name.
-        /// @param dictionaries The dictionaries it selects moving feeds by.
+        /// @param moving       The new filter's feeds it selects.
+        /// @param staying      The other feeds it selects.
+        /// @param inTerms      The new filter's feeds its own terms name.
+        /// @param dictionaries The dictionaries it selects the new filter's feeds by.
         /// @param unlisted     Why its feeds can't be listed, or null.
         OldSelection {
             moving = List.copyOf(moving);
@@ -619,7 +453,7 @@ class PromotionSwitchOver {
             dictionaries = List.copyOf(dictionaries);
         }
 
-        /// @return What the review says of it: the feeds that move, those that stay.
+        /// @return What the review says of it: the new filter's feeds it selects too, and the others it selects.
         String said() {
             final StringBuilder sb = new StringBuilder("filter " + filterId + " of pipeline '" + pipeline.getName()
                                                        + "'" + (running
@@ -629,156 +463,23 @@ class PromotionSwitchOver {
                 sb.append(" (").append(String.join(", ", use.moving())).append(" through dictionary '")
                         .append(use.dictionary().getName()).append("')");
             }
-            sb.append(moving.size() == 1
-                    ? ", which moves"
-                    : ", which move");
+            sb.append(" too");
             if (unlisted != null) {
-                sb.append("; ").append(unlisted).append(", so which other feeds it selects can't be listed: they "
-                                                        + "stay with it");
+                sb.append("; ").append(unlisted).append(", so which other feeds it selects can't be listed");
             } else if (staying.isEmpty()) {
                 sb.append("; it selects no other feed");
             } else {
-                sb.append("; ").append(String.join(", ", staying)).append(staying.size() == 1
-                        ? " stays with it"
-                        : " stay with it");
+                sb.append("; it also selects ").append(String.join(", ", staying));
             }
             return sb.toString();
         }
-
-        /// @return True if it selects only feeds that move, by its own terms: ending it ends only them.
-        boolean onlyMoving() {
-            return unlisted == null && staying.isEmpty() && dictionaries.isEmpty();
-        }
-
-        /// The step ending it just before the new filter's start, in place of disabling it.
-        ///
-        /// @param links    How the caller links to Stroom.
-        /// @param filterId The new filter.
-        /// @param start    The new filter's start, T.
-        /// @param zone     The zone the times are said in.
-        /// @return The step, linked, with both times.
-        String end(final StroomLinks links, final Object filterId, final long start, final ToolTimeZone zone) {
-            return "Set the max create time of filter " + filterId() + " of pipeline " + links.document(pipeline)
-                   + " (its Processors tab, edit the filter) to " + zone.dateTime(start - 1) + ", just before "
-                   + zone.dateTime(start) + ", when the new filter " + filterId + "'s streams start (Stroom "
-                   + "includes both ends of a filter's window): it then finishes every stream of "
-                   + String.join(", ", moving) + " created before that and takes none from then on, which filter "
-                   + filterId + " takes. Rather than disabling it: streams arriving between the promotion and the "
-                   + "disabling would be processed by both versions, and those it had not taken when disabled by "
-                   + "neither";
-        }
-
-        /// What changing it rather than ending it at the new filter's start leaves to happen.
-        ///
-        /// @param filterId The new filter.
-        /// @param start    The new filter's start, T, or null when it reads every stream.
-        /// @param zone     The zone the times are said in.
-        /// @return The gap and the duplicates, said with the times.
-        String risk(final Object filterId, final Long start, final ToolTimeZone zone) {
-            final String feeds = String.join(", ", moving);
-            if (start == null) {
-                return "Filter " + filterId + " reads every stream of " + feeds + ", existing ones too: once "
-                       + "enabled it processes again what filter " + filterId() + " processed, so both versions' "
-                       + "output exists for those streams whenever the switch-over is made";
-            }
-            return "Streams of " + feeds + " arriving from " + zone.dateTime(start) + " (when filter " + filterId
-                   + "'s streams start) until this change are processed by both versions, and those created "
-                   + "before then that filter " + filterId() + " has not taken when changed by neither. A filter's "
-                   + "max create time ends all its feeds, so it can't end these alone"
-                   + (unlisted == null
-                    ? ": make the change soon after the promotion, and check processing_status for what filter "
-                      + filterId() + " still had to take"
-                    : "");
-        }
-
-        /// @param links How the caller links to Stroom.
-        /// @param start The new filter's start, T.
-        /// @param zone  The zone the times are said in.
-        /// @return Its button: open the pipeline to end the filter just before T.
-        List<Map<String, Object>> endActions(final StroomLinks links, final long start, final ToolTimeZone zone) {
-            final Map<String, Object> open = UserActionEntries.openDocument(links, pipeline, "set filter "
-                                                                                              + filterId
-                                                                                              + "'s max create "
-                                                                                              + "time to "
-                                                                                              + zone.dateTime(
-                    start - 1));
-            open.put("id", "switch-" + filterId);
-            return List.of(open);
-        }
-
-        /// @param links            How the caller links to Stroom.
-        /// @param dictionariesSaid The dictionaries already said in this switch-over, by UUID: added to.
-        /// @return The step changing it, linked: remove the moving feeds from it, or from the dictionary it selects
-        /// them by (naming the dictionary's other users), disable it where it selects nothing else, or change a
-        /// selection whose feeds can't be listed.
-        String change(final StroomLinks links, final Set<String> dictionariesSaid) {
-            final List<String> parts = new ArrayList<>();
-            final String of = "filter " + filterId + " of pipeline " + links.document(pipeline) + " (its Processors "
-                              + "tab)";
-            if (unlisted != null) {
-                parts.add("Change " + of + " so it no longer selects " + String.join(", ", moving) + ": "
-                          + unlisted + ", so its feeds can't be listed");
-            } else if (staying.isEmpty() && dictionaries.isEmpty()) {
-                parts.add("Disable " + of + ": it selects only " + String.join(", ", moving) + ", which the new "
-                          + "filter takes over");
-            } else if (!inTerms.isEmpty()) {
-                parts.add("Remove " + String.join(", ", inTerms) + " from " + of + (staying.isEmpty()
-                        ? ""
-                        : "; it goes on selecting " + String.join(", ", staying)));
-            }
-            for (final DictionaryUse use : dictionaries) {
-                if (!dictionariesSaid.add(use.dictionary().getUuid())) {
-                    parts.add("Filter " + filterId + " of pipeline '" + pipeline.getName() + "' selects "
-                              + String.join(", ", use.moving()) + " by the same dictionary '"
-                              + use.dictionary().getName() + "': changed with it");
-                    continue;
-                }
-                parts.add("Remove " + String.join(", ", use.moving()) + " from dictionary "
-                          + links.document(use.dictionary()) + ", which " + "filter " + filterId + " of pipeline '"
-                          + pipeline.getName() + "' selects them by; " + (use.users().isEmpty()
-                        ? "nothing else uses it"
-                        : "it is also used by " + String.join(", ", use.users()) + ", which stop selecting them "
-                          + "too"));
-            }
-            return String.join(". ", parts);
-        }
-
-        /// @param links How the caller links to Stroom.
-        /// @return Its buttons: open the pipeline (its filter) or the dictionary to change.
-        List<Map<String, Object>> actions(final StroomLinks links) {
-            final List<Map<String, Object>> out = new ArrayList<>();
-            final String what;
-            if (unlisted != null) {
-                what = "change filter " + filterId + " so it no longer selects " + String.join(", ", moving);
-            } else if (staying.isEmpty() && dictionaries.isEmpty()) {
-                what = "disable filter " + filterId + ", which selects only " + String.join(", ", moving);
-            } else if (!inTerms.isEmpty()) {
-                what = "remove " + String.join(", ", inTerms) + " from filter " + filterId;
-            } else {
-                what = null;
-            }
-            if (what != null) {
-                final Map<String, Object> open = UserActionEntries.openDocument(links, pipeline, what);
-                open.put("id", "switch-" + filterId);
-                out.add(open);
-            }
-            for (final DictionaryUse use : dictionaries) {
-                final Map<String, Object> open = UserActionEntries.openDocument(links, use.dictionary(),
-                        "remove " + String.join(", ", use.moving()) + " (filter " + filterId + " selects by it)");
-                final String uuid = use.dictionary().getUuid();
-                open.put("id", "switch-dict-" + uuid.substring(0, Math.min(8, uuid.length())));
-                out.add(open);
-            }
-            return out;
-        }
     }
 
-    /// A dictionary an old filter selects moving feeds by.
+    /// A dictionary an old filter selects the new filter's feeds by.
     ///
     /// @param dictionary The dictionary.
-    /// @param moving     The moving feeds it lists.
-    /// @param users      What else uses it, found live.
-    record DictionaryUse(DocRef dictionary, List<String> moving, List<String> users) {
+    /// @param moving     The new filter's feeds it lists.
+    record DictionaryUse(DocRef dictionary, List<String> moving) {
 
     }
 }

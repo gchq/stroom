@@ -648,12 +648,15 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         assertThat(review).contains("'" + pipelineName(group.indexing()) + "': no new filter", "into the same index");
         assertThat(promoted).containsKey("promoted").doesNotContainKey("follow_on_filters");
         assertThat(strings(promoted, "follow_on_filters_passed_over")).hasSize(1);
-        // Handed over: one filter indexing the V1.1 Events, on the build's pipeline; none on the production one.
-        final List<Map<String, Object>> enables = list(promoted, "user_actions").stream()
-                .filter(action -> "enable_processor_filter".equals(action.get("action")))
-                .toList();
-        assertThat(enables).extracting(action -> (String) ((Map<String, Object>) action.get("doc")).get("uuid"))
-                .containsExactlyInAnyOrder(version, afresh);
+        // Handed over: one filter indexing the V1.1 Events, on the build's pipeline; none on the production one. No
+        // button enables a filter: the card opens the pipelines.
+        assertThat(list(promoted, "processing_filters")).extracting(filter -> String.valueOf(filter.get(
+                "pipeline_link"))).hasSize(2)
+                .anySatisfy(link -> assertThat(link).contains(version))
+                .anySatisfy(link -> assertThat(link).contains(afresh));
+        assertThat(list(promoted, "user_actions")).extracting(action -> action.get("id"))
+                .contains("link-" + version, "link-" + afresh);
+        assertThat(jsonOf(promoted.get("user_actions"))).doesNotContain("enable_processor_filter");
     }
 
     @Test
@@ -731,11 +734,11 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 .contains("'" + group.index() + "' is not emptied: it is a production index")
                 .doesNotContain("delete the shards");
         assertThat(jsonOf(promoted.get("user_actions"))).doesNotContain("delete its shards");
-        // No action opens the production index (to empty it); the switch-over's steps open the earlier version's
-        // pipeline, for the user to change its selection.
+        // No action opens the production index (to empty it); the card's buttons are links to the promoted
+        // pipelines and the earlier versions beside them.
         assertThat(list(promoted, "user_actions"))
                 .filteredOn(action -> "open_document".equals(action.get("action")))
-                .allSatisfy(action -> assertThat(String.valueOf(action.get("id"))).startsWith("switch-"));
+                .allSatisfy(action -> assertThat(String.valueOf(action.get("id"))).startsWith("link-"));
     }
 
     // --- the steps ---

@@ -17,7 +17,6 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.StroomLinks;
-import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaFields;
@@ -32,7 +31,6 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -55,9 +53,10 @@ class PromotionProcessing {
     static final String BUILD_FILTERS = "build_filters";
     /// The key of a promoted filter's result saying which of the build's own filters to disable before enabling it.
     static final String BUILD_FILTERS_RUNNING = "disable_first";
-    /// What every filter promotion makes reads, as the approval says it.
-    static final String FROM_PROMOTION = "only the data received from promotion on. Existing streams are not "
-                                         + "processed: add processor filters to process them";
+    /// What every filter promotion makes reads once enabled, as the approval and the review say it.
+    static final String READS_EVERY_STREAM = "created disabled; once enabled, each reads every stream of its "
+                                             + "selection, existing streams included. Enabling, ending or splitting "
+                                             + "filters is yours, in Stroom";
 
     private final ProcessorFilterWrites filterWrites;
     private final StreamProcessing streamProcessing;
@@ -231,22 +230,16 @@ class PromotionProcessing {
         }
     }
 
-    /// Makes each follow-on pipeline's new filter: the same selection as the filter it follows, the Pipeline term
-    /// naming the new version in place of its predecessor, reading only the Events created from promotion on (those
-    /// the new version makes, never those it made in the build), created disabled for the user to enable. The filter
-    /// it follows is never changed, disabled or removed: that is the admin's, once the new version's output is right.
-    /// One made already (a promotion called again) isn't made twice.
+    /// Makes each follow-on pipeline's new filter: the same selection, priority, task limit and minimum create time
+    /// as the filter it follows, the Pipeline term naming the new version in place of its predecessor, created
+    /// disabled for the user to enable in Stroom. The filter it follows is never changed, disabled or removed: that is
+    /// the user's, once the new version's output is right. One made already (a promotion called again) isn't made
+    /// twice.
     ///
     /// @param links     How the caller links to Stroom.
     /// @param followOns What [#followOns] found.
-    /// @param from      The promotion's time ([#promotionTime]): the earliest stream create time each filter reads.
-    /// @param zone      The zone the time is said in: the user's Stroom time zone preference.
     /// @return What was made for each, in order.
-    List<Map<String, Object>> createFollowOnFilters(final StroomLinks links,
-                                                    final List<FollowOn> followOns,
-                                                    final long from,
-                                                    final ToolTimeZone zone) {
-        final String fromSaid = zone.format(Instant.ofEpochMilli(from));
+    List<Map<String, Object>> createFollowOnFilters(final StroomLinks links, final List<FollowOn> followOns) {
         final List<Map<String, Object>> out = new ArrayList<>();
         for (final FollowOn followOn : followOns) {
             final ExpressionOperator expression = repointed(ProcessorFilterWrites.expressionOf(followOn.reading()),
@@ -255,11 +248,9 @@ class PromotionProcessing {
             final Optional<ProcessorFilter> already = filterWrites.filters(followOn.pipeline()).stream()
                     .filter(filter -> Objects.equals(ProcessorFilterWrites.expressionOf(filter), expression))
                     .findFirst();
-            final long start = Math.max(from, Objects.requireNonNullElse(followOn.reading().getMinMetaCreateTimeMs(),
-                    0L));
             final ProcessorFilter filter = already.orElseGet(() -> filterWrites.createFilter(followOn.pipeline(),
                     expression, followOn.reading().getPriority(), followOn.reading().getMaxProcessingTasks(),
-                    start, false));
+                    followOn.reading().getMinMetaCreateTimeMs(), false));
             result.put("filter_id", filter.getId());
             result.put("pipeline", followOn.pipeline().getName());
             result.put("reads", followOn.version().getName());
@@ -268,16 +259,8 @@ class PromotionProcessing {
             result.put("enabled", filter.isEnabled());
             if (already.isPresent()) {
                 result.put("existing", true);
-            } else {
-                result.put("reads_from", fromSaid);
             }
             result.put("pipeline_link", links.documentTarget(followOn.pipeline()));
-            if (!filter.isEnabled()) {
-                result.put(UserActionEntries.USER_ACTIONS, List.of(UserActionEntries.enableFilter(links,
-                        filter.getId(), followOn.pipeline(), "reads the Events of '" + followOn.version().getName()
-                                                             + "' in place of '" + followOn.predecessor().getName()
-                                                             + "', " + fromSaid(fromSaid), List.of())));
-            }
             out.add(result);
         }
         return out;
@@ -458,23 +441,14 @@ class PromotionProcessing {
         return out;
     }
 
-    /// The time promotion's filters read from: now, by this class's clock.
-    ///
-    /// @return The time, in epoch milliseconds.
-    long promotionTime() {
-        return clockMs.getAsLong();
-    }
-
-    /// Feed-wide filters for promoted pipelines, created disabled for the user, each reading only the streams created
-    /// from promotion on: promotion affects the data received from then on, never the existing data (the feed's
-    /// history, a dormant feed's included, and what the pipeline processed in its build). Processing existing streams
-    /// is the user's, by adding processor filters of their own. So an indexing pipeline reading the Events of a
-    /// pipeline promoted with it indexes only the Events that pipeline's new filter makes, as they are made, never the
-    /// Events it made in the build, and waits for nothing but its index's drop. Every promoted pipeline gets its
-    /// filter: a filter the build made never counts as already selecting what arrives (otherwise an enabled feed
-    /// filter of the build's is taken as covering the feed, so no switch-over is given and both versions process each
-    /// stream that arrives). The build's own filters are named ([#buildFilters]), those by stream id and its ended
-    /// windows disabled.
+    /// Feed-wide filters for promoted pipelines, created disabled for the user to enable in Stroom, with no minimum
+    /// stream create time: enabled, a filter processes every stream of its selection, the feed's existing streams
+    /// included, and what the pipeline processed in its build too (Stroom processes those again for a new filter). An
+    /// index starts fresh: dropped (or emptied) before its filter is enabled, it holds each event once. Every promoted
+    /// pipeline gets its filter: a filter the build made never counts as already selecting what arrives (otherwise an
+    /// enabled feed filter of the build's is taken as covering the feed, and both versions process each stream that
+    /// arrives). The build's own filters are named ([#buildFilters]), those by stream id and its ended windows
+    /// disabled. No filter outside the build is changed.
     ///
     /// @param links How the caller links to Stroom.
     /// @param plan  What [#promotionProcessing] planned.
@@ -486,7 +460,8 @@ class PromotionProcessing {
     /// As [#createPromotionFilters(StroomLinks, List)], with what the promotion moved, so a production index is never
     /// put up for dropping or emptying: a new Elasticsearch index is dropped only while nothing but this promotion's
     /// documents writes to it or names it, and a Lucene index only when it is an index doc the promotion moved out of
-    /// the build (the build's own).
+    /// the build (the build's own). A result's only user actions are what comes before enabling its filter (the
+    /// drop request, or the Lucene index to empty): enabling it is the user's, in Stroom.
     ///
     /// @param links    How the caller links to Stroom.
     /// @param plan     What [#promotionProcessing] planned.
@@ -495,26 +470,7 @@ class PromotionProcessing {
     List<Map<String, Object>> createPromotionFilters(final StroomLinks links,
                                                      final List<Entry> plan,
                                                      final Set<String> promoted) {
-        return createPromotionFilters(links, plan, promoted, promotionTime(), ToolTimeZone.UTC);
-    }
-
-    /// As [#createPromotionFilters(StroomLinks, List, Set)], every filter reading the streams created from the
-    /// promotion's time on, said in the user's time zone (`reads_from` with its offset, and `reads_from_time_zone`);
-    /// the filter itself holds the exact time.
-    ///
-    /// @param links    How the caller links to Stroom.
-    /// @param plan     What [#promotionProcessing] planned.
-    /// @param promoted The UUIDs of the documents the promotion moved out of the build.
-    /// @param from     The promotion's time ([#promotionTime]): the earliest stream create time every filter reads.
-    /// @param zone     The zone the times are said in: the user's Stroom time zone preference.
-    /// @return What was made for each entry, in order.
-    List<Map<String, Object>> createPromotionFilters(final StroomLinks links,
-                                                     final List<Entry> plan,
-                                                     final Set<String> promoted,
-                                                     final long from,
-                                                     final ToolTimeZone zone) {
         final List<Map<String, Object>> made = new ArrayList<>();
-        final String fromSaid = zone.format(Instant.ofEpochMilli(from));
         for (final Entry entry : plan) {
             final String link = links.documentTarget(entry.pipeline());
             final List<String> feeds = entry.feeds();
@@ -531,11 +487,8 @@ class PromotionProcessing {
             children.addAll(entry.extraTerms());
             final ProcessorFilter created = filterWrites.createFilter(entry.pipeline(),
                     ProcessorFilterWrites.allOf(children), ProcessorFilterWrites.DEFAULT_PRIORITY,
-                    ProcessorFilterWrites.MAX_FEED_FILTER_TASKS, from, false);
+                    ProcessorFilterWrites.MAX_FEED_FILTER_TASKS, null, false);
             final BeforeEnabling before = beforePromotedIndexing(links, entry, promoted);
-            final String selects = (!feeds.isEmpty()
-                    ? "processes " + feedsSaid(feeds) + " (" + entry.streamType() + ")"
-                    : "processes " + entry.streamType() + " from its source pipeline") + ", " + fromSaid(fromSaid);
             final Map<String, Object> result = entryFor(created.getId(), entry, feeds, false);
             if (!own.said().isEmpty()) {
                 result.put(BUILD_FILTERS, own.said());
@@ -547,30 +500,44 @@ class PromotionProcessing {
                                                   + "each stream that arrives, as filter " + created.getId()
                                                   + " will");
             }
-            result.put("reads_from", fromSaid);
-            result.put("reads_from_time_zone", zone.label(from, from));
             if (before.what() != null) {
                 result.put("before_enabling", before.what());
             }
             result.put("pipeline_link", link);
-            final List<Map<String, Object>> actions = new ArrayList<>();
-            final List<Map<String, Object>> first = before.actions().stream().filter(Objects::nonNull).toList();
-            actions.addAll(first);
-            actions.add(UserActionEntries.enableFilter(links, created.getId(), entry.pipeline(), selects,
-                    first.stream().map(action -> String.valueOf(action.get("id"))).toList()));
-            result.put(UserActionEntries.USER_ACTIONS, actions);
+            final List<Map<String, Object>> actions = before.actions().stream().filter(Objects::nonNull).toList();
+            if (!actions.isEmpty()) {
+                result.put(UserActionEntries.USER_ACTIONS, new ArrayList<>(actions));
+            }
             made.add(result);
         }
+        eventsPipelinesFirst(plan, made);
         return made;
     }
 
-    /// What a promoted filter reads, in words.
-    ///
-    /// @param from When it reads from, as said to the user.
-    /// @return What is said of it.
-    static String fromSaid(final String from) {
-        return "streams created from " + from + " on (data received from promotion on; existing streams are not "
-               + "processed: add processor filters for them if you want them processed)";
+    // An index reading the Events of a pipeline promoted with it: its before_enabling says the events pipeline's new
+    // filter goes first. Were both enabled together, the indexing filter would take the build's Events while they were
+    // still current, then their re-translation too, and the index would hold the sample twice.
+    private static void eventsPipelinesFirst(final List<Entry> plan, final List<Map<String, Object>> made) {
+        final Map<String, Map<String, Object>> fresh = new LinkedHashMap<>();
+        for (int i = 0; i < plan.size(); i++) {
+            if (!Boolean.TRUE.equals(made.get(i).get("existing"))) {
+                fresh.put(plan.get(i).pipeline().getUuid(), made.get(i));
+            }
+        }
+        for (int i = 0; i < plan.size(); i++) {
+            final Map<String, Object> result = made.get(i);
+            final Map<String, Object> first = ProcessorFilterWrites.pipelineUuids(plan.get(i).extraTerms()).stream()
+                    .filter(fresh::containsKey)
+                    .map(fresh::get)
+                    .findFirst()
+                    .orElse(null);
+            if (result.get("before_enabling") != null && first != null) {
+                result.put("before_enabling", result.get("before_enabling") + "; and only once filter "
+                                              + first.get("filter_id") + " (pipeline '" + first.get("pipeline")
+                                              + "') has processed what the build processed again: enabled before "
+                                              + "that, it indexes those Events too, then their replacements");
+            }
+        }
     }
 
     /// The condition on a promoted filter's feeds: each feed by reference (`Feed is <feed>`, so Stroom tracks it as the
@@ -585,13 +552,6 @@ class PromotionProcessing {
         final ExpressionOperator.Builder any = ExpressionOperator.builder().op(ExpressionOperator.Op.OR);
         feeds.forEach(feed -> any.addTerm(filterWrites.feedTerm(feed)));
         return any.build();
-    }
-
-    // The feeds a filter selects, in words: `feed ACME`, or `feeds ACME-A, ACME-B`.
-    private static String feedsSaid(final List<String> feeds) {
-        return (feeds.size() == 1
-                ? "feed "
-                : "feeds ") + String.join(", ", feeds);
     }
 
     /// The build's own filters on a promoted pipeline that select what its new filter will (the entry's feeds and type,
@@ -704,8 +664,8 @@ class PromotionProcessing {
                         List.of());
             }
             final PipelineDoc held = pipelineDocs.read(pipeline.getUuid());
-            return new BeforeEnabling("the cluster admin drops '" + index + "' first, so it holds only what this "
-                                      + "pipeline indexes from promotion on, not the Events indexed in the build: "
+            return new BeforeEnabling("the cluster admin drops '" + index + "' first, so it starts fresh with what "
+                                      + "this pipeline indexes, the Events indexed in the build among them: "
                                       + IndexingRuns.dropRequest(held, index) + ". The agreed template stays on the "
                                       + "cluster and makes the index again as documents arrive",
                     IndexingRuns.dropActions("drop-" + index, held, index));
@@ -716,8 +676,8 @@ class PromotionProcessing {
         }
         if (lucene.isPresent()) {
             return new BeforeEnabling("delete the shards of index '" + lucene.get().getName() + "' first (its Shards "
-                                      + "tab), so it holds only what this pipeline indexes from promotion on, not the "
-                                      + "Events indexed in the build",
+                                      + "tab), so it starts fresh with what this pipeline indexes, the Events "
+                                      + "indexed in the build among them",
                     List.of(UserActionEntries.openDocument(links, ProcessingApprovals.withIndexType(lucene.get()),
                             "delete its shards on the Shards tab, so it starts fresh")));
         }
@@ -728,8 +688,8 @@ class PromotionProcessing {
     /// emptying the index (never done for a promotion). Otherwise, for a source type joining its promoted group as
     /// V1.1, the handover asks the user to delete the shards of the group's production index, its V1.0 history with
     /// them, as it asks of a new index holding the build's sample. The build never wrote to the production index (it
-    /// indexed into its test index), and the filter reads only the new version's Events created from promotion on,
-    /// which the index doesn't hold.
+    /// indexed into its test index), and the filter reads only the new version's Events, which the index doesn't hold:
+    /// what can be indexed twice is the history the new version translates again, which is the user's to decide.
     ///
     /// @param index The production Lucene index.
     /// @param entry The filter's entry: its source pipelines name the new version.
@@ -745,7 +705,10 @@ class PromotionProcessing {
                 : "the Events of " + String.join(", ", sources);
         return "'" + index.getName() + "' is not emptied: it is a production index, never emptied or dropped for a "
                + "promotion (the build indexed only into its test index). Enabled, this filter indexes " + reads
-               + " created from promotion on into it beside what it holds; none of those Events are in it yet";
+               + " into it beside what it holds; none of those Events are in it yet. Where the new version's own "
+               + "filter translates streams an earlier version translated and this index holds already (existing "
+               + "streams included), their events are indexed again beside the earlier ones: the user decides "
+               + "whether that is meant";
     }
 
     // A test feed: one of the build's, or one the tools named.

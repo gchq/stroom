@@ -1838,67 +1838,93 @@ class TestPromoteBuildTool {
     }
 
     @Test
-    void aNewEventsVersionGoesBesideItsPredecessorAndItsFollowOnsGainFiltersTheAdminRetiresTheOldOnes() {
-        // The new version in a sibling version folder; each promoted pipeline
-        // reading the predecessor's Events gains a new filter, disabled, reading the new version's (listed in the
-        // approval); no buttons disabling the earlier filters. And the predecessor's filter selects
-        // the build's feed, so the new filter's switch-over is the user's, in order; the predecessor keeps no feed,
-        // so the follow-on reading its Events may be retired by the admin once the new version's output is right.
+    void aNewEventsVersionGoesBesideItsPredecessorAndItsFollowOnsGainFiltersTheUserManagesInStroom() {
+        // The new version in a sibling version folder; each promoted pipeline reading the predecessor's Events gains a
+        // new filter, disabled, reading the new version's (listed in the approval). The predecessor's filter selects
+        // the build's feed: said as a fact, never changed; the predecessor keeps no feed, so the follow-on reading
+        // its Events may be retired by the user once the new version's output is right.
         final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
                 ProcessorFilterWrites.term("Feed", "ACME"), ProcessorFilterWrites.term("Type", "Raw Events"))));
 
         assertThat(promoted.get("follow_on_filters")).asList().hasSize(1);
-        assertThat(promoted.get("next_steps")).asList().hasSize(3);
-        // The old filter is ended just before the new one's start, the
-        // promotion's time (from now on), rather than disabled; what disabling would cost is said.
-        assertThat(String.valueOf(asList(promoted.get("next_steps")).getFirst())).startsWith(
-                "1. The new filter 40 ('ACME-V1.1-Events') has been drafted and is disabled: old filters already "
-                + "select its feeds, so the switch-over is the user's (the tools change no old filter or "
-                + "dictionary; in-flight tasks make it unsafe), in this order: (a) Set the max create time of "
-                + "filter 3 of pipeline [ACME-V1.0-Events](?action=open-doc&docType=Pipeline&docUuid=ev1) (its "
-                + "Processors tab, edit the filter) to ")
-                .contains("when the new filter 40's streams start", "Rather than disabling it: streams arriving "
-                                                                    + "between the promotion and the disabling "
-                                                                    + "would be processed by both versions",
-                        "(b) Enable the new filter 40 ('ACME-V1.1-Events')")
-                .doesNotContain("in-flight tasks finish");
-
-        assertThat(asList(promoted.get("next_steps")).subList(1, 3)).isEqualTo(List.of(
-                "2. Enable the other new filters when ready: filter 41 ('ACME-CEF', reading the Events of "
+        assertThat(asList(promoted.get("next_steps"))).containsExactly(
+                "1. The new filter 40 ('ACME-V1.1-Events') selects feeds old filters select too: filter 3 of pipeline "
+                + "'ACME-V1.0-Events' selects ACME too; it selects no other feed. If both are enabled, both process "
+                + "the same streams: enabling, ending or splitting filters is the user's, in Stroom (the tools change "
+                + "no old filter or dictionary).",
+                "2. Enable the new filters in Stroom when ready (each reads every stream of its selection, existing "
+                + "streams included): filter 40 ('ACME-V1.1-Events'); filter 41 ('ACME-CEF', reading the Events of "
                 + "'ACME-V1.1-Events').",
-                "3. Once the new version's output is right, the admin may disable these (the tools never do): they "
-                + "read the Events of an earlier version that translates no feed once switched over: 'ACME-CEF': "
-                + "filter 5 (reading the Events of 'ACME-V1.0-Events')."));
-        assertThat(String.valueOf(promoted.get("user_actions"))).doesNotContain("disable_processor_filter")
-                .contains("switch-3");
+                "3. Once the new version's output is right, the user may end or disable these in Stroom (the tools "
+                + "never do): they read the Events of an earlier version that translates no other feed: 'ACME-CEF': "
+                + "filter 5 (reading the Events of 'ACME-V1.0-Events').");
+        assertThat(asList(promoted.get("processing_filters")).getFirst()).asString()
+                .contains(PromotionSwitchOver.OLD_FILTERS);
     }
 
     @Test
-    void theNextStepSaysANewVersionsFilterReadsFromPromotionOnAndTheExistingStreamsAreTheUsers() {
+    void theCardLinksTheNewAndOldVersionsPipelinesAndHasNoFilterButtons() {
+        // Managing the transition is the user's, in Stroom: no button enables, disables or ends a filter; the card
+        // opens the new version's pipeline (its new filter), the earlier version's beside it (its filters), and the
+        // follow-on pipeline.
+        final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
+                ProcessorFilterWrites.term("Feed", "ACME"), ProcessorFilterWrites.term("Type", "Raw Events"))));
+
+        final List<Map<String, Object>> actions = asList(promoted.get("user_actions")).stream()
+                .map(TestPromoteBuildTool::asMap)
+                .toList();
+        assertThat(actions).extracting(action -> action.get("id")).containsExactly("link-ev2", "link-ev1",
+                "link-cef");
+        assertThat(actions).extracting(action -> action.get("action")).containsOnly("open_document");
+        assertThat(actions).extracting(action -> asMap(action.get("doc")).get("name"))
+                .containsExactly("ACME-V1.1-Events", "ACME-V1.0-Events", "ACME-CEF");
+        assertThat(String.valueOf(actions.getFirst().get("summary"))).contains("its new processor filter 40, "
+                                                                               + "disabled");
+        assertThat(String.valueOf(promoted.get("user_actions"))).doesNotContain("enable_processor_filter",
+                "disable_processor_filter", "switch-");
+    }
+
+    @Test
+    void theNextSaysEachNewFilterReadsEveryStreamAndManagingTheTransitionIsTheUsers() {
         final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
                 ProcessorFilterWrites.term("Feed", "ACME"), ProcessorFilterWrites.term("Type", "Raw Events"))));
 
         assertThat(promoted).doesNotContainKey("new_version_reads");
-        assertThat(String.valueOf(promoted.get("next"))).contains("Enabled, filter 40 processes only the streams "
-                                                                  + "created from 1970-01-01T00:00:01Z on "
-                                                                  + "(reads_from)",
-                        "the existing streams (feed_streams counted them) are not processed",
-                        "theirs to do, by adding processor filters of their own")
-                .doesNotContain("everything on its feed");
+        assertThat(String.valueOf(promoted.get("next"))).contains("created disabled: once enabled it reads every "
+                                                                  + "stream of its selection, existing streams "
+                                                                  + "included",
+                        "Enabling, ending or splitting filters is theirs, in Stroom", "the card's buttons open the "
+                                                                                      + "pipelines")
+                .doesNotContain("from promotion on", "reads_from");
     }
 
     @Test
-    void theNextStepSaysEveryFilterReadsOnlyTheStreamsFromPromotionOn() {
-        final List<Map<String, Object>> filters = List.of(
-                new LinkedHashMap<>(Map.of("filter_id", 7, "pipeline", "A", "reads_from", "2026-12-02T03:00:00Z")),
-                new LinkedHashMap<>(Map.of("filter_id", 8, "pipeline", "B", "reads_from", "2026-12-02T03:00:00Z")));
+    void theArtefactsAreThePipelinesTheIndexesWithTheirEarlierVersionsAndTheDocumentation() {
+        final DocRef events = new DocRef(PipelineDoc.TYPE, "ev2", "ACME-V1.1-Events");
+        final Map<String, Object> index = FakeBuildFacts.doc(ElasticIndexDoc.TYPE, "es2", "ACME-V1.1", "version_of",
+                "es1");
+        final List<PromotionLayout.Step> plan = List.of(
+                new PromotionLayout.Step(doc(PipelineDoc.TYPE, "ev2", "ACME-V1.1-Events", "Events"),
+                        PromotionLayout.MOVE, "/Feeds/Acme/Events/V1.1", "Events"),
+                new PromotionLayout.Step(index, PromotionLayout.MOVE, "/Elastic/Acme/V1.1", "Index"),
+                new PromotionLayout.Step(doc(DocumentationDoc.TYPE, "d", "ACME", "Events"), PromotionLayout.MOVE,
+                        "/Feeds/Acme/Events/V1.1", "Events"),
+                // A test feed kept in the build: not linked.
+                new PromotionLayout.Step(doc(FeedDoc.TYPE, "tf", "ACME-MCP-TEST", null), PromotionLayout.KEEP, null,
+                        null));
+        final List<Map<String, Object>> filters = List.of(new LinkedHashMap<>(Map.of("filter_id", 40)));
 
-        assertThat(PromoteBuildTool.readsSaid(filters))
-                .startsWith("Enabled, filter 7, filter 8 process only the streams created from 2026-12-02T03:00:00Z "
-                            + "on (reads_from)")
-                .contains("existing streams (feed_streams counted them) are not processed")
-                .doesNotContain("existing data included");
-        assertThat(PromoteBuildTool.readsSaid(List.of())).isEmpty();
+        final List<PromotionLinks.Artefact> artefacts = PromoteBuildTool.artefacts(plan,
+                List.of(new PromotionProcessing.Entry(events, List.of("ACME"), "Raw Events", List.of())), filters,
+                List.of(), List.of(), Map.of("ev2", "ev1"), List.of(List.of()));
+
+        assertThat(artefacts).extracting(artefact -> artefact.doc().getType() + ":" + artefact.doc().getUuid())
+                .containsExactly("Pipeline:ev2", "Pipeline:ev1", "ElasticIndex:es2", "ElasticIndex:es1",
+                        "Documentation:d");
+        assertThat(artefacts).extracting(PromotionLinks.Artefact::why).containsExactly(
+                "its new processor filter 40, disabled, is on its Processors tab",
+                "the earlier version: its processor filters are on its Processors tab",
+                "the promoted index", "the earlier version's index", "the promoted documentation");
     }
 
     @Test
@@ -1927,13 +1953,15 @@ class TestPromoteBuildTool {
                 + "1970-01-02T00:00:00.000Z",
                 "ACME-B (Raw Events): 120 streams, about 240K, created 1970-01-01T00:00:00.000Z to "
                 + "1970-01-02T00:00:00.000Z");
-        // The existing streams counted are not processed: theirs to process, by adding processor filters.
-        assertThat(String.valueOf(shown.get("hint"))).contains("Say the feed_streams too, as the existing streams",
-                "only the data received from promotion on, so those are not processed", "adding processor filters")
-                .doesNotContain("a dormant feed's history too");
+        // The existing streams counted are read too, once the user enables the new filter.
+        assertThat(String.valueOf(shown.get("hint"))).contains("Say the feed_streams too: each new filter, created "
+                                                               + "disabled, reads every stream of its selection once "
+                                                               + "enabled, these existing streams included")
+                .doesNotContain("from promotion on");
         assertThat(shown.get("processing_after_promotion")).asList().last().asString()
-                .isEqualTo("Each new filter reads only the data received from promotion on. Existing streams are not "
-                           + "processed: add processor filters to process them");
+                .isEqualTo("Each new filter is created disabled; once enabled, each reads every stream of its "
+                           + "selection, existing streams included. Enabling, ending or splitting filters is yours, "
+                           + "in Stroom");
         assertThat(String.valueOf(later.get(PromotionReview.FEED_STREAMS))).contains("121 streams");
         assertThat(later.get("review_id")).isEqualTo(shown.get("review_id"));
         assertThat(PromotionReview.shownDigest(later)).isEqualTo(PromotionReview.shownDigest(shown));
@@ -2025,8 +2053,8 @@ class TestPromoteBuildTool {
                         "Raw Events"))));
 
         final List<Object> steps = asList(promoted.get("next_steps"));
-        assertThat(String.valueOf(steps.getFirst())).contains("(a) Remove ACME from filter 3 of pipeline",
-                "it goes on selecting ACME-B");
+        assertThat(String.valueOf(steps.getFirst())).contains("filter 3 of pipeline 'ACME-V1.0-Events' selects ACME "
+                                                              + "too; it also selects ACME-B");
         assertThat(steps).contains("3. 'ACME-V1.0-Events' stays for the feeds this build doesn't move: filter 3 "
                                    + "(ACME-B). Never disable or remove it while it serves them.",
                 "4. These stay too, as the earlier version they read still translates feeds: 'ACME-CEF': filter 5 "
@@ -2059,23 +2087,14 @@ class TestPromoteBuildTool {
         Mockito.when(processing.followOns(any(), any())).thenReturn(List.of(followOn));
         Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
                 new PromotionProcessing.Entry(version, List.of("ACME"), "Raw Events", List.of())));
-        Mockito.when(processing.promotionTime()).thenReturn(1_000L);
-        Mockito.when(processing.createPromotionFilters(any(), any(), any(), anyLong(), any())).thenAnswer(inv -> {
-            final Map<String, Object> made = new LinkedHashMap<>(Map.of("filter_id", 40, "pipeline",
-                    "ACME-V1.1-Events", "feed", "ACME", "enabled", false, "pipeline_link",
-                    StroomLinks.CHAT.documentTarget(version)));
-            // As PromotionProcessing says a filter bounded to the promotion's time.
-            final long from = inv.getArgument(3);
-            made.put("reads_from", Instant.ofEpochMilli(from).toString());
-            made.put(UserActionEntries.USER_ACTIONS, new ArrayList<>(List.of(UserActionEntries.enableFilter(
-                    StroomLinks.CHAT, 40, version, "processes feed ACME"))));
-            return new ArrayList<>(List.of(made));
-        });
-        Mockito.when(processing.createFollowOnFilters(any(), any(), anyLong(), any())).thenReturn(List.of(
+        Mockito.when(processing.createPromotionFilters(any(), any(), any())).thenAnswer(inv -> new ArrayList<>(List.of(
+                new LinkedHashMap<>(Map.of("filter_id", 40, "pipeline", "ACME-V1.1-Events", "feed", "ACME",
+                        "enabled", false, "pipeline_link", StroomLinks.CHAT.documentTarget(version))))));
+        Mockito.when(processing.createFollowOnFilters(any(), any())).thenReturn(List.of(
                 new LinkedHashMap<>(Map.of("filter_id", 41, "pipeline", "ACME-CEF", "reads", "ACME-V1.1-Events",
                         "in_place_of", "ACME-V1.0-Events", "copied_from", 5, "enabled", false))));
         tool.setSwitchOver(() -> new PromotionSwitchOver(() -> processorFilters, new PipelineFeeds(
-                Mockito.mock(ProcessorFilterAccess.class), world.documentAccess, null), () -> dependencies,
+                Mockito.mock(ProcessorFilterAccess.class), world.documentAccess, null),
                 Mockito.mock(StreamProcessing.class)), null);
         final Map<String, Object> destinations = Map.of();
 
@@ -2083,23 +2102,24 @@ class TestPromoteBuildTool {
         assertThat(String.valueOf(shown.get("layout"))).startsWith("System/Feeds/Acme/Events/V1.1/  (new)\n"
                                                                    + "└── ACME-V1.1-Events  (Pipeline)");
         assertThat(String.valueOf(shown.get("follow_on_filters"))).contains("'ACME-CEF': a new filter, disabled");
-        assertThat(String.valueOf(shown.get("switch_over"))).contains("filter 3 of pipeline 'ACME-V1.0-Events' "
-                                                                      + "selects ACME, which moves");
+        assertThat(String.valueOf(shown.get(PromotionSwitchOver.OLD_FILTERS))).contains("filter 3 of pipeline "
+                                                                                        + "'ACME-V1.0-Events' selects "
+                                                                                        + "ACME too");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
         // Bound to the layout shown, its details shown first too.
-        assertThat(user.seen()).anySatisfy(form -> assertThat(form).contains("switch-over (yours, after "
-                                                                             + "promotion)"));
+        assertThat(user.seen()).anySatisfy(form -> assertThat(form).contains("Old filters selecting the same "
+                                                                             + "feeds"));
         assertThat(world.documentAccess.path(version)).isEqualTo("/Feeds/Acme/Events/V1.1");
         assertThat(world.documentAccess.path(before)).isEqualTo("/Feeds/Acme/Events/V1.0");
         return promoted;
     }
 
     @Test
-    void aNewVersionIsPromotedWithNoBackfillFormItsFiltersReadingFromPromotionOn() {
-        // Promotion affects only the data received from then on, for a new version as for any build: no form asks
-        // which streams it reads; the approval says the existing streams are the user's to process.
+    void aNewVersionIsPromotedWithNoBackfillFormItsFiltersReadingEveryStream() {
+        // No form asks which streams a new version reads: like every filter promotion makes, it reads every stream of
+        // its selection once the user enables it, as the approval says.
         world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
                 world.folder("System/Feeds/Azure/Messaging/Events/V1.0").uuid, "ev1");
         final DocRef version = world.inBuild(BUILD, PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.1",
@@ -2112,13 +2132,12 @@ class TestPromoteBuildTool {
         Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
                 new PromotionProcessing.Entry(version, List.of("Azure-Audit-V1.0-EVENTS"), "Raw Events",
                         List.of())));
-        Mockito.when(processing.promotionTime()).thenReturn(1_234L);
         final Map<String, Object> destinations = Map.of();
         final Map<String, Object> shown = call(destinations, null);
 
         assertThat(String.valueOf(approvalForm(destinations, shown.get("review_id"))))
-                .contains("new filters read=only the data received from promotion on. Existing streams are not "
-                          + "processed: add processor filters to process them")
+                .contains("new filters=created disabled; once enabled, each reads every stream of its selection, "
+                          + "existing streams included. Enabling, ending or splitting filters is yours, in Stroom")
                 .doesNotContain("Which streams");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
@@ -2126,7 +2145,7 @@ class TestPromoteBuildTool {
 
         assertThat(user.forms()).hasSize(1);
         assertThat(user.shown()).noneSatisfy(form -> assertThat(form).contains("Which streams"));
-        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), eq(1_234L), any());
+        Mockito.verify(processing).createPromotionFilters(any(), any(), any());
         assertThat(promoted).doesNotContainKey("new_version_reads");
     }
 
@@ -2150,7 +2169,7 @@ class TestPromoteBuildTool {
                             + "of 'ACME-V1.1-Events' into the same index";
         Mockito.when(processing.withoutDoubleIndexing(any(), any(), any())).thenReturn(
                 new PromotionProcessing.Followed(List.of(), List.of(said)));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any(), anyLong(), any())).thenReturn(List.of());
+        Mockito.when(processing.createPromotionFilters(any(), any(), any())).thenReturn(List.of());
         final Map<String, Object> destinations = Map.of();
 
         final Map<String, Object> shown = call(destinations, null);
@@ -2164,7 +2183,7 @@ class TestPromoteBuildTool {
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
         assertThat(promoted).doesNotContainKey("follow_on_filters")
                 .containsEntry("follow_on_filters_passed_over", List.of(said));
-        Mockito.verify(processing, Mockito.never()).createFollowOnFilters(any(), any(), anyLong(), any());
+        Mockito.verify(processing, Mockito.never()).createFollowOnFilters(any(), any());
     }
 
     @Test
