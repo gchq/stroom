@@ -171,6 +171,8 @@ class McpAgentChat {
     /// The fewest steps since the last summary worth another: each summary loses detail and costs a call, so the
     /// steps since are made smaller (see [ConversationShortening#shrink]) for longer first.
     static final int SUMMARY_MIN_STEPS_AGAIN = 12;
+    /// How a summary of earlier steps stored as debug detail starts, with how many steps it is in place of.
+    static final String SUMMARY_DETAIL_HEADING = "#### Summary of %d earlier step(s), in their place";
     static final String TURN_SUMMARY_PROMPT = """
             You are summarising your own progress on the user's latest question, part way through answering it, \
             so that you can carry on from the summary with less in the context window. Write, briefly:
@@ -370,7 +372,7 @@ class McpAgentChat {
         noteStepLimit(chatId, maxIterations);
         if (response != null && response.aiMessage().hasToolExecutionRequests()) {
             return call(chatModel, run.conversation, null, chatId, modelDoc, budget, workingMessageId,
-                    run.debugLog, removedResults(run));
+                    removedResults(run));
         }
         return response;
     }
@@ -482,12 +484,12 @@ class McpAgentChat {
     // A call with no tools offered, for a run that has none.
     private ChatResponse plainCall(final Run run) {
         ChatResponse response = call(run.chatModel, run.conversation, null, run.chatId, run.modelDoc, run.budget,
-                run.workingMessageId, run.debugLog, removedResults(run));
+                run.workingMessageId, removedResults(run));
         // If the user added something while the model worked, answer again with it.
         for (int i = 0; i < MAX_STEER_FOLLOW_UPS && run.steerFeed.addTo(run.conversation, response.aiMessage());
              i++) {
             response = call(run.chatModel, run.conversation, null, run.chatId, run.modelDoc, run.budget,
-                    run.workingMessageId, run.debugLog, removedResults(run));
+                    run.workingMessageId, removedResults(run));
         }
         return response;
     }
@@ -536,7 +538,7 @@ class McpAgentChat {
 
         return LOGGER.logDurationIfDebugEnabled(
                 () -> call(run.chatModel, run.conversation, offered, chatId, run.modelDoc, run.budget,
-                        run.workingMessageId, run.debugLog, removedResults(run)),
+                        run.workingMessageId, removedResults(run)),
                 r -> "chat chatId=" + chatId + " iteration=" + iteration
                      + " toolCalls=" + r.aiMessage().toolExecutionRequests().size());
     }
@@ -1174,9 +1176,8 @@ class McpAgentChat {
                               final OpenAIModelDoc modelDoc,
                               final ContextBudget budget,
                               final int workingMessageId,
-                              final StringBuilder debugLog,
                               final ConversationShortening.RemovedResults removed) {
-        fitToBudget(chatModel, modelDoc, conversation, tools, chatId, budget, workingMessageId, debugLog, removed);
+        fitToBudget(chatModel, modelDoc, conversation, tools, chatId, budget, workingMessageId, removed);
         // A stop asked for while the conversation was made smaller (e.g. while a summary was written) is seen
         // before the model is asked again.
         if (isCancelled()) {
@@ -1197,8 +1198,7 @@ class McpAgentChat {
                     throw e;
                 }
                 usageTracker.recordShortened(chatId, shortened);
-                fitToBudget(chatModel, modelDoc, conversation, tools, chatId, budget, workingMessageId, debugLog,
-                        removed);
+                fitToBudget(chatModel, modelDoc, conversation, tools, chatId, budget, workingMessageId, removed);
                 LOGGER.info(() -> "The request for chatId=" + chatId + " was too large for the context window ("
                                   + (size.isPresent()
                         ? size.getAsLong() + " tokens"
@@ -1218,14 +1218,13 @@ class McpAgentChat {
                              final int chatId,
                              final ContextBudget budget,
                              final int workingMessageId,
-                             final StringBuilder debugLog,
                              final ConversationShortening.RemovedResults removed) {
         boolean summaryTried = false;
         // Read from the store only if something is shortened.
         final FormAnswers answers = formAnswers(chatId);
         if (budget.isOver(usageTracker.estimateCautiously(chatId, conversation, tools))) {
             summaryTried = summariseEarlierSteps(chatModel, modelDoc, conversation, chatId, workingMessageId, false,
-                    debugLog, answers);
+                    answers);
         }
         int shortened = 0;
         while (budget.isOver(usageTracker.estimateCautiously(chatId, conversation, tools))) {
@@ -1235,7 +1234,7 @@ class McpAgentChat {
             if (step == 0 && !summaryTried) {
                 summaryTried = true;
                 if (summariseEarlierSteps(chatModel, modelDoc, conversation, chatId, workingMessageId, true,
-                        debugLog, answers)) {
+                        answers)) {
                     continue;
                 }
             }
@@ -1272,7 +1271,6 @@ class McpAgentChat {
                                           final int chatId,
                                           final int workingMessageId,
                                           final boolean needed,
-                                          final StringBuilder debugLog,
                                           final FormAnswers answers) {
         final List<Integer> steps = ConversationShortening.stepIndexes(conversation);
         final boolean summarisedBefore = conversation.stream()
@@ -1303,10 +1301,11 @@ class McpAgentChat {
             final int summarised = ConversationShortening.withNote(conversation, keptFrom, note);
             LOGGER.info(() -> LogUtil.message("Summarised {} earlier step(s) of chatId={} to keep within the "
                                               + "context window", summarised, chatId));
-            // Kept in the question's debug detail, to see what the agent carried on from (after a summary an agent may
-            // say it stated results without reading them and check them again in some 15 calls, a 360 KB read_turn
-            // among them, while the summary itself is nowhere to be read).
-            appendDebugSummary(debugLog, summarised, note);
+            // Stored with the chat as debug detail as soon as it is written, to see what the agent carried on from
+            // (after a summary an agent may say it stated results without reading them, or that the user didn't choose
+            // what they did, while the summary itself is nowhere to be read). The question's own debug detail is
+            // stored only when the question is answered, so a run that stops for a form, or a node restart, lost it.
+            storeSummaryDetail(chatId, summarised, note);
             return true;
         } catch (final TaskTerminatedException e) {
             // A stop isn't a summary that couldn't be written.
@@ -1938,13 +1937,32 @@ class McpAgentChat {
         }
     }
 
-    private static void appendDebugSummary(final StringBuilder debugLog, final int steps, final String note) {
-        if (debugLog == null) {
-            return;
+    // Stores a summary of earlier steps, as it was put in their place, as a DEBUG_DETAIL message of the chat: shown
+    // in the chat with the other request detail (hidden where the user turns request detail off), in the chat's
+    // download with debug detail, and never given to the model.
+    private void storeSummaryDetail(final int chatId, final int steps, final String note) {
+        try {
+            aiService.storeMessage(chatId, AiMessageType.DEBUG_DETAIL, summaryDetail(steps, note));
+        } catch (final RuntimeException e) {
+            LOGGER.warn(() -> "Unable to store the summary of earlier steps of chatId=" + chatId, e);
         }
-        debugLog.append("#### Summary of ").append(steps).append(" earlier step(s), in their place\n\n```\n")
-                .append(note.strip())
-                .append("\n```\n\n");
+    }
+
+    /// @param steps How many steps the summary is in place of.
+    /// @param note  The note holding the summary, as it was put in their place.
+    /// @return The summary as stored as debug detail: a heading, then the note as it is, in a code block.
+    static String summaryDetail(final int steps, final String note) {
+        // A fence longer than any run of backticks in the note, so a code block in the summary doesn't end it.
+        int longest = 0;
+        int run = 0;
+        for (final char c : note.toCharArray()) {
+            run = c == '`'
+                    ? run + 1
+                    : 0;
+            longest = Math.max(longest, run);
+        }
+        final String fence = "`".repeat(Math.max(3, longest + 1));
+        return SUMMARY_DETAIL_HEADING.formatted(steps) + "\n\n" + fence + "\n" + note.strip() + "\n" + fence;
     }
 
     private void appendDebugToolCall(final StringBuilder debugLog,

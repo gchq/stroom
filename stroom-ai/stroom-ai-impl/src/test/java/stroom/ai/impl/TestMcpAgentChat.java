@@ -2070,18 +2070,20 @@ class TestMcpAgentChat {
         // Over the budget's threshold (1,100 of 1,375) at 11 steps in the conversation.
         estimateByStep(100);
 
-        final StringBuilder debugLog = new StringBuilder();
-
         final ChatResponse response = agentChat.chat(model, null, 7, messages, searchToolset(), 99,
-                new AtomicBoolean(false), taskContext, 1, debugLog, 0, new ContextBudget(1_375, 80));
+                new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0, new ContextBudget(1_375, 80));
 
         assertThat(response.aiMessage().text()).isEqualTo("done");
         final List<ChatRequest> summaries = requests.stream().filter(TestMcpAgentChat::isSummaryRequest).toList();
         assertThat(summaries).hasSize(1);
-        // Kept in the question's debug detail, to see what the agent carried on from.
-        assertThat(debugLog.toString())
-                .contains("#### Summary of 7 earlier step(s), in their place")
-                .contains("Read files a and b; wrote /outputs/x.json.");
+        // Stored with the chat as debug detail as soon as it is written, to see what the agent carried on from: a run
+        // that stops for a form, or a node restart, never stores the question's own debug detail.
+        final ArgumentCaptor<String> detail = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(aiService).storeMessage(Mockito.eq(7), Mockito.eq(AiMessageType.DEBUG_DETAIL), detail.capture());
+        assertThat(detail.getValue())
+                .startsWith("#### Summary of 7 earlier step(s), in their place\n\n```\n"
+                            + ConversationShortening.TURN_SUMMARY_NOTE + "\nRead files a and b; wrote /outputs/x.json.")
+                .endsWith("\n```");
         final String input = ((UserMessage) summaries.getFirst().messages().get(1)).singleText();
         // The seven earlier steps, each call and result, and not the latest four.
         assertThat(input)
@@ -2136,6 +2138,13 @@ class TestMcpAgentChat {
                 .containsOnlyOnce(ConversationShortening.TURN_SUMMARY_NOTE
                                   + "\nYou proposed ExchangeOnline and MicrosoftTeams.\n\n"
                                   + FormAnswers.SUMMARY_INTRO + "\n- " + TestFormAnswers.GROUP_LINE);
+    }
+
+    @Test
+    void aStoredSummaryIsFencedLongerThanAnyCodeBlockInIt() {
+        assertThat(McpAgentChat.summaryDetail(3, "Wrote:\n````xml\n<a/>\n````\n"))
+                .isEqualTo("#### Summary of 3 earlier step(s), in their place\n\n`````\nWrote:\n````xml\n<a/>\n"
+                           + "````\n`````");
     }
 
     @Test
