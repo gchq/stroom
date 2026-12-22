@@ -6637,8 +6637,31 @@ and removed since (`CatalogueDiff`).
 `FeedParts`, and `DocumentedMatches` in the core). An event type of `basis: documentation` or
 `user_named` (`EventType.searchedFor`; the forms then say "You named N event type(s)...", "Keep them, not seen yet"
 and "the event types you named", and `documented_unseen` says "named by the user") (not a drop rule) that no
-record of the check has is put to the user once the catalogue is checked: the first listing or `confirm=true` call
-after a proposal brings one (the proposals' result lists them as `documented_unseen`) asks, in a form, "Search the
+record of the check has waits until the sampled event types are confirmed (DESIGN.md, Documented event types after
+the catalogue): it is in no set and the catch-all's confirmation passes over it (`DocumentedTypes.held`). Once the
+sets and the catch-all are confirmed, `confirm=true` says `sampled_confirmed`, and the next starts **the documented
+step**:
+
+* **Merged without asking**: a documented type whose condition value is logged only under another spelling (equal
+  once letters and digits are kept and lower-cased, one spelling, its records all one confirmed type's:
+  `DocumentedReconcile.exactMatches`) is removed and the confirmed type takes the vendor's description, said in
+  `merged`.
+* **`status: documented_step`** (once for each documented type, `aligned`): `documented` (each unseen type with its
+  conditions' near misses and the confirmed types holding them), `record_fields` (each field of the records with up
+  to three values) and `confirmed`; the agent answers with `confirm=true documented_alignment={same: [{documented,
+  sampled}], labels: [{label, field}], examples: [{type_id, text}]}` (`{}` for none). `same` is put to the user in
+  one form ("Are these documented event types the confirmed ones named?": merge or keep apart; `documented=merge|apart`
+  where asked in the chat). `labels` is the label-to-field lookup (each `in` records, example or neither), kept in
+  the confirmation (`labels`). Each example is read as a record of the feed: one read whole is pristine, a check
+  record (its type's conditions and placements checked against it, never stepped or stored); one that isn't
+  (annotated, reformatted, cut) is kept as text and its type stays unverified (`examples`). The draft reads a
+  kept type's fields from the lookup and the pristine examples (`SourceNotes.DOCUMENTED_LABEL_FIELDS`,
+  `DOCUMENTED_EXAMPLES`).
+* Then, for the types still unmatched, the call asks as below; `documented_reconciled` when nothing is left to ask.
+  The Events documentation says each type kept so "from the vendor documentation, not seen in the data (unverified)"
+  or "(checked against the documentation's example)" (`DocumentedTypes.keptUnseenSaid`).
+
+The question asked (a form): "Search the
 whole feed for them, keep them as documented but not seen yet, or leave them out of the catalogue?" (the first few
 TypeIds in the form, the rest in the chat; **Choose for each one** asks a question a type). Left out, a type is removed
 from the catalogue; kept, it stays, said in the review as before; the decision is kept with the confirmation (the
@@ -6742,8 +6765,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
 * **Returns**: `status` (`listed`, `checked`, `needs_showing`, `needs_confirmation`, `needs_review`,
   `needs_choice` and `start_from_existing` (with `existing`, the pipeline described, and `routes` or `next`),
   `needs_placements` (a set confirmed, the next one leaving an element the schema requires empty, with
-  `unplaced`), `confirmed`, and the documented event types' `needs_documented_choice`, `documented_decided`,
-  `documented_searched`, `documented_stopped`, `documented_settled`);
+  `unplaced`), `confirmed`, and the documented event types' `sampled_confirmed`, `documented_step`, `documented_reconciled`,
+  `needs_documented_choice`, `documented_decided`, `documented_searched`, `documented_stopped`, `documented_settled`);
   `catalogue`; listing: `evidence` (`fields`, `in_every_record`, `shapes`, `examples`, `seed`), and with a catalogue `check` and
   `listing`; proposals: `recorded`, `source_notes`, `refused`, `check`, `applied_by_review`, `focused_look`,
   `placement_review`,
@@ -10740,6 +10763,13 @@ grouped from the Error streams alone, however large the feed, with a few raw rec
 
 Its description says that the records a catch-all rule took are grouped into the
 shapes the catalogue lacks, for catalogue_event_types to propose: the way to find a feed's unhandled event types.
+
+**Event types kept from the vendor documentation, not seen** (`kept_unseen`): where the source notes beside the
+pipeline (`CatalogueNotes.notesReadBeside`) keep event types from the documentation with no record seen when they
+were catalogued (`DocumentedTypes.keptUnseenSaid`), each is said "none yet" or "first seen <time>, N record(s)":
+the TypeIds counted in the pipeline's Events streams created since the pipeline last changed (its promotion), the
+newest `KEPT_UNSEEN_STREAMS` (200) read (`CoverageReads.typesSeen`); `read` says how many and whether all were,
+"none yet" being only of those read.
 
 **Uncatalogued records become proposals** (DESIGN.md, Event type catalogue, After the first build): the records the
 catch-all caught are grouped by shape (`CaughtShapes`: `Shapes`' signatures over the values each line logged, the
