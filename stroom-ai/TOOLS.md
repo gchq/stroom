@@ -6595,8 +6595,7 @@ sent says them again. Each answer is kept in the confirmation's `placements_to_c
 Without forms: `needs_review` with the table and a `review_id`, answered with `confirm=true reviewed=<review_id>
 suggested_placements=apply|leave`; in Stroom AI's chat with the user away, refused. Those not applied (left as
 Data, or refused) are listed in the Events documentation under their event type as "Suggested, not applied" (field
--> element, why doubtful, and why not applied), those the build places by then left out; after them, as "Kept as
-Data, no reason given", the event type's Data fields the agent neither placed nor kept as Data with why.
+-> element, why doubtful, and why not applied), those the build places by then left out.
 
 **Explain** (`explain=`, alone: with proposals or confirm it is refused; `status: explained`): TypeIds (ignoring
 case), action elements (a group of the summary: the set put to the user's, else the catalogue's) or `Unknown` (the
@@ -6782,10 +6781,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   "applied: the schema requires its element") and not asked about. One the vetting keeps that alone fills an element the schema requires
   in only some of its type's records (`fill` short of `N of N`) is taken back out and listed in `to_check` with
   why ("fills an element the schema requires in only N of M records: ..."). A set's Data fields still to account for
-  (neither placed nor kept as Data with why) are not listed in the chat: each check recorded with the catalogue keeps
-  them by TypeId in the confirmation's `data_unaccounted`, and the Events documentation lists them under each event
-  type as "Kept as Data, no reason given" (`UnaccountedData`), those placed or kept as Data with why by then, or
-  listed as "Suggested, not applied", left out. A pair placement is vetted by its own
+  (neither placed nor kept as Data with why) are not listed in the chat, nor in the Events documentation: the agent
+  reads them in the check's `to_account`. A pair placement is vetted by its own
   values (the check's `values`, keyed `<list> (<name>)` as `fill` is), not its list's. A group (`for_each` with `fields`) is vetted by
   each key it maps, that key's own values in the items (keyed `<array>[].<key>`; `Id: 'AAMk..', ..; Path: '\Inbox', ..`, at
   most 4 a key), not its array's, whose values run each item's keys together. Then raised, never

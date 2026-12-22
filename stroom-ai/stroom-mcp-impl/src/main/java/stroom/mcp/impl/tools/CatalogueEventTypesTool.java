@@ -4176,12 +4176,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // The confirmation's marks with the records of the sample each event type recognises, for the notes' table, the
-    // conditions read inside a held field the string cut leaves unreadable, for the long values' form, and the Data
-    // fields left to account for, for the documentation (UnaccountedData).
+    // The confirmation's marks with the records of the sample each event type recognises, for the notes' table, and
+    // the conditions read inside a held field the string cut leaves unreadable, for the long values' form.
     private static Map<String, Object> withRecords(final Map<String, Object> confirming,
                                                    final CatalogueCheckResult check) {
-        final Map<String, Object> out = UnaccountedData.withChecked(new LinkedHashMap<>(confirming), check);
+        final Map<String, Object> out = new LinkedHashMap<>(confirming);
         out.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
         if (check.heldCuts().isEmpty()) {
             out.remove(HELD_CUTS);

@@ -27,11 +27,9 @@ import stroom.util.shared.NullSafe;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /// The suggested placements the vetting doubted and that were not applied ([SuggestedPlacements], kept in the
 /// confirmation's marks as `placements_to_check`, by `<TypeId> <path>`): put to the user in one form once every set of
@@ -126,21 +124,6 @@ final class DoubtedPlacements {
                         + " (" + ToolText.strip(one.why().strip(), ".") + (one.notApplied() == null
                         ? ""
                         : "; not applied: " + one.notApplied()) + ")");
-            }
-        }
-        return out;
-    }
-
-    /// @param confirming The confirmation's marks.
-    /// @param catalogue  The catalogue as it stands.
-    /// @return By TypeId, the fields of the records read by the entries [#notAppliedByType] lists (a group's array, a
-    ///         pair's list), so another list of the documentation doesn't name them again.
-    static Map<String, Set<String>> notAppliedFieldsByType(final Map<String, Object> confirming,
-                                                           final Catalogue catalogue) {
-        final Map<String, Set<String>> out = new LinkedHashMap<>();
-        for (final Doubted one : all(confirming)) {
-            if (notPlaced(one, catalogue) && !one.source().isBlank()) {
-                out.computeIfAbsent(one.typeId(), key -> new LinkedHashSet<>()).add(one.source());
             }
         }
         return out;

@@ -245,19 +245,8 @@ class FieldMappingSections {
                 SourceNotes.catalogue(notesNow));
     }
 
-    /// @param notesNow The build's source notes, or null.
-    /// @return By TypeId, the Data fields the agent neither placed nor kept as Data with why, that the catalogue
-    ///         doesn't place nor keep with why by now and that aren't listed as suggested, not applied
-    ///         ([UnaccountedData]).
-    static Map<String, List<String>> keptWithoutReason(final Map<String, Object> notesNow) {
-        if (notesNow == null) {
-            return Map.of();
-        }
-        return UnaccountedData.byType(CatalogueEventTypesTool.confirming(notesNow), SourceNotes.catalogue(notesNow));
-    }
-
-    // The mapping's fields documented, with what the build's source notes say of its event types' fields still Data:
-    // the placements suggested but not applied, and the fields kept as Data with no reason given.
+    // The mapping's fields documented, with the placements the build's source notes suggested for its event types'
+    // fields still Data but didn't apply.
     private String mappedFields(final TranslationMapping mapping,
                                 final EventSchema schema,
                                 final List<XmlElement> events,
@@ -266,7 +255,7 @@ class FieldMappingSections {
                                 final String build) {
         final Map<String, Object> notesNow = notesOf(build);
         return EventFieldDocs.fieldMappingMarkdown(mapping, schema, events, layout, described, longValueNotes(build),
-                suggestedNotApplied(notesNow), keptWithoutReason(notesNow));
+                suggestedNotApplied(notesNow));
     }
 
     // The build's source notes, where they can be read: null otherwise.

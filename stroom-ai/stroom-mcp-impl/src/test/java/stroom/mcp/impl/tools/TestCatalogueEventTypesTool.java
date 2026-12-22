@@ -3702,8 +3702,8 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void theFieldsLeftAsDataWithoutAReasonAreNotShownInTheChatButKeptForTheDocumentation() {
-        // The chat shows the set without them; the documentation lists those still neither placed nor kept with why.
+    void theFieldsLeftAsDataWithoutAReasonAreNotShownInTheChat() {
+        // The chat shows the set without them.
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", sample().replace("object=rec-99", "object=rec-99 table=orders reason=retention")),
                 List.of()));
@@ -3715,13 +3715,6 @@ class TestCatalogueEventTypesTool {
         assertThat(shown).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(shown.get("table"))).doesNotContain("Fields left as Data without a reason",
                 "| Event type | Field | Records |");
-        assertThat(FieldMappingSections.keptWithoutReason(notes()).get("Delete-Records")).contains("table",
-                "reason");
-        // Kept as Data with why since: no longer listed.
-        propose(List.of(withKeys(type("Delete-Records", "Delete", "low", "purge"), "op", "change", "kept_as_data",
-                Map.of("table", "The purge job's own detail"))));
-        assertThat(FieldMappingSections.keptWithoutReason(notes()).get("Delete-Records")).contains("reason")
-                .doesNotContain("table");
     }
 
     @Test
