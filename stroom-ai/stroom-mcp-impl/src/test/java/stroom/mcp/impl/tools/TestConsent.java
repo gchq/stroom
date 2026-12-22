@@ -1025,9 +1025,8 @@ class TestConsent {
         showing(() -> twoForms(client.context(), confirming, approving));
         assertThat(client.intros).hasSize(1);
 
-        // Other arguments: asked again (its details shown first, then its form).
+        // Other arguments: asked again (its details, the same and shown lately, not shown first again).
         final ToolCall other = new ToolCall("call-2", "create_feed", "{\"feed\": \"B\"}");
-        showing(() -> consent.require(other, client.context(), confirming));
         consent.require(other, client.context(), confirming);
         assertThat(client.intros).hasSize(2);
 

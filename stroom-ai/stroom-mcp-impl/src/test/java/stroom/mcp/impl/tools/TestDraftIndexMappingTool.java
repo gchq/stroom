@@ -1119,6 +1119,31 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void overMcpADraftMadeAgainWithAUserAnswerAddedAsksItsFormNotShowingItsDetailsAgain() {
+        // The no-example form's details shown first; the call made again with user_answer added (ignored where a
+        // form asks) still asks the form, not stopping to show them again and again.
+        final ToolCallContext context = agreeing();
+        final Map<String, Object> arguments = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "events_stream_ids", List.of(1), "convention", "ecs", "without_example", true);
+        final Map<String, Object> answered = new LinkedHashMap<>(arguments);
+        answered.put("user_answer", "yes");
+
+        final Map<String, Object> first = ShownFirst.once(world.draftTool(),
+                BuildToolCalls.mcpCall(ToolName.DRAFT_INDEX_MAPPING.id(), ToolJson.dumps(answered)), context);
+        assertThat(first).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(first.get("table"))).contains("built from Elasticsearch defaults");
+        // The call to make again doesn't repeat the answer.
+        assertThat(String.valueOf(((Map<?, ?>) first.get("next")).get("arguments"))).doesNotContain("user_answer");
+        assertThat(world.asked).isEmpty();
+
+        // Made again with the answer added or dropped: the form is asked.
+        ShownFirst.once(world.draftTool(), BuildToolCalls.mcpCall(ToolName.DRAFT_INDEX_MAPPING.id(),
+                ToolJson.dumps(arguments)), context);
+        assertThat(world.asked).as("the form asked, not its details shown again").singleElement().asString()
+                .contains("without an example index template");
+    }
+
+    @Test
     void aUserAnswerGivenWhereAFormAsksTheUserIsRefusedWithNoFormAsked() {
         // Ignored, it made each call differ from the one whose plan was shown, so the plan was shown again and again
         // and its form never asked.

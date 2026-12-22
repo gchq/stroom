@@ -404,7 +404,9 @@ table. In the chat the detail is shown right above the form in the same call, as
 past 200 characters as JSON given as `<as in this call>`, as a redraft's `next` gives it, `then: asks the user in a
 short form`: `ShownAgain.sameCallAgain`, for every table shown first, so a mapping and sample are not sent back whole), and the form follows on the call made again within 90 seconds (`ShownAgain`, the
 `asked_by` call id, the why-shown-again text past that). Where the call has no build to keep the mark in, it is kept
-in the MCP session's own state, by tool, arguments and detail, never seen from another session. A confirmation or
+in the MCP session's own state, by tool, detail and the form's short text (not the call's arguments: a call made
+again with an argument added that changes nothing shown, or one dropped, asks its form), never seen from another
+session. `next` leaves out a `user_answer` (only for a question asked in the chat, where no form can be). A confirmation or
 approval (`Consent.require`) shows its details first the same way (`- **Label:** value` lines in Sentence case), its
 form the action's one line then `Details are in the chat above.`, one bound to what was already shown too
 (`boundTo`: promote_build's layout, an index template, the Unknown records' rules, the catalogue's sets and

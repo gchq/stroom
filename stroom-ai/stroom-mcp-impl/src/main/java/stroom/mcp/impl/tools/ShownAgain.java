@@ -57,6 +57,10 @@ final class ShownAgain {
     static final long SHOWN_FRESH_MS = 90_000;
     // The key part of a detail's mark where it was shown joined to another table of the same call.
     private static final String JOINED = "joined";
+    // The key part of a detail's mark where it was shown first on its own.
+    private static final String SHOWN = "shown";
+    // An argument a needs_showing result's next leaves out: an answer given in the chat, for a call asking no form.
+    private static final String USER_ANSWER = DraftIndexMappingTool.USER_ANSWER_ARG;
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ShownAgain.class);
 
@@ -164,6 +168,23 @@ final class ShownAgain {
                                                    final String detail,
                                                    final long startedMs,
                                                    final String form) {
+        return showFirst(call, context, consent, records, build, key, detail, startedMs, form, form);
+    }
+
+    // As showFirst, the session's mark told apart by what the form asks (keyedBy) as well as the detail shown, never by
+    // the call's arguments: a call made again for its form with an argument added that changes nothing shown (an
+    // ignored user_answer), or one dropped, would otherwise never find its mark and be stopped again and again.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private static Optional<Map<String, Object>> showFirst(final ToolCall call,
+                                                           final ToolCallContext context,
+                                                           final Consent consent,
+                                                           final BuildRecords records,
+                                                           final String build,
+                                                           final String key,
+                                                           final String detail,
+                                                           final long startedMs,
+                                                           final String form,
+                                                           final String keyedBy) {
         final String shown = FormText.forChat(detail);
         if (context.userQuestions().canShow()) {
             shownInChat(call, context, shown, key == null
@@ -174,7 +195,7 @@ final class ShownAgain {
         final boolean inBuild = records != null && NullSafe.isNonBlankString(build) && key != null;
         final Marks marks = inBuild
                 ? buildMarks(records, build, key)
-                : sessionMarks(call, context, consent, shown);
+                : sessionMarks(call, context, consent, shown, keyedBy);
         final String digest = Consent.reviewId((inBuild
                 ? build
                 : "") + "\n" + shown);
@@ -225,20 +246,25 @@ final class ShownAgain {
     }
 
     /// The `next` of a `needs_showing` result: the same tool called again with the same arguments, then asking the
-    /// user in a short form. An argument longer than [EventSourceStep#LONG_ARGUMENT] characters as JSON (a mapping, a
-    /// sample) is given as [EventSourceStep#AS_IN_THIS_CALL], as a redraft's `next` gives it, for the agent to give
-    /// again as it gave it: repeated whole, a mapping and its sample came back as a result of 397,000 characters, kept
-    /// whole as what the agent acts on.
+    /// user in a short form. A `user_answer` isn't repeated: it is only for a question asked in the chat, where no form
+    /// can be, and a form follows here. An argument longer than [EventSourceStep#LONG_ARGUMENT] characters as JSON (a
+    /// mapping, a sample) is given as [EventSourceStep#AS_IN_THIS_CALL], as a redraft's `next` gives it, for the agent
+    /// to give again as it gave it: repeated whole, a mapping and its sample came back as a result of 397,000
+    /// characters, kept whole as what the agent acts on.
     ///
     /// @param tool The tool to call again.
     /// @param call The call made.
     /// @return The `next`: `tool`, `arguments` (a long one as [EventSourceStep#AS_IN_THIS_CALL]) and `then`.
     static Map<String, Object> sameCallAgain(final String tool, final ToolCall call) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
-        AbstractBuiltInTool.argsMap(call).forEach((name, value) -> arguments.put(String.valueOf(name),
-                ToolJson.dumps(value).length() > EventSourceStep.LONG_ARGUMENT
+        AbstractBuiltInTool.argsMap(call).forEach((name, value) -> {
+            if (!USER_ANSWER.equals(String.valueOf(name))) {
+                final boolean isLong = ToolJson.dumps(value).length() > EventSourceStep.LONG_ARGUMENT;
+                arguments.put(String.valueOf(name), isLong
                         ? EventSourceStep.AS_IN_THIS_CALL
-                        : value));
+                        : value);
+            }
+        });
         final Map<String, Object> next = new LinkedHashMap<>();
         next.put("tool", tool);
         next.put("arguments", arguments);
@@ -293,13 +319,15 @@ final class ShownAgain {
         return consent.shownMarks(context.session(), call.name() + "\n" + JOINED + "\n" + Consent.reviewId(shown));
     }
 
-    // A detail's mark kept in the MCP session's own state, by the call's tool and arguments and the detail.
+    // A detail's mark kept in the MCP session's own state, by the call's tool, the detail and what its form asks, not
+    // by the call's arguments.
     private static Marks sessionMarks(final ToolCall call,
                                       final ToolCallContext context,
                                       final Consent consent,
-                                      final String shown) {
-        return consent.shownMarks(context.session(), call.name() + "\n" + argumentsDigest(call) + "\n"
-                                                     + Consent.reviewId(shown));
+                                      final String shown,
+                                      final String keyedBy) {
+        return consent.shownMarks(context.session(), call.name() + "\n" + SHOWN + "\n"
+                                                     + Consent.reviewId(shown + "\n" + NullSafe.string(keyedBy)));
     }
 
     /// A short form's one message, its detail shown before it ([#showFirst]). Where no form can be asked now, or
@@ -330,7 +358,7 @@ final class ShownAgain {
         if (NullSafe.isBlankString(detail) || !context.userQuestions().canAsk()) {
             return new Asking(null, message);
         }
-        return new Asking(showFirst(call, context, consent, records, build, key, detail, startedMs, form)
+        return new Asking(showFirst(call, context, consent, records, build, key, detail, startedMs, form, message)
                 .orElse(null), message);
     }
 

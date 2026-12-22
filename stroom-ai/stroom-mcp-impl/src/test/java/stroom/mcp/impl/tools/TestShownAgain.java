@@ -173,11 +173,41 @@ class TestShownAgain {
         // shown again.
         assertThat(ShownAgain.message(new ToolCall("c2", "survey_feed", "{\"build\": null, \"feed\": \"A\"}"), mcp,
                 consent, "- streams to read: 100", "", "Which streams?")).isEqualTo("Which streams?");
-        // Other arguments, or another detail: shown first again.
+        // Another form, or another detail: shown first again.
         assertThatThrownBy(() -> ShownAgain.message(new ToolCall("c3", "survey_feed", "{\"feed\": \"B\"}"), mcp,
-                consent, "- streams to read: 100", "", "Which streams?")).isInstanceOf(NeedsShowing.class);
+                consent, "- streams to read: 100", "", "Which streams of B?")).isInstanceOf(NeedsShowing.class);
         assertThatThrownBy(() -> ShownAgain.message(call, mcp, consent, "- streams to read: 200", "",
                 "Which streams?")).isInstanceOf(NeedsShowing.class);
+    }
+
+    @Test
+    void aCallMadeAgainWithAnArgumentAddedOrDroppedAsksItsFormNotShowingItsDetailAgain() {
+        // Made again with an answer the form makes no use of, or without an argument, the detail and the form are as
+        // shown: the form is asked, not the detail shown again and again.
+        final ToolCallContext mcp = mcp("s1");
+        final ToolCall first = new ToolCall("c1", "draft_index_mapping",
+                "{\"index_name\": \"x\", \"events_stream_ids\": [1]}");
+        assertThat(ShownAgain.showFirst(first, mcp, consent, null, null, null, "| detail |", 0L, "Index x?"))
+                .isPresent();
+
+        final ToolCall added = new ToolCall("c2", "draft_index_mapping",
+                "{\"index_name\": \"x\", \"events_stream_ids\": [1], \"user_answer\": \"yes\"}");
+        assertThat(ShownAgain.showFirst(added, mcp, consent, null, null, null, "| detail |", 0L, "Index x?"))
+                .isEmpty();
+        final ToolCall dropped = new ToolCall("c3", "draft_index_mapping", "{\"index_name\": \"x\"}");
+        assertThat(ShownAgain.showFirst(dropped, mcp, consent, null, null, null, "| detail |", 0L, "Index x?"))
+                .isEmpty();
+        // Another form for the same detail is shown first.
+        assertThat(ShownAgain.showFirst(dropped, mcp, consent, null, null, null, "| detail |", 0L, "Index y?"))
+                .isPresent();
+    }
+
+    @Test
+    void theCallToMakeAgainLeavesOutAUserAnswer() {
+        final ToolCall call = new ToolCall("c1", "draft_index_mapping",
+                "{\"index_name\": \"x\", \"user_answer\": \"yes\"}");
+        assertThat(ShownAgain.sameCallAgain("draft_index_mapping", call).get("arguments"))
+                .isEqualTo(Map.of("index_name", "x"));
     }
 
     @Test
