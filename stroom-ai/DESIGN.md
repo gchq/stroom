@@ -6885,6 +6885,50 @@ never a drop of every uncatalogued record (its rule keeps every field as Data). 
 (`type_id`, `title`, `status` each, the catch-all's `status`); the full catalogue is the source notes' JSON block. The
 build plan's step, `catalogue` (was `classify`), is done when every event type and the catch-all are confirmed.
 
+#### Documented event types after the catalogue (proposed, 2026-12-23)
+
+Proposed with the user; not built. Replaces, once built, the part of the 2026-12-05 decision that raises documented
+event types at the catalogue's first listing or confirmation.
+
+Why: vendor documentation names event types and fields in its own words, in no fixed layout (a section per type with
+a raw line, an annotated sample, raw text in a table row, or only a list of key fields by label, such as
+"Subject: Security ID, Account Name, Account Domain, Logon ID" for Windows 1102). Its labels make sense only beside
+the event types the sample does hold. Checked before the sample's types are known, a documented type can be flagged
+unseen falsely (documented as "Open Document", logged as `Operation = OpenDocument`), and catalogued twice. Seen with
+Windows 1102 (audit log cleared, rare, fields under `UserData/LogFileCleared` not `EventData/Data`): kept as
+documented, its rule was written but its user placements were dropped by the draft ("isn't a field of the records")
+or blocked by the common `EventSource/User/Id` entry, so the clearing user was lost.
+
+The stage, once the catalogue of sampled types is confirmed (types come from records only; the documentation may give
+their descriptions):
+
+1. **Reconcile.** Each documented type is compared with the confirmed types: its condition values against the values
+   the sample holds in the same field, normalised (case, spaces, punctuation, CamelCase split), and the vendor's
+   naming learned from confident matches. A match is proposed as the same type (merged: the sampled type gains the
+   vendor's description, the condition keeps the logged value), never flagged unseen. Field labels are aligned with
+   record fields the same way (by value, then name, then section), giving a label-to-field lookup.
+2. **Search** the feed (`DocumentedSearch`) only for documented types still unmatched; records found join the sample
+   and the catalogue is confirmed again for those types.
+3. **Map what is still unseen**, from the lookup and any examples in the documentation, marked inferred and put to
+   the user. Placements given as an xpath, and a type's own placement over the common entries, belong here.
+4. **Examples in the documentation** (any layout) are found by the agent and parsed with the build's parser. A
+   pristine example (parses as a record of the feed) is a check record for its type: its condition and placements are
+   checked against it; it never counts as seen data and enters no feed. From an example that doesn't parse
+   (annotated, reformatted, redacted) the agent takes what it can (field names, values, structure), and the type
+   stays unverified unless a pristine example exists.
+5. **Said**: the Events documentation marks each such type "from the vendor documentation, not seen in the data"
+   (built separately, decided 2026-12-23); `review_coverage` reports its records since promotion.
+
+Decided by the user: the stage comes after the catalogue is confirmed; the alignment is the agent's, guided by a tool
+that lays the documented names and labels beside the confirmed types' fields and values with Stroom's normalised
+matches filled in (the same in the chat and over /mcp); examples that don't parse are used as far as they go, the
+type left unverified without a pristine one. The 1102 placement fix was paused for this stage.
+
+Open: the tool's shape and its form; whether stepping runs over pristine examples (they would need to be streams) or
+the translation check is enough; whether the documented-fields fallback stays for types with no usable example; case
+163 (Windows 1102 kept from the documentation, a held-back record checked through the final translation) is drafted,
+uncommitted, for this stage.
+
 #### Translation
 
 * `draft_translation_mapping` makes one rule per (event type, way of recognising it), in catalogue order, then the
@@ -9020,6 +9064,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-23 | Documented event types get their own stage after the catalogue of sampled types is confirmed: reconciled with the confirmed types (names and field labels) before any is called unseen, the feed searched only for what's left, the rest mapped from the documentation (agent, tool-guided; examples that don't parse used as far as they go, the type unverified without a pristine one) (decided by the user; proposed, not built) | [Documented event types after the catalogue](#documented-event-types-after-the-catalogue-proposed-2026-12-23) |
 | 2026-12-23 | Only Elasticsearch's own `index_not_found_exception` answer to `_resolve/index` means an index name stands for nothing (decided by the user). Any other HTTP 404, such as a reverse proxy's in front of the cluster, is not known: the existing-index lookup (the drop step's check) says UNKNOWN with the status and that it wasn't Elasticsearch's index-not-found answer, never "Not needed" or done; the concrete indices behind an Elastic Index doc fail rather than come back as none; the template read says it beside the template found by pattern. Checked on Elasticsearch 9.5: a missing name, or a list with a missing name, is 404 `index_not_found_exception`; a wildcard matching nothing is 200 with empty lists; an unknown remote cluster is 404 `no_such_remote_cluster_exception` | [Indexing runs (built)](#indexing-runs-built) |
 | 2026-12-23 | Automatic switch-over is parked (decided by the user): promotion stays forward-only, with the user deciding when to cut over and when to drop an old index. The side-by-side design and its open questions are kept in Parked and open items | [Parked and open items](#parked-and-open-items) |
 | 2026-12-23 | A steps card with pending steps has a Dismiss button (decided by the user): its pending steps are left to the user (DISMISSED, "Left to you."), its buttons gone and the steps shown with their outcomes, the card no longer marked as needing the user; nothing is done in Stroom; audited, and the model told "I dismissed the steps card: I'll do the rest myself in Stroom (…)." Server side, with doUserAction's checks (`dismissUserActions`) | Code the agent proposes (user actions) |
