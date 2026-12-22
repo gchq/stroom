@@ -9324,7 +9324,11 @@ through the model. A call runs in this order:
    else, for a build and name not saved yet, the build's latest draft, from this session or an earlier one of the
    user's (`changes_applied_to` says so, and `changes_applied_to_one` when it was drafted earlier); or neither, with
    `uuid`, to regenerate from the kept mapping as the generator writes it now (an agent asked to restyle an XSLT
-   once sent its 1,400-line kept mapping back whole). Text that is JSON is parsed, its error located with the text
+   once sent its 1,400-line kept mapping back whole), or with `build` and `name` (or `group`), the mapping kept with
+   the build's XSLT of that name, else, for one not saved yet, the build's latest draft as with `changes={}`. With
+   neither and none of these, the refusal (`TranslationBuilds.noMappingToBuild`) says the call gives neither mapping
+   nor changes, not that changes need a mapping, and that a draft saved to the workspace is the mapping itself (read
+   back with jq `.mapping` it gives none). Text that is JSON is parsed, its error located with the text
    around it. A list of fields given as the mapping with a sample comes back as a draft (`needs_mapping`) rather
    than an error, as small models send an inventory. A mapping refused as not a translation mapping (an entry with
    no source, say) is not remembered as last sent, and the refusal says so: later `changes` still apply to the mapping

@@ -141,19 +141,25 @@ class TranslationBuilds {
                          final String uuid,
                          final String build,
                          final String name) {
+        return base(context, target, uuid, build, name)
+                .orElseThrow(() -> new ToolRefusal(noMappingToChange(target, build, name)));
+    }
+
+    // As mappingToChange, empty where there is no mapping.
+    private Optional<Base> base(final ToolCallContext context,
+                                final String target,
+                                final String uuid,
+                                final String build,
+                                final String name) {
         final Optional<Map<String, Object>> sent = SentMappings.sent(context, target);
         final String sentEarlier = fromAnEarlierSession(context, target, build);
         final String savedSince = sent.flatMap(mapping -> savedSince(context, target, xsltOf(uuid, build, name),
                 mapping)).orElse(null);
         if (sent.isPresent() && savedSince == null && (sentEarlier == null || canStillUse(build))) {
-            return new Base(sent.get(), null, earlierMapping(context, uuid, build, name), sentEarlier);
+            return Optional.of(new Base(sent.get(), null, earlierMapping(context, uuid, build, name), sentEarlier));
         }
         if (savedSince != null) {
-            final String xslt = xsltOf(uuid, build, name);
-            return new Base(keptOrRefuse(xslt, "XSLT " + xslt + " keeps no translation mapping to change: give the "
-                                               + "whole mapping").payload().get("mapping") instanceof final Map<?, ?> m
-                    ? copy(m)
-                    : Map.of(), null, null, savedSince);
+            return Optional.of(keptBase(xsltOf(uuid, build, name), savedSince));
         }
         String found = uuid;
         if (found == null && NullSafe.isNonBlankString(build)) {
@@ -167,11 +173,11 @@ class TranslationBuilds {
                         SentMappings.DRAFT + build);
                 final String draftedEarlier = fromAnEarlierSession(context, SentMappings.DRAFT + build, build);
                 if (buildDraft.isPresent() && (draftedEarlier == null || canStillUse(build))) {
-                    return new Base(buildDraft.get(), ON_THE_DRAFT, null, draftedEarlier);
+                    return Optional.of(new Base(buildDraft.get(), ON_THE_DRAFT, null, draftedEarlier));
                 }
                 final Optional<Map<String, Object>> draft = SentMappings.sent(context, SentMappings.DRAFT);
                 if (draft.isPresent()) {
-                    return new Base(draft.get(), ON_THE_DRAFT, null, null);
+                    return Optional.of(new Base(draft.get(), ON_THE_DRAFT, null, null));
                 }
             }
         } else if (found == null && NullSafe.isBlankString(target)) {
@@ -180,16 +186,22 @@ class TranslationBuilds {
             // outside Stroom, can't be sent whole instead).
             final Optional<Map<String, Object>> draft = SentMappings.sent(context, SentMappings.DRAFT);
             if (draft.isPresent()) {
-                return new Base(draft.get(), ON_THE_DRAFT, null, null);
+                return Optional.of(new Base(draft.get(), ON_THE_DRAFT, null, null));
             }
         }
         if (found != null) {
-            return new Base(keptOrRefuse(found, "XSLT " + found + " keeps no translation mapping to change: give the "
-                                                + "whole mapping").payload().get("mapping") instanceof final Map<?, ?> m
-                    ? copy(m)
-                    : Map.of(), null, null, null);
+            return Optional.of(keptBase(found, null));
         }
-        throw new ToolRefusal(noMappingToChange(target, build, name));
+        return Optional.empty();
+    }
+
+    // The mapping kept with a saved XSLT, as the base of changes.
+    private Base keptBase(final String xslt, final String fromAnEarlierSession) {
+        final Object mapping = keptOrRefuse(xslt, "XSLT " + xslt + " keeps no translation mapping to change: give the "
+                                                  + "whole mapping").payload().get("mapping");
+        return new Base(mapping instanceof final Map<?, ?> m
+                ? copy(m)
+                : Map.of(), null, null, fromAnEarlierSession);
     }
 
     /// @param uuid An XSLT's UUID.
@@ -277,6 +289,21 @@ class TranslationBuilds {
     /// @param name   The XSLT's name in the build (or its source type group's), or null.
     /// @return Why changes= has no mapping to apply to, and the calls that give one.
     static String noMappingToChange(final String target, final String build, final String name) {
+        return noMapping("changes needs a mapping to apply to, and there is none: ", target, build, name);
+    }
+
+    /// @param target The XSLT's target, or "".
+    /// @param build  The build, or null.
+    /// @param name   The XSLT's name in the build (or its source type group's), or null.
+    /// @return Why a call giving neither mapping nor changes has no mapping to build from, and the calls that give one.
+    static String noMappingToBuild(final String target, final String build, final String name) {
+        return noMapping("No mapping to build from: the call gives neither mapping nor changes (a draft saved to the "
+                         + "workspace is the mapping itself: read back with jq \".mapping\" it gives none), and ",
+                target, build, name);
+    }
+
+    // Why there is no mapping, after the opening said, and the calls that give one.
+    private static String noMapping(final String opening, final String target, final String build, final String name) {
         final boolean hasBuild = NullSafe.isNonBlankString(build);
         final String b = hasBuild
                 ? build
@@ -296,7 +323,7 @@ class TranslationBuilds {
         } else {
             none = "this session has no draft";
         }
-        return "changes needs a mapping to apply to, and there is none: " + none + ". Call "
+        return opening + none + ". Call "
                + "draft_translation_mapping build=" + b + " first (the server keeps the draft with the build, for "
                + "your later sessions too), then build_translation_xslt build=" + b + " name=" + n + " "
                + "changes=...; or give uuid= a saved XSLT, or the whole mapping.";
@@ -335,9 +362,15 @@ class TranslationBuilds {
     /// @param context The call's context.
     /// @param target  The XSLT's uuid or `build/name`.
     /// @param uuid    The XSLT whose kept mapping is read (a promoted one's working copy in the build), or null.
+    /// @param build   The build, or null.
+    /// @param name    The XSLT's name in the build (or its source type group's), or null.
     /// @return The mapping and its version (null when not known: a saved XSLT's own is read for it).
     /// @throws ToolRefusal if there is none.
-    Kept keptMapping(final ToolCallContext context, final String target, final String uuid) {
+    Kept keptMapping(final ToolCallContext context,
+                     final String target,
+                     final String uuid,
+                     final String build,
+                     final String name) {
         // Only one holding changes not saved: what was saved is regenerated from the XSLT's own, which may have
         // changed since (an earlier generator's, or a hand edit kept by rebuild_mapping).
         final Optional<Map<String, Object>> unsaved = SentMappings.unsaved(context, target);
@@ -352,7 +385,11 @@ class TranslationBuilds {
                     ? copy(m)
                     : Map.of(), KeptCode.keptVersion(kept.payload()));
         }
-        return new Kept(mappingToChange(context, target, null, null, null).mapping(), null);
+        // The build's draft too, where it has no XSLT of the name yet (otherwise a first save giving neither mapping
+        // nor changes is refused right after draft_translation_mapping build=, told the session has no draft).
+        return new Kept(base(context, target, null, build, name)
+                .orElseThrow(() -> new ToolRefusal(noMappingToBuild(target, build, name)))
+                .mapping(), null);
     }
 
     /// generate's result, compiled as Stroom compiles it: otherwise an XSLT can be saved ok:true whose every

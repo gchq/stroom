@@ -794,7 +794,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             // restyle an XSLT sending its 1,400-line kept mapping back whole): the one sent last this session
             // (otherwise source_types given alone, after changes that were refused, take the saved mapping and lose the
             // rules they added), else the one kept with the XSLT, the build's working copy's for a promoted XSLT.
-            final TranslationBuilds.Kept kept = builds.keptMapping(context, request.target(), keptFrom(request));
+            final TranslationBuilds.Kept kept = builds.keptMapping(context, request.target(), keptFrom(request),
+                    request.build(), savedName(request));
             given = kept.mapping();
             b.version = kept.schemaVersion();
             b.change = NullSafe.nonBlankStringElse(b.change, "Regenerated from its mapping");

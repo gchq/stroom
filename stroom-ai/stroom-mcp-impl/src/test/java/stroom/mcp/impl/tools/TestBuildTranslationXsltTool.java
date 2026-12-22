@@ -2207,6 +2207,34 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void aCallGivingNeitherMappingNorChangesBuildsTheBuildsDraft() {
+        // Right after draft_translation_mapping build=, a first save naming the build and the XSLT with no mapping
+        // and no changes was refused "changes needs a mapping to apply to ... this session has no draft": the build's
+        // draft wasn't looked for.
+        world.world.guard().buildFolder("fg-v1");
+        world.call(world.draftTool(), Map.of("samples", Map.of("fw.jsonl", fortigate()), "source_name", "Fortigate",
+                "build", "fg-v1", "system_name", "FortiOS", "environment", "Test"));
+
+        final Map<String, Object> saved = world.call(tool, Map.of("build", "fg-v1", "name", "FG-Events", "sample",
+                fortigate()));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(systemName(sent("fg-v1/FG-Events"))).isEqualTo("FortiOS");
+    }
+
+    @Test
+    void aCallGivingNeitherMappingNorChangesWithNoDraftIsToldSoNotAboutChanges() {
+        world.world.guard().buildFolder("fg-v1");
+
+        assertThat(world.call(tool, Map.of("build", "fg-v1", "name", "FG-Events", "sample", fortigate()))
+                .get("error")).asString()
+                .startsWith("No mapping to build from: the call gives neither mapping nor changes")
+                .contains("jq \".mapping\" it gives none", "you have no draft for build fg-v1",
+                        "draft_translation_mapping build=fg-v1")
+                .doesNotContain("changes needs");
+    }
+
+    @Test
     void aMappingKeptFromAnEarlierSessionDoesntOverrideANewerSaveOfTheXslt() {
         // From a review: A saves the XSLT on Monday; on Tuesday B (or a hand edit kept by rebuild_mapping) saves it
         // again; on Wednesday A's changes= applied to A's Monday mapping, kept in A's own workspace, and B's work
