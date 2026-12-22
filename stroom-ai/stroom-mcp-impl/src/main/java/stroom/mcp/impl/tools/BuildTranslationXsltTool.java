@@ -45,7 +45,6 @@ import stroom.ai.impl.tools.draft.SnapshotChanges;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.fielddoc.EventFieldDocs;
 import stroom.ai.impl.tools.fielddoc.FieldDocs;
-import stroom.ai.impl.tools.fielddoc.MappingReasons;
 import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.EventRule;
@@ -1828,9 +1827,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                          + ToolName.BUILD_TRANSLATION_XSLT.id() + " tool");
             final List<XmlElement> events = EventFieldDocs.sampledEvents(new ArrayList<>(
                     outputs.outputs().values()));
-            // No Mapping reason column: the agent reads the table, and has no need of why the build mapped a field.
             b.result.put("field_mapping", EventFieldDocs.fieldMappingMarkdown(checked(b), b.schema, events,
-                    FieldDocs.BY_EVENT_TYPE, null, Map.of(), Map.of(), MappingReasons.OMITTED));
+                    FieldDocs.BY_EVENT_TYPE, null));
             final Map<String, Object> sample = new LinkedHashMap<>();
             sample.put("records", outputs.outputs().size());
             sample.put("events", events.size());

@@ -477,9 +477,8 @@ final class DomainSplits {
         return path.substring(path.lastIndexOf('/') + 1);
     }
 
-    /// @param idPath A user's Id path, e.g. `EventSource/User/Id`.
-    /// @return The Domain beside it, e.g. `EventSource/User/Domain`.
-    static String domainPath(final String idPath) {
+    // The Domain beside an Id.
+    private static String domainPath(final String idPath) {
         return idPath.substring(0, idPath.length() - "Id".length()) + "Domain";
     }
 

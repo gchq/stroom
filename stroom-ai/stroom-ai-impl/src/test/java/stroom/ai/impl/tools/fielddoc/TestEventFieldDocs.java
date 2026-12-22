@@ -391,8 +391,8 @@ class TestEventFieldDocs {
     }
 
     @Test
-    void aTypeIdsMappingReasonSaysWhatRecognisesIt() {
-        // The constant "Send-Item" as the TypeId row's From, and in its Mapping reason what recognises it.
+    void aTypeIdsFromSaysItIsTheEventTypeAndWhatRecognisesIt() {
+        // Not the constant "Send-Item" as the TypeId row's From, which says nothing of where it came from.
         final TranslationMapping mapping = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "common": [
                  {"path": "EventTime/TimeCreated", "field": "timestamp"},
@@ -420,20 +420,19 @@ class TestEventFieldDocs {
 
         final String text = EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA);
 
-        // From is the constant, as any constant is shown; what recognises it is its Mapping reason.
         assertThat(typeIdRow(text, "#### Send-Item"))
-                .endsWith("| \"Send-Item\" | Recognised by `Operation` = Send |");
+                .endsWith("| event type Send-Item, recognised by `Operation` = Send |");
         // Rows of several rules merged: each event type with its ways joined by "or", and its rules named.
-        assertThat(typeIdRow(text, "#### Logon, Logoff")).endsWith("| Logon: recognised by "
-                + "`Operation` = UserLoggedIn or `Operation` = SignIn (login, login_2)<br>Logoff: "
+        assertThat(typeIdRow(text, "#### Logon, Logoff")).endsWith("| event type Logon, recognised by "
+                + "`Operation` = UserLoggedIn or `Operation` = SignIn (login, login_2)<br>event type Logoff, "
                 + "recognised by `Operation` = UserLoggedOff (logoff) |");
         // A section per event type (its TypeId), each of its rules a way of recognising it, said with what does.
         assertThat(text).contains("#### Logon, Logoff\n\nLogon: when `Operation` = UserLoggedIn (rule login). "
                                   + "Logon: when `Operation` = SignIn (rule login_2). Logoff: when `Operation` = "
                                   + "UserLoggedOff (rule logoff).");
         assertThat(text.lines().filter(line -> line.startsWith("#### "))).doesNotContain("#### login_2");
-        assertThat(typeIdRow(text, "#### Unknown")).endsWith("| \"Unknown\" | For the records no event type "
-                                                                  + "recognises |");
+        assertThat(typeIdRow(text, "#### Unknown")).endsWith("| event type Unknown, for the records no event "
+                                                                  + "type recognises |");
     }
 
     @Test
@@ -485,172 +484,8 @@ class TestEventFieldDocs {
                              "fields": [{"path": "EventDetail/TypeId", "value": "Logon"},
                                         {"path": "EventDetail/Authenticate/Action", "value": "Logon"}]}]}"""));
 
-        // Nothing recognises it but being the only rule: no Mapping reason.
         assertThat(typeIdRow(EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA), "#### Logon"))
-                .endsWith("| \"Logon\" |  |");
-    }
-
-    @Test
-    void mappingReasonIsTheLastColumnOfEveryFieldTable() {
-        final TranslationMapping mapping = reasonsMapping();
-        final List<XmlElement> events = EventFieldDocs.sampledEvents(List.of(reasonsEvents()));
-        for (final String text : List.of(
-                EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, null, FieldDocs.BY_EVENT_TYPE, null),
-                EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, events, FieldDocs.BY_EVENT_TYPE, null),
-                EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, null, FieldDocs.COMPACT, null),
-                EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, events, FieldDocs.COMPACT, null))) {
-            final List<String> heads = text.lines()
-                    .filter(line -> line.startsWith("| XPath |") || line.startsWith("| Rule |"))
-                    .toList();
-            assertThat(heads).as(text).isNotEmpty().allMatch(line -> line.endsWith("| Mapping reason |"));
-        }
-        assertThat(EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, events, FieldDocs.BY_EVENT_TYPE, null))
-                .contains("| XPath | Description | From | Sample values | Mapping reason |");
-        assertThat(EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA))
-                .contains("| XPath | Description | From | Mapping reason |");
-    }
-
-    @Test
-    void theRowsSayWhatTheBuildRecordsOfWhyTheyAreMappedSo() {
-        final String text = EventFieldDocs.fieldMappingMarkdown(reasonsMapping(), SCHEMA, null,
-                FieldDocs.BY_EVENT_TYPE, null, Map.of(), Map.of(), reasons());
-
-        // The user's zone, on the time read in it.
-        assertThat(rowOf(text, "### Common fields", "`EventTime/TimeCreated`"))
-                .endsWith("| The user chose UTC for times with no zone |");
-        // Nothing recorded of the host: an empty cell, no default phrase.
-        assertThat(rowOf(text, "### Common fields", "`EventSource/Device/HostName`")).endsWith("| `host` |  |");
-        // The description confirmed with the event types.
-        assertThat(rowOf(text, "#### View-MailItemsAccessed", "`EventDetail/Description`"))
-                .endsWith("| The event type's description, confirmed with the event types |");
-        // A placement applied for the agent: every row at or below its path, none beside it.
-        assertThat(rowOf(text, "#### View-MailItemsAccessed", "`EventDetail/View/Folder/Id`"))
-                .endsWith("| Suggested by the focused look at the event type's fields |");
-        assertThat(rowOf(text, "#### View-MailItemsAccessed", "`EventDetail/View/Folder/Path`"))
-                .endsWith("| Suggested by the focused look at the event type's fields |");
-        assertThat(rowOf(text, "#### View-MailItemsAccessed", "`EventDetail/View/Document/Id`"))
-                .endsWith("| `item` |  |");
-        // A field kept as Data with why: its own row, and the rows reading keys of each of its items, the why's
-        // Markdown escaped.
-        final String kept = "| Kept as Data: No element means an attendee \\| &lt;yet&gt; |";
-        assertThat(rowOf(text, "#### Meeting-Joined", "`EventDetail/Unknown/Data[@Name='attendees']/@Value`"))
-                .endsWith(kept);
-        final String attendee = "`EventDetail/Unknown/Data[@Name='attendee']/Data[@Name=";
-        assertThat(rowOf(text, "#### Meeting-Joined", attendee + "'DisplayName']")).endsWith(kept);
-        assertThat(rowOf(text, "#### Meeting-Joined", attendee + "'JoinTime']")).endsWith(kept);
-        // Another event type keeping nothing as Data says nothing of the same field.
-        assertThat(rowOf(text, "#### Meeting-Joined", "`EventDetail/Unknown/Data[@Name='subject']/@Value`"))
-                .endsWith("|  |");
-    }
-
-    @Test
-    void theCompactTablesSayTheReasonsToo() {
-        final String text = EventFieldDocs.fieldMappingMarkdown(reasonsMapping(), SCHEMA, null, FieldDocs.COMPACT,
-                null, Map.of(), Map.of(), reasons());
-
-        assertThat(text.lines().filter(line -> line.startsWith("| `EventTime/TimeCreated` |")).findFirst()
-                .orElseThrow()).endsWith("| The user chose UTC for times with no zone |");
-        final String view = text.lines().filter(line -> line.startsWith("| **view**")).findFirst().orElseThrow();
-        assertThat(view).endsWith("| `Description`: The event type's description, confirmed with the event types"
-                                  + "<br>`View/Folder/Id`: Suggested by the focused look at the event type's fields"
-                                  + "<br>`View/Folder/Path`: Suggested by the focused look at the event type's "
-                                  + "fields |");
-    }
-
-    @Test
-    void omittedReasonsLeaveEveryTableWithoutTheColumn() {
-        // The tables as the agent reads them: no Mapping reason column, each row as many cells as its head.
-        for (final String layout : List.of(FieldDocs.BY_EVENT_TYPE, FieldDocs.COMPACT)) {
-            final String text = EventFieldDocs.fieldMappingMarkdown(reasonsMapping(), SCHEMA, null, layout, null,
-                    Map.of(), Map.of(), MappingReasons.OMITTED);
-
-            assertThat(text).doesNotContain("Mapping reason").contains("| XPath | Description | From |");
-            assertThat(text.lines().filter(line -> line.startsWith("| `EventDetail/TypeId`")))
-                    .allMatch(line -> line.startsWith("| `EventDetail/TypeId` | ") && !line.contains("Recognised"));
-            assertThat(text.lines().filter(line -> line.startsWith("| `EventTime/TimeCreated`")).findFirst()
-                    .orElseThrow().split(" \\| ", -1)).hasSize(3);
-        }
-    }
-
-    @Test
-    void theLongValueNotesStayInTheDescription() {
-        final String text = EventFieldDocs.fieldMappingMarkdown(reasonsMapping(), SCHEMA, null,
-                FieldDocs.BY_EVENT_TYPE, null, Map.of("event.Subject", "Cut where longer."), Map.of(),
-                MappingReasons.NONE);
-
-        assertThat(rowOf(text, "#### Meeting-Joined", "`EventDetail/Unknown/Data[@Name='subject']/@Value`"))
-                .contains("Cut where longer. |")
-                .endsWith("|  |");
-    }
-
-    @Test
-    void noReasonsGivenLeavesEveryReasonButTheTypeIdsEmpty() {
-        final String text = EventFieldDocs.fieldMappingMarkdown(reasonsMapping(), SCHEMA, null,
-                FieldDocs.BY_EVENT_TYPE, null, Map.of(), Map.of(), null);
-
-        assertThat(text.lines()
-                .filter(line -> line.startsWith("| `"))
-                .filter(line -> !line.startsWith("| `EventDetail/TypeId`")))
-                .isNotEmpty()
-                .allMatch(line -> line.endsWith("|  |"));
-    }
-
-    // What a build might record of the reasons mapping's fields.
-    private static MappingReasons reasons() {
-        return new MappingReasons(
-                Map.of("Meeting-Joined", Map.of("event.Attendees", "No element means an attendee | <yet>.")),
-                Map.of("View-MailItemsAccessed", Map.of("Folder", "Suggested by the focused look at the event "
-                                                                  + "type's fields")),
-                Map.of("View-MailItemsAccessed", "Mail items accessed"),
-                List.of(new MappingReasons.Chosen(null, entry -> "UTC".equals(entry.timezone()),
-                        "The user chose UTC for times with no zone")));
-    }
-
-    // Two event types: one viewing a folder, one keeping its attendees (an array of objects) as Data.
-    private static TranslationMapping reasonsMapping() {
-        return TranslationMapping.fromJson(FieldDocFixtures.json("""
-                {"input": "data_splitter", "common": [
-                 {"path": "EventTime/TimeCreated", "field": "ts", "time_format": "yyyy-MM-dd HH:mm:ss",
-                  "timezone": "UTC"},
-                 {"path": "EventSource/System/Name", "value": "Mail"},
-                 {"path": "EventSource/System/Environment", "value": "Prod"},
-                 {"path": "EventSource/Generator", "value": "Mail"},
-                 {"path": "EventSource/Device/HostName", "field": "host"}],
-                 "events": [{"name": "view", "when": [{"field": "Operation", "equals": "MailItemsAccessed"}],
-                             "fields": [{"path": "EventDetail/TypeId", "value": "View-MailItemsAccessed"},
-                                        {"path": "EventDetail/Description", "value": "Mail items accessed"},
-                                        {"path": "EventDetail/View/Document/Id", "field": "item"},
-                                        {"path": "EventDetail/View/Folder/Id", "field": "folderId"},
-                                        {"path": "EventDetail/View/Folder/Path", "field": "folderPath"}]},
-                            {"name": "meet", "when": [{"field": "Operation", "equals": "MeetingJoined"}],
-                             "fields": [{"path": "EventDetail/TypeId", "value": "Meeting-Joined"},
-                                        {"path": "EventDetail/Unknown/Data", "data_name": "subject",
-                                         "field": "event.Subject"},
-                                        {"path": "EventDetail/Unknown/Data", "data_name": "attendees",
-                                         "field": "event.Attendees"},
-                                        {"path": "EventDetail/Unknown/Data", "data_name": "attendee",
-                                         "for_each": {"array": "event.Attendees"},
-                                         "fields": [{"path": "Data", "data_name": "DisplayName",
-                                                     "field": "DisplayName"},
-                                                    {"path": "Data", "data_name": "JoinTime",
-                                                     "field": "JoinTime"}]}]}]}"""));
-    }
-
-    // An event of the reasons mapping's view rule, marked as the generator marks it.
-    private static String reasonsEvents() {
-        return "<Events xmlns=\"event-logging:3\"><Event><?" + XsltGenerator.RULE_INSTRUCTION + " view?>"
-               + "<EventTime><TimeCreated>2026-01-01T00:00:00.000Z</TimeCreated></EventTime>"
-               + "<EventDetail><TypeId>View-MailItemsAccessed</TypeId><View><Document><Id>1</Id></Document>"
-               + "</View></EventDetail></Event></Events>";
-    }
-
-    // The first row of a section (from its heading) whose cells start as given.
-    private static String rowOf(final String text, final String heading, final String start) {
-        assertThat(text).as(text).contains(heading + "\n");
-        return text.split(heading + "\n", 2)[1].lines()
-                .filter(line -> line.startsWith("| " + start))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("No row " + start + " under " + heading + " in\n" + text));
+                .endsWith("| event type Logon |");
     }
 
     // The TypeId row of an event type section.

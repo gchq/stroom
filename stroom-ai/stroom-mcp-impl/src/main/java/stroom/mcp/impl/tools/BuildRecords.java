@@ -167,7 +167,7 @@ public class BuildRecords {
     /// The record's key of a copied translation XSLT rebuild_mapping couldn't read back ([#rememberReadBackFailed]).
     public static final String READ_BACK_FAILED = "read_back_failed";
     // The EventSource/System/Name and Environment the user gave for the build's translation.
-    static final String SYSTEM = "system";
+    private static final String SYSTEM = "system";
     /// The record's key for the user's choice for JSON string values longer than Stroom's JSON parser keeps.
     public static final String LONG_VALUES = "long_values";
     /// The record's key for the warnings and errors the user accepted as expected while the build processed its

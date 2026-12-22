@@ -246,30 +246,16 @@ class FieldMappingSections {
     }
 
     // The mapping's fields documented, with the placements the build's source notes suggested for its event types'
-    // fields still Data but didn't apply, and the Mapping reasons the build records.
+    // fields still Data but didn't apply.
     private String mappedFields(final TranslationMapping mapping,
                                 final EventSchema schema,
                                 final List<XmlElement> events,
                                 final String layout,
                                 final Descriptions described,
-                                final String build,
-                                final String xsltDescription) {
+                                final String build) {
         final Map<String, Object> notesNow = notesOf(build);
         return EventFieldDocs.fieldMappingMarkdown(mapping, schema, events, layout, described, longValueNotes(build),
-                suggestedNotApplied(notesNow), RecordedReasons.of(notesNow, recordOf(build), xsltDescription));
-    }
-
-    // The build's record, where it can be read: null otherwise.
-    private Map<String, Object> recordOf(final String build) {
-        if (buildRecords == null || NullSafe.isBlankString(build)) {
-            return null;
-        }
-        try {
-            return buildRecords.get().load(build);
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("No build record for {}: {}", build, e.getMessage()));
-            return null;
-        }
+                suggestedNotApplied(notesNow));
     }
 
     // The build's source notes, where they can be read: null otherwise.
@@ -836,7 +822,7 @@ class FieldMappingSections {
                 ? WrittenEventDocs.writtenEventsMarkdown(schema, events, layout, described)
                 : mappedFields(group
                         ? withCommonParts(mapping)
-                        : mapping, schema, events, layout, described, build, kept.xslt().getDescription()));
+                        : mapping, schema, events, layout, described, build));
         if (drift.isPresent()) {
             final List<String> unexpressible = HandEditGate.unexpressible(kept.xslt().getData());
             section += "\nNote: " + (unexpressible.isEmpty()

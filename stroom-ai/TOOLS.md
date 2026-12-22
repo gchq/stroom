@@ -10545,21 +10545,11 @@ hold such markup, e.g. mail bodies' HTML, an XSLT fragment and a CDATA section i
     side ignored, Data every type writes alike as common fields, extractions left to the XSLT; an index's common
     fields only those every event has, each section naming its TypeIds; an event type's section says how many
     elements below the action element its rule types and keeps as Data (`Below the action element: 5 typed, 3 kept
-    as Data.`). Every field table (each event type's, Common fields, the compact EventSource and event types tables)
-    ends with a **Mapping reason** column: why the field is mapped so, derived only from what the build records
-    (`RecordedReasons`, `MappingReasons`), an empty cell where nothing is recorded. A constant TypeId's From is the
-    constant; its Mapping reason what recognises it, from its rule's conditions (`Recognised by `Operation` = Send`;
-    a type's several rules joined with "or"; the catch-all `For the records no event type recognises`; a rule with
-    no conditions, none); a row of several event types names each line's type and rules
-    (`EventFieldDocs.typeReason`). The other reasons: `The event type's description, confirmed with the event types`;
-    `Kept as Data: <why>` (the catalogue's `kept_as_data`, on the rows reading the field or keys of its items);
-    `Suggested by the focused look at the event type's fields`, `Suggested by the placement review` or both (a
-    placement applied for the agent, `applied_for_agent` / `applied_origin`, on rows at or below its path); and the
-    user's choices: the zone for times with none, the time or date taken from the stream, EventSource values answered
-    (where the row still reads them), optional values added, a system name for each source type, the domain split off
-    (or kept on) users' Ids. build_translation_xslt's `field_mapping` result has no Mapping reason column
-    (`MappingReasons.OMITTED`): the agent reads it, and the TypeId's recognising rule is in its section's first line.
-    A TypeId or Description each event type writes as a constant is described by the
+    as Data.`). A constant TypeId's From says it is the event type and what recognises it, from its
+    rule's conditions (`event type Send-Item, recognised by `Operation` = Send`; a type's several rules joined with
+    "or"; the catch-all `for the records no event type recognises`; a rule with no conditions `event type X`); a row
+    of several event types names each line's rules (not the bare `"Send-Item"`;
+    `EventFieldDocs.typeFrom`). A TypeId or Description each event type writes as a constant is described by the
     tool, never asked of the agent (`The event type, Send-Mail.`, `What a Send-Mail event is, in words: ...`;
     a description is kept one per path, so otherwise the first type's "The event type: View-MailItems"
     would be all eight types'); one read from the record is still asked. The Data a `pair` entry writes for each pair

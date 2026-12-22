@@ -2,14 +2,14 @@
 
 Every event type writes these, from the same source.
 
-| XPath | Description | From | Mapping reason |
-| --- | --- | --- | --- |
-| `EventTime/TimeCreated` | Time the event was created. | `time` |  |
-| `EventSource/System/Name` | The name of the system. | "Acme VPN" |  |
-| `EventSource/System/Environment` | The environment describes a specific instance of a system. | "Dev" |  |
-| `EventSource/Generator` | The thing that generated the event. | "vpnd" |  |
-| `EventSource/Device/HostName` | The network host name of the device, e.g. someserver.somenet.org.uk. | `host`, or "unknown" when empty |  |
-| `EventSource/User/Id` | An identifier for the user. | `normalize-space(user)` |  |
+| XPath | Description | From |
+| --- | --- | --- |
+| `EventTime/TimeCreated` | Time the event was created. | `time` |
+| `EventSource/System/Name` | The name of the system. | "Acme VPN" |
+| `EventSource/System/Environment` | The environment describes a specific instance of a system. | "Dev" |
+| `EventSource/Generator` | The thing that generated the event. | "vpnd" |
+| `EventSource/Device/HostName` | The network host name of the device, e.g. someserver.somenet.org.uk. | `host`, or "unknown" when empty |
+| `EventSource/User/Id` | An identifier for the user. | `normalize-space(user)` |
 
 ### Event types
 
@@ -17,11 +17,11 @@ Every event type writes these, from the same source.
 
 When `concat(action, '-', a/b)` = login-x. Below the action element: 3 typed, 1 kept as Data.
 
-| XPath | Description | From | Mapping reason |
-| --- | --- | --- | --- |
-| `EventDetail/TypeId` | The event type, Logon. | "Logon" | Recognised by `concat(action, '-', a/b)` = login-x |
-| `EventDetail/Authenticate/Action` | The authentication action that was performed, e.g. Logon, Logoff. | "Logon" |  |
-| `EventDetail/Authenticate/User/Id` | An identifier for the user. | `user` |  |
-| `EventDetail/Authenticate/Outcome/Success` | If the outcome of an event was successful then 'true', 'false' otherwise. | `result`: ok -> true, fail -> false |  |
-| `EventDetail/Authenticate/Data[@Name='session']/@Value` | The `session` value recorded in a Data element of Authenticate. | `sid` |  |
+| XPath | Description | From |
+| --- | --- | --- |
+| `EventDetail/TypeId` | The event type, Logon. | event type Logon, recognised by `concat(action, '-', a/b)` = login-x |
+| `EventDetail/Authenticate/Action` | The authentication action that was performed, e.g. Logon, Logoff. | "Logon" |
+| `EventDetail/Authenticate/User/Id` | An identifier for the user. | `user` |
+| `EventDetail/Authenticate/Outcome/Success` | If the outcome of an event was successful then 'true', 'false' otherwise. | `result`: ok -> true, fail -> false |
+| `EventDetail/Authenticate/Data[@Name='session']/@Value` | The `session` value recorded in a Data element of Authenticate. | `sid` |
 
