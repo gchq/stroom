@@ -158,14 +158,78 @@ class TestUserActionService {
     }
 
     @Test
-    void aFilterThatHasChangedSinceIsNotTouched() {
-        storeResult(enable(Status.PENDING, Long.MAX_VALUE));
+    void aFilterEnabledByHandInStroomIsMarkedDoneWithoutBeingTouched() {
+        final String stored = storeResult(enable(Status.PENDING, Long.MAX_VALUE));
         Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(true)));
 
         final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "enable-31");
 
-        assertThat(result.isDone()).isFalse();
-        assertThat(result.getMessage()).contains("already enabled");
+        assertThat(result.isDone()).isTrue();
+        assertThat(result.getMessage()).isEqualTo("Already enabled in Stroom.");
+        assertThat(written(stored)).singleElement().satisfies(action -> {
+            assertThat(action.status()).isEqualTo(Status.DONE);
+            assertThat(action.outcome()).isEqualTo("Already enabled in Stroom.");
+        });
+        Mockito.verifyNoInteractions(processorFilterService);
+        Mockito.verify(auditLog).userAction(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq("enable_processor_filter"),
+                Mockito.anyString(), Mockito.eq("Already enabled in Stroom."), Mockito.eq(true));
+        Mockito.verify(aiService).storeMessage(Mockito.eq(CHAT), Mockito.eq(AiMessageType.STEER_MESSAGE),
+                Mockito.contains("Processor filter 31 on pipeline 'Acme-Events' was already enabled in Stroom"));
+    }
+
+    @Test
+    void aFilterDisabledByHandInStroomIsMarkedDone() {
+        storeResult(enable(Status.PENDING, Long.MAX_VALUE).copy()
+                .id("disable-31")
+                .action(UserActions.DISABLE_PROCESSOR_FILTER)
+                .label("Disable processor filter 31 on pipeline 'Acme-Events'")
+                .build());
+
+        final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "disable-31");
+
+        assertThat(result.isDone()).isTrue();
+        assertThat(result.getMessage()).isEqualTo("Already disabled in Stroom.");
+        Mockito.verifyNoInteractions(processorFilterService);
+    }
+
+    @Test
+    void aStepAfterAFilterEnabledByHandCanBeTakenOnceItIsMarkedDone() {
+        final UserActionRecord enable = enable(Status.PENDING, Long.MAX_VALUE);
+        final UserActionRecord open = UserActionRecord.builder()
+                .id("open")
+                .action(UserActions.OPEN_DOCUMENT)
+                .label("Open Pipeline 'Acme-Events'")
+                .doc(PIPELINE)
+                .after(List.of(enable.label()))
+                .expiresMs(Long.MAX_VALUE)
+                .build();
+        final String stored = storeResults(List.of(enable, open));
+        Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(true)));
+
+        service.doUserAction(CHAT, MESSAGE, "enable-31");
+
+        final List<UserActionRecord> written = written(stored);
+        assertThat(UserActions.stepsNotDone(written.get(1), written)).isEmpty();
+    }
+
+    @Test
+    void aFilterThatIsGoneOrOnAnotherPipelineStillFails() {
+        final String stored = storeResult(enable(Status.PENDING, Long.MAX_VALUE));
+        Mockito.when(lookup.filter(31)).thenReturn(Optional.empty());
+
+        final AiUserActionResult gone = service.doUserAction(CHAT, MESSAGE, "enable-31");
+
+        assertThat(gone.isDone()).isFalse();
+        assertThat(gone.getMessage()).contains("no longer exists");
+        assertThat(written(stored)).singleElement().extracting(UserActionRecord::status).isEqualTo(Status.FAILED);
+
+        Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(true).copy()
+                .pipelineUuid("0d6a5f4e-3c2b-4a19-8e7d-6c5b4a3f2e1d")
+                .build()));
+        final AiUserActionResult moved = service.doUserAction(CHAT, MESSAGE, "enable-31");
+
+        assertThat(moved.isDone()).isFalse();
+        assertThat(moved.getMessage()).contains("no longer on the pipeline named");
         Mockito.verifyNoInteractions(processorFilterService);
     }
 

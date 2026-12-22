@@ -975,6 +975,11 @@ public class UserActionService {
                                             final ToolResultRecord result,
                                             final UserActionRecord action) {
         final boolean enable = UserActions.ENABLE_PROCESSOR_FILTER.equals(action.action());
+        // Enabled (or disabled) by hand in Stroom since: the step is done, so those after it can be taken.
+        final Optional<String> already = userActions.alreadyDone(action);
+        if (already.isPresent()) {
+            return filterAlreadyDone(chatId, message, result, action, already.get());
+        }
         final Optional<String> problem = userActions.recheck(action);
         if (problem.isPresent()) {
             update(message, result, action.withStatus(Status.FAILED, problem.get()));
@@ -1010,6 +1015,26 @@ public class UserActionService {
                             + action.doc().getName() + "'.";
         aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, note);
         return new AiUserActionResult(true, done, null);
+    }
+
+    // Marks a filter's step done when its filter is already in the state the step would put it in, changed by hand in
+    // Stroom; nothing is changed.
+    private AiUserActionResult filterAlreadyDone(final int chatId,
+                                                 final AiChatMessage message,
+                                                 final ToolResultRecord result,
+                                                 final UserActionRecord action,
+                                                 final String outcome) {
+        if (update(message, result, action.withStatus(Status.DONE, outcome)) == null) {
+            return new AiUserActionResult(false, "This has already been done.", null);
+        }
+        auditLog.userAction(ToolSession.chat(chatId), action.action(), action.label(), outcome, true);
+        // So the model knows on its next turn (or now, if it is working).
+        aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, "(With a button in the chat) Processor filter "
+                + action.filterId() + " on pipeline '" + action.doc().getName() + "' was "
+                + (UserActions.ENABLE_PROCESSOR_FILTER.equals(action.action())
+                ? "already enabled"
+                : "already disabled") + " in Stroom, so I marked that step done.");
+        return new AiUserActionResult(true, outcome, null);
     }
 
     /// Marks an Elasticsearch request shown for the cluster admin to copy as run, when the user clicks its Done.

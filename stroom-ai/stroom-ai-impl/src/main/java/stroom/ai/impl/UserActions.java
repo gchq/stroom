@@ -88,6 +88,10 @@ public class UserActions {
     public static final String DISABLE_PROCESSOR_FILTER = "disable_processor_filter";
     public static final String OPEN_DOCUMENT = "open_document";
     public static final String ELASTICSEARCH_REQUEST = "elasticsearch_request";
+    /// What the card says of a step to enable a filter that was enabled by hand in Stroom.
+    public static final String ALREADY_ENABLED = "Already enabled in Stroom.";
+    /// What the card says of a step to disable a filter that was disabled by hand in Stroom.
+    public static final String ALREADY_DISABLED = "Already disabled in Stroom.";
     /// Opens Stroom's New Query dialog with a suggested name; once created, the query is given the StroomQL.
     public static final String CREATE_QUERY = "create_query";
     /// Opens a review of a code change the agent proposed for a stepping element, which the user can apply to the
@@ -497,6 +501,32 @@ public class UserActions {
                     : "disabled."));
         }
         return Optional.empty();
+    }
+
+    /// Says whether an action on a filter has been done already, by hand in Stroom: the filter still exists, on the
+    /// pipeline named, and is already enabled (to enable it) or disabled (to disable it). A filter that is gone or
+    /// on another pipeline is not done: [#recheck(UserActionRecord)] says why it can't be.
+    ///
+    /// @param record The action.
+    /// @return What its card says of it once marked done, e.g. [#ALREADY_ENABLED]; empty if it isn't done, or isn't
+    /// an action on a filter.
+    public Optional<String> alreadyDone(final UserActionRecord record) {
+        if (!ENABLE_PROCESSOR_FILTER.equals(record.action()) && !DISABLE_PROCESSOR_FILTER.equals(record.action())) {
+            return Optional.empty();
+        }
+        final boolean enable = ENABLE_PROCESSOR_FILTER.equals(record.action());
+        final ProcessorFilter filter = record.filterId() == null
+                ? null
+                : lookup.filter(record.filterId()).orElse(null);
+        if (filter == null
+            || record.doc() == null
+            || !record.doc().getUuid().equals(filter.getPipelineUuid())
+            || filter.isEnabled() != enable) {
+            return Optional.empty();
+        }
+        return Optional.of(enable
+                ? ALREADY_ENABLED
+                : ALREADY_DISABLED);
     }
 
     private Optional<UserActionRecord> filterAction(final String id,
