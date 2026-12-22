@@ -55,7 +55,7 @@ final class PlacementVetting {
                                  + "means something else (a rejected field stays as Data, which loses nothing). "
                                  + "Answer with one JSON object and nothing else, a verdict for every id: "
                                  + "{\"verdicts\": [{\"id\": <id>, \"verdict\": \"keep\"|\"check\"|\"reject\", "
-                                 + "\"reason\": <at most 20 words>}]}.";
+                                 + "\"reason\": <at most 20 words>}]}. " + FocusedLooks.GROUP_MEMBERSHIP;
     /// The JSON schema of the answer [#SYSTEM] asks for.
     static final String SCHEMA = "{\"type\": \"object\", \"properties\": {\"verdicts\": {\"type\": \"array\", "
                                  + "\"items\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": "

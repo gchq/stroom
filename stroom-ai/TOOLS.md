@@ -6732,7 +6732,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `FocusedJudge`): where the session has side calls (Stroom AI's chat: the side-call model, else the chat's own;
   none on /mcp, whose clients offer no MCP sampling), a proposals call whose proposals bring no problem then asks, one
   side call an event type (at most 40, in parallel; answers kept by model, build and question, bounded), a focused
-  look at the Data fields not yet accounted for and a review of each drafted type. The look's placements and the
+  look at the Data fields not yet accounted for and a review of each drafted type (each, and the vetting below, told
+  that a group's member is the action element's User and the group AddGroups/Group, its name at Group/Name). The
+  look's placements and the
   review's confident moves into typed elements (none to Data, none of a field the agent kept as Data, none from a
   review recommending another action element, its question listed under Worth a look instead) are applied
   after the agent's own, a change a placement; a placement into an element that takes set values (true or false, a

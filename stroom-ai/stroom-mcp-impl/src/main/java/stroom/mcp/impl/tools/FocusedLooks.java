@@ -71,6 +71,13 @@ final class FocusedLooks {
     /// What the run calls this side call where it couldn't be had.
     static final String LOOK = "The focused look";
     private static final SideCallCache<Look> ASKED = new SideCallCache<>();
+    /// Where a group's member and the group go, said to the look, the review and the vetting alike: without it, a
+    /// member added to a role went to Authorise/Object and the role's name stayed Data, its name sitting in a list of
+    /// changed properties.
+    static final String GROUP_MEMBERSHIP = "Group membership: an account added to (or removed from) a group or role "
+            + "is the action element's User (e.g. Authorise/User); the group or role is AddGroups/Group "
+            + "(RemoveGroups/Group), its name at Group/Name, also when that name sits in a list of modified "
+            + "properties.";
     // Only the fields placed are asked for: answering every field, most of them "Data", ran a type with many fields
     // past the answer's tokens. Each kind of placement is a list of rows of fixed keys, as a strict schema takes.
     static final String SYSTEM = "You place a log source's fields into the event-logging XML schema, holding only "
@@ -82,7 +89,7 @@ final class FocusedLooks {
             + "Lists whose items have fields of their own, in lists: {\"field\": ..., \"each\": <the element "
             + "written once per item>, \"fields\": [{\"key\": <item key>, \"path\": <path below that element>}, "
             + "...]}; a name/value list, in pairs: {\"field\": ..., \"pairs\": [{\"name\": <pair name>, \"path\": "
-            + "<path>}, ...]}. Keys and pairs left out stay Data.";
+            + "<path>}, ...]}. Keys and pairs left out stay Data. " + GROUP_MEMBERSHIP;
     /// The JSON schema of the answer [#SYSTEM] asks for.
     static final String SCHEMA = "{\"type\": \"object\", \"properties\": {"
             + "\"placements\": " + rowsOf("\"field\": {\"type\": \"string\"}, \"path\": {\"type\": \"string\"}, "

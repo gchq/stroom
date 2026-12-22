@@ -97,6 +97,17 @@ class TestFocusedLooks {
     }
 
     @Test
+    void theLookTheReviewAndTheVettingAreEachToldWhereAGroupsMemberAndTheGroupGo() {
+        // Not told, they put a member added to a role under Authorise/Object and kept the role's name, in a list of
+        // changed properties, as Data.
+        assertThat(List.of(FocusedLooks.SYSTEM, FocusedJudge.SYSTEM, PlacementVetting.SYSTEM)).allSatisfy(system ->
+                assertThat(system).contains("an account added to (or removed from) a group or role is the action "
+                                            + "element's User (e.g. Authorise/User); the group or role is "
+                                            + "AddGroups/Group (RemoveGroups/Group), its name at Group/Name, also "
+                                            + "when that name sits in a list of modified properties."));
+    }
+
+    @Test
     void theFieldsStillOpenAreSaidToActOn() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK,
                 placements("TargetUserName", "AddGroups/Group/Name")));

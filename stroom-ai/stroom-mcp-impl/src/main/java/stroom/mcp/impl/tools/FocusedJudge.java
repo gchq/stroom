@@ -78,7 +78,8 @@ final class FocusedJudge {
     // build and action element, its children. Kept for the reviews of the fields placed since.
     private static final Map<String, String> EXAMPLES = new ConcurrentHashMap<>();
     private static final Map<String, List<String>> ELEMENTS = new ConcurrentHashMap<>();
-    private static final String SYSTEM = "You review how one event type of a log source was mapped into the "
+    /// What the review is asked to do, and how to answer.
+    static final String SYSTEM = "You review how one event type of a log source was mapped into the "
             + "event-logging XML schema, after an agent drafted it. Check: whether the action element (EventDetail's "
             + "child) fits the event; each field's placement (a typed element, or kept as Data with a reason, or not "
             + "decided); and anything the event's meaning implies that nothing writes (e.g. an outcome). Flag only "
@@ -90,7 +91,7 @@ final class FocusedJudge {
             + "\"...\", \"confidence\": \"high|medium\"}], \"missing\": [{\"path\": \"...\", "
             + "\"how\": \"a field, by a map, or a fixed value\", \"value\": \"<the fixed value, where it is one, "
             + "else \"\">\", \"why\": \"...\", \"confidence\": \"high|medium\"}]}, fields and missing [] "
-            + "where nothing is flagged.";
+            + "where nothing is flagged. " + FocusedLooks.GROUP_MEMBERSHIP;
     /// The JSON schema of the answer [#SYSTEM] asks for: fixed keys throughout, a strict schema having no keys of
     /// the model's own choosing (a map is rows of a value and what it maps to).
     static final String SCHEMA = "{\"type\": \"object\", \"properties\": {"
