@@ -1070,11 +1070,11 @@ class FeedIndexDecisions {
         String said() {
             final String which = "index " + plan.indexName() + " (group " + group + ", feed " + outputFeed + "): ";
             if (newIndex && !replaces.isBlank()) {
-                return which + "a new version of " + replaces + ", with " + plan.fields().size() + " fields, from now "
-                       + "on";
+                return which + "a new version of " + replaces + ", with " + plan.leafFields().size()
+                       + " fields, from now on";
             }
             if (newIndex) {
-                return which + "recorded as its index, with " + plan.fields().size() + " fields";
+                return which + "recorded as its index, with " + plan.leafFields().size() + " fields";
             }
             return which + (added.isEmpty()
                     ? "no new fields"

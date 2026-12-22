@@ -189,6 +189,28 @@ class TestFeedIndexes {
     }
 
     @Test
+    void theFieldsAnIndexGainsAreThePartsOfItsFieldsOfObjects() {
+        final Map<String, Object> registry = registry();
+        FeedIndexes.record(registry, SECURITY, FEED, plan(FieldPlan.ELASTICSEARCH, INDEX,
+                field("EventTime", "date", "EventTime/TimeCreated"), objects("users", "EventSource/User",
+                        field("login", "keyword", "Id"))), null, FIRST);
+        final Map<String, Object> entry = FeedIndexes.indexOfGroup(registry, SECURITY);
+        final FieldPlan later = plan(FieldPlan.ELASTICSEARCH, INDEX,
+                field("EventTime", "date", "EventTime/TimeCreated"),
+                objects("users", "EventSource/User", field("login", "keyword", "Id"),
+                        field("email", "keyword", "EmailAddress")),
+                objects("hosts", "EventSource/Device", field("name", "keyword", "HostName"),
+                        field("ip", "keyword", "IPAddress")));
+
+        // A part new to a field of objects the index has is a field it gains, and a new field of objects is its parts.
+        assertThat(FeedIndexes.newFields(later, entry)).extracting(PlannedField::name)
+                .containsExactly("users.email", "hosts.name", "hosts.ip");
+        // An index not recorded yet gains every part.
+        assertThat(FeedIndexes.newFields(later.withIndexName("pega-events-v2"), entry)).extracting(PlannedField::name)
+                .containsExactly("EventTime", "users.login", "users.email", "hosts.name", "hosts.ip");
+    }
+
+    @Test
     void aFieldOfAnotherTypeIsATypeClashSaidForTheBackend() {
         final Map<String, Object> entry = FeedIndexes.indexOfGroup(recorded(), SECURITY);
         final FieldPlan later = FeedIndexes.withInherited(plan(INDEX, field("TypeId", "long", "EventDetail/TypeId")),
@@ -523,5 +545,14 @@ class TestFeedIndexes {
 
     private static PlannedField field(final String name, final String type, final String source) {
         return PlannedField.of(name, type, source);
+    }
+
+    private static PlannedField objects(final String name, final String source, final PlannedField... items) {
+        return PlannedField.builder()
+                .name(name)
+                .type(PlannedField.OBJECT)
+                .source(source)
+                .items(List.of(items))
+                .build();
     }
 }

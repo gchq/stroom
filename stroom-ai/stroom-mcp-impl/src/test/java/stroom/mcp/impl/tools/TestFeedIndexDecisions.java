@@ -246,6 +246,22 @@ class TestFeedIndexDecisions {
                 "pega-events-v2"), List.of(), null, true, "pega-events").said())
                 .isEqualTo("index pega-events-v2 (group PEGA mail, feed PEGA): a new version of pega-events, with 2 "
                            + "fields, from now on");
+        // A field of objects counts as its parts, each a field of the index, as draft_index_mapping counts them.
+        final FieldPlan withObjects = new FieldPlan(FieldPlan.ELASTICSEARCH, "pega-events", "EventTime", List.of(
+                PlannedField.of("Direction", "keyword", "EventDetail/TypeId"), PlannedField.builder()
+                        .name("users")
+                        .type(PlannedField.OBJECT)
+                        .source("EventSource/User")
+                        .items(List.of(PlannedField.of("login", "keyword", "Id"),
+                                PlannedField.of("email", "keyword", "EmailAddress")))
+                        .build()), List.of(), null, List.of(), List.of(), true, null, List.of(), null, Map.of(), null);
+        assertThat(new FeedIndexDecisions.IndexChange("PEGA", "PEGA mail", "PEGA", withObjects, List.of(), doc, true,
+                "").said()).isEqualTo("index pega-events (group PEGA mail, feed PEGA): recorded as its index, with 3 "
+                                      + "fields");
+        assertThat(new FeedIndexDecisions.IndexChange("PEGA", "PEGA mail", "PEGA", withObjects.withIndexName(
+                "pega-events-v2"), List.of(), null, true, "pega-events").said())
+                .isEqualTo("index pega-events-v2 (group PEGA mail, feed PEGA): a new version of pega-events, with 3 "
+                           + "fields, from now on");
     }
 
     @Test

@@ -406,14 +406,17 @@ public final class FeedIndexes {
 
     /// @param plan  A plan for a group's index, or a new version of it.
     /// @param entry The index as recorded, or empty.
-    /// @return The plan's fields the index doesn't have yet: every one for an index not recorded (or a new version).
+    /// @return The plan's fields the index doesn't have yet, each field of objects as its parts
+    ///         ([FieldPlan#leafFields()]): every one for an index not recorded (or a new version).
     public static List<PlannedField> newFields(final FieldPlan plan, final Map<String, Object> entry) {
         if (!sameIndex(plan, entry)) {
-            return plan.fields();
+            return plan.leafFields();
         }
         final Set<String> have = new LinkedHashSet<>();
-        recordedFields(entry).forEach(field -> have.add(field.name()));
-        return plan.fields().stream().filter(field -> !have.contains(field.name())).toList();
+        recordedFields(entry).stream()
+                .flatMap(field -> field.leaves().stream())
+                .forEach(field -> have.add(field.name()));
+        return plan.leafFields().stream().filter(field -> !have.contains(field.name())).toList();
     }
 
     /// Records a promoted build's plan as its group's index: its fields added to those recorded for an index of that
