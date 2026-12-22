@@ -138,6 +138,28 @@ class TestEventFieldDocs {
     }
 
     @Test
+    void anEventTypeKeptFromTheDocumentationIsSaidSoWhereNoSampledEventIsOfIt() {
+        // Its logoff rule writes TypeId Logon too, and no sampled record reaches it.
+        final TranslationMapping m = golden("sampled-mapping.json");
+        final String marked = XsltGenerator.generate(m, SCHEMA, "4.1.0", true).xslt();
+        final List<XmlElement> events = EventFieldDocs.sampledEvents(List.of(FieldDocFixtures.transform(marked,
+                FieldDocFixtures.RECORDS)));
+        final Map<String, String> unseen = Map.of("Logon", "from the vendor documentation, not seen in the data "
+                                                             + "(unverified)");
+
+        final String compact = EventFieldDocs.fieldMappingMarkdown(m, SCHEMA, events, FieldDocs.COMPACT, null,
+                Map.of(), Map.of(), unseen);
+        final String byType = EventFieldDocs.fieldMappingMarkdown(m, SCHEMA, events, FieldDocs.BY_EVENT_TYPE, null,
+                Map.of(), Map.of(), unseen);
+
+        assertThat(compact).contains("0 of 2<br>(from the vendor documentation, not seen in the data (unverified))")
+                .doesNotContain("(not in the sample)");
+        assertThat(byType).contains("logout (rule logoff): from the vendor documentation, not seen in the data "
+                                    + "(unverified).")
+                .doesNotContain("none in the sample");
+    }
+
+    @Test
     void sampledFieldMappingMatchesEventsToRulesByTheMarker() {
         final TranslationMapping m = golden("sampled-mapping.json");
         final String marked = XsltGenerator.generate(m, SCHEMA, "4.1.0", true).xslt();

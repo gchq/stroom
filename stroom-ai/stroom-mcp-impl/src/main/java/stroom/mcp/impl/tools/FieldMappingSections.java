@@ -255,7 +255,7 @@ class FieldMappingSections {
                                 final String build) {
         final Map<String, Object> notesNow = notesOf(build);
         return EventFieldDocs.fieldMappingMarkdown(mapping, schema, events, layout, described, longValueNotes(build),
-                suggestedNotApplied(notesNow));
+                suggestedNotApplied(notesNow), DocumentedTypes.keptUnseenSaid(notesNow));
     }
 
     // The build's source notes, where they can be read: null otherwise.

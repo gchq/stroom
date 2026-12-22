@@ -230,6 +230,31 @@ public final class EventFieldDocs {
                                               final Descriptions described,
                                               final Map<String, String> notes,
                                               final Map<String, List<String>> suggested) {
+        return fieldMappingMarkdown(given, schema, observed, layout, described, notes, suggested, Map.of());
+    }
+
+    /// [#fieldMappingMarkdown(TranslationMapping, EventSchema, List, String, Descriptions, Map, Map)], with what is
+    /// said of each event type kept from the vendor documentation that no sampled event is of (e.g. "from the vendor
+    /// documentation, not seen in the data (unverified)"), in place of "none in the sample".
+    ///
+    /// @param given     The translation mapping.
+    /// @param schema    The event-logging schema.
+    /// @param observed  The sample's events, or null for no sample.
+    /// @param layout    [FieldDocs#BY_EVENT_TYPE] or [FieldDocs#COMPACT].
+    /// @param described The field descriptions, or null for none.
+    /// @param notes     A sentence for each source field it is said of, by the field's name; none for none.
+    /// @param suggested By TypeId, each placement suggested but not applied, as said; none for none.
+    /// @param unseen    By TypeId, what is said of an event type kept from the documentation; none for none.
+    /// @return The section's text, ending with a new line.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public static String fieldMappingMarkdown(final TranslationMapping given,
+                                              final EventSchema schema,
+                                              final List<XmlElement> observed,
+                                              final String layout,
+                                              final Descriptions described,
+                                              final Map<String, String> notes,
+                                              final Map<String, List<String>> suggested,
+                                              final Map<String, String> unseen) {
         // The codes the generator keeps beside what a map with a default writes, as the XSLT has them.
         final MappedCodes.Kept keptCodes = MappedCodes.keep(given, schema);
         final TranslationMapping mapping = keptCodes.mapping();
@@ -282,7 +307,8 @@ public final class EventFieldDocs {
                 : described;
         final Context context = new Context(mapping, schema, rules, effective, sample, order, descriptions,
                 groups, keptCodes.mappedAt(), Map.copyOf(Objects.requireNonNullElse(notes, Map.of())),
-                Map.copyOf(Objects.requireNonNullElse(suggested, Map.of())));
+                Map.copyOf(Objects.requireNonNullElse(suggested, Map.of())),
+                Map.copyOf(Objects.requireNonNullElse(unseen, Map.of())));
         if (!FieldDocs.COMPACT.equals(layout)) {
             lines.addAll(byEventType(context));
             return String.join("\n", lines) + "\n";
@@ -525,7 +551,7 @@ public final class EventFieldDocs {
             if (sample.sampled()) {
                 final List<XmlElement> events = sample.eventsOf(name);
                 line += events.isEmpty()
-                        ? ": none in the sample"
+                        ? ": " + unseenSaid(c, name, "none in the sample")
                         : ": " + events.size() + " of the sample's " + sample.total() + " events";
             }
             said.add(line + ".");
@@ -1103,11 +1129,21 @@ public final class EventFieldDocs {
                         new FieldKey("EventDetail/Description", null), events)));
         if (sample.sampled()) {
             cells.add(events.isEmpty()
-                    ? "0 of " + sample.total() + "\n(not in the sample)"
+                    ? "0 of " + sample.total() + "\n(" + unseenSaid(c, rule.name(), "not in the sample") + ")"
                     : events.size() + " of " + sample.total());
         }
         cells.add(String.join("\n", detailLines));
         return FieldDocs.row(cells);
+    }
+
+    // What is said of a rule no sampled event reached: what the build says of its event type (kept from the vendor
+    // documentation, not seen in the data), else as given.
+    private static String unseenSaid(final Context c, final String rule, final String otherwise) {
+        final FieldMapping typeId = c.effective().getOrDefault(rule, Map.of()).get(new FieldKey("EventDetail/TypeId",
+                null));
+        return typeId == null || typeId.value() == null
+                ? otherwise
+                : c.unseen().getOrDefault(typeId.value(), otherwise);
     }
 
     // An element's source, and the values its events got (a constant needs no sample).
@@ -1400,7 +1436,8 @@ public final class EventFieldDocs {
                            Map<FieldMapping, List<FieldMapping>> groups,
                            Map<FieldMapping, String> mappedAt,
                            Map<String, String> notes,
-                           Map<String, List<String>> suggested) {
+                           Map<String, List<String>> suggested,
+                           Map<String, String> unseen) {
 
         // An entry's source: a group's field's names its items; a kept code says what it was mapped to.
         String source(final FieldMapping entry) {

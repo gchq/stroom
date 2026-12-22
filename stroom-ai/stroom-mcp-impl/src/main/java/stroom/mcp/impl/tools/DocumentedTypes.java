@@ -331,6 +331,30 @@ final class DocumentedTypes {
         return result;
     }
 
+    /// What the Events documentation says of each event type kept as documented though not seen in the data.
+    ///
+    /// @param notes The build's source notes, or null.
+    /// @return By TypeId, e.g. "from the vendor documentation, not seen in the data (unverified)"; none for none.
+    static Map<String, String> keptUnseenSaid(final Map<String, Object> notes) {
+        final Catalogue catalogue = notes == null
+                ? null
+                : SourceNotes.catalogue(notes);
+        if (catalogue == null) {
+            return Map.of();
+        }
+        final Map<String, Object> decisions = JsonValues.mapOrEmpty(state(notes).get(DECISIONS));
+        final Map<String, String> out = new LinkedHashMap<>();
+        catalogue.eventTypes().stream()
+                .filter(type -> EventType.searchedFor(type.basis()) && KEEP.equals(decisions.get(type.typeId())))
+                .forEach(type -> out.put(type.typeId(), (EventType.USER_NAMED.equals(type.basis())
+                        ? "named by the user"
+                        : "from the vendor documentation") + ", not seen in the data (" + (checkedByExample(notes,
+                        type.typeId())
+                        ? "checked against the documentation's example"
+                        : "unverified") + ")"));
+        return out;
+    }
+
     /// @param notes The build's source notes, or null.
     /// @return The fields the label-to-field lookup names, in its order.
     static List<String> labelFields(final Map<String, Object> notes) {

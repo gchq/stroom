@@ -117,6 +117,9 @@ class TestCatalogueDocumentedStage {
                 .get(DocumentedTypes.DECISIONS)))
                 .containsEntry("Create-Archive", DocumentedTypes.FOUND)
                 .containsEntry("Delete-Backup", DocumentedTypes.KEEP);
+        // The Events documentation says so of the type kept.
+        assertThat(DocumentedTypes.keptUnseenSaid(notes())).containsExactly(Map.entry("Delete-Backup",
+                "from the vendor documentation, not seen in the data (unverified)"));
     }
 
     @Test
@@ -167,6 +170,8 @@ class TestCatalogueDocumentedStage {
                 .containsExactly(org.assertj.core.groups.Tuple.tuple(true, true),
                         org.assertj.core.groups.Tuple.tuple(false, false));
         assertThat(DocumentedTypes.checkedByExample(notes(), "Create-Archive")).isTrue();
+        assertThat(DocumentedTypes.keptUnseenSaid(notes())).containsEntry("Create-Archive",
+                "from the vendor documentation, not seen in the data (checked against the documentation's example)");
         assertThat(DocumentedTypes.labelFields(notes())).containsExactly("user");
         assertThat(DocumentedTypes.pristineExamples(notes())).containsExactly(kv("archive", "u9"));
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).extracting(EventType::typeId)
