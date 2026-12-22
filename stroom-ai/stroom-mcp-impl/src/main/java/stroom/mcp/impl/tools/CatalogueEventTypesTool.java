@@ -181,6 +181,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String FOCUSED_LOOK = "focused_look";
     /// A result's key for the review's confident findings ([FocusedJudge]).
     static final String REVIEW = "placement_review";
+    // By TypeId, the review's question whether another action element fits better: worth a look when the set is put
+    // to the user, while the type is still written under the element questioned.
+    static final String REVIEW_QUESTIONS = "review_questions";
     /// The result's key for what the side calls (focused look, review, vetting) couldn't give in the call.
     static final String SIDE_CALLS_UNANSWERED = "side_calls_unanswered";
     // The result's key saying the call's side checks weren't run, there being no model to ask.
@@ -1560,6 +1563,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? withChanges(confirming(calling.notesNow()), calling.catalogue(), kept)
                 : confirming(calling.notesNow());
         final boolean wasMarked = confirmingNow.remove(NOT_RECORDED) != null;
+        // The review's questions of action elements kept for the set's confirmation (the agent may note one and not
+        // act on it, the user then never asked).
+        final boolean questionsChanged = withReviewQuestions(confirmingNow, ToolDeadline.paused(() ->
+                FocusedJudge.actionQuestions(calling.context().sideCalls(), calling.build(), kept, check,
+                        notes.schemaOrNull(calling.context(), calling.build()), sideCallRun)), kept);
         if (recorded && !appliedForAgent.isEmpty()) {
             final Set<String> appliedEver = new LinkedHashSet<>(appliedBefore);
             appliedForAgent.forEach(said -> NullSafe.consume(keyBySaid.get(said), appliedEver::add));
@@ -1619,7 +1627,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (!dropped.isEmpty()) {
                 result.put("ways_dropped", dropped);
             }
-        } else if (marked || wasMarked || !toCheck.isEmpty() || !rejected.isEmpty()) {
+        } else if (marked || wasMarked || questionsChanged || !toCheck.isEmpty() || !rejected.isEmpty()) {
             // The vetting's placements to check and set aside kept too, where nothing else changed.
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), kept, confirmingNow);
         }
@@ -1754,6 +1762,30 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // the agent's own proposal: a problem is put down to a proposal by its TypeId, so an agent's add of a type could
     // otherwise be held for what only the suggested change of that type brought (the adds held silently, the catalogue
     // never having them). Empty when no suggested change can be applied.
+    /// The confirmation's marks with the review's questions of action elements as the review now asks them: each event
+    /// type reviewed has its question replaced (or removed where it asks none), one no longer in the catalogue removed,
+    /// and the rest kept (a review that couldn't be had leaves the last one).
+    ///
+    /// @param confirming The confirmation's marks, changed in place.
+    /// @param review     The review's questions in this call.
+    /// @param catalogue  The catalogue as kept.
+    /// @return True if the questions changed.
+    static boolean withReviewQuestions(final Map<String, Object> confirming,
+                                       final FocusedJudge.ActionQuestions review,
+                                       final Catalogue catalogue) {
+        final Map<String, Object> before = JsonValues.mapOrEmpty(confirming.get(REVIEW_QUESTIONS));
+        final Map<String, Object> now = new LinkedHashMap<>(before);
+        now.keySet().removeIf(typeId -> catalogue.eventType(typeId) == null);
+        review.reviewed().forEach(now::remove);
+        review.questions().forEach((typeId, question) -> now.put(typeId, question.toJson()));
+        if (now.isEmpty()) {
+            confirming.remove(REVIEW_QUESTIONS);
+        } else {
+            confirming.put(REVIEW_QUESTIONS, now);
+        }
+        return !now.equals(before);
+    }
+
     /// Whether a placement writes its element in every record of its event type, as the check measured it: a fixed
     /// value always does; a field, pair or group by its fill (`N of N`); anything the check doesn't measure (an
     /// xpath, a lookup) is taken as not. A doubted or unvetted placement filling an element the schema requires is
@@ -2795,8 +2827,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                 final Map<String, Object> confirming) {
         // Accepting the form settles one named otherwise: said, with every set confirmed in the call, in its result
         // (confirmedInCall).
+        final Map<String, CatalogueSummary.ReviewQuestion> questions = CatalogueSummary.ReviewQuestion.allFromJson(
+                confirming.get(REVIEW_QUESTIONS));
         calling.confirmedInCall().add(confirmedNow, confirmedNow.stream()
-                .filter(typeId -> check.worthALookOf(typeId).stream().anyMatch(CatalogueCheck::isNamedOtherwise))
+                .filter(typeId -> check.worthALookOf(typeId).stream().anyMatch(CatalogueCheck::isNamedOtherwise)
+                                  || stillQuestioned(now.eventType(typeId), questions.get(typeId)))
                 .toList());
         return confirmedAndNext(calling, now, check, confirmedNow, confirming);
     }
@@ -2825,10 +2860,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return result;
     }
 
+    // Whether an event type is still written under the action element the review questioned.
+    private static boolean stillQuestioned(final EventType type, final CatalogueSummary.ReviewQuestion question) {
+        return type != null && question != null && question.written().equals(type.eventDetail());
+    }
+
     // What the agent is told of event types named otherwise that the user accepted as they are.
     private static String settledHint(final List<String> settled) {
         return "The user accepted " + String.join(", ", settled) + " as they are, named for one action element but "
-               + "written as another: that is their decision; don't raise it again. ";
+               + "written as another, or questioned by the review: that is their decision; don't raise it again. ";
     }
 
     // The set confirmed recorded, and the next one presented; or, every one confirmed, the catalogue done.
@@ -3567,7 +3607,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final String summary = placementsToCheck(confirming, set) + unaccounted(set, check)
                                + CatalogueSummary.summary(set, check, notesDoc,
                 CatalogueSummary.Amendments.fromJson(JsonValues.map(confirming.get(CHANGES))),
-                alreadyConfirmed(catalogue, set));
+                alreadyConfirmed(catalogue, set),
+                CatalogueSummary.ReviewQuestion.allFromJson(confirming.get(REVIEW_QUESTIONS)));
         return origin(calling)
                 .map(said -> said + "\n\n" + summary)
                 .orElse(summary);

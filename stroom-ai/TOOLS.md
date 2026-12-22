@@ -6478,7 +6478,12 @@ no Translated as column. Worth a look: those changed since the user last saw the
 them (`changed since shown: title, recognised by`, so the user can check their
 amendment landed; those removed are named, `Removed since shown:`), no record in the sample, no action
 element, an action of Other or Unknown, or an Unknown verb, the only one under its element in a set of 10 or more, no
-description of its own, dropped, a `doubt` given, or what the check lists in `worth_a_look` (a TypeId whose verb is
+description of its own, dropped, a `doubt` given, the review's question whether another action element fits better
+(`placement_review`; kept as `review_questions` in the confirmation's marks, listed only while the type is still
+written under the element questioned, said with how to answer: `the review asks whether Authorise fits better than
+Update (<why>): accept, or type 'Add-TeamMember as Authorise'`; left out where a rule already names that element,
+and added to the `doubt` as how to answer where the doubt names it; accepting the set settles it, as the hint says),
+or what the check lists in `worth_a_look` (a TypeId whose verb is
 itself an action element of the build's schema, other than the event_detail it is written as: `Move-MailToDeletedItems`
 as Update; never a refusal, `CatalogueCheck.verbsOtherThanWritten`; a nested element's
 siblings count too, `Deny-Traffic` as `Network/Permit`; every word of the TypeId, not only the first, so object-first

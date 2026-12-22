@@ -2241,8 +2241,9 @@ class TestCatalogueEventTypesTool {
         assertThat(result).containsEntry("status", "confirmed")
                 .containsEntry("confirmed_now", List.of("Move-Records", "Authenticate-Logon"));
         assertThat(result.get("hint").toString()).startsWith("The user accepted Move-Records as they are, named "
-                                                             + "for one action element but written as another: "
-                                                             + "that is their decision; don't raise it again.");
+                                                             + "for one action element but written as another, or "
+                                                             + "questioned by the review: that is their decision; "
+                                                             + "don't raise it again.");
         // Kept only while the call is made again: the next call starts afresh.
         assertThat(JsonUtil.writeValueAsString(notes(), false)).doesNotContain("confirmed_in_call");
     }
@@ -2426,8 +2427,9 @@ class TestCatalogueEventTypesTool {
 
         assertThat(accepted).containsEntry("confirmed_now", List.of("Move-Records"));
         assertThat(accepted.get("hint").toString()).startsWith("The user accepted Move-Records as they are, named "
-                                                               + "for one action element but written as another: "
-                                                               + "that is their decision; don't raise it again.");
+                                                               + "for one action element but written as another, or "
+                                                               + "questioned by the review: that is their decision; "
+                                                               + "don't raise it again.");
     }
 
     @Test
@@ -3599,6 +3601,83 @@ class TestCatalogueEventTypesTool {
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
                         "title", "Event codes", "text", "unlock: an account unlocked; login: a user logged on"))),
                 false)), plain());
+    }
+
+    @Test
+    void theReviewsQuestionOfAnActionElementIsPutToTheUserWhenTheSetIsConfirmed() {
+        // The agent noted the review's question but gave no doubt: the user is asked in the set's Worth a look all the
+        // same, and accepting the set settles it.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("action question model", question ->
+                question.system().startsWith("You review")
+                        ? "{\"action_element\": {\"verdict\": \"change\", \"should_be\": \"Authorise\", "
+                          + "\"why\": \"A logon here grants a session.\"}, \"fields\": [], \"missing\": []}"
+                        : "{}");
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+        assertThat(checked).containsEntry("recorded", true);
+        assertThat(String.valueOf(checked.get(CatalogueEventTypesTool.REVIEW)))
+                .contains("is Authorise a better action element than Authenticate?");
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+
+        final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(shown).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(shown.get("table"))).contains("**Worth a look** (1 high-confidence event type):",
+                "the review asks whether Authorise fits better than Authenticate (A logon here grants a session): "
+                + "accept, or type 'Authenticate-Logon as Authorise'");
+        final List<String> hints = new ArrayList<>();
+        for (int round = 0; round < 10; round++) {
+            final Map<String, Object> step = call(Map.of("build", BUILD, "confirm", true, "catch_all",
+                    Map.of("allow_unknown", "Kept as Unknown")), user.context());
+            hints.add(String.valueOf(step.get("hint")));
+            if ("confirmed".equals(step.get("status"))) {
+                break;
+            }
+        }
+        assertThat(hints).anySatisfy(hint -> assertThat(hint).startsWith("The user accepted Authenticate-Logon as "
+                                                                         + "they are"));
+    }
+
+    @Test
+    void withNoReviewNoQuestionOfAnActionElementIsPutToTheUser() {
+        propose(List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon")));
+
+        final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user(McpAnswers.ACCEPT)
+                .context());
+
+        assertThat(String.valueOf(shown.get("table"))).doesNotContain("the review asks");
+        assertThat(map(notes().get(RecordSourceNotesTool.CONFIRMING)))
+                .doesNotContainKey(CatalogueEventTypesTool.REVIEW_QUESTIONS);
+    }
+
+    @Test
+    void theReviewsQuestionsAreKeptByTypeAsTheReviewLastAskedThem() {
+        final Map<String, Object> confirming = new LinkedHashMap<>();
+        confirming.put(CatalogueEventTypesTool.REVIEW_QUESTIONS, Map.of(
+                "Gone-Type", Map.of("written", "View", "should_be", "Send", "why", "x"),
+                "Kept-Type", Map.of("written", "View", "should_be", "Send", "why", "y"),
+                "Answered-Type", Map.of("written", "View", "should_be", "Send", "why", "z")));
+        final Catalogue catalogue = Catalogue.fromJson(Map.of("event_types", List.of(eventTypeJson("Kept-Type"),
+                eventTypeJson("Answered-Type"), eventTypeJson("New-Type"))));
+
+        final boolean changed = CatalogueEventTypesTool.withReviewQuestions(confirming,
+                new FocusedJudge.ActionQuestions(Set.of("Answered-Type", "New-Type"), Map.of("New-Type",
+                        new CatalogueSummary.ReviewQuestion("Authorise", "Update", "w"))), catalogue);
+
+        // Gone from the catalogue: removed; not reviewed this time (its review couldn't be had): kept; reviewed with
+        // no question now: removed; a new question added.
+        assertThat(changed).isTrue();
+        assertThat(map(confirming.get(CatalogueEventTypesTool.REVIEW_QUESTIONS))).containsOnlyKeys("Kept-Type",
+                "New-Type");
+        assertThat(CatalogueEventTypesTool.withReviewQuestions(confirming, new FocusedJudge.ActionQuestions(Set.of(),
+                Map.of()), catalogue)).isFalse();
+    }
+
+    private static Map<String, Object> eventTypeJson(final String typeId) {
+        return Map.of("type_id", typeId, "title", typeId, "description", "An event.", "event_detail", "Authorise",
+                "recognised_by", List.of(Map.of("when", List.of(Map.of("field", "Operation", "equals", typeId)),
+                        "names", List.of())), "basis", "agent_knowledge", "confidence", "high");
     }
 
     @Test

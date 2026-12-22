@@ -17,6 +17,8 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.catalogue.CatalogueCheck;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueDiff;
 import stroom.ai.impl.tools.catalogue.EventType;
@@ -31,7 +33,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /// A set of event types as the user confirms it (never a table of hundreds of rows, never many forms): whatever its
 /// number and confidence, a short summary: a table by action (the action element each is written under), at most a few
@@ -57,6 +61,9 @@ import java.util.Set;
 /// * its TypeId's verb is itself an action element of the schema, other than the one it is written as
 ///   (`Move-MailToDeletedItems` as Update; never a refusal: the verb may be the source's word);
 /// * the agent said why it doubts it (`doubt`);
+/// * the review ([FocusedJudge]) asks whether another action element fits it better, and it is still written under
+///   the one questioned: with how to answer, said once (left out where a rule names that element already, and added
+///   to the agent's doubt where the doubt names it);
 /// * it is of a medium or low set: the agent isn't sure of any of those, so every one is worth a look, with why (its
 ///   `doubt`, which a medium or low proposal must give; and why records that look like several event types are one,
 ///   where it is recognised in more than one way or by more than plain values).
@@ -140,11 +147,31 @@ final class CatalogueSummary {
                           final String notesDoc,
                           final Amendments amendments,
                           final List<String> alreadyConfirmed) {
+        return summary(set, check, notesDoc, amendments, alreadyConfirmed, Map.of());
+    }
+
+    /// The summary the chat shows before a set's form, with the review's questions of action elements among why an
+    /// event type is worth a look.
+    ///
+    /// @param set              The event types put to the user, of one confidence, in the catalogue's order.
+    /// @param check            The check of their catalogue (for their records), or null.
+    /// @param notesDoc         Where every row is: a link to the source notes doc, or its name quoted.
+    /// @param amendments       What the user's amendments to this set changed, so far.
+    /// @param alreadyConfirmed The TypeIds of the catalogue's event types confirmed already, none of the set, in the
+    ///                         catalogue's order.
+    /// @param reviewQuestions  By TypeId, the review's question whether another action element fits better.
+    /// @return The summary, Markdown.
+    static String summary(final List<EventType> set,
+                          final CatalogueCheckResult check,
+                          final String notesDoc,
+                          final Amendments amendments,
+                          final List<String> alreadyConfirmed,
+                          final Map<String, ReviewQuestion> reviewQuestions) {
         final String confidence = confidenceOf(set);
         final boolean doubtful = !HIGH.equals(confidence);
         final List<EventType> drops = set.stream().filter(EventType::drop).toList();
         final List<EventType> types = set.stream().filter(type -> !type.drop()).toList();
-        final List<Unusual> unusual = worthALook(types, check, amendments);
+        final List<Unusual> unusual = worthALook(types, check, amendments, reviewQuestions);
         // Those the table lists are only in the table, not in the table by action as well (otherwise an event type can
         // be in both).
         final List<Unusual> listed = unusual.subList(0, Math.min(MOST_LISTED, unusual.size()));
@@ -319,6 +346,21 @@ final class CatalogueSummary {
     static List<Unusual> worthALook(final List<EventType> set,
                                     final CatalogueCheckResult check,
                                     final Amendments amendments) {
+        return worthALook(set, check, amendments, Map.of());
+    }
+
+    /// The event types of a set worth a look, as [#worthALook(List, CatalogueCheckResult, Amendments)], an event type
+    /// still written under the action element the review questioned among them.
+    ///
+    /// @param set             The event types, of one confidence.
+    /// @param check           Their catalogue's check (for their records), or null when unchecked.
+    /// @param amendments      What the user's amendments to the set changed so far.
+    /// @param reviewQuestions By TypeId, the review's question whether another action element fits better.
+    /// @return Those worth a look, each with why.
+    static List<Unusual> worthALook(final List<EventType> set,
+                                    final CatalogueCheckResult check,
+                                    final Amendments amendments,
+                                    final Map<String, ReviewQuestion> reviewQuestions) {
         final boolean doubtful = !HIGH.equals(confidenceOf(set));
         final Map<EventType, List<String>> byRule = new LinkedHashMap<>();
         unusual(set, check).forEach(one -> byRule.put(one.type(), one.why()));
@@ -337,8 +379,12 @@ final class CatalogueSummary {
             } else if (type.doubt() != null) {
                 why.add("doubtful: " + type.doubt());
             }
-            final List<String> rules = byRule.getOrDefault(type, List.of());
+            final List<String> rules = new ArrayList<>(byRule.getOrDefault(type, List.of()));
             why.addAll(rules);
+            reviewAsks(type, reviewQuestions.get(type.typeId()), why).ifPresent(asked -> {
+                why.add(asked);
+                rules.add(asked);
+            });
             if (why.isEmpty()) {
                 continue;
             }
@@ -352,6 +398,40 @@ final class CatalogueSummary {
         final List<Unusual> out = new ArrayList<>();
         tiers.forEach(out::addAll);
         return out;
+    }
+
+    // The review's question of the type's action element, where it is still written under the element questioned and
+    // nothing else said asks the same: said with how to answer. Where a rule names the same element already, nothing
+    // (one row, said once); where the agent's doubt names it, how to answer is added to the doubt instead.
+    private static Optional<String> reviewAsks(final EventType type,
+                                               final ReviewQuestion question,
+                                               final List<String> why) {
+        if (question == null || type.drop() || !question.written().equals(type.eventDetail())) {
+            return Optional.empty();
+        }
+        final String answer = CatalogueCheck.acceptOrType(type.typeId(), question.shouldBe());
+        if (why.stream().anyMatch(said -> said.endsWith(answer))) {
+            return Optional.empty();
+        }
+        if (type.doubt() != null && namesElement(type.doubt(), question.shouldBe())) {
+            for (int at = 0; at < why.size(); at++) {
+                if (why.get(at).contains(type.doubt())) {
+                    why.set(at, ToolText.strip(why.get(at).strip(), ".") + answer);
+                    return Optional.empty();
+                }
+            }
+        }
+        final String reason = ToolText.strip(question.why().strip(), ".");
+        return Optional.of("the review asks whether " + question.shouldBe() + " fits better than "
+                           + question.written() + (reason.isEmpty()
+                ? ""
+                : " (" + reason + ")") + answer);
+    }
+
+    // Whether text names an action element as a word of its own, in any case (a nested one by its last step).
+    private static boolean namesElement(final String text, final String element) {
+        final String name = element.substring(element.lastIndexOf('/') + 1);
+        return Pattern.compile("\\b" + Pattern.quote(name) + "\\b", Pattern.CASE_INSENSITIVE).matcher(text).find();
     }
 
     // Why a medium or low event type is doubted: the agent's doubt, which every proposal of one gives; its confidence
@@ -555,6 +635,54 @@ final class CatalogueSummary {
     /// @param why  Why it is worth a look, in words.
     record Unusual(EventType type, List<String> why) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The review's question whether another action element fits an event type better, kept in the confirmation's
+    /// marks from the check until the set is put to the user.
+    ///
+    /// @param written  The action element the type was written as when reviewed.
+    /// @param shouldBe The action element the review asks about.
+    /// @param why      The review's reason.
+    record ReviewQuestion(String written, String shouldBe, String why) {
+
+        private static final String WRITTEN = "written";
+        private static final String SHOULD_BE = "should_be";
+        private static final String WHY = "why";
+
+        /// Blank for null.
+        ReviewQuestion {
+            written = NullSafe.string(written);
+            shouldBe = NullSafe.string(shouldBe);
+            why = NullSafe.string(why);
+        }
+
+        /// @param json The questions by TypeId as [#toJson] wrote them, or null.
+        /// @return Them, by TypeId; none for null, and none of an entry with no element asked about.
+        static Map<String, ReviewQuestion> allFromJson(final Object json) {
+            final Map<String, ReviewQuestion> out = new LinkedHashMap<>();
+            JsonValues.mapOrEmpty(json).forEach((typeId, value) -> {
+                final Map<String, Object> one = JsonValues.mapOrEmpty(value);
+                final ReviewQuestion question = new ReviewQuestion(ToolText.str(one.get(WRITTEN)),
+                        ToolText.str(one.get(SHOULD_BE)), ToolText.str(one.get(WHY)));
+                if (!question.shouldBe().isBlank()) {
+                    out.put(typeId, question);
+                }
+            });
+            return out;
+        }
+
+        /// @return It as JSON, for the confirmation's marks.
+        Map<String, Object> toJson() {
+            final Map<String, Object> out = new LinkedHashMap<>();
+            out.put(WRITTEN, written);
+            out.put(SHOULD_BE, shouldBe);
+            out.put(WHY, why);
+            return out;
+        }
     }
 
 

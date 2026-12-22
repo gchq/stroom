@@ -118,6 +118,7 @@ final class FocusedJudge {
             Pattern.CASE_INSENSITIVE);
     private static final String EVENT_DETAIL = "EventDetail";
     private static final String ACTION = "Action";
+    private static final Pattern ELEMENT_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_/]*");
     private static final String VALUE_MAP_SYSTEM = "You map a log source field's values onto the values an "
             + "event-logging XML schema element takes. Use what the values mean (e.g. Success -> true, Failed -> "
             + "false). Answer with JSON only.";
@@ -233,6 +234,38 @@ final class FocusedJudge {
             }
         });
         return out;
+    }
+
+    /// The review's questions whether another action element fits an event type better than the one it is written as,
+    /// kept until the set is put to the user ([CatalogueSummary#worthALook]): the agent may note one and not act on it.
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the answers kept.
+    /// @param catalogue The catalogue checked.
+    /// @param check     Its check.
+    /// @param schema    The build's schema; null where not known.
+    /// @param run       The tool call's side calls: one review a type in the call, whichever asks for it.
+    /// @return The event types reviewed, and the questions of those the review asks one of; none reviewed with no
+    ///         model to call.
+    static ActionQuestions actionQuestions(final ModelSideCalls sideCalls,
+                                           final String build,
+                                           final Catalogue catalogue,
+                                           final CatalogueCheckResult check,
+                                           final EventSchema schema,
+                                           final SideCallRun run) {
+        final Set<String> reviewed = new LinkedHashSet<>();
+        final Map<String, CatalogueSummary.ReviewQuestion> questions = new LinkedHashMap<>();
+        judged(sideCalls, build, catalogue, check, schema, run).forEach((type, verdict) -> {
+            reviewed.add(type.typeId());
+            if (asksAnotherElement(type, verdict) && verdict.get(ACTION_ELEMENT) instanceof final Map<?, ?> action) {
+                final String other = elementNamed(action.get("should_be"));
+                if (!other.isBlank()) {
+                    questions.put(type.typeId(), new CatalogueSummary.ReviewQuestion(type.eventDetail(), other,
+                            NullSafe.string(ToolText.str(action.get("why"))).strip()));
+                }
+            }
+        });
+        return new ActionQuestions(reviewed, questions);
     }
 
     /// The review's confident fixed true or false values for elements nothing writes (a failed logon's Outcome/Success,
@@ -694,17 +727,32 @@ final class FocusedJudge {
         return out;
     }
 
+    // Whether the review asks if another action element fits the type better than the one it is written as.
+    private static boolean asksAnotherElement(final EventType type, final Map<?, ?> verdict) {
+        return verdict.get(ACTION_ELEMENT) instanceof final Map<?, ?> action
+               && "change".equals(action.get("verdict"))
+               && action.get("should_be") != null
+               && !String.valueOf(action.get("should_be")).isBlank()
+               && !String.valueOf(action.get("should_be")).contains(type.eventDetail());
+    }
+
+    // The action element a review names, as an element's name: the path below EventDetail, anything said after it
+    // ("Authorise (Action Modify)") left off.
+    private static String elementNamed(final Object shouldBe) {
+        final String path = ToolText.strip(FocusedLooks.pathOf(shouldBe), "/");
+        final Matcher matcher = ELEMENT_NAME.matcher(path);
+        return matcher.find()
+                ? ToolText.strip(matcher.group(), "/")
+                : path;
+    }
+
     // Only changes: a type's action element first, then what nothing writes, then moves into typed elements; none to
     // Data, none repeating where a field already goes; MOST_A_TYPE a type at most.
     private static List<String> findings(final EventType type, final Map<?, ?> verdict) {
         final String typeId = type.typeId();
         final Map<String, String> now = placedNow(type);
         final List<String> out = new ArrayList<>();
-        if (verdict.get("action_element") instanceof final Map<?, ?> action
-            && "change".equals(action.get("verdict"))
-            && action.get("should_be") != null
-            && !String.valueOf(action.get("should_be")).isBlank()
-            && !String.valueOf(action.get("should_be")).contains(type.eventDetail())) {
+        if (asksAnotherElement(type, verdict) && verdict.get(ACTION_ELEMENT) instanceof final Map<?, ?> action) {
             out.add(typeId + ": is " + action.get("should_be") + " a better action element than "
                     + type.eventDetail() + "? " + action.get("why"));
         }
@@ -725,5 +773,17 @@ final class FocusedJudge {
             }
         }
         return out.subList(0, Math.min(MOST_A_TYPE, out.size()));
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The review's questions of a catalogue's action elements.
+    ///
+    /// @param reviewed  The TypeIds of the event types reviewed.
+    /// @param questions By TypeId, of those reviewed, the question the review asks of its action element.
+    record ActionQuestions(Set<String> reviewed, Map<String, CatalogueSummary.ReviewQuestion> questions) {
+
     }
 }

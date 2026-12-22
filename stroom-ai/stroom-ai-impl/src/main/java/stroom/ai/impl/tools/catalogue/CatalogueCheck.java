@@ -563,7 +563,16 @@ public final class CatalogueCheck {
                                         final String said,
                                         final String written,
                                         final String other) {
-        return said + ", written as " + written + ACCEPT_OR_TYPE + typeId + " as " + other + "'";
+        return said + ", written as " + written + acceptOrType(typeId, other);
+    }
+
+    /// How the user answers a question of an event type's action element in the set's form, said after the question.
+    ///
+    /// @param typeId The event type's TypeId.
+    /// @param other  The action element asked about (`Move`).
+    /// @return E.g. `: accept, or type 'Move-MailItems as Move'`, which [#isNamedOtherwise] knows.
+    public static String acceptOrType(final String typeId, final String other) {
+        return ACCEPT_OR_TYPE + typeId + " as " + other + "'";
     }
 
     /// @param reason A reason an event type is worth a look.

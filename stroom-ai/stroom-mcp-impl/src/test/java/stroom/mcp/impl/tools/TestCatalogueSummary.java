@@ -412,6 +412,66 @@ class TestCatalogueSummary {
                 List.of(), List.of(), false)).of("update-password")).containsExactly("added");
     }
 
+    @Test
+    void theReviewsQuestionOfAnActionElementIsWorthALookWhileTheTypeIsStillWrittenSo() {
+        // The agent may note the review's question and not act on it: the user is asked at confirmation all the same.
+        final List<EventType> set = List.of(type("Add-TeamMember", "Update", null),
+                type("Authenticate-Logon", "Authenticate", "Logon"), type("Send-Mail", "Send", null));
+        final CatalogueCheckResult check = check(set, Map.of("Add-TeamMember", 3, "Authenticate-Logon", 2,
+                "Send-Mail", 2));
+        final Map<String, CatalogueSummary.ReviewQuestion> questions = Map.of(
+                "Add-TeamMember", new CatalogueSummary.ReviewQuestion("Update", "Authorise",
+                        "Adding a member grants access."),
+                // Written under another element since: not asked.
+                "Authenticate-Logon", new CatalogueSummary.ReviewQuestion("Process", "Authenticate", "A logon"));
+
+        final List<CatalogueSummary.Unusual> worth = CatalogueSummary.worthALook(set, check,
+                CatalogueSummary.Amendments.NONE, questions);
+
+        assertThat(worth).extracting(one -> one.type().typeId()).containsExactly("Add-TeamMember");
+        assertThat(whyOf(worth, "Add-TeamMember")).containsExactly("the review asks whether Authorise fits better "
+                                                                   + "than Update (Adding a member grants access): "
+                                                                   + "accept, or type 'Add-TeamMember as "
+                                                                   + "Authorise'");
+        assertThat(CatalogueSummary.summary(set, check, DOC, CatalogueSummary.Amendments.NONE, List.of(),
+                questions)).contains("**Worth a look** (1 high-confidence event type):",
+                "| Update | `Add-TeamMember` Add TeamMember | 3 | every record | the review asks whether Authorise");
+        // Kept in the confirmation's marks between calls.
+        assertThat(CatalogueSummary.ReviewQuestion.allFromJson(Map.of("Add-TeamMember",
+                questions.get("Add-TeamMember").toJson()))).containsExactly(Map.entry("Add-TeamMember",
+                questions.get("Add-TeamMember")));
+        assertThat(CatalogueSummary.ReviewQuestion.allFromJson(null)).isEmpty();
+    }
+
+    @Test
+    void theReviewsQuestionIsNotSaidAgainWhereARuleOrTheAgentsDoubtNamesTheSameElement() {
+        // One row an event type, each reason once: a rule naming the same element keeps its own reason; the agent's
+        // doubt naming it gets how to answer instead of a second reason.
+        final List<EventType> set = List.of(type("Authorise-TeamMember", "Update", null),
+                doubted(type("Add-Owner", "Update", null), "Could be Authorise rather than Update."),
+                doubted(type("Add-Guest", "Update", null), "Unsure of the guest's role"));
+        final CatalogueCheckResult plain = check(set, Map.of("Authorise-TeamMember", 3, "Add-Owner", 3,
+                "Add-Guest", 3));
+        final String rule = "named Authorise, written as Update: accept, or type 'Authorise-TeamMember as Authorise'";
+        final CatalogueCheckResult check = new CatalogueCheckResult(plain.counts(), List.of(), plain.uncatalogued(),
+                plain.unparsed(), List.of(), List.of(), List.of(), plain.order(), List.of(), Map.of(),
+                List.of(new Problem("Authorise-TeamMember", -1, rule)));
+        final Map<String, CatalogueSummary.ReviewQuestion> questions = new LinkedHashMap<>();
+        set.forEach(type -> questions.put(type.typeId(), new CatalogueSummary.ReviewQuestion("Update", "Authorise",
+                "it grants access")));
+
+        final List<CatalogueSummary.Unusual> worth = CatalogueSummary.worthALook(set, check,
+                CatalogueSummary.Amendments.NONE, questions);
+
+        assertThat(whyOf(worth, "Authorise-TeamMember")).containsExactly(rule);
+        assertThat(whyOf(worth, "Add-Owner")).containsExactly("doubtful: Could be Authorise rather than Update: "
+                                                              + "accept, or type 'Add-Owner as Authorise'");
+        // A doubt about something else: the review's question said beside it.
+        assertThat(whyOf(worth, "Add-Guest")).containsExactly("doubtful: Unsure of the guest's role",
+                "the review asks whether Authorise fits better than Update (it grants access): accept, or type "
+                + "'Add-Guest as Authorise'");
+    }
+
     // The rows of the table by action, its header aside.
     private static List<String> actionRows(final String summary) {
         return rowsUnder(summary, CatalogueSummary.BY_ACTION_HEADER);
