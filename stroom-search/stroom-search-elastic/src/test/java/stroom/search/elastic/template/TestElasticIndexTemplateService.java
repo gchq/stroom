@@ -510,6 +510,52 @@ class TestElasticIndexTemplateService {
     }
 
     @Test
+    void testPresence_unknownForAListDateMathAnExclusionOrARemoteName() throws IOException {
+        // As Elasticsearch 9.5 answers: a list is 404 when any one of its names is missing, though others exist; date
+        // math is resolved to one date's name; an exclusion alone matches nothing.
+        final FakeElastic elastic = new FakeElastic()
+                .respond("/_resolve/index/ecs-acme-v1%2Cecs-acme-v2", 404, """
+                        {"error": {"type": "index_not_found_exception", "reason": "no such index [ecs-acme-v2]"},
+                         "status": 404}""")
+                .respond("/_resolve/index/%3Cecs-acme-%7Bnow%2Fd%7D%3E", 404, """
+                        {"error": {"type": "index_not_found_exception", "reason": "no such index \
+                        [ecs-acme-2026.12.23]"}, "status": 404}""")
+                .ok("/_resolve/index/-ecs-acme-v1", """
+                        {"indices": [], "aliases": [], "data_streams": []}""")
+                .respond("/_resolve/index/other%3Aecs-acme-v1", 404, """
+                        {"error": {"type": "index_not_found_exception", "reason": "no such index"}, "status": 404}""");
+
+        for (final String name : List.of("ecs-acme-v1,ecs-acme-v2", "<ecs-acme-{now/d}>", "-ecs-acme-v1",
+                "other:ecs-acme-v1")) {
+            final Presence presence = service.presence(name, elastic);
+            assertThat(presence.state()).as(name).isEqualTo(State.UNKNOWN);
+            assertThat(presence.message()).as(name).contains("'" + name + "'");
+        }
+    }
+
+    @Test
+    void testPresence_aDataStreamIndexOrAliasNameIsPresentWhateverItIs() throws IOException {
+        final FakeElastic elastic = new FakeElastic()
+                .ok("/_resolve/index/ecs-acme-v1", """
+                        {"indices": [], "aliases": [], "data_streams": [{"name": "ecs-acme-v1",
+                         "backing_indices": [".ds-ecs-acme-v1-2026.12.23-000001"]}]}""")
+                .ok("/_resolve/index/ecs-acme-old", """
+                        {"indices": [{"name": "ecs-acme-old"}]}""")
+                .ok("/_resolve/index/ecs-acme", """
+                        {"aliases": [{"name": "ecs-acme", "indices": ["ecs-acme-old"]}]}""")
+                .ok("/ecs-acme-v1/_count", "{\"count\": 0}")
+                .ok("/ecs-acme-old/_count", "{\"count\": 0}")
+                .ok("/ecs-acme/_count", "{\"count\": 0}");
+
+        assertThat(service.presence("ecs-acme-v1", elastic).dataStreams()).containsExactly("ecs-acme-v1");
+        assertThat(service.presence("ecs-acme-old", elastic).indices()).containsExactly("ecs-acme-old");
+        assertThat(service.presence("ecs-acme", elastic).aliases()).containsExactly("ecs-acme");
+        for (final String name : List.of("ecs-acme-v1", "ecs-acme-old", "ecs-acme")) {
+            assertThat(service.presence(name, elastic).state()).as(name).isEqualTo(State.PRESENT);
+        }
+    }
+
+    @Test
     void testPresence_unknownWhenRefusedOrUnreadable() throws IOException {
         final FakeElastic refused = new FakeElastic()
                 .forbidden("/_resolve/index/ecs-acme-v1", FORBIDDEN_REASON);

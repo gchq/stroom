@@ -364,6 +364,9 @@ public class AskStroomAiPresenter
     // The tool results whose steps for the user (e.g. an Apply button) are held while the agent works, by message id,
     // in order: shown once it stops, after its answer, so the user isn't asked to act while more is to come.
     private final Map<Integer, AiChatMessage> heldUserActions = new LinkedHashMap<>();
+    // The steps cards brought up to date with what is already done in Stroom in this page session, by message id:
+    // each once, as it is first drawn.
+    private final Set<Integer> refreshedUserActions = new HashSet<>();
     // The prompt waiting for the user, kept in view as it grows.
     private Element watchedPrompt;
     // What the overview is searched for, if anything.
@@ -2812,6 +2815,7 @@ public class AskStroomAiPresenter
             return;
         }
         boolean waiting = false;
+        boolean checkedInStroom = false;
         final HtmlBuilder hb = new HtmlBuilder();
         final List<Consumer<HtmlBuilder>> rows = new ArrayList<>();
         // The card's buttons by label, all of them and those not used yet: a button waits for those of the card it
@@ -2837,6 +2841,8 @@ public class AskStroomAiPresenter
                 final boolean pending = UserActionsUi.isPending(AiToolMessages.getString(json, "status"),
                         AiToolMessages.parseLong(AiToolMessages.getString(json, "expiresMs")), nowMs);
                 waiting |= pending;
+                checkedInStroom |= pending && UserActionsUi.isCheckedInStroom(AiToolMessages.getString(json,
+                        "action"));
                 rows.add(row -> userActionRow(row, msg.getId(), json, pending, cardLabels, notDoneLabels));
             }
         }
@@ -2868,6 +2874,28 @@ public class AskStroomAiPresenter
             markdownContainer.appendChild(card);
             keepProgressInPlace(markdownContainer);
         }
+        if (checkedInStroom && refreshedUserActions.add(msg.getId())) {
+            refreshUserActions(msg);
+        }
+    }
+
+    // Asks the server to bring a steps card up to date with what is already done in Stroom (a filter enabled by hand,
+    // an index that doesn't exist to drop), and draws it again if anything changed.
+    private void refreshUserActions(final AiChatMessage msg) {
+        askStroomAiClient.refreshUserActions(msg.getChatId(), msg.getId(), updated -> {
+            final AiChatMessage shown = renderedMessages.get(msg.getId());
+            if (updated == null || shown == null || currentChat == null || currentChat.getId() != msg.getChatId()
+                || Objects.equals(updated.getMessage(), shown.getMessage())) {
+                return;
+            }
+            renderedMessages.put(msg.getId(), updated);
+            if (heldUserActions.containsKey(msg.getId())) {
+                heldUserActions.put(msg.getId(), updated);
+                return;
+            }
+            appendUserActionsCard(getView().getMarkdownContainer().getElement(), updated,
+                    System.currentTimeMillis());
+        }, SILENT);
     }
 
     private void userActionRow(final HtmlBuilder card,

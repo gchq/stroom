@@ -86,14 +86,15 @@ class TestUserActionService {
     private final VisualisationActions visualisationActions = Mockito.mock(VisualisationActions.class);
     private final ExtractionActions extractionActions = Mockito.mock(ExtractionActions.class);
     private final TimelineDashboards timelineDashboards = Mockito.mock(TimelineDashboards.class);
-    private final UserActionService service = new UserActionService(aiService, aiDao, new UserActions(lookup),
+    private final UserActions userActions = new UserActions(lookup);
+    private final UserActionService service = new UserActionService(aiService, aiDao, userActions,
             lookup, processorFilterService, auditLog, dashboardBuilder, visualisationActions, extractionActions,
             timelineDashboards);
     private final ElasticIndexPresence indexPresence = Mockito.mock(ElasticIndexPresence.class);
 
     @BeforeEach
     void setUp() {
-        service.setIndexPresence(indexPresence);
+        userActions.setIndexPresence(indexPresence);
         Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(false)));
         Mockito.when(lookup.find(PIPELINE)).thenReturn(Optional.of(PIPELINE));
         Mockito.when(aiDao.compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(), Mockito.anyString()))
@@ -345,6 +346,97 @@ class TestUserActionService {
         assertThat(result.isDone()).isTrue();
         assertThat(result.getMessage()).contains("not checked");
         Mockito.verifyNoInteractions(indexPresence);
+    }
+
+    @Test
+    void aCardFirstDrawnHasItsStepsDoneInStroomMarkedDoneAndTheModelTold() {
+        final UserActionRecord drop = drop("DELETE _data_stream/ecs-acme-v1", CLUSTER);
+        final UserActionRecord enable = enable(Status.PENDING, Long.MAX_VALUE).copy()
+                .after(List.of(drop.label()))
+                .build();
+        final String stored = storeResults(List.of(drop, enable));
+        Mockito.when(indexPresence.check(CLUSTER, "ecs-acme-v1")).thenReturn(Presence.absent());
+        Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(true)));
+
+        final AiChatMessage refreshed = service.refreshUserActions(CHAT, MESSAGE);
+
+        final List<UserActionRecord> written = written(stored);
+        assertThat(written).extracting(UserActionRecord::status, UserActionRecord::outcome).containsExactly(
+                tuple(Status.DONE, "Not needed: 'ecs-acme-v1' doesn't exist on cluster 'Production'."),
+                tuple(Status.DONE, "Already enabled in Stroom."));
+        assertThat(JsonUtil.readValue(refreshed.getMessage(), ToolResultRecord.class).userActions())
+                .isEqualTo(written);
+        assertThat(refreshed.getId()).isEqualTo(MESSAGE);
+        // Nothing is changed in Stroom; the model is told once.
+        Mockito.verifyNoInteractions(processorFilterService);
+        Mockito.verify(aiService).storeMessage(Mockito.eq(CHAT), Mockito.eq(AiMessageType.STEER_MESSAGE),
+                Mockito.contains("Already done in Stroom, so no longer steps for me: Elasticsearch request, for "
+                                 + "the cluster admin to copy (Not needed: 'ecs-acme-v1' doesn't exist on cluster "
+                                 + "'Production'.); Enable processor filter 31 on pipeline 'Acme-Events' (Already "
+                                 + "enabled in Stroom.)"));
+    }
+
+    @Test
+    void aCardFirstDrawnWithNothingDoneInStroomIsLeftAsItIs() {
+        final UserActionRecord drop = drop("DELETE ecs-acme-v1", CLUSTER);
+        final String stored = storeResults(List.of(drop, enable(Status.PENDING, Long.MAX_VALUE),
+                drop("DELETE ecs-acme-v2", null).copy().id("unknown-cluster").build()));
+        Mockito.when(indexPresence.check(CLUSTER, "ecs-acme-v1")).thenReturn(Presence.unknown("Connection refused"));
+
+        final AiChatMessage refreshed = service.refreshUserActions(CHAT, MESSAGE);
+
+        assertThat(refreshed.getMessage()).isEqualTo(stored);
+        Mockito.verify(aiDao, Mockito.never()).compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(),
+                Mockito.anyString());
+        Mockito.verify(aiService, Mockito.never()).storeMessage(Mockito.anyInt(), Mockito.any(), Mockito.anyString());
+        // A drop still on its cluster is left too.
+        Mockito.when(indexPresence.check(CLUSTER, "ecs-acme-v1")).thenReturn(new Presence(State.PRESENT, List.of(),
+                List.of("ecs-acme-v1"), List.of(), 1L, null));
+        assertThat(service.refreshUserActions(CHAT, MESSAGE).getMessage()).isEqualTo(stored);
+    }
+
+    @Test
+    void aCardFirstDrawnOnlyHasItsPendingUnexpiredStepsLookedAt() {
+        final String stored = storeResults(List.of(
+                drop("DELETE ecs-acme-v1", CLUSTER).withStatus(Status.FAILED, "Failed."),
+                enable(Status.PENDING, 1L)));
+        Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(true)));
+
+        assertThat(service.refreshUserActions(CHAT, MESSAGE).getMessage()).isEqualTo(stored);
+        Mockito.verifyNoInteractions(indexPresence);
+    }
+
+    @Test
+    void aCardChangedAsItIsBroughtUpToDateIsReadAgain() {
+        final String stored = storeResult(enable(Status.PENDING, Long.MAX_VALUE));
+        Mockito.when(lookup.filter(31)).thenReturn(Optional.of(filter(true)));
+        Mockito.when(aiDao.compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(), Mockito.anyString()))
+                .thenReturn(false, true);
+
+        final AiChatMessage refreshed = service.refreshUserActions(CHAT, MESSAGE);
+
+        Mockito.verify(aiDao, Mockito.times(2)).compareAndSetMessageText(Mockito.eq(MESSAGE), Mockito.eq(stored),
+                Mockito.anyString());
+        assertThat(JsonUtil.readValue(refreshed.getMessage(), ToolResultRecord.class).userActions())
+                .extracting(UserActionRecord::status)
+                .containsExactly(Status.DONE);
+    }
+
+    @Test
+    void onlyTheChatsOwnerCanBringItsCardUpToDate() {
+        storeResult(enable(Status.PENDING, Long.MAX_VALUE));
+        Mockito.doThrow(new AuthenticationException("Not your chat")).when(aiService).verifyOwnership(CHAT);
+
+        assertThatThrownBy(() -> service.refreshUserActions(CHAT, MESSAGE))
+                .isInstanceOf(AuthenticationException.class);
+        Mockito.verifyNoInteractions(aiDao);
+    }
+
+    @Test
+    void aCardNotInTheChatIsNotBroughtUpToDate() {
+        storeResult(enable(Status.PENDING, Long.MAX_VALUE));
+
+        assertThat(service.refreshUserActions(CHAT, MESSAGE + 1)).isNull();
     }
 
     @Test

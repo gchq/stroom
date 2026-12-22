@@ -100,13 +100,20 @@ public class ElasticIndexTemplateService {
 
     /// Says whether an index name already stands for something on the cluster (a data stream, an index or an
     /// alias), and how many documents it holds. A cluster that refuses or answers unreadably gives
-    /// [State#UNKNOWN], never [State#ABSENT].
+    /// [State#UNKNOWN], never [State#ABSENT]. So does a name Elasticsearch reads as more than one name, or as
+    /// another than it says ([#notOneName(String)]), whose answer can't say that nothing of that name exists.
     ///
-    /// @param indexName  An index name, as an indexing pipeline writes to it.
+    /// @param indexName  An index name, as an indexing pipeline writes to it, or a pattern of them (`*` for any
+    ///                   run of characters).
     /// @param elasticGet Makes the GET requests to the cluster.
     /// @return What the name stands for, or why that isn't known.
     /// @throws IOException If the cluster could not be reached at all.
     public Presence presence(final String indexName, final ElasticGet elasticGet) throws IOException {
+        final String notOneName = notOneName(indexName);
+        if (notOneName != null) {
+            return Presence.unknown(LogUtil.message("'{}' is {}, so whether it exists can't be told from the cluster",
+                    indexName, notOneName));
+        }
         final ElasticGetResponse response = elasticGet.get("/_resolve/index/" + encode(indexName));
         if (!response.isSuccess()) {
             return response.statusCode() == HTTP_NOT_FOUND
@@ -142,6 +149,30 @@ public class ElasticIndexTemplateService {
         }
         return new Presence(State.PRESENT, names.dataStreams(), names.indices(), names.aliases(), documents,
                 message);
+    }
+
+    /// Says why an index name is not one name (or one pattern) whose absence a `_resolve/index` answer shows: a list,
+    /// which is not found as a whole when any one of its names is missing though the others exist; date math
+    /// (`<name-{now/d}>`), which stands for one date's name; an exclusion (`-name`), or an addition (`+name`); or
+    /// a remote cluster's name (`cluster:name`).
+    ///
+    /// @param indexName An index name.
+    /// @return Why it isn't one name, in words (e.g. `a list of names`), or null if it is one.
+    static String notOneName(final String indexName) {
+        final String name = NullSafe.string(indexName).strip();
+        if (name.contains(",")) {
+            return "a list of names";
+        }
+        if (name.startsWith("<")) {
+            return "date math";
+        }
+        if (name.startsWith("-") || name.startsWith("+")) {
+            return "an exclusion or addition, not a name";
+        }
+        if (name.contains(":")) {
+            return "another cluster's name";
+        }
+        return null;
     }
 
     /// The concrete indices an index name stands for on the cluster: an index by its name, a data stream by its

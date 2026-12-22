@@ -343,6 +343,13 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
         return userActionServiceProvider.get().undoUserAction(chatId, messageId, actionId);
     }
 
+    // Changes nothing in Stroom: only looks up, as the user, whether a card's steps are done already.
+    @AutoLogged(OperationType.UNLOGGED)
+    @Override
+    public AiChatMessage refreshUserActions(final int chatId, final int messageId) {
+        return userActionServiceProvider.get().refreshUserActions(chatId, messageId);
+    }
+
     @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public Boolean setDefaultAskStroomAIConfig(final AskStroomAiConfig config) {

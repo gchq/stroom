@@ -16,6 +16,9 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.api.ElasticIndexPresence;
+import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.UserActionRecord.Status;
 import stroom.ai.impl.extraction.ExtractionField;
 import stroom.ai.impl.extraction.ExtractionPlan;
@@ -34,6 +37,7 @@ import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.processor.shared.QueryData;
 import stroom.query.shared.QueryDoc;
+import stroom.search.elastic.shared.ElasticClusterDoc;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -187,10 +191,18 @@ public class UserActions {
 
     private final UserActionLookup lookup;
     private ChatToolCallContexts chatToolCallContexts;
+    private ElasticIndexPresence indexPresence;
 
     @Inject
     public UserActions(final UserActionLookup lookup) {
         this.lookup = lookup;
+    }
+
+    /// @param indexPresence Says whether an index name stands for anything on its cluster, as the user; none where
+    ///                      Stroom has no Elasticsearch module, when a drop can't be checked.
+    @com.google.inject.Inject(optional = true)
+    void setIndexPresence(final ElasticIndexPresence indexPresence) {
+        this.indexPresence = indexPresence;
     }
 
     /// Checks the user actions a tool result gave.
@@ -381,11 +393,15 @@ public class UserActions {
                     after.add(truncate(text.strip(), MAX_AFTER_CHARS));
                 }
             }
-            result.add(record.copy()
+            final UserActionRecord pending = record.copy()
                     .after(List.copyOf(after))
                     .status(Status.PENDING)
                     .outcome(null)
-                    .build());
+                    .build();
+            // A drop of a name its cluster doesn't have is not a step for the user.
+            result.add(notNeeded(pending)
+                    .map(outcome -> pending.withStatus(Status.DONE, outcome))
+                    .orElse(pending));
         }
         return inStepOrder(result);
     }
@@ -477,6 +493,50 @@ public class UserActions {
             }
         }
         return first;
+    }
+
+    /// Says whether an Elasticsearch drop request (`DELETE <index>` or `DELETE _data_stream/<name>`) is not needed, as
+    /// the cluster it is for has nothing of that name, looked up as the user. Only a drop whose cluster Stroom knows
+    /// (its `doc`) is looked up; a name that exists, or can't be looked up, is needed.
+    ///
+    /// @param record The action.
+    /// @return What its card says of it once marked done, e.g. `Not needed: 'x' doesn't exist on cluster 'c'.`;
+    /// empty if it is needed, or isn't such a drop.
+    public Optional<String> notNeeded(final UserActionRecord record) {
+        if (!ELASTICSEARCH_REQUEST.equals(record.action())) {
+            return Optional.empty();
+        }
+        final String name = droppedName(record.request()).orElse(null);
+        final DocRef cluster = record.doc();
+        if (name == null || cluster == null || !ElasticClusterDoc.TYPE.equals(cluster.getType())) {
+            return Optional.empty();
+        }
+        return presence(cluster, name).state() == State.ABSENT
+                ? Optional.of("Not needed: '" + name + "' doesn't exist on cluster '" + clusterName(cluster) + "'.")
+                : Optional.empty();
+    }
+
+    /// Looks an index name up on a cluster, as the user.
+    ///
+    /// @param cluster The Elastic Cluster document.
+    /// @param name    The index or data stream name.
+    /// @return What the name stands for on the cluster; unknown, with why, if it can't be looked up.
+    public Presence presence(final DocRef cluster, final String name) {
+        if (indexPresence == null) {
+            return Presence.unknown("this Stroom has no Elasticsearch module");
+        }
+        try {
+            return indexPresence.check(cluster, name);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Unable to look up '" + name + "' on " + cluster, e);
+            return Presence.unknown(e.getMessage());
+        }
+    }
+
+    /// @param cluster An Elastic Cluster document.
+    /// @return Its name as Stroom has it, or its uuid when it has none.
+    public static String clusterName(final DocRef cluster) {
+        return NullSafe.nonBlankStringElse(cluster.getName(), cluster.getUuid());
     }
 
     /// Checks that an action on a filter can still be done, as it may have changed since the button was shown.

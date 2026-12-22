@@ -136,6 +136,16 @@ final class UserActionsUi {
         return "PENDING".equals(status) && expiresMs > nowMs;
     }
 
+    /// @param action An action.
+    /// @return True if the server can tell, by looking at Stroom, whether its step has been done already: a
+    /// filter's step (the filter already in the state it wants), or an Elasticsearch request (a drop's name looked up
+    /// on its cluster). A card with such a step pending is brought up to date when first drawn.
+    static boolean isCheckedInStroom(final String action) {
+        return ENABLE_PROCESSOR_FILTER.equals(action)
+               || DISABLE_PROCESSOR_FILTER.equals(action)
+               || ELASTICSEARCH_REQUEST.equals(action);
+    }
+
     /// @param status  The action's status, as stored.
     /// @param outcome What happened when it was used, or null.
     /// @return What to show in place of a button that can't be used.

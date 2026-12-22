@@ -54,6 +54,18 @@ class TestUserActionsUi {
     }
 
     @Test
+    void aCardIsBroughtUpToDateOnlyForStepsStroomCanSeeAreDone() {
+        // A filter enabled or disabled by hand, or an index that doesn't exist to drop.
+        assertThat(UserActionsUi.isCheckedInStroom(UserActionsUi.ENABLE_PROCESSOR_FILTER)).isTrue();
+        assertThat(UserActionsUi.isCheckedInStroom(UserActionsUi.DISABLE_PROCESSOR_FILTER)).isTrue();
+        assertThat(UserActionsUi.isCheckedInStroom(UserActionsUi.ELASTICSEARCH_REQUEST)).isTrue();
+        assertThat(UserActionsUi.isCheckedInStroom(UserActionsUi.OPEN_DOCUMENT)).isFalse();
+        assertThat(UserActionsUi.isCheckedInStroom(UserActionsUi.CREATE_QUERY)).isFalse();
+        assertThat(UserActionsUi.isCheckedInStroom(UserActionsUi.APPLY_CODE_CHANGE)).isFalse();
+        assertThat(UserActionsUi.isCheckedInStroom(null)).isFalse();
+    }
+
+    @Test
     void aButtonWaitsForTheCardsOtherButtonsItSaysToDoFirstUntilTheyAreDone() {
         // Otherwise filters may be enabled before the index they write to is dropped, or before the filter whose
         // processing they wait for.

@@ -16,6 +16,9 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.api.ElasticIndexPresence;
+import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.UserActionRecord.Status;
 import stroom.ai.impl.extraction.ExtractionField;
 import stroom.ai.impl.extraction.ExtractionPlan;
@@ -1196,6 +1199,111 @@ class TestUserActions {
                 .filteredOn(action -> action.id().equals("t"))
                 .singleElement()
                 .satisfies(action -> assertThat(action.doc()).isNull());
+    }
+
+    @Test
+    void aDropRequestNamesOneIndexNeverAPatternListOrDateMath() {
+        // So a drop's name is one Elasticsearch reads as itself, whose absence on its cluster is told rightly.
+        for (final String name : List.of("ecs-acme-*", "ecs-acme-v1,ecs-acme-v2", "<ecs-acme-{now/d}>", "_all",
+                "-ecs-acme-v1", "+ecs-acme-v1", ".ds-ecs-acme-v1-2026.12.23-000001", "ecs-acme-{_year}",
+                "other:ecs-acme-v1", "Ecs-Acme-v1", "ecs acme")) {
+            assertThat(UserActions.droppedName("DELETE " + name)).as(name).isEmpty();
+            assertThat(UserActions.droppedName("DELETE _data_stream/" + name)).as(name).isEmpty();
+        }
+        // An index name with a variable makes no drop request that is shown.
+        Mockito.when(lookup.elasticIndexNames(new DocRef("Pipeline", PIPELINE_UUID)))
+                .thenReturn(Set.of("ecs-acme-{_year}"));
+        assertThat(userActions.check(withPipeline(es("drop", "DELETE ecs-acme-{_year}")), NOW))
+                .extracting(UserActionRecord::id)
+                .containsExactly("enable-31");
+    }
+
+    @Test
+    void aDropOfANameItsClusterDoesntHaveIsDoneAsItIsChecked() {
+        final DocRef cluster = new DocRef("ElasticCluster", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        final DocRef named = new DocRef("ElasticCluster", cluster.getUuid(), "Production");
+        Mockito.when(lookup.elasticClusters(new DocRef("Pipeline", PIPELINE_UUID))).thenReturn(Set.of(cluster));
+        Mockito.when(lookup.find(cluster)).thenReturn(Optional.of(named));
+        final ElasticIndexPresence presence = Mockito.mock(ElasticIndexPresence.class);
+        userActions.setIndexPresence(presence);
+        Mockito.when(presence.check(named, "ecs-acme-v1")).thenReturn(Presence.absent());
+        final Map<String, Object> enable = new HashMap<>(enable("enable-31", 31));
+        enable.put("after", List.of("drop"));
+
+        final List<UserActionRecord> actions = userActions.check(List.of(enable,
+                es("drop", "DELETE _data_stream/ecs-acme-v1")), NOW);
+
+        assertThat(actions).extracting(UserActionRecord::id).containsExactly("drop", "enable-31");
+        assertThat(actions.getFirst().status()).isEqualTo(Status.DONE);
+        assertThat(actions.getFirst().outcome())
+                .isEqualTo("Not needed: 'ecs-acme-v1' doesn't exist on cluster 'Production'.");
+        // The step after it can be taken.
+        assertThat(UserActions.stepsNotDone(actions.get(1), actions)).isEmpty();
+    }
+
+    @Test
+    void aDropOfANameThatExistsOrCantBeLookedUpIsLeftToTheUser() {
+        final DocRef cluster = new DocRef("ElasticCluster", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "Production");
+        Mockito.when(lookup.elasticClusters(new DocRef("Pipeline", PIPELINE_UUID))).thenReturn(Set.of(cluster));
+        Mockito.when(lookup.find(cluster)).thenReturn(Optional.of(cluster));
+        final ElasticIndexPresence presence = Mockito.mock(ElasticIndexPresence.class);
+        userActions.setIndexPresence(presence);
+
+        Mockito.when(presence.check(cluster, "ecs-acme-v1")).thenReturn(new Presence(State.PRESENT, List.of(),
+                List.of("ecs-acme-v1"), List.of(), 3L, null));
+        assertThat(dropChecked()).extracting(UserActionRecord::status, UserActionRecord::outcome)
+                .containsExactly(Status.PENDING, null);
+
+        Mockito.when(presence.check(cluster, "ecs-acme-v1")).thenReturn(Presence.unknown("Connection refused"));
+        assertThat(dropChecked()).extracting(UserActionRecord::status).isEqualTo(Status.PENDING);
+
+        Mockito.when(presence.check(cluster, "ecs-acme-v1")).thenThrow(new RuntimeException("Boom"));
+        assertThat(dropChecked()).extracting(UserActionRecord::status).isEqualTo(Status.PENDING);
+
+        // Without an Elasticsearch module, nothing is looked up.
+        assertThat(new UserActions(lookup).check(withPipeline(es("drop", "DELETE ecs-acme-v1")), NOW))
+                .filteredOn(action -> action.id().equals("drop"))
+                .singleElement()
+                .extracting(UserActionRecord::status)
+                .isEqualTo(Status.PENDING);
+    }
+
+    @Test
+    void aDropOfNoKnownClusterIsNotLookedUp() {
+        final ElasticIndexPresence presence = Mockito.mock(ElasticIndexPresence.class);
+        userActions.setIndexPresence(presence);
+
+        assertThat(dropChecked()).extracting(UserActionRecord::status).isEqualTo(Status.PENDING);
+        Mockito.verifyNoInteractions(presence);
+    }
+
+    @Test
+    void aFilterAlreadyInTheStateItsStepWantsIsDone() {
+        final UserActionRecord enable = UserActionRecord.builder()
+                .id("enable-32")
+                .action(UserActions.ENABLE_PROCESSOR_FILTER)
+                .label("Enable processor filter 32 on pipeline 'Acme-Events'")
+                .filterId(32)
+                .doc(PIPELINE)
+                .build();
+
+        assertThat(userActions.alreadyDone(enable)).contains(UserActions.ALREADY_ENABLED);
+        assertThat(userActions.alreadyDone(enable.copy().filterId(31).build())).isEmpty();
+        assertThat(userActions.alreadyDone(enable.copy().filterId(31).action(UserActions.DISABLE_PROCESSOR_FILTER)
+                .build())).contains(UserActions.ALREADY_DISABLED);
+        // Gone, or on another pipeline: not done, but can't be done either (recheck says why).
+        assertThat(userActions.alreadyDone(enable.copy().filterId(99).build())).isEmpty();
+        assertThat(userActions.alreadyDone(enable.copy().doc(new DocRef("Pipeline", OTHER_UUID, "Other")).build()))
+                .isEmpty();
+        assertThat(userActions.alreadyDone(enable.copy().action(UserActions.OPEN_DOCUMENT).build())).isEmpty();
+    }
+
+    // The drop of a card with its pipeline's filter, as checked.
+    private UserActionRecord dropChecked() {
+        return userActions.check(withPipeline(es("drop", "DELETE ecs-acme-v1")), NOW).stream()
+                .filter(action -> action.id().equals("drop"))
+                .findFirst()
+                .orElseThrow();
     }
 
     @Test

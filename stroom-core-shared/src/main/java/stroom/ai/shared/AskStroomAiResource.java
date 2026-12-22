@@ -306,6 +306,16 @@ public interface AskStroomAiResource extends RestResource, DirectRestService {
                                       @PathParam("actionId") String actionId);
 
     @POST
+    @Path("/refreshUserActions/{chatId}/{messageId}")
+    @Operation(
+            summary = "Bring a tool result's steps card up to date with what is already done in Stroom, as it is "
+                      + "first drawn: a filter already in the state its step wants, or an Elasticsearch drop of a "
+                      + "name its cluster doesn't have, is marked done. Returns the message as it now is",
+            operationId = "refreshAiUserActions")
+    AiChatMessage refreshUserActions(@PathParam("chatId") int chatId,
+                                     @PathParam("messageId") int messageId);
+
+    @POST
     @Path("/setDefaultAskStroomAIConfig")
     @Operation(
             summary = "Set the default Stroom AI config to use for asking questions",

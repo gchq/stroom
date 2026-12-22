@@ -17,7 +17,6 @@
 package stroom.ai.impl;
 
 import stroom.ai.api.AiService;
-import stroom.ai.api.ElasticIndexPresence;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.UserActionRecord.CodeChange;
@@ -64,6 +63,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
 
 /// Does what a button that a tool's result offered does, when the user clicks it (see [UserActions]).
 ///
@@ -101,6 +101,8 @@ public class UserActionService {
     static final String DOCUMENTATION_CHANGED = "The documentation has been saved with other text since this was "
                                                 + "proposed. Ask again for a change to the current documentation.";
     private static final String NOT_IN_CHAT = "This action is not in the chat.";
+    // How often a card's steps are changed again when the message changed as they were (e.g. a click elsewhere).
+    private static final int MAX_CARD_UPDATES = 3;
 
     /// The most lines of each rejected part of a code change described to the model, on each side.
     static final int MAX_DESCRIBED_LINES = 10;
@@ -115,7 +117,6 @@ public class UserActionService {
     private final VisualisationActions visualisationActions;
     private final ExtractionActions extractionActions;
     private final TimelineDashboards timelineDashboards;
-    private ElasticIndexPresence indexPresence;
 
     @Inject
     UserActionService(final AiService aiService,
@@ -138,13 +139,6 @@ public class UserActionService {
         this.visualisationActions = visualisationActions;
         this.extractionActions = extractionActions;
         this.timelineDashboards = timelineDashboards;
-    }
-
-    /// @param indexPresence Says whether an index name stands for anything on its cluster, as the user; none where
-    ///                      Stroom has no Elasticsearch module, when a drop's Done can't be checked.
-    @com.google.inject.Inject(optional = true)
-    void setIndexPresence(final ElasticIndexPresence indexPresence) {
-        this.indexPresence = indexPresence;
     }
 
     /// Does a user action, if it can still be done.
@@ -227,6 +221,38 @@ public class UserActionService {
             case UserActions.ELASTICSEARCH_REQUEST -> requestRun(chatId, message, result, action);
             default -> new AiUserActionResult(false, "Stroom does not run this action.", null);
         };
+    }
+
+    /// Brings a card's steps up to date with what is already done in Stroom, as the card is first drawn, so a step
+    /// done since it was offered is not shown as one for the user to take: a filter's step whose filter is already
+    /// in the state it wants ([UserActions#alreadyDone]), and an Elasticsearch drop whose cluster has nothing of
+    /// that name ([UserActions#notNeeded]), are marked DONE, looked up as the user. Only pending steps that haven't
+    /// expired are looked at. The model is told with a steer message when any step changed.
+    ///
+    /// @param chatId    The chat, which the user must own.
+    /// @param messageId The tool result message the card is of.
+    /// @return The message as it now is, or null if it is not a tool result in the chat.
+    public AiChatMessage refreshUserActions(final int chatId, final int messageId) {
+        aiService.verifyOwnership(chatId);
+        final long nowMs = System.currentTimeMillis();
+        final CardUpdate update = updateCard(chatId, messageId, action -> {
+            if (action.status() != Status.PENDING || nowMs > action.expiresMs()) {
+                return action;
+            }
+            return userActions.alreadyDone(action)
+                    .or(() -> userActions.notNeeded(action))
+                    .map(outcome -> action.withStatus(Status.DONE, outcome))
+                    .orElse(action);
+        });
+        if (!update.changed().isEmpty()) {
+            final List<String> steps = update.changed().stream()
+                    .map(action -> action.label() + " (" + action.outcome() + ")")
+                    .toList();
+            // So the model knows on its next turn (or now, if it is working).
+            aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, "(Stroom checked the steps card as it was "
+                    + "shown) Already done in Stroom, so no longer steps for me: " + String.join("; ", steps));
+        }
+        return update.message();
     }
 
     /// Writes the search extraction a `create_extraction_pipeline` button proposed (its XSLT and pipeline), with the
@@ -1056,9 +1082,8 @@ public class UserActionService {
         } else if (cluster == null) {
             done = "Done (not checked: Stroom can't tell which cluster '" + name + "' is on).";
         } else {
-            final String on = " on cluster '" + NullSafe.nonBlankStringElse(cluster.getName(), cluster.getUuid())
-                              + "'";
-            final Presence presence = presence(cluster, name);
+            final String on = " on cluster '" + UserActions.clusterName(cluster) + "'";
+            final Presence presence = userActions.presence(cluster, name);
             if (presence.state() == State.PRESENT) {
                 return notRunYet(chatId, message, result, action,
                         "'" + name + "' still exists" + on + ": run the request, then click Done again.");
@@ -1094,19 +1119,6 @@ public class UserActionService {
         return AiUserActionResult.stillPending(why);
     }
 
-    // What the name stands for on the cluster, as the user; unknown, with why, if it can't be looked up.
-    private Presence presence(final DocRef cluster, final String name) {
-        if (indexPresence == null) {
-            return Presence.unknown("this Stroom has no Elasticsearch module");
-        }
-        try {
-            return indexPresence.check(cluster, name);
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> "Unable to look up '" + name + "' on " + cluster, e);
-            return Presence.unknown(e.getMessage());
-        }
-    }
-
     /// Writes the result with the action changed, if the message has not changed since it was read.
     ///
     /// @return The message's new text, or null if it had changed.
@@ -1132,6 +1144,41 @@ public class UserActionService {
             LOGGER.warn("Unable to make user action '{}' of message {} pending again, after it wasn't done", actionId,
                     messageId);
         }
+    }
+
+    // Changes each of a card's actions as it now is, writing the card if any changed; read and changed again if the
+    // message changed meanwhile, a few times. Gives the message as it then is (null if it isn't a tool result in the
+    // chat), and the actions changed in it.
+    private CardUpdate updateCard(final int chatId,
+                                  final int messageId,
+                                  final UnaryOperator<UserActionRecord> change) {
+        AiChatMessage message = findMessage(chatId, messageId);
+        for (int attempt = 0; attempt < MAX_CARD_UPDATES && message != null; attempt++) {
+            final ToolResultRecord result = read(message.getMessage());
+            if (result == null) {
+                return new CardUpdate(message, List.of());
+            }
+            ToolResultRecord updated = result;
+            final List<UserActionRecord> changed = new ArrayList<>();
+            for (final UserActionRecord action : NullSafe.list(result.userActions())) {
+                final UserActionRecord after = change.apply(action);
+                if (!after.equals(action)) {
+                    updated = replace(updated, after);
+                    changed.add(after);
+                }
+            }
+            if (changed.isEmpty()) {
+                return new CardUpdate(message, List.of());
+            }
+            final String text = JsonUtil.writeValueAsString(updated, false);
+            if (aiDao.compareAndSetMessageText(message.getId(), message.getMessage(), text)) {
+                return new CardUpdate(new AiChatMessage(message.getId(), message.getChatId(),
+                        message.getCreateTimeMs(), message.getMessageType(), message.getAttachmentId(), text,
+                        message.getTurnId(), message.getTokenCount()), List.copyOf(changed));
+            }
+            message = findMessage(chatId, messageId);
+        }
+        return new CardUpdate(message, List.of());
     }
 
     private String update(final AiChatMessage message, final ToolResultRecord result, final UserActionRecord action) {
@@ -1196,5 +1243,14 @@ public class UserActionService {
             LOGGER.debug(() -> "Unable to read a tool result", e);
             return null;
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A card's message as it is after its actions were changed, and the actions changed.
+    private record CardUpdate(AiChatMessage message, List<UserActionRecord> changed) {
+
     }
 }
