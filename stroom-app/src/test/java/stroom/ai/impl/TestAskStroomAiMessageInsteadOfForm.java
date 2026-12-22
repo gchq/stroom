@@ -193,9 +193,11 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
                 .map(message -> McpElicitations.readShownTable(message)
                         .map(ShownTableRecord::table)
                         .orElse(""))
-                .filter(table -> table.startsWith("| Field |"))
+                .filter(table -> table.contains("| Field |"))
                 .toList();
+        // Headed by the form's title, as it has no heading of its own.
         assertThat(tables).as("the source type field table, shown once").singleElement().asString()
+                .startsWith("**")
                 .contains("the first 4,000 records of 1 stream", "An indication only",
                         "put to you before the source types are recorded")
                 .doesNotContain("You can ask for more streams or records");
@@ -232,8 +234,9 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
         final String amended = JsonUtil.writeValueAsString(Map.of("build", build, "proposals", List.of(Map.of(
                 "op", "change", "type_id", "Authenticate-Logoff", "title", "Session timeout", "description",
                 "A session timed out"))), false);
-        // One call shows the set and asks its form.
-        model.callTool(CATALOGUE, confirm)
+        // The build tools turned on, as a model does, then one call shows the set and asks its form.
+        model.callTool("activate_build", "{}")
+                .callTool(CATALOGUE, confirm)
                 .callTool(CATALOGUE, amended)
                 .answer("Changed: the logouts are session timeouts. Confirm the event types in the form.");
 
@@ -271,8 +274,10 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
         final String explain = JsonUtil.writeValueAsString(Map.of("build", build, "explain",
                 List.of("Authenticate-Logon")), false);
         // Shown with its form in one call, the form put aside by the question,
-        // explained, then put to the user again; every record catalogued, the catch-all stands with no form.
-        model.callTool(CATALOGUE, confirm)
+        // explained, then put to the user again; every record catalogued, the catch-all stands with no form. The
+        // build tools are turned on first, as a model does.
+        model.callTool("activate_build", "{}")
+                .callTool(CATALOGUE, confirm)
                 .callTool(CATALOGUE, explain)
                 .callTool(CATALOGUE, confirm)
                 .answer("A logon record has action=login. Both event types are confirmed.");

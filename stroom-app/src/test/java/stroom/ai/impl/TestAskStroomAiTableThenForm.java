@@ -105,8 +105,10 @@ class TestAskStroomAiTableThenForm extends AbstractAiIntegrationTest {
         final DocRef modelRef = asUser(user, this::fakeModel);
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
         final String confirm = JsonUtil.writeValueAsString(Map.of("build", build, "confirm", true), false);
-        // Called once, then the model ends its turn, as a model may, whatever the result said.
-        model.callTool(CATALOGUE, confirm)
+        // The build tools turned on, as a model does, then called once, then the model ends its turn, as a model
+        // may, whatever the result said.
+        model.callTool("activate_build", "{}")
+                .callTool(CATALOGUE, confirm)
                 .answer("The form is up: accept the event types there.");
 
         ask(chat, modelRef, "Confirm the catalogue.");
