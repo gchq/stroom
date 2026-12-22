@@ -436,6 +436,42 @@ class TestEventFieldDocs {
     }
 
     @Test
+    void thePlacementsSuggestedButNotAppliedAreListedUnderTheirEventType() {
+        final TranslationMapping mapping = TranslationMapping.fromJson(FieldDocFixtures.json("""
+                {"input": "data_splitter", "common": [
+                 {"path": "EventTime/TimeCreated", "field": "timestamp"}],
+                 "events": [{"name": "send", "when": [{"field": "Operation", "equals": "Send"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Send-Item"},
+                                        {"path": "EventDetail/Send/Payload/Email/Subject", "field": "subject"}]},
+                            {"name": "login", "when": [{"field": "Operation", "equals": "UserLoggedIn"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Logon"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logon"}]},
+                            {"name": "logoff", "when": [{"field": "Operation", "equals": "UserLoggedOff"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Logoff"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logoff"}]}]}"""));
+        final Map<String, List<String>> suggested = Map.of("Send-Item",
+                List.of("level -> Outcome/Description (A level, not a description)"),
+                "Logoff", List.of("reason -> Outcome/Reason (Unsure)"));
+
+        final String text = EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, null, FieldDocs.BY_EVENT_TYPE, null,
+                Map.of(), suggested);
+
+        // Under the section of its event type, named where the section has several (escaped as the documentation's
+        // other text is).
+        final String send = text.substring(text.indexOf("#### Send-Item"), text.indexOf("#### Logon"));
+        assertThat(send).contains("Suggested, not applied (each field still under Data):\n\n"
+                                  + "- level -&gt; Outcome/Description (A level, not a description)\n");
+        final String logon = text.substring(text.indexOf("#### Logon"));
+        assertThat(logon).contains("- Logoff: reason -&gt; Outcome/Reason (Unsure)");
+        assertThat(EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, null, FieldDocs.BY_EVENT_TYPE, null))
+                .doesNotContain("Suggested, not applied");
+        // Compact: after the event types table.
+        assertThat(EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, null, FieldDocs.COMPACT, null, Map.of(),
+                suggested)).contains("Suggested, not applied:\n\n", "- Logoff: reason -&gt; Outcome/Reason (Unsure)",
+                "- Send-Item: level -&gt; Outcome/Description (A level, not a description)");
+    }
+
+    @Test
     void aTypeIdOfARuleWithNoConditionsIsJustTheEventType() {
         final TranslationMapping mapping = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "common": [

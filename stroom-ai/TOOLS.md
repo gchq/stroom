@@ -6565,6 +6565,22 @@ digest, `CatalogueEventTypesTool.droppedDigest`), so a changed catalogue asks ag
 done only then (`BuildFacts.catalogued(build, docs)`). Without forms: `needs_review` with a `review_id`, agreed with
 `confirm=true reviewed=`.
 
+**Suggested placements** (`DoubtedPlacements`): once every set and the catch-all are confirmed, before
+`status: confirmed`, the look's placements the vetting doubted that weren't applied, and whose event type neither
+places their field nor keeps it as Data by now, are put to the user in one form, titled "Suggested placements": the
+table (`Event type | Field | Suggested element | Why it's doubtful`) shown first (`needs_showing`), the form's
+answers `Apply all N (recommended)` (also an empty answer), `Give corrections` (typed words) and `Leave them as
+Data`. Applied, each goes through the check as a proposal does, over the catalogue as it stands; one the check
+refuses, or that would leave an element the schema requires empty or filled in only some records, is not applied.
+The `confirmed` result's `suggested_placements` says `applied`, `not_applied` (with why) or `left_as_data`; the
+event types changed stay confirmed. Corrections give `status: needs_corrections` (`user_wrote`, the placements
+with their changes) for the agent to act on (op: change placements, or kept_as_data); a repeat call with nothing
+sent says them again. Each answer is kept in the confirmation's `placements_to_check`, so the form is asked once.
+Without forms: `needs_review` with the table and a `review_id`, answered with `confirm=true reviewed=<review_id>
+suggested_placements=apply|leave`; in Stroom AI's chat with the user away, refused. Those not applied (left as
+Data, or refused) are listed in the Events documentation under their event type as "Suggested, not applied" (field
+-> element, why doubtful, and why not applied), those the build places by then left out.
+
 **Explain** (`explain=`, alone: with proposals or confirm it is refused; `status: explained`): TypeIds (ignoring
 case), action elements (a group of the summary: the set put to the user's, else the catalogue's) or `Unknown` (the
 uncatalogued records). Each event type (at most 20 a call, the rest named): title, description, recognised by in
@@ -6735,21 +6751,20 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   fills an element the schema requires in every record of its type, which is applied and put to the user in `to_check` with the reason "not
   vetted: the vetting couldn't be had"), one
   `<TypeId>: <field> -> <path>` a line, at most 80 each. The look's
-  placements the review didn't reach on its own are vetted first by a side call: one put to the user is not applied
-  and is listed above the set's table as **Placements to check** (at most five a set, the rest applied and counted in one line), placed only if
-  they keep it; one rejected is not applied, said to the agent as advice. Neither is suggested again in the build
+  placements the review didn't reach on its own are vetted first by a side call: one doubted is not applied (at most
+  five a set; the rest are applied) and is asked about once, in the one form after every set is confirmed (below);
+  one rejected is not applied, said to the agent as advice. Neither is suggested again in the build
   (the confirmation's `vetted_out`). One to check is first tried on the catalogue: refused by the check, it is held
   back instead; alone filling an element the schema requires in every record of its type (the check's `fill`,
-  measured for a field, a pair and a for_each group's array, says `N of N`), it is applied and still listed (`to_check` says
-  "applied: the schema requires its element"). One the vetting keeps that alone fills an element the schema requires
+  measured for a field, a pair and a for_each group's array, says `N of N`), it is applied (`to_check` says
+  "applied: the schema requires its element") and not asked about. One the vetting keeps that alone fills an element the schema requires
   in only some of its type's records (`fill` short of `N of N`) is taken back out and listed in `to_check` with
   why ("fills an element the schema requires in only N of M records: ..."). Above a set's table the confirmation also lists
   its event types' Data fields still to account for (neither placed nor kept as Data with why) as **Fields left as
   Data without a reason**, at most 10, taken from each event type in turn (`CatalogueEventTypesTool.unaccounted`). A pair placement is vetted by its own
   values (the check's `values`, keyed `<list> (<name>)` as `fill` is), not its list's. A group (`for_each` with `fields`) is vetted by
   each key it maps, that key's own values in the items (keyed `<array>[].<key>`; `Id: 'AAMk..', ..; Path: '\Inbox', ..`, at
-  most 4 a key), not its array's, whose values run each item's keys together. The section's table has a Now column: Left as Data, Applied: the
-  schema requires its element, or Placed by the agent (the type writes its field anywhere). Then raised, never
+  most 4 a key), not its array's, whose values run each item's keys together. Then raised, never
   blocking: `focused_look` (`by_type`, `open`: the fields the look places still open, those the vetting set aside
   left out) and `placement_review` (`findings`, at most 30, 4 a type: a change of action
   element as a question, what nothing writes, moves). All three are kept whole in an outline (`LargeResults.ACT_ON`).

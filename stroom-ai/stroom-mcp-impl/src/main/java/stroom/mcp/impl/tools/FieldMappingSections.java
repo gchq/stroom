@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.cef.CefPlan;
 import stroom.ai.impl.tools.cef.CefValue;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.fielddoc.Descriptions;
 import stroom.ai.impl.tools.fielddoc.EventFieldDocs;
 import stroom.ai.impl.tools.fielddoc.FieldDocs;
@@ -127,6 +128,8 @@ class FieldMappingSections {
     // Reads the user's choice for long values; none in tests that make this themselves (it then goes unsaid in the
     // field rows).
     private Provider<BuildRecords> buildRecords;
+    // The build's source notes, read for the suggested placements not applied.
+    private Provider<RecordSourceNotesTool> sourceNotes;
 
     /// @param stepping        Steps the pipeline over the sample streams.
     /// @param cef             Steps a CEF pipeline, reading its lines and the Events they came from.
@@ -194,6 +197,15 @@ class FieldMappingSections {
     /// tests that make this themselves).
     ///
     /// @param buildRecords The build records.
+    /// Where the build's source notes are read for the suggested placements not applied (set by injection; none in
+    /// tests that make the sections themselves).
+    ///
+    /// @param sourceNotes The source notes tool.
+    @Inject
+    void setSourceNotes(final Provider<RecordSourceNotesTool> sourceNotes) {
+        this.sourceNotes = sourceNotes;
+    }
+
     @Inject
     void setBuildRecords(final Provider<BuildRecords> buildRecords) {
         this.buildRecords = buildRecords;
@@ -220,6 +232,30 @@ class FieldMappingSections {
         final Map<String, String> notes = new LinkedHashMap<>();
         JsonValues.strings(chosen.get().get("fields")).forEach(field -> notes.put(field, said));
         return notes;
+    }
+
+    /// @param notesNow The build's source notes, or null.
+    /// @return By TypeId, the suggested placements the vetting doubted that weren't applied and that the catalogue
+    ///         doesn't place by now, each as the documentation lists it under its event type ([DoubtedPlacements]).
+    static Map<String, List<String>> suggestedNotApplied(final Map<String, Object> notesNow) {
+        if (notesNow == null) {
+            return Map.of();
+        }
+        return DoubtedPlacements.notAppliedByType(CatalogueEventTypesTool.confirming(notesNow),
+                SourceNotes.catalogue(notesNow));
+    }
+
+    // The suggested placements not applied, where the build's source notes can be read.
+    private Map<String, List<String>> suggestedNotApplied(final String build) {
+        if (sourceNotes == null || NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        try {
+            return suggestedNotApplied(sourceNotes.get().notesOf(build));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No suggested placements for {}: {}", build, e.getMessage()));
+            return Map.of();
+        }
     }
 
     // The long values notes of the build, where the records can be read.
@@ -773,7 +809,8 @@ class FieldMappingSections {
                 ? WrittenEventDocs.writtenEventsMarkdown(schema, events, layout, described)
                 : EventFieldDocs.fieldMappingMarkdown(group
                         ? withCommonParts(mapping)
-                        : mapping, schema, events, layout, described, longValueNotes(build)));
+                        : mapping, schema, events, layout, described, longValueNotes(build),
+                        suggestedNotApplied(build)));
         if (drift.isPresent()) {
             final List<String> unexpressible = HandEditGate.unexpressible(kept.xslt().getData());
             section += "\nNote: " + (unexpressible.isEmpty()

@@ -66,6 +66,8 @@ public final class EventFieldDocs {
     // What keys a rule's own section (a rule whose TypeId isn't fixed), apart from a TypeId's.
     private static final String RULE_KEY = "rule:";
     private static final String TYPE_KEY = "type:";
+    // Heads the placements suggested for an event type but not applied.
+    private static final String SUGGESTED_HEAD = "Suggested, not applied";
     private static final String NOT_MAPPED = "not in the mapping (added by hand, or by a later step)";
     private static final Comparator<FieldKey> BY_PATH_AND_NAME = Comparator.comparing(FieldKey::path)
             .thenComparing(k -> Objects.requireNonNullElse(k.name(), ""));
@@ -206,6 +208,28 @@ public final class EventFieldDocs {
                                               final String layout,
                                               final Descriptions described,
                                               final Map<String, String> notes) {
+        return fieldMappingMarkdown(given, schema, observed, layout, described, notes, Map.of());
+    }
+
+    /// [#fieldMappingMarkdown(TranslationMapping, EventSchema, List, String, Descriptions, Map)], with the
+    /// placements suggested for an event type but not applied listed under it, as "Suggested, not applied" (by
+    /// event type, under its section; compact, after the event types table).
+    ///
+    /// @param given     The translation mapping.
+    /// @param schema    The event-logging schema.
+    /// @param observed  The sample's events, or null for no sample.
+    /// @param layout    [FieldDocs#BY_EVENT_TYPE] or [FieldDocs#COMPACT].
+    /// @param described The field descriptions, or null for none.
+    /// @param notes     A sentence for each source field it is said of, by the field's name; none for none.
+    /// @param suggested By TypeId, each placement suggested but not applied, as said; none for none.
+    /// @return The section's text, ending with a new line.
+    public static String fieldMappingMarkdown(final TranslationMapping given,
+                                              final EventSchema schema,
+                                              final List<XmlElement> observed,
+                                              final String layout,
+                                              final Descriptions described,
+                                              final Map<String, String> notes,
+                                              final Map<String, List<String>> suggested) {
         // The codes the generator keeps beside what a map with a default writes, as the XSLT has them.
         final MappedCodes.Kept keptCodes = MappedCodes.keep(given, schema);
         final TranslationMapping mapping = keptCodes.mapping();
@@ -257,13 +281,15 @@ public final class EventFieldDocs {
                 ? new Descriptions()
                 : described;
         final Context context = new Context(mapping, schema, rules, effective, sample, order, descriptions,
-                groups, keptCodes.mappedAt(), Map.copyOf(Objects.requireNonNullElse(notes, Map.of())));
+                groups, keptCodes.mappedAt(), Map.copyOf(Objects.requireNonNullElse(notes, Map.of())),
+                Map.copyOf(Objects.requireNonNullElse(suggested, Map.of())));
         if (!FieldDocs.COMPACT.equals(layout)) {
             lines.addAll(byEventType(context));
             return String.join("\n", lines) + "\n";
         }
         lines.addAll(compactSources(context));
         lines.addAll(compactEventTypes(context));
+        lines.addAll(compactSuggested(context));
         return String.join("\n", lines) + "\n";
     }
 
@@ -545,6 +571,7 @@ public final class EventFieldDocs {
             }
         }
         lines.add("");
+        lines.addAll(suggestedOf(c, types));
         return lines;
     }
 
@@ -997,6 +1024,34 @@ public final class EventFieldDocs {
         return lines;
     }
 
+    // The placements suggested but not applied, compact: after the event types table, by TypeId.
+    private static List<String> compactSuggested(final Context c) {
+        if (c.suggested().isEmpty()) {
+            return List.of();
+        }
+        final List<String> lines = new ArrayList<>(List.of("", SUGGESTED_HEAD + ":", ""));
+        c.suggested().forEach((typeId, said) -> said.forEach(one -> lines.add("- " + MarkdownHtml.text(typeId)
+                                                                             + ": " + MarkdownHtml.text(one))));
+        return lines;
+    }
+
+    // The placements suggested for a section's event types but not applied, under the section: none where none.
+    private static List<String> suggestedOf(final Context c, final List<String> types) {
+        final List<String> said = new ArrayList<>();
+        for (final String typeId : types) {
+            c.suggested().getOrDefault(typeId, List.of()).forEach(one -> said.add("- " + (types.size() > 1
+                    ? MarkdownHtml.text(typeId) + ": "
+                    : "") + MarkdownHtml.text(one)));
+        }
+        if (said.isEmpty()) {
+            return List.of();
+        }
+        final List<String> lines = new ArrayList<>(List.of(SUGGESTED_HEAD + " (each field still under Data):", ""));
+        lines.addAll(said);
+        lines.add("");
+        return lines;
+    }
+
     // One rule's row of the compact event types table.
     private static String compactRule(final Context c, final EventRule rule) {
         final Sample sample = c.sample();
@@ -1344,7 +1399,8 @@ public final class EventFieldDocs {
                            Comparator<FieldMapping> order, Descriptions described,
                            Map<FieldMapping, List<FieldMapping>> groups,
                            Map<FieldMapping, String> mappedAt,
-                           Map<String, String> notes) {
+                           Map<String, String> notes,
+                           Map<String, List<String>> suggested) {
 
         // An entry's source: a group's field's names its items; a kept code says what it was mapped to.
         String source(final FieldMapping entry) {

@@ -133,6 +133,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String NEEDS_REVIEW = "needs_review";
     /// A result's status: the next set leaves an element the schema requires empty, for the agent to place first.
     static final String NEEDS_PLACEMENTS = "needs_placements";
+    /// A result's status: the user gave corrections to the suggested placements, for the agent to act on.
+    static final String NEEDS_CORRECTIONS = "needs_corrections";
     /// A result's status: every event type and the catch-all confirmed.
     static final String CONFIRMED = "confirmed";
     /// The result's key saying what was dropped of a catalogue recorded under an old source type field.
@@ -170,13 +172,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String APPLIED_BY_REVIEW = "applied_by_review";
     /// The most fields left as Data without a reason listed above a set's table.
     static final int MOST_UNACCOUNTED_SHOWN = 10;
-    // The look's placements the vetting put to the user, by `<TypeId> <path>`, each what it places and why: listed
-    // above the set's table, not applied unless the user keeps them.
+    // The look's placements the vetting doubted, not applied, by `<TypeId> <path>` ([DoubtedPlacements]): put to the
+    // user in one form once every set is confirmed, and listed in the documentation as suggested, not applied.
     static final String PLACEMENTS_TO_CHECK = "placements_to_check";
     // The look's placements the vetting put to the user or rejected, by `<TypeId> <path>`: never suggested again.
     static final String VETTED_OUT = "vetted_out";
-    // By TypeId, how many doubted placements past the cap were applied: said in one line under the list.
-    static final String DOUBTED_APPLIED = "doubted_applied";
     /// A result's key for the fields the focused look places that are still open ([FocusedLooks]).
     static final String FOCUSED_LOOK = "focused_look";
     /// A result's key for the review's confident findings ([FocusedJudge]).
@@ -221,6 +221,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String START_SHOWN = "start_shown";
     /// The key of the mark of the drop rules shown before the form asking whether every record is dropped.
     static final String DROPS_SHOWN = "drops_shown";
+    /// The key of the mark of the suggested placements' table shown before their form.
+    static final String DOUBTED_SHOWN = "doubted_shown";
+    // The user's corrections to the suggested placements, kept against their table (its digest) until the agent acts
+    // on them: a call made again with nothing sent says them again rather than asking again.
+    private static final String DOUBTED_CORRECTIONS = "doubted_corrections";
+    private static final String WROTE = "wrote";
     /// The key of the mark of the feeds shown before the form asking which the survey covers.
     static final String FEEDS_SHOWN = "feeds_shown";
     /// The choice of starting from the existing pipeline.
@@ -279,8 +285,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // Where each placement applied for the agent came from, by `<TypeId> <path>` (look, review, both).
     static final String APPLIED_ORIGIN = "applied_origin";
     private static final String WHY = "why";
-    private static final String FIELD = "field";
-    private static final String REQUIRED = "required";
     // What the agent is asked of the Data fields it hasn't accounted for (typing pressure puts fields in elements
     // meaning something else, so keeping a field as Data is as good an answer as placing it, worded neutrally, and
     // nothing is refused for them).
@@ -559,6 +563,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         .addEnumProperty(ROLES_ARG, List.of(ROLES_ACCEPT, ROLES_LEAVE), "With reviewed: the "
                                                                                        + "user's answer to the "
                                                                                        + "proposed timeline roles.")
+                        .addEnumProperty(DoubtedPlacements.ARG, List.of(DoubtedPlacements.APPLY,
+                                DoubtedPlacements.LEAVE), "With reviewed: the user's answer to the suggested "
+                                                          + "placements.")
                         .addProperty(EXPLAIN_ARG, ArraySchema.builder()
                                 .description("Alone: what the user asked about while confirming: TypeIds, or "
                                              + "action elements (a group of the summary). Each one's meaning, how "
@@ -1419,7 +1426,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .get(VETTED_OUT)));
         final List<SuggestedPlacements.Doubted> toCheck = new ArrayList<>();
         final List<SuggestedPlacements.Doubted> rejected = new ArrayList<>();
-        final List<SuggestedPlacements.Doubted> over = new ArrayList<>();
         final List<SuggestedPlacements.Suggested> notVetted = new ArrayList<>();
         // The call's side calls: one answer to each question in the call, and what couldn't be had said.
         final SideCallRun sideCallRun = new SideCallRun();
@@ -1443,9 +1449,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     .filter(one -> !appliedBefore.contains(one.suggested().key())
                                    && !setAsideBefore.contains(one.suggested().key()))
                     .forEach(rejected::add);
-            vetted.over().stream()
-                    .filter(one -> !appliedBefore.contains(one.suggested().key()))
-                    .forEach(over::add);
             // Not vetted: held back, never recorded as set aside, so the next check vets them again.
             vetted.notVetted().stream()
                     .filter(one -> !appliedBefore.contains(one.key()) && !setAsideBefore.contains(one.key()))
@@ -1586,23 +1589,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             toCheck.forEach(one -> setAside.add(one.suggested().key()));
             rejected.forEach(one -> setAside.add(one.suggested().key()));
             confirmingNow.put(VETTED_OUT, List.copyOf(setAside));
+            // Those applied as their element is required aren't kept: applied, they show in the documentation as any
+            // placement does.
             final Map<String, Object> checking = new LinkedHashMap<>(JsonValues.mapOrEmpty(
                     confirmingNow.get(PLACEMENTS_TO_CHECK)));
-            toCheck.forEach(one -> checking.put(one.suggested().key(), Map.of(
-                    "placement", one.suggested().said(),
-                    WHY, one.why(),
-                    FIELD, Objects.requireNonNullElse(SuggestedPlacements.fieldOf(one.suggested().placement()), ""),
-                    REQUIRED, one.required())));
+            toCheck.stream()
+                    .filter(one -> !one.required())
+                    .forEach(one -> checking.put(one.suggested().key(), DoubtedPlacements.entry(one)));
             confirmingNow.put(PLACEMENTS_TO_CHECK, checking);
-        }
-        if (recorded && !over.isEmpty()) {
-            final Map<String, Object> counted = new LinkedHashMap<>(JsonValues.mapOrEmpty(
-                    confirmingNow.get(DOUBTED_APPLIED)));
-            over.stream()
-                    .filter(one -> appliedForAgent.contains(one.suggested().said()))
-                    .forEach(one -> counted.merge(one.suggested().typeId(), 1,
-                            (had, more) -> ((Number) had).intValue() + 1));
-            confirmingNow.put(DOUBTED_APPLIED, counted);
         }
         if (marked) {
             // Marked, a decline of the catch-all's form says so too: proposals refused alone leave its form as it is.
@@ -1679,10 +1673,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 byReview.put("not_vetted", notVetted.stream().map(SuggestedPlacements.Suggested::said).toList());
             }
             if (!toCheck.isEmpty() || !rejected.isEmpty() || !notVetted.isEmpty()) {
-                byReview.put("vetted", "to_check: doubtful, listed for the user above the set's table as Placements "
-                                       + "to check; not applied, so place one only if they keep it, except one "
-                                       + "marked applied (the schema requires its element), which stays unless they "
-                                       + "drop it. not_applied: rejected, with why; place one only if you're sure "
+                byReview.put("vetted", "to_check: doubtful, not applied (but one marked applied: the schema requires "
+                                       + "its element); once every set is confirmed, one form asks the user whether "
+                                       + "to apply them, so don't place or ask about them yourself. not_applied: "
+                                       + "rejected, with why; place one only if you're sure "
                                        + "it is right. not_vetted: the vetting couldn't be had for them, so they "
                                        + "weren't applied; place one only if you're sure it is right (the next check "
                                        + "vets them again).");
@@ -1987,7 +1981,17 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final CatalogueReading.Records read,
                             final Set<String> before,
                             final Set<Integer> left) {
-        final CatalogueProposals.Applied proposed = CatalogueProposals.apply(calling.catalogue(), proposals, left,
+        return attempt(calling, calling.catalogue(), proposals, read, before, left);
+    }
+
+    // The proposals applied over the catalogue given, those left out aside, and checked.
+    private Attempt attempt(final Calling calling,
+                            final Catalogue base,
+                            final List<Map<?, ?>> proposals,
+                            final CatalogueReading.Records read,
+                            final Set<String> before,
+                            final Set<Integer> left) {
+        final CatalogueProposals.Applied proposed = CatalogueProposals.apply(base, proposals, left,
                 GroupCatalogues.others(calling.notesNow()), documentationKept(calling.notesNow()));
         // A condition on the source type field the proposed event types don't need is left out, and said.
         final CatalogueCheck.Stripped stripped = CatalogueCheck.withoutRedundantSourceTypeConditions(
@@ -1998,7 +2002,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // The catch-all the user confirmed stays confirmed where the change leaves no shape uncatalogued that it wasn't
         // confirmed for (otherwise the form is asked again and again, at 300, 119 and 28 records, as event types are
         // added); one new uncatalogued shape puts it to them again.
-        final Catalogue.CatchAll was = calling.catalogue().catchAll();
+        final Catalogue.CatchAll was = base.catchAll();
         final CatalogueProposals.Applied applied = was.confirmed() && !reopened.catalogue().catchAll().confirmed()
                                                    && was.covers(signatures(check))
                 ? new CatalogueProposals.Applied(reopened.catalogue().withCatchAll(was), reopened.refused(),
@@ -2944,19 +2948,30 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // Every event type and the catch-all confirmed: the catalogue done, the plan's next step. The confirmation's
     // marks are those the notes hold with it.
     private Map<String, Object> done(final Calling calling,
-                                     final Catalogue catalogue,
-                                     final CatalogueCheckResult check,
+                                     final Catalogue given,
+                                     final CatalogueCheckResult givenCheck,
                                      final List<String> confirmedNow,
                                      final boolean catchAllSettled,
                                      final Map<String, Object> confirming) {
-        final Optional<Map<String, Object>> keepsNone = keepsNoEventType(calling, catalogue, check, confirmedNow,
+        final Optional<Map<String, Object>> keepsNone = keepsNoEventType(calling, given, givenCheck, confirmedNow,
                 confirming);
         if (keepsNone.isPresent()) {
             return keepsNone.get();
         }
+        // The suggested placements left doubted, put to the user once every set is confirmed: those applied are in
+        // the catalogue that goes on.
+        final Doubting doubting = doubted(calling, given, givenCheck, confirmedNow, confirming);
+        if (doubting.stop() != null) {
+            return doubting.stop();
+        }
+        final Catalogue catalogue = doubting.catalogue();
+        final CatalogueCheckResult check = doubting.check();
         final Map<String, Object> result = new LinkedHashMap<>();
         if (!confirmedNow.isEmpty()) {
             result.put("confirmed_now", confirmedNow);
+        }
+        if (!doubting.said().isEmpty()) {
+            result.put(DoubtedPlacements.ARG, doubting.said());
         }
         result.put("catalogue", compact(catalogue));
         result.put("check", check.toJson());
@@ -2994,6 +3009,262 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put(STATUS, CONFIRMED);
         out.putAll(withNext);
+        return out;
+    }
+
+    // The suggested placements the vetting doubted that are still open, put to the user in one form once every set
+    // and the catch-all are confirmed, before the translation: applied (the form's default), left as Data, or the
+    // user's corrections returned to the agent. Their table is shown first, as other forms' details are. Without
+    // forms, the agent asks in the chat and passes the answer back with the table's review id.
+    private Doubting doubted(final Calling calling,
+                             final Catalogue catalogue,
+                             final CatalogueCheckResult check,
+                             final List<String> confirmedNow,
+                             final Map<String, Object> confirming) {
+        final List<DoubtedPlacements.Doubted> open = DoubtedPlacements.open(confirming, catalogue);
+        if (open.isEmpty()) {
+            return new Doubting(null, catalogue, check, Map.of());
+        }
+        final String table = DoubtedPlacements.table(open);
+        final String digest = Consent.reviewId(table);
+        final Map<String, Object> corrected = JsonValues.mapOrEmpty(confirming.get(DOUBTED_CORRECTIONS));
+        if (digest.equals(corrected.get(DIGEST))) {
+            // Called again with nothing sent since the user gave corrections: what they wrote stands.
+            return new Doubting(corrections(calling, catalogue, open, corrected.get(WROTE) instanceof final String wrote
+                            ? wrote
+                            : null,
+                    confirmedNow, "Called again with nothing sent, so what the user wrote stands. "), catalogue,
+                    check, Map.of());
+        }
+        final ToolCallContext context = calling.context();
+        final String answer;
+        if (context.userQuestions().canAsk()) {
+            final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), context, consent, buildRecords.get(),
+                    calling.build(), DOUBTED_SHOWN, table, calling.startedMs(), "a short form asks the user whether "
+                                                                               + "to apply the suggested placements "
+                                                                               + "in the table.",
+                    DoubtedPlacements.message(open.size()));
+            if (asking.showsFirst()) {
+                return new Doubting(withConfirmedNow(asking.showing(), confirmedNow), catalogue, check, Map.of());
+            }
+            final Consent.Request request = Consent.Request.confirmation(ToolName.CATALOGUE_EVENT_TYPES.id(),
+                            asking.message(), Map.of())
+                    .withSuggested(DoubtedPlacements.ARG, DoubtedPlacements.QUESTION,
+                            DoubtedPlacements.answers(open.size()))
+                    .boundTo(table);
+            try {
+                consent.require(calling.call(), context.formTitled("Suggested placements"), request);
+            } catch (final Consent.SentInstead e) {
+                throw new ToolRefusal(sentInstead(calling.build(), asking.message(), e.sent()));
+            }
+            // Left empty, the answer is the default: apply them all.
+            answer = consent.edited(context, DoubtedPlacements.ARG, DoubtedPlacements.applyAll(open.size())).strip();
+        } else if (context.session() != null && context.session().isChat()) {
+            // The user is away from the chat: never answered for them.
+            throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), ToolName.CATALOGUE_EVENT_TYPES.id(),
+                    "the suggested placements put to the user"));
+        } else {
+            final Object reviewed = argsMap(calling.call()).get(REVIEWED_ARG);
+            final String chosen = ToolText.str(argsMap(calling.call()).get(DoubtedPlacements.ARG));
+            if (!Consent.wasReviewed(reviewed, table)
+                || !DoubtedPlacements.APPLY.equals(chosen) && !DoubtedPlacements.LEAVE.equals(chosen)) {
+                return new Doubting(doubtedReview(calling, catalogue, table, open.size(), confirmedNow, reviewed),
+                        catalogue, check, Map.of());
+            }
+            answer = DoubtedPlacements.APPLY.equals(chosen)
+                    ? DoubtedPlacements.applyAll(open.size())
+                    : DoubtedPlacements.LEAVE_AS_DATA;
+        }
+        final Map<String, Object> marks = new LinkedHashMap<>(confirming);
+        marks.remove(DOUBTED_CORRECTIONS);
+        if (DoubtedPlacements.LEAVE_AS_DATA.equalsIgnoreCase(answer)) {
+            final Map<String, Object> left = DoubtedPlacements.leftAsData(marks,
+                    open.stream().map(DoubtedPlacements.Doubted::key).toList());
+            notes.recordCatalogue(context, calling.build(), calling.source(), catalogue, left);
+            return new Doubting(null, catalogue, check, Map.of("left_as_data", open.stream()
+                    .map(CatalogueEventTypesTool::doubtedSaid)
+                    .toList()));
+        }
+        if (answer.equalsIgnoreCase(DoubtedPlacements.applyAll(open.size()))
+            || answer.toLowerCase(Locale.ROOT).startsWith("apply all") || Consent.acceptsAsIs(answer)) {
+            return appliedDoubted(calling, catalogue, check, open, marks);
+        }
+        // Their corrections, for the agent to act on; "Give corrections" alone, or nothing, says none.
+        final String wrote = answer.isEmpty() || answer.equalsIgnoreCase(DoubtedPlacements.CORRECTIONS)
+                ? null
+                : answer;
+        final Map<String, Object> mark = new LinkedHashMap<>();
+        mark.put(DIGEST, digest);
+        mark.put(WROTE, wrote);
+        marks.put(DOUBTED_CORRECTIONS, mark);
+        notes.recordCatalogue(context, calling.build(), calling.source(), catalogue, marks);
+        return new Doubting(corrections(calling, catalogue, open, wrote, confirmedNow, ""), catalogue, check,
+                Map.of());
+    }
+
+    // The open doubted placements applied, one at a time, each through the check as a proposal is: one the check
+    // refuses, or that would leave events of its type invalid, is not applied, kept with why (said to the agent and
+    // in the documentation). The event types they change stay confirmed: the user applied them.
+    private Doubting appliedDoubted(final Calling calling,
+                                    final Catalogue catalogue,
+                                    final CatalogueCheckResult check,
+                                    final List<DoubtedPlacements.Doubted> open,
+                                    final Map<String, Object> marks) {
+        final CatalogueReading.Records read = read(calling);
+        final Set<String> before = new LinkedHashSet<>();
+        check.problems().forEach(problem -> before.add(said(problem)));
+        final List<Map<?, ?>> accepted = new ArrayList<>();
+        final List<String> applied = new ArrayList<>();
+        final List<String> appliedSaid = new ArrayList<>();
+        final Map<String, String> refused = new LinkedHashMap<>();
+        final List<String> refusedSaid = new ArrayList<>();
+        Attempt last = null;
+        CatalogueCheckResult lastCheck = check;
+        for (final DoubtedPlacements.Doubted one : open) {
+            final List<Map<?, ?>> trial = new ArrayList<>(accepted);
+            trial.add(one.change());
+            final Attempt tryIt = attempt(calling, catalogue, trial, read, before, Set.of());
+            String why = refusedWhy(tryIt, trial.size() - 1, one.change());
+            if (why == null) {
+                why = leavesInvalid(lastCheck, tryIt.check(), one);
+            }
+            if (why == null) {
+                accepted.add(one.change());
+                last = tryIt;
+                lastCheck = tryIt.check();
+                applied.add(one.key());
+                appliedSaid.add(doubtedSaid(one));
+            } else {
+                refused.put(one.key(), why);
+                refusedSaid.add(doubtedSaid(one) + " (" + why + ")");
+            }
+        }
+        Catalogue now = catalogue;
+        CatalogueCheckResult nowCheck = check;
+        if (last != null) {
+            final Set<String> changed = new LinkedHashSet<>();
+            open.stream()
+                    .filter(one -> applied.contains(one.key()))
+                    .map(DoubtedPlacements.Doubted::typeId)
+                    .filter(typeId -> catalogue.eventType(typeId) != null && catalogue.eventType(typeId).confirmed())
+                    .forEach(changed::add);
+            now = last.applied().catalogue().withCatchAll(catalogue.catchAll()).confirmedByUser(changed);
+            nowCheck = last.check();
+        }
+        notes.recordCatalogue(calling.context(), calling.build(), calling.source(), now,
+                withRecords(DoubtedPlacements.applied(marks, applied, refused), nowCheck));
+        final Map<String, Object> said = new LinkedHashMap<>();
+        if (!appliedSaid.isEmpty()) {
+            said.put("applied", appliedSaid);
+        }
+        if (!refusedSaid.isEmpty()) {
+            said.put("not_applied", refusedSaid);
+        }
+        return new Doubting(null, now, nowCheck, said);
+    }
+
+    // Why a doubted placement, applied, would leave events of its type invalid (it leaves an element the schema
+    // requires empty, or alone fills one in only some records); null where it wouldn't.
+    private static String leavesInvalid(final CatalogueCheckResult was,
+                                        final CatalogueCheckResult now,
+                                        final DoubtedPlacements.Doubted one) {
+        final Set<String> ofType = Set.of(one.typeId());
+        final int unplacedWas = was.unplacedOf(ofType).size();
+        final int unplacedNow = now.unplacedOf(ofType).size();
+        if (unplacedNow > unplacedWas) {
+            return "it would leave an element the schema requires empty";
+        }
+        if (unplacedNow < unplacedWas && !alwaysFilled(now, one.typeId(), one.placement())) {
+            return "it alone fills an element the schema requires, in only some records: the rest would fail the "
+                   + "schema";
+        }
+        return null;
+    }
+
+    // A doubted placement as said to the agent: `<TypeId>: <field> -> <element>`.
+    private static String doubtedSaid(final DoubtedPlacements.Doubted one) {
+        return one.typeId() + ": " + one.field() + " -> " + one.element();
+    }
+
+    // The user's corrections to the doubted placements, for the agent to act on.
+    private static Map<String, Object> corrections(final Calling calling,
+                                                   final Catalogue catalogue,
+                                                   final List<DoubtedPlacements.Doubted> open,
+                                                   final String wrote,
+                                                   final List<String> confirmedNow,
+                                                   final String why) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, NEEDS_CORRECTIONS);
+        if (!confirmedNow.isEmpty()) {
+            result.put("confirmed_now", confirmedNow);
+        }
+        result.put(DoubtedPlacements.ARG, open.stream().map(one -> {
+            final Map<String, Object> said = new LinkedHashMap<>();
+            said.put("placement", doubtedSaid(one));
+            said.put("why_doubted", one.why());
+            said.put("change", one.change());
+            return said;
+        }).toList());
+        if (wrote != null) {
+            result.put("user_wrote", wrote);
+        }
+        result.put("catalogue", compact(catalogue));
+        result.put(HINT, why + (wrote == null
+                ? "The user chose to give corrections to the suggested placements but didn't say which: ask them in "
+                  + "the chat. "
+                : "The user's corrections to the suggested placements are in user_wrote. ")
+                         + "Act on them: send each placement they keep as its change (proposals op: change, "
+                         + "placements, as given), and keep each they don't as Data with why (kept_as_data); the "
+                         + "event types you change are put to them again, and any suggested placement still open is "
+                         + "asked about again.");
+        result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<their corrections>"), "checks them; then "
+                                                                                             + "confirm=true"));
+        return result;
+    }
+
+    // The doubted placements' table for a client without forms: the user agrees in the chat, the call passing back
+    // the table's review id with their answer.
+    private static Map<String, Object> doubtedReview(final Calling calling,
+                                                     final Catalogue catalogue,
+                                                     final String table,
+                                                     final int count,
+                                                     final List<String> confirmedNow,
+                                                     final Object reviewed) {
+        final String reviewId = Consent.reviewId(table);
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, NEEDS_REVIEW);
+        if (!confirmedNow.isEmpty()) {
+            result.put("confirmed_now", confirmedNow);
+        }
+        result.put(TABLE, table);
+        result.put("review_id", reviewId);
+        result.put("catalogue", compact(catalogue));
+        result.put(HINT, (shownByChat(calling)
+                ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. Ask "
+                  + "them whether to "
+                : "Show the user this table in your reply, as it is, whole, and ask them whether to ")
+                         + "apply all " + count + " (recommended), give corrections, or leave them as Data. Then "
+                         + "call " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + calling.build()
+                         + " confirm=true reviewed='" + reviewId + "' " + DoubtedPlacements.ARG + "="
+                         + DoubtedPlacements.APPLY + " (or " + DoubtedPlacements.LEAVE + "). Their corrections go "
+                         + "back as proposals (op: change placements, or kept_as_data) instead."
+                         + Consent.reviewNote(reviewed));
+        result.put("next", next(calling.build(), Map.of(CONFIRM_ARG, true, REVIEWED_ARG, "<the review_id, once "
+                                                                                          + "the user answers>",
+                DoubtedPlacements.ARG, DoubtedPlacements.APPLY), "applies them, or leaves them as Data"));
+        return result;
+    }
+
+    // A result with what the call confirmed before it stopped.
+    private static Map<String, Object> withConfirmedNow(final Map<String, Object> result,
+                                                        final List<String> confirmedNow) {
+        if (confirmedNow.isEmpty()) {
+            return result;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put(STATUS, result.get(STATUS));
+        out.put("confirmed_now", confirmedNow);
+        out.putAll(result);
         return out;
     }
 
@@ -3603,8 +3874,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final Map<String, Object> confirming) {
         final String notesDoc = notesLink(calling);
         // No roles: the proposed timeline roles are shown before their own form, once the set is accepted.
-        // The placements to check above the table.
-        final String summary = placementsToCheck(confirming, set) + unaccounted(set, check)
+        final String summary = unaccounted(set, check)
                                + CatalogueSummary.summary(set, check, notesDoc,
                 CatalogueSummary.Amendments.fromJson(JsonValues.map(confirming.get(CHANGES))),
                 alreadyConfirmed(catalogue, set),
@@ -3612,48 +3882,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return origin(calling)
                 .map(said -> said + "\n\n" + summary)
                 .orElse(summary);
-    }
-
-    /// The placements put to the user for the set, above its table: the look's that the vetting doubted, each with why,
-    /// at most [SuggestedPlacements#MOST_TO_CHECK_A_SET]. Each says how it stands now (not still left as Data where the
-    /// agent has placed it since): left as Data, applied because the schema requires its element, or placed by the
-    /// agent (its field written anywhere in the event type). Doubted ones past the cap, applied, are counted in one
-    /// line.
-    ///
-    /// @param confirming The confirmation's marks.
-    /// @param set        The event types put to the user, as they stand.
-    /// @return The section, with the blank line after it; empty where there are none.
-    static String placementsToCheck(final Map<String, Object> confirming, final List<EventType> set) {
-        final Map<String, EventType> inSet = new LinkedHashMap<>();
-        set.forEach(type -> inSet.put(type.typeId(), type));
-        final List<String> rows = new ArrayList<>();
-        JsonValues.mapOrEmpty(confirming.get(PLACEMENTS_TO_CHECK)).forEach((key, value) -> {
-            final String typeId = key.contains(" ")
-                    ? key.substring(0, key.indexOf(' '))
-                    : key;
-            if (inSet.containsKey(typeId) && rows.size() < SuggestedPlacements.MOST_TO_CHECK_A_SET) {
-                final Map<String, Object> one = JsonValues.mapOrEmpty(value);
-                rows.add("| " + CatalogueTables.cell(ToolText.str(one.get("placement"))) + " | "
-                         + standing(one, inSet.get(typeId)) + " | "
-                         + CatalogueTables.cell(ToolText.str(one.get(WHY))) + " |");
-            }
-        });
-        final int applied = JsonValues.mapOrEmpty(confirming.get(DOUBTED_APPLIED)).entrySet().stream()
-                .filter(entry -> inSet.containsKey(entry.getKey()) && entry.getValue() instanceof Number)
-                .mapToInt(entry -> ((Number) entry.getValue()).intValue())
-                .sum();
-        if (rows.isEmpty()) {
-            return "";
-        }
-        return "**Placements to check** (say in your answer which to keep or drop: one left as Data is placed only "
-               + "if you keep it; one placed stays unless you drop it)\n\n"
-               + "| Placement | Now | Why it's doubtful |\n| --- | --- | --- |\n" + String.join("\n", rows)
-               + (applied > 0
-                ? "\n\n" + applied + " more doubtful placement" + (applied == 1
-                        ? " was"
-                        : "s were") + " applied as suggested (at most five are listed a set)."
-                : "")
-               + "\n\n";
     }
 
     /// The set's Data fields the agent neither placed nor kept as Data with why, put to the user above its table:
@@ -3718,19 +3946,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final String inside = line.substring(open + 2).split("[,)]", 2)[0];
         return inside.replace("/", " of ");
-    }
-
-    // How a placement to check stands in its event type now.
-    private static String standing(final Map<String, Object> toCheck, final EventType type) {
-        if (Boolean.TRUE.equals(toCheck.get(REQUIRED))) {
-            return "Applied: the schema requires its element";
-        }
-        final String field = ToolText.str(toCheck.get(FIELD));
-        final boolean placed = field != null && !field.isBlank() && type.allPlacements().stream()
-                .anyMatch(placement -> field.equals(placement.field()) || placement.inputs().contains(field));
-        return placed
-                ? "Placed by the agent"
-                : "Left as Data";
     }
 
     // The TypeIds of the catalogue's event types confirmed already, none of the set, in its order: said in the set's
@@ -4241,6 +4456,24 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             applied.refused().forEach(one -> out.add(one.index()));
             return out.size() == proposals;
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The suggested placements' form answered, or the call stopped for it.
+    ///
+    /// @param stop      The call's result where it stops (the table shown first, a review without forms, or the
+    ///                  user's corrections); null where it goes on.
+    /// @param catalogue The catalogue going on, those applied in it.
+    /// @param check     Its check.
+    /// @param said      What became of them, for the agent: applied, not applied with why, or left as Data.
+    private record Doubting(Map<String, Object> stop,
+                            Catalogue catalogue,
+                            CatalogueCheckResult check,
+                            Map<String, Object> said) {
+
     }
 
 

@@ -3703,37 +3703,6 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void thePlacementsToCheckOfTheSetShownAreListedUnderItsTableAtMostFive() {
-        final Map<String, Object> checking = new LinkedHashMap<>();
-        for (int n = 1; n <= 6; n++) {
-            checking.put("Logon-Failed User/F" + n, Map.of("placement", "Logon-Failed: F" + n + " -> User/Id",
-                    "why", "Doubt " + n + " | piped"));
-        }
-        checking.put("Other-Type User/Id", Map.of("placement", "Other-Type: X -> User/Id", "why", "Elsewhere"));
-        final EventType logonFailed = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
-                "type_id", "Logon-Failed", "title", "Logon failed", "description", "A logon failed.",
-                "event_detail", "Authenticate", "action", "Logon", "recognised_by", List.of(Map.of("when",
-                        List.of(Map.of("field", "EventID", "equals", "4625")), "names", List.of())),
-                "basis", "agent_knowledge", "confidence", "high"))))
-                .eventTypes().getFirst();
-
-        final String section = CatalogueEventTypesTool.placementsToCheck(
-                Map.of(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK, checking), List.of(logonFailed));
-
-        assertThat(section).startsWith("**Placements to check**").endsWith("\n\n")
-                .contains("| Logon-Failed: F1 -> User/Id | Left as Data | Doubt 1 \\| piped |")
-                .contains("F5 -> User/Id")
-                .doesNotContain("F6")
-                .doesNotContain("Other-Type");
-        assertThat(CatalogueEventTypesTool.placementsToCheck(Map.of(), List.of(logonFailed))).isEmpty();
-        // Past the cap, those applied are counted in one line.
-        assertThat(CatalogueEventTypesTool.placementsToCheck(Map.of(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK,
-                checking, CatalogueEventTypesTool.DOUBTED_APPLIED, Map.of("Logon-Failed", 2, "Other-Type", 4)),
-                List.of(logonFailed)))
-                .contains("2 more doubtful placements were applied as suggested (at most five are listed a set).");
-    }
-
-    @Test
     void theSetsFieldsLeftAsDataWithoutAReasonAreListedAboveItsTable() {
         // Otherwise a team's added members, unplaced after its action element changed, are confirmed as Data unsaid.
         final EventType added = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
@@ -3807,34 +3776,6 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void eachPlacementToCheckSaysHowItStandsNow() {
-        // Rows the agent has placed since mustn't still be said to be left as Data. Placed by the agent where the
-        // event type now writes its field anywhere.
-        final Map<String, Object> checking = new LinkedHashMap<>();
-        checking.put("Logon-Failed User/Id", Map.of("placement", "Logon-Failed: F1 -> User/Id", "why", "Doubt",
-                "field", "F1", "required", true));
-        checking.put("Logon-Failed User/Name", Map.of("placement", "Logon-Failed: F2 -> User/Name", "why", "Doubt",
-                "field", "F2", "required", false));
-        checking.put("Logon-Failed User/Domain", Map.of("placement", "Logon-Failed: F3 -> User/Domain", "why",
-                "Doubt", "field", "F3", "required", false));
-        final EventType logonFailed = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
-                "type_id", "Logon-Failed", "title", "Logon failed", "description", "A logon failed.",
-                "event_detail", "Authenticate", "action", "Logon", "recognised_by", List.of(Map.of("when",
-                        List.of(Map.of("field", "EventID", "equals", "4625")), "names", List.of())),
-                "placements", List.of(Map.of("path", "User/EmailAddress", "field", "F2")),
-                "basis", "agent_knowledge", "confidence", "high"))))
-                .eventTypes().getFirst();
-
-        final String section = CatalogueEventTypesTool.placementsToCheck(
-                Map.of(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK, checking), List.of(logonFailed));
-
-        assertThat(section).contains("| Placement | Now | Why it's doubtful |")
-                .contains("| Logon-Failed: F1 -> User/Id | Applied: the schema requires its element | Doubt |")
-                .contains("| Logon-Failed: F2 -> User/Name | Placed by the agent | Doubt |")
-                .contains("| Logon-Failed: F3 -> User/Domain | Left as Data | Doubt |");
-    }
-
-    @Test
     void aPlacementToCheckTheCheckRefusesIsHeldBackNotPutToTheUser() {
         // A path the schema hasn't mustn't be put to the user, who couldn't keep it.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("refused-check model", question -> {
@@ -3854,8 +3795,8 @@ class TestCatalogueEventTypesTool {
         assertThat(byReview).doesNotContainKey("to_check");
         assertThat(String.valueOf(byReview.get("held_back")))
                 .startsWith("[Authenticate-Logon: level -> NoSuchElement/Name (");
-        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
-                List.of(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon")))).isEmpty();
+        assertThat(DoubtedPlacements.open(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
+                SourceNotes.catalogue(notes()))).isEmpty();
     }
 
     @Test
@@ -3880,10 +3821,9 @@ class TestCatalogueEventTypesTool {
                 "View-Thing: object -> Object/Id (Maybe the object), applied: the schema requires its element"));
         assertThat(SourceNotes.catalogue(notes()).eventType("View-Thing").placements())
                 .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Object/Id"));
-        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
-                List.of(SourceNotes.catalogue(notes()).eventType("View-Thing"))))
-                .contains("| View-Thing: object -> Object/Id | Applied: the schema requires its element | Maybe "
-                          + "the object |");
+        // Applied, it isn't asked about again once every set is confirmed, nor listed as not applied.
+        assertThat(map(map(notes().get(RecordSourceNotesTool.CONFIRMING))
+                .get(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK))).isEmpty();
     }
 
     @Test
@@ -4026,10 +3966,12 @@ class TestCatalogueEventTypesTool {
                                                    + "a description)"));
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
                 .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
-        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
-                List.of(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon"))))
-                .contains("| Authenticate-Logon: level -> Outcome/Description | Left as Data | A level, not a "
-                          + "description |");
+        assertThat(DoubtedPlacements.open(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
+                SourceNotes.catalogue(notes()))).singleElement().satisfies(one -> {
+                    assertThat(one.field()).isEqualTo("level");
+                    assertThat(one.element()).isEqualTo("Outcome/Description");
+                    assertThat(one.why()).isEqualTo("A level, not a description");
+                });
 
         final Map<String, Object> again = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
                 List.of(Map.of("op", "change", "type_id", "Authenticate-Logon", "description", "A logon."))),
@@ -4038,6 +3980,188 @@ class TestCatalogueEventTypesTool {
         assertThat(again).doesNotContainKey(CatalogueEventTypesTool.APPLIED_BY_REVIEW);
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
                 .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+    }
+
+    @Test
+    void theDoubtedPlacementsAreAskedInOneFormOnceEverySetIsConfirmedAndAppliedByDefault() {
+        // Not asked set by set: one short form once every set and the catch-all are confirmed, its table shown
+        // first, applying them the default.
+        final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+        // The real clock: the table shown first (needs_showing), the form follows on the call made again.
+        now.set(System.currentTimeMillis());
+        final BuildToolCalls.FormUser user = user(Map.of("value", true, "amendments", "Accept all 1 event types",
+                DoubtedPlacements.ARG, ""));
+
+        final List<Map<String, Object>> steps = new ArrayList<>();
+        for (int round = 0; round < 10 && (steps.isEmpty() || !"confirmed".equals(steps.getLast().get("status")));
+             round++) {
+            steps.add(call(Map.of("build", BUILD, "confirm", true, "catch_all", Map.of("allow_unknown", "Kept")),
+                    user.context()));
+        }
+        final Map<String, Object> done = steps.getLast();
+
+        assertThat(done).containsEntry("status", "confirmed");
+        assertThat(map(done.get(DoubtedPlacements.ARG))).containsEntry("applied",
+                List.of("Authenticate-Logon: level -> Outcome/Description"));
+        final EventType logon = SourceNotes.catalogue(notes()).eventType("Authenticate-Logon");
+        assertThat(logon.placements())
+                .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+        assertThat(logon.confirmed()).isTrue();
+        // Not listed set by set.
+        assertThat(steps).noneSatisfy(step -> assertThat(String.valueOf(step.get("table")))
+                .contains("Placements to check"));
+        // The table shown first, above the form, the form's own words short and plain.
+        assertThat(steps.get(steps.size() - 2)).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(steps.get(steps.size() - 2).get("table"))).contains(
+                "| Event type | Field | Suggested element | Why it's doubtful |",
+                "| `Authenticate-Logon` | level | Outcome/Description | A level, not a description |");
+        final String message = user.shown().getLast();
+        assertThat(message).doesNotContain("|", "**");
+        assertThat(message.length()).isLessThan(250);
+        assertThat(FormFields.offered(map(map(user.schemas().getLast().get("properties")).get(DoubtedPlacements.ARG))))
+                .containsExactly("Apply it (recommended)", "Give corrections", "Leave them as Data");
+        // Asked once: confirmed again, no form.
+        final int forms = user.shown().size();
+        assertThat(call(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("status",
+                "confirmed");
+        assertThat(user.shown()).hasSize(forms);
+    }
+
+    @Test
+    void theDoubtedPlacementsLeftAsDataAreNotAskedAgainAndStayListedForTheDocumentation() {
+        final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+        // The real clock: the table shown first (needs_showing), the form follows on the call made again.
+        now.set(System.currentTimeMillis());
+        final BuildToolCalls.FormUser user = user(Map.of("value", true, "amendments", "Accept all 1 event types",
+                DoubtedPlacements.ARG, DoubtedPlacements.LEAVE_AS_DATA));
+
+        final Map<String, Object> done = confirmUntilDone(user);
+
+        assertThat(done).containsEntry("status", "confirmed");
+        assertThat(map(done.get(DoubtedPlacements.ARG))).containsEntry("left_as_data",
+                List.of("Authenticate-Logon: level -> Outcome/Description"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+        assertThat(FieldMappingSections.suggestedNotApplied(notes())).containsExactly(Map.entry("Authenticate-Logon",
+                List.of("level -> Outcome/Description (A level, not a description)")));
+        final int forms = user.shown().size();
+        assertThat(call(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("status",
+                "confirmed");
+        assertThat(user.shown()).hasSize(forms);
+    }
+
+    @Test
+    void theUsersCorrectionsToTheDoubtedPlacementsGoToTheAgentAndStandOnARepeatCall() {
+        final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+        // The real clock: the table shown first (needs_showing), the form follows on the call made again.
+        now.set(System.currentTimeMillis());
+        final BuildToolCalls.FormUser user = user(Map.of("value", true, "amendments", "Accept all 1 event types",
+                DoubtedPlacements.ARG, "Put level under Outcome/Reason instead"));
+
+        final Map<String, Object> corrected = confirmUntilCorrections(user);
+
+        assertThat(corrected).containsEntry("status", CatalogueEventTypesTool.NEEDS_CORRECTIONS)
+                .containsEntry("user_wrote", "Put level under Outcome/Reason instead");
+        assertThat(String.valueOf(corrected.get("hint"))).contains("op: change", "kept_as_data");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+        // Called again with nothing sent: what they wrote stands, not asked again.
+        final int forms = user.shown().size();
+        assertThat(call(Map.of("build", BUILD, "confirm", true), user.context()))
+                .containsEntry("status", CatalogueEventTypesTool.NEEDS_CORRECTIONS)
+                .containsEntry("user_wrote", "Put level under Outcome/Reason instead");
+        assertThat(user.shown()).hasSize(forms);
+        // The agent keeps the field as Data: nothing left to ask, so the catalogue goes on.
+        assertThat(call(Map.of("build", BUILD, "proposals", List.of(Map.of("op", "change", "type_id",
+                "Authenticate-Logon", "kept_as_data", Map.of("level", "The user wants it kept as Data")))),
+                user.context())).containsEntry("recorded", true);
+        assertThat(confirmUntilDone(user)).containsEntry("status", "confirmed");
+    }
+
+    @Test
+    void withoutFormsTheDoubtedPlacementsAreShownForReviewAndAppliedOnceTheUserAgrees() {
+        final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 10 && !"confirmed".equals(step.get("status"))
+                                         && !String.valueOf(step.get("table")).contains("Suggested element");
+             round++) {
+            final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "confirm", true,
+                    "catch_all", Map.of("allow_unknown", "Kept")));
+            if (step.get("review_id") != null) {
+                args.put("reviewed", step.get("review_id"));
+            }
+            step = call(args, plain());
+        }
+        assertThat(step).containsEntry("status", "needs_review");
+        assertThat(String.valueOf(step.get("hint"))).contains(DoubtedPlacements.ARG + "=" + DoubtedPlacements.APPLY);
+
+        final Map<String, Object> done = call(Map.of("build", BUILD, "confirm", true, "reviewed",
+                step.get("review_id"), DoubtedPlacements.ARG, DoubtedPlacements.APPLY), plain());
+
+        assertThat(done).containsEntry("status", "confirmed");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+    }
+
+    @Test
+    void aDoubtedPlacementTheCheckRefusesIsNotAppliedAndSaidSo() {
+        // A doubted placement the check refuses now is not applied with the rest, but said to the agent and kept for
+        // the documentation with why.
+        final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+        final Map<String, Object> confirming = new LinkedHashMap<>(CatalogueEventTypesTool.confirming(notes()));
+        final Map<String, Object> entries = new LinkedHashMap<>(map(confirming.get(
+                CatalogueEventTypesTool.PLACEMENTS_TO_CHECK)));
+        entries.put("Authenticate-Logon NoSuchElement/Name", Map.of("placement",
+                "Authenticate-Logon: login -> NoSuchElement/Name", "why", "Unsure", "field", "login", "change",
+                Map.of("op", "change", "type_id", "Authenticate-Logon", "placements", List.of(Map.of("path",
+                        "NoSuchElement/Name", "field", "login")))));
+        confirming.put(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK, entries);
+        notesTool.recordCatalogue(plain(), BUILD, null, SourceNotes.catalogue(notes()), confirming);
+        // The real clock: the table shown first (needs_showing), the form follows on the call made again.
+        now.set(System.currentTimeMillis());
+        final BuildToolCalls.FormUser user = user(Map.of("value", true, "amendments", "Accept all 1 event types",
+                DoubtedPlacements.ARG, "Apply all 2 (recommended)"));
+
+        final Map<String, Object> done = confirmUntilDone(user);
+
+        assertThat(done).containsEntry("status", "confirmed");
+        final Map<String, Object> said = map(done.get(DoubtedPlacements.ARG));
+        assertThat(said).containsEntry("applied", List.of("Authenticate-Logon: level -> Outcome/Description"));
+        assertThat(String.valueOf(said.get("not_applied"))).startsWith("[Authenticate-Logon: login -> "
+                                                                       + "NoSuchElement/Name (");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "NoSuchElement/Name"));
+        assertThat(FieldMappingSections.suggestedNotApplied(notes()).get("Authenticate-Logon")).singleElement()
+                .asString().startsWith("login -> NoSuchElement/Name (Unsure; not applied: ");
+    }
+
+    // confirm=true until the user's corrections to the doubted placements come back, or the catalogue is confirmed.
+    private Map<String, Object> confirmUntilCorrections(final BuildToolCalls.FormUser user) {
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 10; round++) {
+            step = call(Map.of("build", BUILD, "confirm", true, "catch_all", Map.of("allow_unknown", "Kept")),
+                    user.context());
+            if ("confirmed".equals(step.get("status"))
+                || CatalogueEventTypesTool.NEEDS_CORRECTIONS.equals(step.get("status"))) {
+                return step;
+            }
+        }
+        return step;
     }
 
     @Test
@@ -4054,8 +4178,8 @@ class TestCatalogueEventTypesTool {
                                                       + "description)"));
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
                 .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
-        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
-                List.of(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon")))).isEmpty();
+        assertThat(DoubtedPlacements.open(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
+                SourceNotes.catalogue(notes()))).isEmpty();
     }
 
     // The look placing level at Outcome/Description, and the vetting's verdict on it.
@@ -4229,10 +4353,8 @@ class TestCatalogueEventTypesTool {
                                                    + "couldn't be had), applied: the schema requires its element"));
         assertThat(SourceNotes.catalogue(notes()).eventType("View-Thing").placements())
                 .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Object/Id"));
-        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
-                List.of(SourceNotes.catalogue(notes()).eventType("View-Thing"))))
-                .contains("| View-Thing: object -> Object/Id | Applied: the schema requires its element | not "
-                          + "vetted: the vetting couldn't be had |");
+        assertThat(map(map(notes().get(RecordSourceNotesTool.CONFIRMING))
+                .get(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK))).isEmpty();
     }
 
     @Test
