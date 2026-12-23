@@ -9066,6 +9066,37 @@ Known local failures in the full build, neither caused by this code:
 * `TestSkeletonSweptStepping` is flaky in the full run.
 
 
+### Chat replay
+
+Stroom's chat path ("Ask Stroom AI") is tested without a real model by replaying passing `/mcp` evaluation runs
+through it (`TestE2eChatReplay`): the REAL chat service, run manager, forms, approvals, tool groups, side calls and
+tools, with a scripted model (`FakeModelServer`) making the run's calls in order. A script
+(`stroom-app/src/test/resources/stroom/mcp/impl/e2e/chat-replay/<case>.json`) is made from a run's transcript by
+`ChatReplayConverter`: each call's tool, arguments and what was said with it, each turn's answer, the run's forms and
+their answers, its side calls' stand-in answers and its score. No tool results are stored: a value a call took from an
+earlier result (a UUID, a stream or filter id) is a reference to where that result gave it (`${c<call>:<pointer>#<n>}`,
+`{"$ref": "c<call>:<pointer>"}`), resolved from the replay's own results. A call whose result in the chat isn't the
+run's (refused where the run's ran, ran where it was refused, or another status) fails the case at that call with both
+results; the finished build is scored as the run's was (`EvalScore`) and compared with the run's score.
+
+Where the chat differs from `/mcp` by design, the replay follows the chat and logs it:
+
+* Forms are the chat's cards (through the call's context), not MCP elicitation; `/mcp`'s approval forms are the
+  chat's approval of a call.
+* A table shown before a form (`needs_showing`) and a review (`needs_review`) are shown and asked in one call in the
+  chat, so the run's call made again after one is left out.
+* Side calls go to the chat's own model: answered from the run's stand-in answers by the keys their schema asks for.
+* A tool the chat doesn't offer yet is turned on by its group's `activate_` tool first.
+* A result too large for the chat's model is saved to the chat's workspace; the replay reads it back from there.
+* Calls made together are made one after another; the user's messages, absent from the transcript, are made from the
+  case and the user's decisions as the `/mcp` runner makes them.
+
+Where Stroom's state can't be the run's, the replay maps it: a stream id the run took from no result (its streams are
+numbered from an empty Stroom) is the replay's stream made in the same order since the case began; Stroom's jobs run
+every few seconds and before each call; a case whose documents are made first waits for the Explorer's search to find
+them. A script holds what the tools did when its run was made, so a tool changed since diverges on `/mcp` as in the
+chat until the run is made again: a divergence at a step whose tool has changed since the run is read as that first.
+
 ### Chat-path coverage
 
 `TestChatPathCoverage` reads the tools' sources for what the chat's call context gives differently from `/mcp`'s
@@ -9439,6 +9470,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-23 | The chat path is tested by replaying passing `/mcp` evaluation runs through the real chat with a scripted model (asked for by the user; real-model chat evals wait for a model endpoint). The replay follows the chat where it differs by design (forms as cards, shown-and-asked in one call, side calls answered from the run's stand-in answers, tool groups turned on first, large results read back from the workspace) and fails on any other difference at the call it shows in. | Testing: Chat replay |
 | 2026-12-23 | The tools that work differently in the chat (forms, side calls, workspace, links, chat place, time zone, read from their own classes' sources) are each reached by a chat test, or listed in `TestChatPathCoverage`'s `UNCOVERED` until they are; the list fails when a listed tool becomes reached, so it only shrinks (asked for by the user: chat-path testing was manual) | Testing: Chat-path coverage |
 | 2026-12-23 | A chat tool call is kept as failed (its record, audit and card) by the tool's own error flag, as /mcp reports it, or by text starting `Error` where a result has no flag: a refusal's own words (e.g. '... Nothing was written.') had been kept as a successful call (fix; found by the chat replay). TestMcpAgentChat | Agent chat |
 | 2026-12-23 | Promotion's legacy-filter warning still leaves out filters with a Pipeline condition (the change naming them reverted): a Pipeline condition names a pipeline by UUID and takes only the streams it wrote, and every pipeline a build promotes is a new document (a new feed's, or a new version beside the old), so no filter from before the build can name one, and one naming another pipeline never takes the build's output; naming them gave only false warnings. TestLegacyFilters, TestCreateProcessorFilterTool | Promotion |
