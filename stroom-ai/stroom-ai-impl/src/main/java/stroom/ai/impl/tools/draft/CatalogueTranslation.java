@@ -137,6 +137,9 @@ final class CatalogueTranslation {
     // True for XML input: a documented field is read by an xpath of local names, as the documented event may hold
     // it in another namespace than the records' own.
     private final boolean xmlInput;
+    // The event types whose Description is their description as fixed text in place of their records' message, as
+    // the user chose.
+    private final Set<String> fixedDescriptions;
 
     @SuppressWarnings("checkstyle:ParameterNumber")
     private CatalogueTranslation(final Map<String, Object> mapping,
@@ -152,9 +155,11 @@ final class CatalogueTranslation {
                                  final List<Map<String, Object>> existingDrops,
                                  final int stringCut,
                                  final Set<String> notMapped,
-                                 final DocumentedFields documented) {
+                                 final DocumentedFields documented,
+                                 final Set<String> fixedDescriptions) {
         this.mapping = mapping;
         this.documented = documented;
+        this.fixedDescriptions = Set.copyOf(fixedDescriptions);
         this.xmlInput = List.of("xml", "xml_fragments").contains(ToolText.str(mapping.get("input")));
         this.stringCut = stringCut;
         this.notMapped = Set.copyOf(notMapped);
@@ -361,9 +366,53 @@ final class CatalogueTranslation {
                                      final int stringCut,
                                      final Set<String> notMapped,
                                      final DocumentedFields documented) {
+        return apply(mapping, names, values, catalogue, catchAllReason, detailFields, detailCheck, records, matches,
+                changeSides, existingRules, existingDrops, stringCut, notMapped, documented, Set.of());
+    }
+
+    /// As [#apply(Map, List, Map, Catalogue, String, List, DetailCheck, List, PairMatches, Map, List, List, int,
+    /// Set, DocumentedFields)], an event type the user chose a description for over its records' message (the
+    /// vendor's, or one drawing on both, in the catalogue's documented step) writing that description as fixed text
+    /// in place of the message, which is kept as Data.
+    ///
+    /// @param mapping           The draft's mapping, changed in place.
+    /// @param names             The records' fields.
+    /// @param values            Each field's values.
+    /// @param catalogue         The catalogue.
+    /// @param catchAllReason    Why the catch-all writes Unknown, or null.
+    /// @param detailFields      The notes' action element entries.
+    /// @param detailCheck       The schema's check of an action element.
+    /// @param records           The sample's records, as the draft reads them (whole).
+    /// @param matches           The call's regex matches.
+    /// @param changeSides       The user's answers of which key of each old/new list holds the value before.
+    /// @param existingRules     The build's existing mapping's `events` rules; none for a new build.
+    /// @param existingDrops     The build's existing mapping's own `drop_when` entries; none for a new build.
+    /// @param stringCut         The pipeline's stringTruncateLength; 0 or less where nothing is cut.
+    /// @param notMapped         The fields the plain draft leaves out of every rule on purpose; none for none.
+    /// @param documented        The fields the build's vendor documentation has ([DocumentedFields#NONE] for none).
+    /// @param fixedDescriptions The TypeIds whose Description is their description, fixed
+    ///                          ([SourceNotes#FIXED_DESCRIPTIONS]).
+    /// @return What was done, as the other forms say.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Map<String, Object> apply(final Map<String, Object> mapping,
+                                     final List<String> names,
+                                     final Map<String, List<String>> values,
+                                     final Catalogue catalogue,
+                                     final String catchAllReason,
+                                     final List<Map<String, Object>> detailFields,
+                                     final DetailCheck detailCheck,
+                                     final List<Map<String, Object>> records,
+                                     final PairMatches matches,
+                                     final Map<String, String> changeSides,
+                                     final List<Map<String, Object>> existingRules,
+                                     final List<Map<String, Object>> existingDrops,
+                                     final int stringCut,
+                                     final Set<String> notMapped,
+                                     final DocumentedFields documented,
+                                     final Set<String> fixedDescriptions) {
         return new CatalogueTranslation(mapping, names, values, catalogue, detailFields, detailCheck, records,
-                matches, changeSides, existingRules, existingDrops, stringCut, notMapped, documented)
-                .apply(catchAllReason);
+                matches, changeSides, existingRules, existingDrops, stringCut, notMapped, documented,
+                fixedDescriptions).apply(catchAllReason);
     }
 
     // The Name of a field's Data: the item it holds, told apart from another field's of the same item name over the
@@ -1240,7 +1289,8 @@ final class CatalogueTranslation {
     }
 
     // The Description: the records' own message where they carry one (in common, the covering rule, or a field of
-    // free text a person wrote), alone; else the event type's description as fixed text.
+    // free text a person wrote), alone; else the event type's description as fixed text. Where the user chose the
+    // type's description over the message, that, fixed, the message kept as Data.
     private void description(final EventType type,
                              final List<Map<String, Object>> own,
                              final List<Map<String, Object>> common,
@@ -1250,6 +1300,17 @@ final class CatalogueTranslation {
                                  && (JsonValues.truthy(entry.get(FIELD)) || JsonValues.truthy(entry.get("xpath"))
                                      || JsonValues.truthy(entry.get("any_of"))))
                 .findFirst();
+        if (type.typeId() != null && fixedDescriptions.contains(type.typeId())
+            && NullSafe.isNonBlankString(type.description())) {
+            fields.removeIf(entry -> DESCRIPTION.equals(entry.get(PATH)));
+            put(fields, entry(PATH, DESCRIPTION, VALUE, type.description()));
+            if (ownMessage.isPresent() && ownMessage.get().get(FIELD) instanceof final String message
+                && fields.stream().noneMatch(entry -> message.equals(entry.get(FIELD)))) {
+                fields.add(entry(PATH, EVENT_DETAIL + detail(type) + "/Data", DATA_NAME, dataName(message), FIELD,
+                        message));
+            }
+            return;
+        }
         if (ownMessage.isPresent()) {
             messageElseOwnText(type, own, ownMessage.get(), fields);
             return;

@@ -140,7 +140,9 @@ class TestCatalogueDocumentedStage {
         final Catalogue catalogue = SourceNotes.catalogue(notes());
         assertThat(catalogue.eventTypes()).extracting(EventType::typeId)
                 .containsExactly("Authenticate-Logon", "Delete-Records");
-        assertThat(catalogue.eventTypes().getFirst().description()).isEqualTo("A user logged in (vendor)");
+        // The descriptions differ: put to the user, the current one their first option where the agent suggested
+        // none.
+        assertThat(catalogue.eventTypes().getFirst().description()).isEqualTo("Test: Authenticate-Logon");
     }
 
     @Test
@@ -203,6 +205,175 @@ class TestCatalogueDocumentedStage {
     }
 
     @Test
+    void aDescriptionTheVendorsButForPunctuationCaseOrSpacingIsKeptWithoutAsking() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                described(kvType("Authenticate-LogIn", "Authenticate", EventType.DOCUMENTATION, "Log In"),
+                        "test -- AUTHENTICATE  logon.")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+
+        final List<String> statuses = confirmAll(user, Map.of());
+
+        assertThat(statuses).contains("documented_reconciled").doesNotContain("documented_descriptions");
+        assertThat(user.asked).noneSatisfy(intro -> assertThat(intro).contains("differs from the vendor's"));
+        assertThat(String.valueOf(merged)).contains("Authenticate-Logon's description kept");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").description())
+                .isEqualTo("Test: Authenticate-Logon");
+    }
+
+    @Test
+    void aRecordsMessageThatVariesIsKeptNotComparedWithTheVendors() {
+        sampleIs(kv("login", "u1", "u1 signed in") + kv("login", "u2", "u2 signed in") + kv("purge", "u0", null));
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                described(kvType("Authenticate-LogIn", "Authenticate", EventType.DOCUMENTATION, "Log In"),
+                        "A user logged in to the console")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+
+        final List<String> statuses = confirmAll(user, Map.of());
+
+        assertThat(statuses).contains("documented_reconciled").doesNotContain("documented_descriptions");
+        assertThat(user.asked).noneSatisfy(intro -> assertThat(intro).contains("differs from the vendor's"));
+        assertThat(String.valueOf(merged)).contains("Authenticate-Logon's description is its records' own message "
+                                                    + "(msg), which varies");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").description())
+                .isEqualTo("Test: Authenticate-Logon");
+        assertThat(fixedDescriptions()).isEmpty();
+    }
+
+    @Test
+    void aConstantLoggedMessageThatDiffersIsPutToTheUserInATableTheSuggestionFirst() {
+        sampleIs(kv("login", "u1", "Logon OK") + kv("login", "u2", "Logon OK") + kv("purge", "u0", null));
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                described(kvType("Authenticate-LogIn", "Authenticate", EventType.DOCUMENTATION, "Log In"),
+                        "A user logged in to the console")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+
+        final List<String> statuses = confirmAll(user, Map.of("descriptions", List.of(Map.of("type_id",
+                "Authenticate-Logon", "suggested", "A user logged on to the console (Logon OK)"))));
+
+        // The agent asked for its suggestion first, then one form, its table shown before it.
+        assertThat(statuses).containsSubsequence("documented_descriptions", "documented_reconciled");
+        assertThat(user.shown).filteredOn(table -> table.contains("Descriptions that differ")).singleElement()
+                .asString().contains("| `Authenticate-Logon` | Logged: Logon OK | A user logged in to the console "
+                                     + "| A user logged on to the console (Logon OK) |");
+        assertThat(user.asked).filteredOn(intro -> intro.contains("differs from the vendor's")).hasSize(1);
+        // The suggestion, the form's first option, written as fixed text in place of the message.
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").description())
+                .isEqualTo("A user logged on to the console (Logon OK)");
+        assertThat(fixedDescriptions()).containsExactly("Authenticate-Logon");
+    }
+
+    @Test
+    void eachRowsChoiceIsAppliedTheLoggedOrConfirmedTextKeptOrReplaced() {
+        sampleIs(kv("login", "u1", "Logon OK") + kv("login", "u2", "Logon OK") + kv("logout", "u1", null)
+                 + kv("purge", "u0", null) + kv("view", "u3", "Report viewed"));
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Authenticate-Logoff", "Authenticate", EventType.AGENT_KNOWLEDGE, "logout"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                kvType("View-Report", "View", EventType.AGENT_KNOWLEDGE, "view"),
+                described(kvType("Authenticate-LogIn", "Authenticate", EventType.DOCUMENTATION, "Log In"),
+                        "A user logged in"),
+                described(kvType("Authenticate-LogOut", "Authenticate", EventType.DOCUMENTATION, "Log Out"),
+                        "A user logged out"),
+                described(kvType("Delete-Purge", "Delete", EventType.DOCUMENTATION, "PURGE"),
+                        "Records were purged"),
+                described(kvType("View-Page", "View", EventType.DOCUMENTATION, "VIEW"),
+                        "A report was opened")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        user.picks.put("Authenticate-Logon", "Vendor");
+        user.picks.put("Authenticate-Logoff", "Current");
+        user.picks.put("Delete-Records", "Suggested (recommended)");
+        user.picks.put("View-Report", "Logged (current)");
+
+        confirmAll(user, Map.of("descriptions", List.of(
+                Map.of("type_id", "Authenticate-Logon", "suggested", "A user logged in (Logon OK)"),
+                Map.of("type_id", "Delete-Records", "suggested", "Records were purged by an operator"))));
+
+        // One form, a row each.
+        assertThat(user.asked).filteredOn(intro -> intro.contains("differs from the vendor's")).singleElement()
+                .asString().startsWith("4 merged event type(s)");
+        final Catalogue catalogue = SourceNotes.catalogue(notes());
+        // Vendor over a logged message: fixed text in place of the message.
+        assertThat(catalogue.eventType("Authenticate-Logon").description()).isEqualTo("A user logged in");
+        // Current, the confirmed text: kept.
+        assertThat(catalogue.eventType("Authenticate-Logoff").description()).isEqualTo("Test: Authenticate-Logoff");
+        // Suggested over the confirmed text: replaces it, nothing fixed over a message.
+        assertThat(catalogue.eventType("Delete-Records").description())
+                .isEqualTo("Records were purged by an operator");
+        // Logged, the current message: kept, the catalogue's text as it was.
+        assertThat(catalogue.eventType("View-Report").description()).isEqualTo("Test: View-Report");
+        assertThat(fixedDescriptions()).containsExactly("Authenticate-Logon");
+        assertThat(map(map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY))
+                .get("descriptions")).keySet())
+                .containsExactlyInAnyOrder("Authenticate-Logon", "Authenticate-Logoff", "Delete-Records",
+                        "View-Report");
+        assertThat(String.valueOf(merged)).contains("Authenticate-Logon's description: the vendor's, as the user "
+                                                    + "chose, written as fixed text in place of its records' message "
+                                                    + "(msg), which is kept as Data");
+    }
+
+    @Test
+    void manyDifferingDescriptionsAreAskedOfInOneFormNeverOneAType() {
+        final StringBuilder records = new StringBuilder(kv("login", "u1", null));
+        final List<Map<String, Object>> proposals = new ArrayList<>(List.of(kvType("Authenticate-Logon",
+                "Authenticate", EventType.AGENT_KNOWLEDGE, "login")));
+        final List<Map<String, Object>> suggested = new ArrayList<>();
+        for (int n = 0; n < 60; n++) {
+            records.append(kv("code%03d".formatted(n), "u1", null));
+            proposals.add(kvType("Delete-Code%03d".formatted(n), "Delete", EventType.AGENT_KNOWLEDGE,
+                    "code%03d".formatted(n)));
+            proposals.add(described(kvType("Delete-Vendor%03d".formatted(n), "Delete", EventType.DOCUMENTATION,
+                    "CODE %03d".formatted(n)), "Vendor's words %03d".formatted(n)));
+            suggested.add(Map.of("type_id", "Delete-Code%03d".formatted(n), "suggested",
+                    "Suggested words %03d".formatted(n)));
+        }
+        sampleIs(records.toString());
+        propose(proposals);
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+
+        confirmAll(user, Map.of("descriptions", suggested));
+
+        assertThat(user.asked).filteredOn(intro -> intro.contains("differs from the vendor's")).singleElement()
+                .asString().startsWith("60 merged event type(s)");
+        final Catalogue catalogue = SourceNotes.catalogue(notes());
+        assertThat(catalogue.eventType("Delete-Code000").description()).isEqualTo("Suggested words 000");
+        assertThat(catalogue.eventType("Delete-Code059").description()).isEqualTo("Suggested words 059");
+        assertThat(catalogue.eventTypes()).hasSize(61);
+    }
+
+    @Test
+    void withoutFormsTheDescriptionsAreAskedInTheChatAndAnsweredByDocumented() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                described(kvType("Authenticate-LogIn", "Authenticate", EventType.DOCUMENTATION, "Log In"),
+                        "A user logged in (vendor)")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 20 && !"documented_descriptions".equals(step.get("status")); round++) {
+            final Map<String, Object> args = new LinkedHashMap<>(confirm());
+            args.put("catch_all", Map.of("allow_unknown", "Kept as Unknown"));
+            step = call(args, user.context());
+        }
+        assertThat(step).containsEntry("status", "documented_descriptions");
+        final Map<String, Object> suggest = new LinkedHashMap<>(confirm());
+        suggest.put(DocumentedTypes.ALIGNMENT_ARG, Map.of("descriptions", List.of(Map.of("type_id",
+                "Authenticate-Logon", "suggested", "A user logged on"))));
+
+        final Map<String, Object> asked = call(suggest, BuildToolCalls.context());
+
+        assertThat(asked).containsEntry("status", "needs_documented_choice")
+                .containsEntry("question", "Which description for each merged event type?");
+        assertThat(String.valueOf(asked.get("hint"))).contains("A user logged in (vendor)", "A user logged on");
+        final Map<String, Object> answered = call(withArg(DocumentedTypes.ARG, "Authenticate-Logon=vendor"),
+                BuildToolCalls.context());
+        assertThat(answered.get("status")).isNotEqualTo("needs_documented_choice");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").description())
+                .isEqualTo("A user logged in (vendor)");
+    }
+
+    @Test
     void hundredsOfDocumentedTypesAreAskedOfInAFewFormsNeverOneAType() {
         final List<Map<String, Object>> proposals = new ArrayList<>(List.of(
                 kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
@@ -231,7 +402,7 @@ class TestCatalogueDocumentedStage {
         for (int round = 0; round < 40; round++) {
             final Map<String, Object> args = new LinkedHashMap<>(confirm());
             args.put("catch_all", Map.of("allow_unknown", "Kept as Unknown"));
-            if (!aligned && statuses.contains("documented_step")) {
+            if (!aligned && (statuses.contains("documented_step") || statuses.contains("documented_descriptions"))) {
                 args.put(DocumentedTypes.ALIGNMENT_ARG, alignment);
                 aligned = true;
             }
@@ -319,6 +490,33 @@ class TestCatalogueDocumentedStage {
         return "time=2026-12-01T10:00:00Z action=" + action + " user=" + user + "\n";
     }
 
+    // A record with its message, or none for null.
+    private static String kv(final String action, final String user, final String message) {
+        return message == null
+                ? kv(action, user)
+                : "time=2026-12-01T10:00:00Z action=" + action + " user=" + user + " msg=\"" + message + "\"\n";
+    }
+
+    // The event types whose Description is the chosen text, fixed, in place of their records' message.
+    private List<Object> fixedDescriptions() {
+        final Object fixed = map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY))
+                .get("fixed_descriptions");
+        return fixed == null
+                ? List.of()
+                : new ArrayList<>((List<?>) fixed);
+    }
+
+    // The feed's newest stream holding these records.
+    private void sampleIs(final String records) {
+        Mockito.when(sampleStreamTexts.read(List.of(SAMPLE_STREAM))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", records), List.of()));
+    }
+
+    private static Map<String, Object> described(final Map<String, Object> proposal, final String description) {
+        proposal.put("description", description);
+        return proposal;
+    }
+
     private Map<String, Object> notes() {
         return notesTool.notesOf(BUILD);
     }
@@ -364,6 +562,9 @@ class TestCatalogueDocumentedStage {
 
         private final BiFunction<String, List<String>, String> choose;
         private final List<String> asked = new ArrayList<>();
+        private final List<String> shown = new ArrayList<>();
+        // The option picked for a field by its title, before choose.
+        private final Map<String, String> picks = new LinkedHashMap<>();
 
         private Answering(final BiFunction<String, List<String>, String> choose) {
             this.choose = choose;
@@ -388,6 +589,7 @@ class TestCatalogueDocumentedStage {
 
         @Override
         public boolean show(final String toolName, final String callId, final String key, final String markdown) {
+            shown.add(markdown);
             return true;
         }
 
@@ -402,7 +604,10 @@ class TestCatalogueDocumentedStage {
             final Map<String, Object> answer = new LinkedHashMap<>();
             properties.forEach((name, field) -> {
                 if (field instanceof final Map<?, ?> schema && schema.get("enum") instanceof final List<?> options) {
-                    answer.put(name, choose.apply(intro, options.stream().map(String::valueOf).toList()));
+                    final String picked = picks.get(String.valueOf(schema.get("title")));
+                    answer.put(name, picked != null
+                            ? picked
+                            : choose.apply(intro, options.stream().map(String::valueOf).toList()));
                 }
             });
             answer.putIfAbsent("value", true);

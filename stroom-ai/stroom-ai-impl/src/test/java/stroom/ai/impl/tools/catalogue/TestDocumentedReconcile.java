@@ -124,6 +124,56 @@ class TestDocumentedReconcile {
         assertThat(unread.pristine()).isFalse();
     }
 
+    @Test
+    void theDescriptionComesFromTheRecordsMessageConstantOrVaryingElseTheTypesOwnText() {
+        final CatalogueSample sample = sample(
+                "{\"op\":\"login\",\"message\":\"Logon OK\"}",
+                "{\"op\":\"login\",\"message\":\"Logon  ok\"}",
+                "{\"op\":\"logout\",\"message\":\"alice left\"}",
+                "{\"op\":\"logout\",\"message\":\"bob left\"}",
+                "{\"op\":\"scan\"}",
+                "{\"op\":\"close\",\"comment\":\"fixed the printer\"}");
+        final Map<String, Object> common = Map.of("common", List.of(Map.of("path", "EventDetail/Description", "field",
+                "message")));
+        final EventType login = type("Authenticate-Logon", EventType.USER_CONFIRMED, equalsTo("op", "login"));
+        final EventType logout = type("Authenticate-Logoff", EventType.USER_CONFIRMED, equalsTo("op", "logout"));
+        final EventType scan = type("Alert-Scan", EventType.USER_CONFIRMED, equalsTo("op", "scan"));
+        final EventType close = type("Update-Ticket", EventType.USER_CONFIRMED, equalsTo("op", "close"));
+
+        // The same message in every record, as logged (not normalised).
+        assertThat(DocumentedReconcile.descriptionSource(login, sample, common))
+                .isEqualTo(new DocumentedReconcile.DescriptionSource("message", null, true));
+        assertThat(DocumentedReconcile.descriptionSource(login, sample("{\"op\":\"login\",\"message\":\"Logon OK\"}",
+                "{\"op\":\"login\",\"message\":\"Logon OK\"}"), common))
+                .isEqualTo(new DocumentedReconcile.DescriptionSource("message", "Logon OK", false));
+        // Messages that differ.
+        assertThat(DocumentedReconcile.descriptionSource(logout, sample, common).varies()).isTrue();
+        // None of its records holds the message: the type's own text, fixed.
+        assertThat(DocumentedReconcile.descriptionSource(scan, sample, common).fixed()).isTrue();
+        // No message in the draft: a field of free text a person wrote.
+        assertThat(DocumentedReconcile.descriptionSource(close, sample, Map.of()))
+                .isEqualTo(new DocumentedReconcile.DescriptionSource("comment", "fixed the printer", false));
+        // Neither: fixed.
+        assertThat(DocumentedReconcile.descriptionSource(login, sample, Map.of()).fixed()).isTrue();
+        assertThat(DocumentedReconcile.descriptionSource(login, null, common).fixed()).isTrue();
+    }
+
+    @Test
+    void theDraftsRuleTakingMostOfTheTypesRecordsSaysWhereItsMessageIs() {
+        final CatalogueSample sample = sample("{\"op\":\"login\",\"text\":\"Logon OK\",\"message\":\"a\"}",
+                "{\"op\":\"login\",\"text\":\"Logon OK\",\"message\":\"b\"}");
+        final Map<String, Object> mapping = Map.of(
+                "common", List.of(Map.of("path", "EventDetail/Description", "field", "message")),
+                "events", List.of(Map.of("name", "other", "when", List.of(Map.of("field", "op", "equals", "x")),
+                                "fields", List.of(Map.of("path", "EventDetail/Description", "field", "message"))),
+                        Map.of("name", "login", "when", List.of(Map.of("field", "op", "equals", "login")),
+                                "fields", List.of(Map.of("path", "EventDetail/Description", "field", "text")))));
+
+        assertThat(DocumentedReconcile.descriptionSource(type("Authenticate-Logon", EventType.USER_CONFIRMED,
+                equalsTo("op", "login")), sample, mapping))
+                .isEqualTo(new DocumentedReconcile.DescriptionSource("text", "Logon OK", false));
+    }
+
     private static CatalogueSample sample(final String... lines) {
         return CatalogueSample.read(JSON, String.join("\n", lines) + "\n", null, 0, null);
     }

@@ -16,6 +16,9 @@
 
 package stroom.ai.impl.tools.catalogue;
 
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.generation.Condition;
 
 import java.util.ArrayList;
@@ -35,6 +38,7 @@ import java.util.Set;
 /// feed ([#checkExample]): never counted as seen data.
 public final class DocumentedReconcile {
 
+    private static final String DESCRIPTION = "EventDetail/Description";
     // The most record fields laid out, and values said of each.
     private static final int FIELDS_LAID_OUT = 200;
     private static final int VALUES_A_FIELD = 3;
@@ -164,6 +168,136 @@ public final class DocumentedReconcile {
         }
         return new ExampleCheck(true, recognised.cardinality() == sample.records().size(), missing,
                 List.copyOf(index.fieldNames()));
+    }
+
+    /// Where a confirmed event type's Description comes from in the translation drafted from the catalogue, as that
+    /// writes it: a field of the records holding each event's own message (in the plain draft's rule taking most of
+    /// the type's records, else its common entries, else a field of free text a person wrote), else the type's
+    /// description as fixed text (also where none of the type's records holds the message).
+    ///
+    /// @param type    A confirmed event type.
+    /// @param sample  The build's sample, as the catalogue reads it; null for none.
+    /// @param mapping The plain draft's mapping (`common` and `events`), or null.
+    /// @return Where its Description comes from, with the value logged where every record of the type has the same
+    /// one (a record lacking the message given the type's description, as the translation gives it).
+    public static DescriptionSource descriptionSource(final EventType type,
+                                                      final CatalogueSample sample,
+                                                      final Map<String, Object> mapping) {
+        if (sample == null || sample.records().isEmpty()) {
+            return DescriptionSource.FIXED;
+        }
+        final RecordIndex index = new RecordIndex(sample);
+        final BitSet own = CatalogueCheck.recognised(index, List.of(type)).getFirst();
+        if (own.isEmpty()) {
+            return DescriptionSource.FIXED;
+        }
+        final Map<String, Object> json = mapping == null
+                ? Map.of()
+                : mapping;
+        Map<String, Object> message = messageEntry(covering(type, index, own, json));
+        if (message == null) {
+            message = messageEntry(JsonValues.maps(json.get("common")));
+        }
+        final List<String> fields = new ArrayList<>();
+        if (message == null) {
+            index.fieldNames().stream()
+                    .filter(name -> DraftMapping.FREE_TEXT.matcher(name).matches()
+                                    && own.stream().anyMatch(n -> heldText(index, List.of(name), n) != null))
+                    .findFirst()
+                    .ifPresent(fields::add);
+        } else if (message.get("field") instanceof final String field && !field.isBlank()) {
+            fields.add(field);
+        } else if (JsonValues.truthy(message.get("any_of"))) {
+            fields.addAll(JsonValues.strings(message.get("any_of")));
+        } else {
+            // Read by an xpath: its values aren't told apart here, so taken as varying, never compared.
+            return new DescriptionSource(ToolText.str(message.get("xpath")), null, true);
+        }
+        if (fields.isEmpty() || own.stream().noneMatch(n -> heldText(index, fields, n) != null)) {
+            return DescriptionSource.FIXED;
+        }
+        final Set<String> logged = new LinkedHashSet<>();
+        for (int n = own.nextSetBit(0); n >= 0 && logged.size() < 2; n = own.nextSetBit(n + 1)) {
+            final String held = heldText(index, fields, n);
+            if (held != null) {
+                logged.add(held);
+            } else if (type.description() != null && !type.description().isBlank()) {
+                logged.add(type.description());
+            }
+        }
+        return logged.size() == 1
+                ? new DescriptionSource(fields.getFirst(), logged.iterator().next(), false)
+                : new DescriptionSource(fields.getFirst(), null, true);
+    }
+
+    // The fields of the plain draft's rule taking most of the type's records (each record taken by the first rule
+    // recognising it), or none.
+    private static List<Map<String, Object>> covering(final EventType type,
+                                                      final RecordIndex index,
+                                                      final BitSet own,
+                                                      final Map<String, Object> mapping) {
+        final List<Map<String, Object>> rules = new ArrayList<>();
+        final List<EventType> asTypes = new ArrayList<>();
+        for (final Map<String, Object> rule : JsonValues.maps(mapping.get("events"))) {
+            final List<Map<String, Object>> when = JsonValues.maps(rule.get("when"));
+            if (when.isEmpty()) {
+                continue;
+            }
+            try {
+                asTypes.add(type.withRecognisedBy(List.of(new Way(when.stream().map(Condition::fromJson).toList(),
+                        List.of()))));
+                rules.add(rule);
+            } catch (final IllegalArgumentException e) {
+                // A rule whose conditions don't read takes no records.
+            }
+        }
+        if (rules.isEmpty()) {
+            return List.of();
+        }
+        final List<BitSet> taken = CatalogueCheck.recognised(index, asTypes);
+        final int[] counts = new int[rules.size()];
+        own.stream().forEach(n -> {
+            for (int r = 0; r < taken.size(); r++) {
+                if (taken.get(r).get(n)) {
+                    counts[r]++;
+                    return;
+                }
+            }
+        });
+        int best = -1;
+        for (int r = 0; r < counts.length; r++) {
+            if (counts[r] > 0 && (best < 0 || counts[r] > counts[best])) {
+                best = r;
+            }
+        }
+        return best < 0
+                ? List.of()
+                : JsonValues.maps(rules.get(best).get("fields"));
+    }
+
+    // The entry writing the Description from the records (a field, any of several, or an xpath), or null.
+    private static Map<String, Object> messageEntry(final List<Map<String, Object>> entries) {
+        return entries.stream()
+                .filter(entry -> DESCRIPTION.equals(ToolText.strip(ToolText.str(entry.get("path")), "/"))
+                                 && (JsonValues.truthy(entry.get("field")) || JsonValues.truthy(entry.get("xpath"))
+                                     || JsonValues.truthy(entry.get("any_of"))))
+                .findFirst()
+                .orElse(null);
+    }
+
+    // The first of the fields a record holds text in, or null.
+    private static String heldText(final RecordIndex index, final List<String> fields, final int record) {
+        for (final String field : fields) {
+            final List<String> held = index.values(field).get(record);
+            if (held == null || held == RecordIndex.UNTOLD) {
+                continue;
+            }
+            final String text = held.stream().filter(value -> !value.isBlank()).findFirst().orElse(null);
+            if (text != null) {
+                return text;
+            }
+        }
+        return null;
     }
 
     // A documented type's match among the confirmed ones, or null.
@@ -317,6 +451,27 @@ public final class DocumentedReconcile {
         public String said() {
             return documented + " is " + sampled + " (" + field + ": documented '" + value + "', logged '" + logged
                    + "')";
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Where a confirmed event type's Description comes from ([DocumentedReconcile#descriptionSource]).
+    ///
+    /// @param field  The field of the records holding each event's message (an xpath where it is read by one); null
+    ///               where the Description is the type's description, fixed.
+    /// @param value  The message every record of the type has, where they all have the same one; else null.
+    /// @param varies True where the records' messages differ (or can't be told here).
+    public record DescriptionSource(String field, String value, boolean varies) {
+
+        /// The type's description, as fixed text.
+        public static final DescriptionSource FIXED = new DescriptionSource(null, null, false);
+
+        /// @return True where the Description is the type's description, fixed.
+        public boolean fixed() {
+            return field == null;
         }
     }
 

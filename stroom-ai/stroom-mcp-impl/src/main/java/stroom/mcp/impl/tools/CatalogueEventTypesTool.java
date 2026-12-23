@@ -582,7 +582,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                                 + "'<TypeId>=keep, ...' for each.")
                         .addProperty(DocumentedTypes.ALIGNMENT_ARG, ObjectSchema.builder()
                                 .description("With confirm, as its documented step asks: {same: [{documented, "
-                                             + "sampled}], labels: [{label, field}], examples: [{type_id, text}]}.")
+                                             + "sampled}], labels: [{label, field}], examples: [{type_id, text}], "
+                                             + "descriptions: [{type_id, suggested}]}.")
                                 .build())
                         .addProperty(SURVEY_FEEDS_ARG, ArraySchema.builder()
                                 .description("Only where no form could ask it: the feeds the user chose in the chat "
@@ -2533,14 +2534,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final Catalogue settled = caught(catalogue.withCatchAllConfirmedByUser(), check);
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), settled,
                     withoutMarks(confirming));
-            if (!held.isEmpty()) {
+            if (!held.isEmpty() || DocumentedTypes.descriptionsOpen(calling.notesNow(), settled)) {
                 return documented.stage(calling.with(notes.notesOf(calling.build()), settled), read, check);
             }
             return done(calling, settled, check, List.of(), true, withoutMarks(confirming));
         }
         final List<EventType> set = nextSet(catalogue, held);
         if (set.isEmpty() && catalogue.catchAll().confirmed()) {
-            if (!held.isEmpty()) {
+            if (!held.isEmpty() || DocumentedTypes.descriptionsOpen(calling.notesNow(), catalogue)) {
                 return documented.stage(calling.with(calling.notesNow(), catalogue), read, check);
             }
             return done(calling, catalogue, check, List.of(), false, confirming);

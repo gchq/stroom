@@ -126,6 +126,10 @@ public final class SourceNotes {
     /// The notes' key for the texts of the documentation's pristine examples (each read as a record of the feed in
     /// the catalogue's documented step). Put there by the draft's tool ([#withDocumented]).
     public static final String DOCUMENTED_EXAMPLES = "documented_examples";
+    /// The notes' key for the event types whose Description is their description as fixed text in place of their
+    /// records' message: the user chose the vendor's description, or one drawing on both, over the message logged
+    /// (the catalogue's documented step). Put there by the draft's tool ([#withFixedDescriptions]).
+    public static final String FIXED_DESCRIPTIONS = "fixed_descriptions";
     /// The key of a field dictionary entry giving the field's column, from 1, where the columns are read by position
     /// (a positional Data Splitter): the draft names that column by the entry's field.
     public static final String COLUMN = "column";
@@ -540,7 +544,8 @@ public final class SourceNotes {
         applied.putAll(CatalogueTranslation.apply(mapping, names, values, catalogue, catchAllReason(notes, catalogue),
                 detailFields, detailCheck, records, matches, changeSides(notes),
                 JsonValues.maps(notes.get(EXISTING_RULES)), JsonValues.maps(notes.get(EXISTING_DROPS)),
-                stringCut(notes), Set.copyOf(JsonValues.strings(notes.get(NOT_MAPPED))), DocumentedFields.of(notes)));
+                stringCut(notes), Set.copyOf(JsonValues.strings(notes.get(NOT_MAPPED))), DocumentedFields.of(notes),
+                Set.copyOf(JsonValues.strings(notes.get(FIXED_DESCRIPTIONS)))));
         return applied;
     }
 
@@ -584,6 +589,21 @@ public final class SourceNotes {
         final Map<String, Object> out = new LinkedHashMap<>(notes);
         out.put(DOCUMENTED_LABEL_FIELDS, List.copyOf(labelFields));
         out.put(DOCUMENTED_EXAMPLES, List.copyOf(examples));
+        return out;
+    }
+
+    /// @param notes   The source notes, or null.
+    /// @param typeIds The event types whose Description is their description as fixed text in place of their records'
+    ///                message.
+    /// @return A copy of the notes with them ([#FIXED_DESCRIPTIONS]), or the notes as they are where there are none or
+    /// no notes.
+    public static Map<String, Object> withFixedDescriptions(final Map<String, Object> notes,
+                                                            final Collection<String> typeIds) {
+        if (notes == null || typeIds.isEmpty()) {
+            return notes;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(notes);
+        out.put(FIXED_DESCRIPTIONS, List.copyOf(typeIds));
         return out;
     }
 

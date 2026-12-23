@@ -6908,8 +6908,8 @@ What is built:
    next `confirm=true` starts the documented step (`DocumentedTypes.stage`).
 2. **Merged without asking.** A documented type whose condition value isn't logged as it is but is once normalised
    (letters and digits, lower case: `DocumentedReconcile.normalised`), in one spelling, every such record owned by
-   one confirmed type, is that type (`DocumentedReconcile.exactMatches`): the documented type is removed, the sampled
-   one takes the vendor's description (its condition keeps the logged value), said in `merged`.
+   one confirmed type, is that type (`DocumentedReconcile.exactMatches`): the documented type is removed (its
+   condition keeps the logged value), said in `merged`; its description is compared as in 8.
 3. **The documented step** (`status: documented_step`, once a documented type): the documented types still unseen,
    each with its conditions' near misses and the confirmed types holding them (`documented`), the confirmed types'
    record fields with up to three values each (`record_fields`), and the hint asking for the agent's alignment in
@@ -6939,9 +6939,28 @@ What is built:
    (`CoverageReads.typesSeen`), saying when more were not read (then "none yet" may have records in older ones).
    The notes are found beside the pipeline (`CatalogueNotes.notesReadBeside`). Reliable for what it reads: an Events
    stream holds the TypeIds the promoted rules wrote; it doesn't see records processing hasn't reached yet.
+8. **Descriptions on a merge** (decided by the user, 2026-12-23; replaces "the vendor's description replaces the
+   sampled type's"). A merged type's description (exact, or a `same` pair the user agreed) is compared with the
+   vendor's by where its Description comes from (`DocumentedReconcile.descriptionSource`, as `CatalogueTranslation`
+   writes it): a field of the records (the draft's rule taking most of its records, else common, else a free-text
+   field) whose values vary is kept, not compared, nothing asked; a message every record has the same of, or the
+   catalogue's fixed text, is compared with the vendor's (`DocumentedReconcile.normalised`: only punctuation, case
+   and spacing set aside). Equal: kept silently (a type with no text takes the vendor's). Different: kept in the
+   confirmation (`descriptions`) and put to the user in one form for the build once the agent has suggested a
+   description drawing on both (`documented_alignment.descriptions: [{type_id, suggested}]`, asked for with the
+   alignment, or by `status: documented_descriptions` where none was needed; asked once). The table shown first
+   lists each type's current description (logged or confirmed, said which), the vendor's and the suggestion; each
+   row chooses Suggested, Logged/Current or Vendor, the suggestion first and the default (as the suggested
+   placements' form applies the suggestions by default), the current one first where none was suggested. More rows
+   than a form holds (`ElicitationSchema.MAX_FIELDS`): one choice for all, or each in the chat. Without forms, the
+   chat (`documented=current|vendor|suggested` or `'<TypeId>=vendor, ...'`). Vendor or Suggested over a logged
+   message: the type's description becomes that text and its Description is written as fixed text in place of the
+   message, which is kept as Data (`fixed_descriptions`, `SourceNotes.FIXED_DESCRIPTIONS`); over fixed text: it
+   replaces the catalogue's description. The documented step goes on (`DocumentedTypes.descriptionsOpen`) until
+   every one is chosen.
 
 Decided while building (not by the user): the documented step comes after the catch-all as well as the sampled sets;
-the vendor's description replaces the sampled type's on a merge; a pristine example is one read as one or more
+a pristine example is one read as one or more
 records with nothing unread; build_status of a promoted build says nothing more of kept-unseen types
 (`review_coverage` does); a whole feed search's records found are confirmed in their set like any other type. Not
 built: the translation's own check over pristine examples (the catalogue checks their conditions and placements;
@@ -9102,6 +9121,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-23 | A merged documented type's description is compared with the vendor's by where it comes from, not replaced (decided by the user; replaces "the vendor's description replaces the sampled type's on a merge" of the row below): a record field whose logged values vary is kept, not compared; a constant logged message or the catalogue's confirmed text is compared with `DocumentedReconcile.normalised` (only punctuation, case and spacing set aside); equal is kept silently; different goes into one table form for the build (current, logged or confirmed; vendor's; the agent's suggestion from `documented_alignment.descriptions`), each row choosing Suggested (the default, as the suggested placements' form applies its suggestions), Logged/Current or Vendor; a chosen text over a logged message is written as fixed text in place of it, the message kept as Data (`SourceNotes.FIXED_DESCRIPTIONS`). Decided while building: more rows than a form holds get one choice for all, or the chat for each; a type with no description takes the vendor's silently. TestCatalogueDocumentedStage, TestDocumentedReconcile, TestCatalogueTranslation. | [Documented event types after the catalogue](#documented-event-types-after-the-catalogue-built-2026-12-23) (8); TOOLS.md (catalogue_event_types) |
 | 2026-12-23 | Documented event types after the catalogue, built: documented types the sample has no record of wait until the sampled sets and the catch-all are confirmed; one logged under another spelling (equal once normalised) is merged into the sampled type without asking; the documented step (`documented_step`) takes the agent's alignment (`documented_alignment`: same, labels, examples), puts looser matches to the user in one form, keeps the label-to-field lookup and pristine examples (check records only) the draft reads a kept-unseen type's fields from; the Events documentation and `review_coverage` (`kept_unseen`) say which are kept from the vendor documentation, not seen in the data. Replaces the part of the 2026-12-05 row "Documented event types the sample has no record of are searched for" that asked at the first listing or confirmation (its (1)); the search, keep and leave-out forms stand. TestCatalogueDocumentedStage, TestDocumentedReconcile, TestCatalogueDocumentedTypes, TestDocumentedFields, TestEventFieldDocs, TestReviewCoverageTool, TestCoverageReads, TestMappingSampleCheck; eval cases 163, 166. | [Documented event types after the catalogue](#documented-event-types-after-the-catalogue-built-2026-12-23); TOOLS.md (catalogue_event_types, review_coverage) |
 | 2026-12-23 | Documented event types get their own stage after the catalogue of sampled types is confirmed: reconciled with the confirmed types (names and field labels) before any is called unseen, the feed searched only for what's left, the rest mapped from the documentation (agent, tool-guided; examples that don't parse used as far as they go, the type unverified without a pristine one) (decided by the user; built the same day, see the next row) | [Documented event types after the catalogue](#documented-event-types-after-the-catalogue-built-2026-12-23) |
 | 2026-12-23 | Only Elasticsearch's own `index_not_found_exception` answer to `_resolve/index` means an index name stands for nothing (decided by the user). Any other HTTP 404, such as a reverse proxy's in front of the cluster, is not known: the existing-index lookup (the drop step's check) says UNKNOWN with the status and that it wasn't Elasticsearch's index-not-found answer, never "Not needed" or done; the concrete indices behind an Elastic Index doc fail rather than come back as none; the template read says it beside the template found by pattern. Checked on Elasticsearch 9.5: a missing name, or a list with a missing name, is 404 `index_not_found_exception`; a wildcard matching nothing is 200 with empty lists; an unknown remote cluster is 404 `no_such_remote_cluster_exception` | [Indexing runs (built)](#indexing-runs-built) |

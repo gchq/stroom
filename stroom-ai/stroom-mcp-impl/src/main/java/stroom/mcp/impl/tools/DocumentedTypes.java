@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
@@ -86,6 +87,22 @@ final class DocumentedTypes {
     static final String LABELS = "labels";
     /// The documentation's examples, by TypeId: each `text`, `pristine`, `recognised` and `missing_fields`.
     static final String EXAMPLES = "examples";
+    /// The merged event types whose description differs from the vendor's in more than punctuation, case or spacing,
+    /// by TypeId: each `from` (`logged`, the records' own message, or `catalogue`, the confirmed text), `current`,
+    /// `vendor`, the agent's `suggested`, whether the agent was `asked` for one, and the user's `chosen`
+    /// (`current`, `vendor` or `suggested`).
+    static final String DESCRIPTIONS = "descriptions";
+    /// The event types whose Description is the chosen text, fixed, in place of their records' message.
+    static final String FIXED_DESCRIPTIONS = "fixed_descriptions";
+    /// The question putting the differing descriptions to the user.
+    static final String DESCRIPTIONS_QUESTION = "Which description for each merged event type?";
+    static final String SUGGESTED_OPTION = "Suggested (recommended)";
+    static final String LOGGED_OPTION = "Logged (current)";
+    static final String CURRENT_OPTION = "Current";
+    static final String VENDOR_OPTION = "Vendor";
+    static final String ALL_SUGGESTED = "Suggested for all (recommended)";
+    static final String ALL_CURRENT = "Current for all";
+    static final String ALL_VENDOR = "Vendor's for all";
     /// The question putting the agent's looser matches to the user.
     static final String SAME_QUESTION = "Are these documented event types the confirmed ones named?";
     static final String MERGE_OPTION = "Yes, the same event types (recommended)";
@@ -119,6 +136,25 @@ final class DocumentedTypes {
     private static final String DECIDE_SHOWN = "documented_decide_shown";
     private static final String SETTLE_SHOWN = "documented_settle_shown";
     private static final String FURTHER_SHOWN = "documented_further_shown";
+    private static final String DESCRIPTIONS_SHOWN = "documented_descriptions_shown";
+    // The result's list of the merged types whose description differs from the vendor's, and the alignment's part
+    // the agent suggests a description for each in.
+    private static final String DIFFER = "description_differs";
+    private static final String DESCRIPTIONS_ARG_SAID = "descriptions: [{type_id, suggested}] for each in "
+                                                        + DIFFER + ", a description drawing on both (the user "
+                                                        + "chooses the current one, the vendor's or yours)";
+    // A differing description's keys and its choices.
+    private static final String FROM = "from";
+    private static final String FROM_LOGGED = "logged";
+    private static final String FROM_CATALOGUE = "catalogue";
+    private static final String CURRENT = "current";
+    private static final String VENDOR = "vendor";
+    private static final String SUGGESTED = "suggested";
+    private static final String ASKED = "asked";
+    private static final String CHOSEN = "chosen";
+    private static final String MESSAGE_FIELD = "field";
+    // The longest a description is said in a line to the agent.
+    private static final int DESCRIPTION_SAID = 160;
     /// The question put once the search is done or stopped.
     static final String SETTLE_QUESTION = "Keep the documented event types not found, or leave them out?";
     /// The answers.
@@ -235,6 +271,7 @@ final class DocumentedTypes {
                               final CatalogueReading.Records read,
                               final CatalogueCheckResult check) {
         final Map<String, Object> state = state(calling.notesNow());
+        suggestionsGiven(calling);
         final Set<String> heldIds = held(calling.catalogue(), check, calling.notesNow());
         final List<EventType> confirmed = calling.catalogue().eventTypes().stream()
                 .filter(type -> type.confirmed() && !heldIds.contains(type.typeId()))
@@ -248,10 +285,9 @@ final class DocumentedTypes {
             final Map<String, String> pairs = new LinkedHashMap<>();
             exact.forEach(match -> {
                 pairs.put(match.documented(), match.sampled());
-                merged.add(match.said() + ": merged, " + match.sampled() + " takes the vendor's description; its "
-                           + "condition keeps the logged value");
+                merged.add(match.said() + ": merged; its condition keeps the logged value");
             });
-            now = merge(now, pairs, state);
+            now = merge(now, pairs, state, read, merged);
             unseen = heldTypes(now.catalogue(), heldIds);
         }
         final Set<String> alignedBefore = new LinkedHashSet<>(JsonValues.strings(state.get(ALIGNED)));
@@ -259,7 +295,7 @@ final class DocumentedTypes {
             final Map<String, Object> given = JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(now.call())
                     .get(ALIGNMENT_ARG));
             if (AbstractBuiltInTool.argsMap(now.call()).get(ALIGNMENT_ARG) == null) {
-                return alignmentAsked(now, read, unseen, confirmed, merged);
+                return alignmentAsked(now, read, unseen, confirmed, merged, state);
             }
             final Aligned aligned = align(now, read, unseen, given, state, merged);
             if (aligned.result() != null) {
@@ -268,6 +304,11 @@ final class DocumentedTypes {
             now = aligned.calling();
             unseen = heldTypes(now.catalogue(), heldIds);
         }
+        final Aligned described = described(now, state, merged);
+        if (described.result() != null) {
+            return described.result();
+        }
+        now = described.calling();
         final Optional<Map<String, Object>> searched = step(now, read, unseen);
         if (searched.isPresent()) {
             final Map<String, Object> result = new LinkedHashMap<>(searched.get());
@@ -393,28 +434,34 @@ final class DocumentedTypes {
         return catalogue.eventTypes().stream().filter(type -> held.contains(type.typeId())).toList();
     }
 
-    // Documented types merged with confirmed ones: each documented one taken out, the confirmed one taking its
-    // description (the vendor's), recorded.
+    // Documented types merged with confirmed ones: each documented one taken out, the confirmed one's description
+    // compared with the vendor's ([#described(EventType, EventType, CatalogueReading.Records, Map, List)]), recorded.
     private CatalogueEventTypesTool.Calling merge(final CatalogueEventTypesTool.Calling calling,
                                                   final Map<String, String> pairs,
-                                                  final Map<String, Object> state) {
+                                                  final Map<String, Object> state,
+                                                  final CatalogueReading.Records read,
+                                                  final List<String> said) {
         final Map<String, EventType> byId = new LinkedHashMap<>();
         calling.catalogue().eventTypes().forEach(type -> byId.put(type.typeId(), type));
+        final Map<String, Object> descriptions = JsonValues.deepCopy(new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                state.get(DESCRIPTIONS))));
         final List<EventType> types = new ArrayList<>();
         for (final EventType type : calling.catalogue().eventTypes()) {
             if (pairs.containsKey(type.typeId())) {
                 continue;
             }
-            final String vendor = pairs.entrySet().stream()
+            final EventType documented = pairs.entrySet().stream()
                     .filter(pair -> pair.getValue().equals(type.typeId()))
                     .map(pair -> byId.get(pair.getKey()))
-                    .map(documented -> NullSafe.nonBlankStringElse(documented.description(), documented.title()))
-                    .filter(NullSafe::isNonBlankString)
+                    .filter(Objects::nonNull)
                     .findFirst()
                     .orElse(null);
-            types.add(vendor == null
+            types.add(documented == null
                     ? type
-                    : type.withDescription(vendor));
+                    : described(type, documented, read, descriptions, said));
+        }
+        if (!descriptions.isEmpty()) {
+            state.put(DESCRIPTIONS, descriptions);
         }
         final Map<String, Object> mergedBefore = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(MERGED)));
         mergedBefore.putAll(pairs);
@@ -429,11 +476,24 @@ final class DocumentedTypes {
                                                final CatalogueReading.Records read,
                                                final List<EventType> unseen,
                                                final List<EventType> confirmed,
-                                               final List<String> merged) {
+                                               final List<String> merged,
+                                               final Map<String, Object> state) {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, "documented_step");
         if (!merged.isEmpty()) {
             result.put(MERGED, merged);
+        }
+        // The merged types whose description differs from the vendor's: the agent suggests one for each with its
+        // alignment, asked once.
+        final Map<String, Object> descriptions = JsonValues.deepCopy(new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                state.get(DESCRIPTIONS))));
+        final List<String> differ = open(calling, descriptions);
+        if (!differ.isEmpty()) {
+            differ.forEach(typeId -> description(descriptions, typeId).put(ASKED, true));
+            state.put(DESCRIPTIONS, descriptions);
+            record(calling, calling.catalogue(), state);
+            result.put(DIFFER, differ.stream().map(typeId -> differSaid(typeId, description(descriptions, typeId)))
+                    .toList());
         }
         result.putAll(DocumentedReconcile.layout(unseen, confirmed, read.sample()));
         result.put("confirmed", confirmed.stream().map(EventType::typeId).toList());
@@ -446,8 +506,11 @@ final class DocumentedTypes {
                          + "documentation uses that a record field holds (by its values, then its name, then its "
                          + "section: 'Subject: Account Name' -> SubjectUserName; record_fields), examples: [{type_id, "
                          + "text}] for each example of a documented type the documentation gives (a raw line, or "
-                         + "what an annotated or reformatted one shows), read as the feed's records are}; {} where "
-                         + "there is nothing. The feed is then searched for those still unmatched.");
+                         + "what an annotated or reformatted one shows), read as the feed's records are"
+                         + (differ.isEmpty()
+                ? ""
+                : ", " + DESCRIPTIONS_ARG_SAID) + "}; {} where there is nothing. The feed is then searched for "
+                         + "those still unmatched.");
         result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
                 true, ALIGNMENT_ARG, "<the alignment>"), "aligns them; then the feed is searched for the rest"));
         return result;
@@ -484,7 +547,7 @@ final class DocumentedTypes {
             if (agreed.get()) {
                 same.forEach((documented, sampled) -> merged.add(documented + " is " + sampled + ": merged, as the "
                                                                 + "user agreed"));
-                now = merge(now, same, state);
+                now = merge(now, same, state, read, merged);
             }
         }
         final List<Map<String, Object>> labels = new ArrayList<>();
@@ -567,6 +630,346 @@ final class DocumentedTypes {
         same.forEach((documented, sampled) -> lines.add(documented + " (documented) is " + sampled));
         return "The documentation names " + same.size() + " event type(s) the sample holds under another name:\n"
                + Consent.firstLines(lines, "the list in the chat") + "\nAre they the same event types?";
+    }
+
+    // --------------------------------------------------------------------------------
+    // The descriptions of merged event types
+
+
+    /// @param notes The build's source notes, or null.
+    /// @return The event types whose Description is the chosen text, fixed, in place of their records' message (the
+    /// user chose the vendor's description, or the agent's suggestion, over the message logged).
+    static List<String> fixedDescriptions(final Map<String, Object> notes) {
+        return JsonValues.strings(state(notes).get(FIXED_DESCRIPTIONS));
+    }
+
+    /// @param notes     The build's source notes, or null.
+    /// @param catalogue The catalogue as it stands.
+    /// @return True while a merged event type's description that differs from the vendor's is not chosen yet: the
+    /// documented step goes on until the user has chosen.
+    static boolean descriptionsOpen(final Map<String, Object> notes, final Catalogue catalogue) {
+        return JsonValues.mapOrEmpty(state(notes).get(DESCRIPTIONS)).entrySet().stream()
+                .anyMatch(entry -> JsonValues.mapOrEmpty(entry.getValue()).get(CHOSEN) == null
+                                   && catalogue.eventType(entry.getKey()) != null);
+    }
+
+    // The agent's suggested descriptions checked before anything is done: each {type_id of an event type of the
+    // catalogue, suggested}.
+    private static void suggestionsGiven(final CatalogueEventTypesTool.Calling calling) {
+        final Map<String, Object> alignment = JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(calling.call())
+                .get(ALIGNMENT_ARG));
+        for (final Map<String, Object> given : JsonValues.maps(alignment.get(DESCRIPTIONS))) {
+            final String typeId = JsonValues.text(given.get("type_id"));
+            if (calling.catalogue().eventTypes().stream().noneMatch(type -> type.typeId().equalsIgnoreCase(typeId))
+                || JsonValues.text(given.get(SUGGESTED)).isBlank()) {
+                throw new ToolRefusal(ALIGNMENT_ARG + ".descriptions are each {type_id of a merged event type in "
+                                      + DIFFER + ", suggested}: " + given + " isn't.");
+            }
+        }
+    }
+
+    // A confirmed event type merged with a documented one, its description compared with the vendor's by where it
+    // comes from: the records' own message where it varies is kept, not compared; a message every record has the
+    // same of, or the confirmed text, is kept where it is the vendor's but for punctuation, case or spacing (taken
+    // where the type had none), else put to the user, kept until they choose.
+    private static EventType described(final EventType type,
+                                       final EventType documented,
+                                       final CatalogueReading.Records read,
+                                       final Map<String, Object> descriptions,
+                                       final List<String> said) {
+        final String vendor = NullSafe.nonBlankStringElse(documented.description(), documented.title());
+        if (NullSafe.isBlankString(vendor)) {
+            return type;
+        }
+        final DocumentedReconcile.DescriptionSource source = read == null
+                ? DocumentedReconcile.DescriptionSource.FIXED
+                : DocumentedReconcile.descriptionSource(type, read.sample(), JsonValues.mapOrEmpty(NullSafe.map(
+                        read.draft()).get("mapping")));
+        if (source.varies()) {
+            said.add(type.typeId() + "'s description is its records' own message (" + source.field() + "), which "
+                     + "varies: kept, not compared with the vendor's");
+            return type;
+        }
+        final String current = source.fixed()
+                ? type.description()
+                : source.value();
+        if (NullSafe.isBlankString(current)) {
+            said.add(type.typeId() + " takes the vendor's description: it had none");
+            return type.withDescription(vendor);
+        }
+        if (DocumentedReconcile.normalised(current).equals(DocumentedReconcile.normalised(vendor))) {
+            said.add(type.typeId() + "'s description kept: the vendor's but for punctuation, case or spacing");
+            return type;
+        }
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put(FROM, source.fixed()
+                ? FROM_CATALOGUE
+                : FROM_LOGGED);
+        if (!source.fixed()) {
+            entry.put(MESSAGE_FIELD, source.field());
+        }
+        entry.put(CURRENT, current);
+        entry.put(VENDOR, vendor);
+        descriptions.put(type.typeId(), entry);
+        said.add(type.typeId() + "'s description differs from the vendor's: put to the user");
+        return type;
+    }
+
+    // The merged types whose description differs from the vendor's, not chosen yet: the agent's suggestions taken
+    // (asked for once where none were given), then all put to the user in one form, a row each (one choice for all
+    // where there are more than a form holds), and the choices applied. A result where the agent or the user must be
+    // asked.
+    private Aligned described(final CatalogueEventTypesTool.Calling calling,
+                              final Map<String, Object> state,
+                              final List<String> merged) {
+        final Map<String, Object> descriptions = JsonValues.deepCopy(new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                state.get(DESCRIPTIONS))));
+        final List<String> open = open(calling, descriptions);
+        if (open.isEmpty()) {
+            return new Aligned(calling, null);
+        }
+        final Object alignment = AbstractBuiltInTool.argsMap(calling.call()).get(ALIGNMENT_ARG);
+        for (final Map<String, Object> given : JsonValues.maps(JsonValues.mapOrEmpty(alignment).get(DESCRIPTIONS))) {
+            final String typeId = JsonValues.text(given.get("type_id"));
+            // A suggestion for a type whose description turned out the vendor's is passed over.
+            open.stream().filter(one -> one.equalsIgnoreCase(typeId)).findFirst().ifPresent(one -> description(
+                    descriptions, one).put(SUGGESTED, JsonValues.text(given.get(SUGGESTED)).strip()));
+        }
+        if (alignment != null) {
+            open.forEach(typeId -> description(descriptions, typeId).put(ASKED, true));
+        }
+        final List<String> unasked = open.stream()
+                .filter(typeId -> !Boolean.TRUE.equals(description(descriptions, typeId).get(ASKED)))
+                .toList();
+        state.put(DESCRIPTIONS, descriptions);
+        if (!unasked.isEmpty()) {
+            unasked.forEach(typeId -> description(descriptions, typeId).put(ASKED, true));
+            record(calling, calling.catalogue(), state);
+            return new Aligned(calling, suggestionsAsked(calling, descriptions, unasked, merged));
+        }
+        final String table = descriptionsTable(open, descriptions);
+        final String message = open.size() + " merged event type(s) have a description that differs from the "
+                               + "vendor's (table above). Choose the current one, the vendor's or the suggested "
+                               + "one for each.";
+        final ShownAgain.Asking asking = asking(calling, DESCRIPTIONS_QUESTION, DESCRIPTIONS_SHOWN, table, message,
+                "a short form asks the user which description to keep for each.");
+        if (asking.showsFirst()) {
+            record(calling, calling.catalogue(), state);
+            final Map<String, Object> showing = new LinkedHashMap<>(asking.showing());
+            if (!merged.isEmpty()) {
+                showing.put(MERGED, merged);
+            }
+            return new Aligned(calling, showing);
+        }
+        final Optional<Map<String, String>> chosen = descriptionChoices(calling, asking.message(), open, descriptions);
+        if (chosen.isEmpty()) {
+            record(calling, calling.catalogue(), state);
+            final Map<String, Object> result = inChat(calling, DESCRIPTIONS_QUESTION, open.size() + " merged event "
+                    + "type(s) have a description that differs from the vendor's:\n" + table + "\nChoose the current "
+                    + "one, the vendor's or the suggested one for each.", open.stream()
+                    .map(typeId -> calling.catalogue().eventType(typeId)).filter(Objects::nonNull).toList(),
+                    "current, vendor or suggested (all of them), or '<TypeId>=current|vendor|suggested, ...' for "
+                    + "each");
+            result.put(DIFFER, open.stream().map(typeId -> differSaid(typeId, description(descriptions, typeId)))
+                    .toList());
+            if (!merged.isEmpty()) {
+                result.put(MERGED, merged);
+            }
+            return new Aligned(calling, result);
+        }
+        final Set<String> fixed = new LinkedHashSet<>(JsonValues.strings(state.get(FIXED_DESCRIPTIONS)));
+        final Map<String, String> texts = new LinkedHashMap<>();
+        chosen.get().forEach((typeId, choice) -> {
+            final Map<String, Object> entry = description(descriptions, typeId);
+            entry.put(CHOSEN, choice);
+            final boolean logged = FROM_LOGGED.equals(entry.get(FROM));
+            if (CURRENT.equals(choice)) {
+                fixed.remove(typeId);
+                merged.add(typeId + "'s description: the current one kept, as the user chose" + (logged
+                        ? " (its records' message)"
+                        : ""));
+                return;
+            }
+            texts.put(typeId, JsonValues.text(entry.get(choice)));
+            if (logged) {
+                fixed.add(typeId);
+            }
+            merged.add(typeId + "'s description: " + (VENDOR.equals(choice)
+                    ? "the vendor's"
+                    : "the suggested one") + ", as the user chose" + (logged
+                    ? ", written as fixed text in place of its records' message (" + entry.get(MESSAGE_FIELD)
+                      + "), which is kept as Data"
+                    : ""));
+        });
+        final Catalogue catalogue = calling.catalogue().withEventTypes(calling.catalogue().eventTypes().stream()
+                .map(type -> texts.containsKey(type.typeId())
+                        ? type.withDescription(texts.get(type.typeId()))
+                        : type)
+                .toList());
+        state.put(DESCRIPTIONS, descriptions);
+        state.put(FIXED_DESCRIPTIONS, new ArrayList<>(fixed));
+        record(calling, catalogue, state);
+        return new Aligned(calling.with(notes.notesOf(calling.build()), catalogue), null);
+    }
+
+    // The TypeIds of the differing descriptions not chosen yet whose type is in the catalogue, in order.
+    private static List<String> open(final CatalogueEventTypesTool.Calling calling,
+                                     final Map<String, Object> descriptions) {
+        return descriptions.keySet().stream()
+                .filter(typeId -> description(descriptions, typeId).get(CHOSEN) == null
+                                  && calling.catalogue().eventType(typeId) != null)
+                .toList();
+    }
+
+    // A differing description's entry, to change in place: the descriptions are a deep copy of those kept, each entry
+    // a map of its own (one put in since, a copy put back).
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> description(final Map<String, Object> descriptions, final String typeId) {
+        final Object kept = descriptions.get(typeId);
+        if (kept instanceof LinkedHashMap<?, ?>) {
+            return (Map<String, Object>) kept;
+        }
+        final Map<String, Object> entry = new LinkedHashMap<>(JsonValues.mapOrEmpty(kept));
+        descriptions.put(typeId, entry);
+        return entry;
+    }
+
+    // A differing description in a line, for the agent.
+    private static String differSaid(final String typeId, final Map<String, Object> entry) {
+        return typeId + ": current (" + (FROM_LOGGED.equals(entry.get(FROM))
+                ? "logged in " + entry.get(MESSAGE_FIELD)
+                : "confirmed") + ") '" + ToolText.head(JsonValues.text(entry.get(CURRENT)), DESCRIPTION_SAID)
+               + "'; vendor '" + ToolText.head(JsonValues.text(entry.get(VENDOR)), DESCRIPTION_SAID) + "'";
+    }
+
+    // The agent asked for its suggested descriptions, where it gave none with its alignment.
+    private static Map<String, Object> suggestionsAsked(final CatalogueEventTypesTool.Calling calling,
+                                                        final Map<String, Object> descriptions,
+                                                        final List<String> typeIds,
+                                                        final List<String> merged) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_descriptions");
+        if (!merged.isEmpty()) {
+            result.put(MERGED, merged);
+        }
+        result.put(DIFFER, typeIds.stream().map(typeId -> differSaid(typeId, description(descriptions, typeId)))
+                .toList());
+        result.put(HINT, "These merged event types' descriptions differ from the vendor's in more than punctuation, "
+                         + "case or spacing (" + DIFFER + "). Call " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                         + " confirm=true " + ALIGNMENT_ARG + "={" + DESCRIPTIONS_ARG_SAID + "}; the user then "
+                         + "chooses in one form.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true, ALIGNMENT_ARG, "{descriptions: [...]}"), "takes the suggestions; then puts the descriptions "
+                                                                + "to the user"));
+        return result;
+    }
+
+    // The differing descriptions as the table shown before their form.
+    private static String descriptionsTable(final List<String> typeIds, final Map<String, Object> descriptions) {
+        final List<String> lines = new ArrayList<>();
+        lines.add("**Descriptions that differ from the vendor's** (" + typeIds.size() + "). A logged message replaced "
+                  + "by another text is written as fixed text, the message kept as Data.");
+        lines.add("");
+        lines.add("| Event type | Current | Vendor's | Suggested |");
+        lines.add("| --- | --- | --- | --- |");
+        typeIds.forEach(typeId -> {
+            final Map<String, Object> entry = description(descriptions, typeId);
+            lines.add("| `" + CatalogueTables.cell(typeId) + "` | " + (FROM_LOGGED.equals(entry.get(FROM))
+                    ? "Logged: "
+                    : "Confirmed: ") + CatalogueTables.cell(JsonValues.text(entry.get(CURRENT))) + " | "
+                      + CatalogueTables.cell(JsonValues.text(entry.get(VENDOR))) + " | "
+                      + CatalogueTables.cell(JsonValues.text(entry.get(SUGGESTED))) + " |");
+        });
+        return String.join("\n", lines);
+    }
+
+    // The user's choice for each differing description: in the chat where no form could ask it, else in one form (a
+    // row each where a form holds them all, else one choice for all); empty where it must be asked in the chat.
+    private Optional<Map<String, String>> descriptionChoices(final CatalogueEventTypesTool.Calling calling,
+                                                             final String message,
+                                                             final List<String> typeIds,
+                                                             final Map<String, Object> descriptions) {
+        final ToolCall call = calling.call();
+        final ToolCallContext context = calling.context();
+        final Object given = AbstractBuiltInTool.argsMap(call).get(ARG);
+        if (given != null && consent.takesChatAnswer(context, ToolName.CATALOGUE_EVENT_TYPES.id(),
+                DESCRIPTIONS_QUESTION)) {
+            return Optional.of(descriptionsInChat(given, typeIds, descriptions));
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        if (typeIds.size() <= ElicitationSchema.MAX_FIELDS) {
+            final Map<String, Consent.Question> questions = new LinkedHashMap<>();
+            typeIds.forEach(typeId -> questions.put(typeId, new Consent.Question(typeId, rowOptions(description(
+                    descriptions, typeId)))));
+            final Optional<Map<String, String>> picked = consent.chooseEach(call, context.formTitled(
+                    "Documented types"), ToolName.CATALOGUE_EVENT_TYPES.id(), message, questions);
+            if (picked.isEmpty()) {
+                return Optional.empty();
+            }
+            picked.get().forEach((typeId, option) -> out.put(typeId, choiceOf(option)));
+            return out.size() == typeIds.size()
+                    ? Optional.of(out)
+                    : Optional.empty();
+        }
+        final boolean anySuggested = typeIds.stream()
+                .anyMatch(typeId -> description(descriptions, typeId).get(SUGGESTED) != null);
+        final List<String> options = new ArrayList<>();
+        if (anySuggested) {
+            options.add(ALL_SUGGESTED);
+        }
+        options.addAll(List.of(ALL_CURRENT, ALL_VENDOR, EACH_OPTION));
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Documented types"),
+                ToolName.CATALOGUE_EVENT_TYPES.id(), message, options, DESCRIPTIONS_QUESTION);
+        if (chosen.isEmpty() || EACH_OPTION.equals(chosen.get())) {
+            // A row each is more than a form holds: asked in the chat.
+            return Optional.empty();
+        }
+        typeIds.forEach(typeId -> out.put(typeId, ALL_VENDOR.equals(chosen.get())
+                ? VENDOR
+                : ALL_SUGGESTED.equals(chosen.get()) && description(descriptions, typeId).get(SUGGESTED) != null
+                        ? SUGGESTED
+                        : CURRENT));
+        return Optional.of(out);
+    }
+
+    // The user's choices in the chat: one for all, or one each; the suggested one only where there is one.
+    private static Map<String, String> descriptionsInChat(final Object given,
+                                                          final List<String> typeIds,
+                                                          final Map<String, Object> descriptions) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        inChatAnswers(given, typeIds, Set.of(CURRENT, FROM_LOGGED, VENDOR, SUGGESTED)).forEach((typeId, answer) -> {
+            final String choice = FROM_LOGGED.equals(answer)
+                    ? CURRENT
+                    : answer;
+            if (SUGGESTED.equals(choice) && description(descriptions, typeId).get(SUGGESTED) == null) {
+                throw new ToolRefusal(ARG + ": " + typeId + " has no suggested description: current or vendor, as "
+                                      + "the user said.");
+            }
+            out.put(typeId, choice);
+        });
+        return out;
+    }
+
+    // A row's options: the suggestion first (the recommended, as the suggested placements' form applies them), then
+    // the current one, then the vendor's.
+    private static List<String> rowOptions(final Map<String, Object> entry) {
+        final List<String> out = new ArrayList<>();
+        if (entry.get(SUGGESTED) != null) {
+            out.add(SUGGESTED_OPTION);
+        }
+        out.add(FROM_LOGGED.equals(entry.get(FROM))
+                ? LOGGED_OPTION
+                : CURRENT_OPTION);
+        out.add(VENDOR_OPTION);
+        return out;
+    }
+
+    private static String choiceOf(final String option) {
+        return switch (option) {
+            case SUGGESTED_OPTION -> SUGGESTED;
+            case VENDOR_OPTION -> VENDOR;
+            default -> CURRENT;
+        };
     }
 
     // An example read as the build reads its records; null where it can't be.
@@ -992,14 +1395,24 @@ final class DocumentedTypes {
                                      final String key,
                                      final String detail,
                                      final String message) {
+        return asking(calling, question, key, detail, message, "a short form asks the user about the documented "
+                                                               + "event types not found.");
+    }
+
+    // As above, saying what follows the detail.
+    private ShownAgain.Asking asking(final CatalogueEventTypesTool.Calling calling,
+                                     final String question,
+                                     final String key,
+                                     final String detail,
+                                     final String message,
+                                     final String follows) {
         final Object given = AbstractBuiltInTool.argsMap(calling.call()).get(ARG);
         if (given != null && consent.takesChatAnswer(calling.context(), ToolName.CATALOGUE_EVENT_TYPES.id(),
                 question)) {
             return new ShownAgain.Asking(null, message);
         }
         return ShownAgain.asking(calling.call(), calling.context(), consent, buildRecords.get(), calling.build(), key,
-                detail, calling.startedMs(), "a short form asks the user about the documented event types not "
-                                             + "found.", message);
+                detail, calling.startedMs(), follows, message);
     }
 
     // Lines as a Markdown list.
@@ -1030,9 +1443,15 @@ final class DocumentedTypes {
     private static Map<String, String> inChatAnswers(final Object given,
                                                      final List<EventType> types,
                                                      final boolean searchAllowed) {
-        final Set<String> allowed = searchAllowed
+        return inChatAnswers(given, types.stream().map(EventType::typeId).toList(), searchAllowed
                 ? Set.of(SEARCHING, KEEP, LEAVE_OUT)
-                : Set.of(KEEP, LEAVE_OUT);
+                : Set.of(KEEP, LEAVE_OUT));
+    }
+
+    // The user's answer in the chat, for every one of the TypeIds: one answer for all, or one each, each allowed.
+    private static Map<String, String> inChatAnswers(final Object given,
+                                                     final List<String> typeIds,
+                                                     final Set<String> allowed) {
         final Map<String, String> out = new LinkedHashMap<>();
         if (given instanceof final String text && text.contains("=")) {
             // One each, as text: `Create-Archive=keep, Delete-Backup=leave_out`.
@@ -1043,26 +1462,26 @@ final class DocumentedTypes {
                     each.put(pair.substring(0, at).strip(), pair.substring(at + 1).strip());
                 }
             }
-            return inChatAnswers(each, types, searchAllowed);
+            return inChatAnswers(each, typeIds, allowed);
         }
         if (given instanceof final Map<?, ?> each) {
-            for (final EventType type : types) {
+            for (final String typeId : typeIds) {
                 final Object answer = each.entrySet().stream()
-                        .filter(entry -> type.typeId().equalsIgnoreCase(String.valueOf(entry.getKey())))
+                        .filter(entry -> typeId.equalsIgnoreCase(String.valueOf(entry.getKey())))
                         .map(Map.Entry::getValue)
                         .findFirst()
                         .orElse(null);
                 if (answer == null) {
-                    throw new ToolRefusal(ARG + " names no answer for " + type.typeId() + ": give one for each of "
-                                          + types.stream().map(EventType::typeId).toList() + " (" + allowed
+                    throw new ToolRefusal(ARG + " names no answer for " + typeId + ": give one for each of "
+                                          + typeIds + " (" + allowed.stream().sorted().toList()
                                           + "), as the user said.");
                 }
-                out.put(type.typeId(), allowedAnswer(String.valueOf(answer), allowed));
+                out.put(typeId, allowedAnswer(String.valueOf(answer), allowed));
             }
             return out;
         }
         final String all = allowedAnswer(String.valueOf(given), allowed);
-        types.forEach(type -> out.put(type.typeId(), all));
+        typeIds.forEach(typeId -> out.put(typeId, all));
         return out;
     }
 

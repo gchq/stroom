@@ -339,6 +339,38 @@ class TestCatalogueTranslation extends DraftFixtures {
     }
 
     @Test
+    void anEventTypeTheUserChoseAFixedDescriptionForWritesItInPlaceOfTheMessageKeptAsData() {
+        final String messages = """
+                {"time":"2026-10-01T08:00:00Z","host":"a","op":"login","user":"alice","message":"Logon OK"}
+                {"time":"2026-10-01T08:01:00Z","host":"a","op":"logout","user":"alice","message":"alice left"}
+                """;
+        final Map<String, Object> logon = type("Authenticate-Logon", "Logon", "Authenticate", "Logon", null,
+                way(eq("op", "login")));
+        logon.put("description", "A user logged on to the console");
+        final Map<String, Object> logoff = type("Authenticate-Logoff", "Logoff", "Authenticate", "Logoff", null,
+                way(eq("op", "logout")));
+        logoff.put("description", "A user logged off");
+        final Map<String, Object> notes = notes(List.of(logon, logoff), true);
+        notes.put("fixed_descriptions", List.of("Authenticate-Logon"));
+
+        final Map<String, Object> draft = draft(messages, notes);
+
+        final Map<String, Map<String, Object>> rules = new LinkedHashMap<>();
+        JsonValues.maps(mappingOf(draft).get("events")).forEach(rule -> rules.put(String.valueOf(fields(rule)
+                .get("EventDetail/TypeId").get("value")), rule));
+        // The chosen text, fixed, in place of the message read in common; the message kept as Data.
+        assertThat(common(draft).get("EventDetail/Description")).containsEntry("field", "message");
+        assertThat(fields(rules.get("Authenticate-Logon")).get("EventDetail/Description")).isEqualTo(map("path",
+                "EventDetail/Description", "value", "A user logged on to the console"));
+        assertThat(JsonValues.maps(rules.get("Authenticate-Logon").get("fields")))
+                .anySatisfy(entry -> assertThat(entry).containsEntry("path", "EventDetail/Authenticate/Data")
+                        .containsEntry("field", "message"));
+        // A type the user chose nothing for keeps its records' message, alone.
+        assertThat(fields(rules.get("Authenticate-Logoff"))).doesNotContainKey("EventDetail/Description");
+        assertThat(generate(mappingOf(draft)).problems()).as("generates").isEmpty();
+    }
+
+    @Test
     void aFreeTextFieldSomeOfTheWaysRecordsLackIsTheDescriptionWithTheTypesOwnTextAsItsDefault() {
         // The free-text field moved to EventDetail/Description with no default would leave the records with it empty
         // with no Description (70 of 300 events).

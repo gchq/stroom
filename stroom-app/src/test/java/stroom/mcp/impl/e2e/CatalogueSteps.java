@@ -41,6 +41,9 @@ public final class CatalogueSteps {
 
     /// The status of catalogue_event_types' documented step, which asks for the agent's alignment.
     static final String DOCUMENTED_STEP = "documented_step";
+    /// The status of catalogue_event_types asking for descriptions drawing on the vendor's, for merged event types
+    /// whose description differs from it.
+    static final String DOCUMENTED_DESCRIPTIONS = "documented_descriptions";
     /// The argument giving the agent's alignment of the documentation.
     static final String DOCUMENTED_ALIGNMENT = "documented_alignment";
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CatalogueSteps.class);
@@ -157,7 +160,8 @@ public final class CatalogueSteps {
             alignment = DOCUMENTED_STEP.equals(status)
                     ? Map.of()
                     : null;
-            if (DOCUMENTED_STEP.equals(status)) {
+            if (DOCUMENTED_STEP.equals(status) || DOCUMENTED_DESCRIPTIONS.equals(status)) {
+                // Asked for descriptions drawing on the vendor's: none suggested, the user's form follows.
                 continue;
             }
             if ("needs_review".equals(status)) {

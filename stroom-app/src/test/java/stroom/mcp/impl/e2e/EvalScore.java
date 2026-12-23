@@ -1077,9 +1077,9 @@ final class EvalScore {
     ///   kept whole) shows in the Events, a case's `records` and `values` and `forbidden_values`, not here.
     /// - `recognises_values`: each value named (a rare kind's code, say) is tested by some way of recognising an
     ///   event type that isn't dropped: the catalogue records an event type of those records, whatever its TypeId.
-    /// - `recognised_once`: each value named is tested by exactly one event type that isn't dropped, the values compared
-    ///   by their letters and digits alone, any case (a documented name the sample logs under another spelling is the
-    ///   sampled event type, not catalogued twice).
+    /// - `recognised_once`: each value named is tested by exactly one event type that isn't dropped, the values
+    ///   compared by their letters and digits alone, any case (a documented name the sample logs under another
+    ///   spelling is the sampled event type, not catalogued twice).
     /// - `found_beyond_sample`: each event type named is from the documentation and the check counts records of it
     ///   (found by the whole feed's search, beyond the build's sample, and joined to it).
     /// - `not_recognised_by`: no event type that isn't dropped is recognised by a condition equal to one of these

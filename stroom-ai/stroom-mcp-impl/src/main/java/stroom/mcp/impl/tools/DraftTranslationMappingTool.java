@@ -487,11 +487,12 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         // catch-all form).
         final Map<String, Object> sourceNotes = SourceNotes.catalogue(notesInBuild) == null
                 ? notesInBuild
-                : SourceNotes.withDocumented(SourceNotes.withDocumentTexts(SourceNotes.withStringCut(
-                        SourceNotes.withExistingRules(notesInBuild, builds.latestMapping(context, build)
-                                .orElse(null)), LongValues.cutLengthOrDefault(buildRecords, build)),
+                : SourceNotes.withFixedDescriptions(SourceNotes.withDocumented(SourceNotes.withDocumentTexts(
+                        SourceNotes.withStringCut(SourceNotes.withExistingRules(notesInBuild, builds.latestMapping(
+                                context, build).orElse(null)), LongValues.cutLengthOrDefault(buildRecords, build)),
                         builds.referenceTexts(build)), DocumentedTypes.labelFields(notesInBuild),
-                        DocumentedTypes.pristineExamples(notesInBuild));
+                        DocumentedTypes.pristineExamples(notesInBuild)),
+                        DocumentedTypes.fixedDescriptions(notesInBuild));
         final SystemGiven system = system(call, context, build, groupScope);
         final Map<String, String> bySourceType = SourceTypeSystemNames.of(system.systemName(), groupScope);
         // The spec given, else the build's saved Data Splitter, as catalogue_event_types and the sample check read the

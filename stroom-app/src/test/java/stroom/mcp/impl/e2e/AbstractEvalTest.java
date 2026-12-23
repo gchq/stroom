@@ -3038,7 +3038,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (!"confirmed".equals(confirmed.get("status"))) {
             score.problem("catalogue_event_types confirmed nothing: " + firstLines(String.valueOf(confirmed)));
         }
-        // Records found beyond the sample join it once confirmed: the check counted again after, for a case scoring them.
+        // Records found beyond the sample join it once confirmed: the check counted again after, for a case scoring
+        // them.
         final boolean beyond = EvalCases.map(EvalCases.map(evalCase.get("expected")).get("catalogue"))
                 .containsKey("found_beyond_sample");
         final Map<String, Object> lastCheck = beyond

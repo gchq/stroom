@@ -6644,12 +6644,25 @@ step**:
 
 * **Merged without asking**: a documented type whose condition value is logged only under another spelling (equal
   once letters and digits are kept and lower-cased, one spelling, its records all one confirmed type's:
-  `DocumentedReconcile.exactMatches`) is removed and the confirmed type takes the vendor's description, said in
-  `merged`.
+  `DocumentedReconcile.exactMatches`) is removed, said in `merged`; its description is compared as below.
+* **Descriptions on a merge** (exact, or a `same` pair the user agreed): where the confirmed type's Description comes
+  from (`DocumentedReconcile.descriptionSource`): its records' message that varies is kept, not compared; a message
+  every record has the same of, or the confirmed text, is compared with the vendor's once punctuation, case and
+  spacing are set aside (`DocumentedReconcile.normalised`). Equal: kept, said in `merged`. Different: listed in
+  `description_differs` (current, logged or confirmed; vendor's) for the agent to suggest one drawing on both in
+  `documented_alignment.descriptions: [{type_id, suggested}]` (with the alignment; else `status:
+  documented_descriptions` asks for it once), then put to the user in one form after its table (Event type, Current,
+  Vendor's, Suggested): a row each, Suggested (first, the default), Logged (current) or Current, Vendor; more rows
+  than a form holds: one choice for all, or each in the chat. Without forms: `status: needs_documented_choice`,
+  answered by `documented=current|vendor|suggested` or `'<TypeId>=vendor, ...'`. Vendor or Suggested over a
+  logged message is written as fixed text in place of it, the message kept as Data (the confirmation's
+  `fixed_descriptions`, read by the draft as `SourceNotes.FIXED_DESCRIPTIONS`); over the confirmed text it replaces
+  the catalogue's description.
 * **`status: documented_step`** (once for each documented type, `aligned`): `documented` (each unseen type with its
   conditions' near misses and the confirmed types holding them), `record_fields` (each field of the records with up
   to three values) and `confirmed`; the agent answers with `confirm=true documented_alignment={same: [{documented,
-  sampled}], labels: [{label, field}], examples: [{type_id, text}]}` (`{}` for none). `same` is put to the user in
+  sampled}], labels: [{label, field}], examples: [{type_id, text}], descriptions: [{type_id, suggested}]}` (`{}` for
+  none). `same` is put to the user in
   one form ("Are these documented event types the confirmed ones named?": merge or keep apart; `documented=merge|apart`
   where asked in the chat). `labels` is the label-to-field lookup (each `in` records, example or neither), kept in
   the confirmation (`labels`). Each example is read as a record of the feed: one read whole is pristine, a check
