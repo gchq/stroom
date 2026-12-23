@@ -646,6 +646,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // (otherwise the locations the user chose, given again keyed by role, change "as the user chose" to "as given",
         // and the review id with it).
         final String tree = laidOut + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, true);
+        // As the user is shown it, above the approval: a nested list, each folder already there linked.
+        final String listed = layout.promotionList(plan, creating, tidy.documents(), path -> existingFolderLink(
+                context, path)) + warningsNote + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, true);
         final String bound = promotionTree + PromotionRoleRoots.rootsBound(roots) + warningsNote
                              + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, false);
         // Everything the review shows, whether or not it is shown now: a layout shown in this chat and confirmed
@@ -783,13 +786,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (!roots.isEmpty()) {
             final List<String> where = new ArrayList<>();
             roots.forEach(root -> where.add(root.role() + ": " + root.folder()));
-            shortForm.put("role locations", new Consent.Listed(where));
+            shortForm.put("folder for each kind of document", new Consent.Listed(where));
         }
         if (!warnings.isEmpty()) {
             shortForm.put("warnings", new Consent.Listed(warnings));
         }
         if (!processing.isEmpty()) {
-            shortForm.put("processing after promotion", new Consent.Listed(processed));
+            shortForm.put("what each pipeline will process", new Consent.Listed(processed));
         }
         if (!inheritance.isEmpty()) {
             shortForm.put("inheritance", new Consent.Listed(inheritance));
@@ -801,19 +804,20 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             shortForm.put("index changes", new Consent.Listed(indexSaid));
         }
         if (!volumes.isEmpty()) {
-            shortForm.put("streams the new filters select", new Consent.Listed(volumes));
+            shortForm.put("existing data the new filters will process", new Consent.Listed(volumes));
         }
         if (!switchOverSaid.isEmpty()) {
-            shortForm.put("old filters selecting the same feeds", new Consent.Listed(switchOverSaid));
+            shortForm.put("existing filters on the same feeds", new Consent.Listed(switchOverSaid));
         }
         if (!keptSaid.isEmpty()) {
-            shortForm.put("earlier versions keep", new Consent.Listed(keptSaid));
+            shortForm.put("what the earlier version keeps doing", new Consent.Listed(keptSaid));
         }
         if (!followOnSaid.isEmpty()) {
-            shortForm.put("follow-on filters", new Consent.Listed(followOnSaid));
+            shortForm.put("filters added for pipelines reading the earlier version", new Consent.Listed(followOnSaid));
         }
         if (!followed.passedOver().isEmpty()) {
-            shortForm.put("follow-on filters not made", new Consent.Listed(followed.passedOver()));
+            shortForm.put("filters not added for pipelines reading the earlier version",
+                    new Consent.Listed(followed.passedOver()));
         }
         if (!notPromoted.isEmpty()) {
             shortForm.put("not promoted (nothing uses them)", new Consent.Listed(notPromoted));
@@ -825,7 +829,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             shortForm.put("test indexes to drop", new Consent.Listed(testIndexSaid));
         }
         if (inPlace != null) {
-            shortForm.put("described in place, not promoted", inPlace.said());
+            shortForm.put("documented where they are, not moved", inPlace.said());
         }
         // Every new filter reads every stream of its selection once enabled: enabling it is the user's.
         if (!processing.isEmpty()) {
@@ -839,7 +843,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // The layout and everything the approval covers, shown first (one stop a call over /mcp), then the approval:
         // its details in sections under the layout, none of them listed again (the form's details are all shown by
         // it).
-        consent.showFirst(call, titled, PromotionReview.layoutShown(build, tree, shortForm), approval);
+        consent.showFirst(call, titled, PromotionReview.layoutShown(build, listed, shortForm), approval);
         try {
             consent.require(call, titled, approval);
         } catch (final Consent.SentInstead e) {
@@ -1414,7 +1418,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         for (final PromotionProcessing.Entry entry : processing) {
             for (final String feed : entry.feeds()) {
                 if (said.add(feed.toLowerCase(Locale.ROOT) + "|" + entry.streamType())) {
-                    out.add(feedVolumesProvider.get().volume(feed, entry.streamType()).said(zone));
+                    out.add(feedVolumesProvider.get().volume(feed, entry.streamType()).saidPlainly(zone));
                 }
             }
         }
@@ -2181,6 +2185,19 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
     }
 
+    // The link that opens a folder already there, by its path from System; null for one not made yet.
+    private String existingFolderLink(final ToolCallContext context, final String path) {
+        try {
+            final WriteGuard.ResolvedFolder resolved = guard.resolveFolder(path);
+            return resolved.missing().isEmpty()
+                    ? context.links().documentTarget(resolved.folder().docRef())
+                    : null;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No link for folder {}: {}", path, e.getMessage()));
+            return null;
+        }
+    }
+
     // The link that opens a folder of the layout, by its path from System; null for one not known.
     private static String folderLink(final ToolCallContext context,
                                      final Map<String, WriteGuard.Folder> folders,
@@ -2584,7 +2601,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                                                    doc.get("working_copy_of"))))));
         }
 
-        /// @return The described pipeline and XSLT, each "described in place, not promoted".
+        /// @return The described pipeline and XSLT, each "documented where they are, not moved".
         List<String> said() {
             final List<String> out = new ArrayList<>();
             out.add("Pipeline '" + name(pipeline) + "': described in place, not promoted");

@@ -34,10 +34,10 @@ class PromotionReview {
     static final String FEED_STREAMS = "feed_streams";
 
     // The approval's details the layout itself shows: the build, its folders, where each role goes, the tidy-up.
-    private static final Set<String> IN_THE_LAYOUT = Set.of("build", "layout", "folders", "role locations",
-            "tidy-up after promotion");
+    private static final Set<String> IN_THE_LAYOUT = Set.of("build", "layout", "folders",
+            "folder for each kind of document", "tidy-up after promotion");
     // The approval's detail of what each promoted pipeline goes on processing.
-    private static final String PROCESSING = "processing after promotion";
+    private static final String PROCESSING = "what each pipeline will process";
     // The approval's detail of how every new filter reads, said under processing already where it is there.
     private static final String NEW_FILTERS = "new filters";
 
@@ -45,14 +45,16 @@ class PromotionReview {
         // Static methods only.
     }
 
-    /// The layout as the user sees it right above the approval form: a heading, then the tree as a code block (its
-    /// folders indented as they nest).
+    /// The layout as the user sees it right above the approval form: a heading, then the layout as a nested list of
+    /// folders ([PromotionLayout#promotionList]), never a tree drawn in a code block, which a screen reader reads as
+    /// noise.
     ///
-    /// @param build The build.
-    /// @param tree  The layout, as a tree of folders, with its notes.
-    /// @return The layout, as Markdown.
-    static String layoutShown(final String build, final String tree) {
-        return "Where build '" + build + "''s documents go:\n\n```\n" + tree.strip() + "\n```";
+    /// @param build  The build.
+    /// @param listed The layout, as a nested list of folders, with its notes.
+    /// @return The layout, as Markdown, after a sentence saying what promoting does (so the form's title heads it).
+    static String layoutShown(final String build, final String listed) {
+        return "Promoting build '" + build + "' moves its documents into the folders below and creates its processing "
+               + "filters, turned off.\n\n#### Where the build's documents will go\n\n" + listed.strip();
     }
 
     /// The layout as the user sees it right above the approval form, then the approval's other details, each under
@@ -60,11 +62,11 @@ class PromotionReview {
     /// tidy-up) isn't listed again under it.
     ///
     /// @param build   The build.
-    /// @param tree    The layout, as a tree of folders, with its notes.
-    /// @param details The approval's details, by label, e.g. `processing after promotion`: a list or a line each.
+    /// @param listed  The layout, as a nested list of folders, with its notes.
+    /// @param details The approval's details, by label, e.g. `what each pipeline will process`: a list or a line each.
     /// @return The layout and the sections, as Markdown.
-    static String layoutShown(final String build, final String tree, final Map<String, Object> details) {
-        final StringBuilder sb = new StringBuilder(layoutShown(build, tree));
+    static String layoutShown(final String build, final String listed, final Map<String, Object> details) {
+        final StringBuilder sb = new StringBuilder(layoutShown(build, listed));
         final List<String> processing = details.get(PROCESSING) instanceof final List<?> list
                 ? list.stream().map(String::valueOf).toList()
                 : List.of();

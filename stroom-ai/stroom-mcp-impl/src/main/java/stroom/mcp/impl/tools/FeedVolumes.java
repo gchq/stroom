@@ -37,7 +37,11 @@ import stroom.util.shared.ResultPage;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 /// How much a feed holds of a stream type, as its Data tab counts it (Unlocked streams the user may view): its streams,
 /// their size, and when the first and last were created. Said before a promotion's filter can run, as a new filter
@@ -48,6 +52,12 @@ class FeedVolumes {
 
     /// The most streams read for their size; past them the size is estimated from their average.
     static final int MAX_SIZED = 1_000;
+    // The step between units of size.
+    private static final double KILO = 1000.0;
+    // A date and time as the user reads it, e.g. "16 Dec 2026 17:31".
+    private static final DateTimeFormatter PLAIN_TIME = DateTimeFormatter.ofPattern("d MMM yyyy HH:mm", Locale.ENGLISH);
+    // A time of day, e.g. "17:32".
+    private static final DateTimeFormatter HOURS = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
 
     private final Provider<MetaService> metaServiceProvider;
 
@@ -55,6 +65,29 @@ class FeedVolumes {
     @Inject
     FeedVolumes(final Provider<MetaService> metaServiceProvider) {
         this.metaServiceProvider = metaServiceProvider;
+    }
+
+    /// A size as the user is shown it, its unit spelt out, e.g. `3 kB`, `1.2 MB`.
+    ///
+    /// @param bytes A size in bytes.
+    /// @return It in words.
+    static String size(final long bytes) {
+        if (bytes < KILO) {
+            return bytes + (bytes == 1
+                    ? " byte"
+                    : " bytes");
+        }
+        final String[] units = {"kB", "MB", "GB", "TB"};
+        double value = bytes / KILO;
+        int unit = 0;
+        while (value >= KILO && unit < units.length - 1) {
+            value /= KILO;
+            unit++;
+        }
+        final String number = value >= 10
+                ? String.valueOf(Math.round(value))
+                : String.format(Locale.ROOT, "%.1f", value).replace(".0", "");
+        return number + " " + units[unit];
     }
 
     /// @param feed       A feed's name.
@@ -146,6 +179,43 @@ class FeedVolumes {
                     || lastMs == null
                     ? ""
                     : ", created " + zone.dateTime(firstMs) + " to " + zone.dateTime(lastMs));
+        }
+
+        /// As [#said(ToolTimeZone)], in plain words for the user: the size with its unit, and when the streams were
+        /// received as a readable date and time in their zone (no timestamps).
+        ///
+        /// @param zone The zone its times are said in (the user's).
+        /// @return It in words, e.g. `ACME-A (Raw Events): 5 streams, 1.2 MB, received 16 Dec 2026 17:31 to 17:32`.
+        String saidPlainly(final ToolTimeZone zone) {
+            final String of = feed + " (" + streamType + "): ";
+            if (unread) {
+                return of + "its streams couldn't be counted";
+            }
+            if (streams == 0) {
+                return of + "no streams yet";
+            }
+            return of + streams + " stream" + (streams == 1
+                    ? ""
+                    : "s") + (bytes == null
+                    ? ", size not known"
+                    : ", " + (estimated
+                            ? "about "
+                            : "") + size(bytes)) + (firstMs == null || lastMs == null
+                    ? ""
+                    : ", received " + received(zone, firstMs, lastMs));
+        }
+
+        // When the streams were received, e.g. "16 Dec 2026 17:31 to 17:32", the date said once for one day.
+        private static String received(final ToolTimeZone zone, final long firstMs, final long lastMs) {
+            final ZonedDateTime first = Instant.ofEpochMilli(firstMs).atZone(zone.zone());
+            final ZonedDateTime last = Instant.ofEpochMilli(lastMs).atZone(zone.zone());
+            final String from = PLAIN_TIME.format(first);
+            if (first.toLocalDate().equals(last.toLocalDate())) {
+                return first.getMinute() == last.getMinute() && first.getHour() == last.getHour()
+                        ? from
+                        : from + " to " + HOURS.format(last);
+            }
+            return from + " to " + PLAIN_TIME.format(last);
         }
     }
 }

@@ -519,8 +519,8 @@ class TestPromoteBuildTool {
                                                   + "└── Indexing/\n"
                                                   + "    └── V1.0/  (new)\n"
                                                   + "        └── ACME-V1.0-Indexing  (Pipeline)\n\n"
-                                                  + "Where each role goes (destinations keyed by the role change "
-                                                  + "it):\n"
+                                                  + "Where each kind of document goes:"
+                                                  + "\n"
                                                   + "- Events: System/Feeds/Acme/Events/V1.0 (proposed: the "
                                                   + "feed's own location)\n"
                                                   + "- Indexing: System/Feeds/Acme/Indexing/V1.0 (proposed: the "
@@ -579,25 +579,25 @@ class TestPromoteBuildTool {
         // The roles' form, then the approval.
         assertThat(user.forms()).hasSize(2);
         assertThat(String.valueOf(user.schemas().getFirst())).contains(
-                "System/Feeds/Acme/Events/V1.0 (the feed's folder)",
+                "System/Feeds/Acme/Events/V1.0 (proposed, under the feed's folder)",
                 "The feed's own folder, where the sibling feeds' Events pipelines are.",
-                "System/Elastic Indices/Acme/V1.0 (the sibling feeds' folder)",
+                "System/Elastic Indices/Acme/V1.0 (proposed, beside the sibling feeds')",
                 "Where the sibling feeds' Indexing pipelines are.",
-                "System/Feeds/Acme/Indexing/V1.0 (the feed's folder)", OTHER);
+                "System/Feeds/Acme/Indexing/V1.0 (under the feed's folder)", OTHER);
         // Option labels short, the why said under the option.
         assertThat(String.valueOf(user.schemas().getFirst())).doesNotContain("(the feed's own folder, ");
         assertThat(String.valueOf(shown.get("layout")))
                 .contains("Custom Indices/  (new)\n    └── Acme/  (new)\n        └── V1.0/  (new)\n"
                           + "            └── ACME-V1.0-Indexing  (Pipeline)")
-                .contains("- Events: System/Feeds/Acme/Events/V1.0 (as the user chose)")
-                .contains("- Indexing: System/Custom Indices/Acme/V1.0 (as the user chose)");
+                .contains("- Events: System/Feeds/Acme/Events/V1.0 (as you chose)")
+                .contains("- Indexing: System/Custom Indices/Acme/V1.0 (as you chose)");
         // Kept: the approval's call lays out what was reviewed, and asks no more.
         final BuildToolCalls.FormUser later = BuildToolCalls.declining();
         assertThat(docs.refusal(tool, later.context(), DocumentationWorld.args(args(destinations,
                 shown.get("review_id"))))).startsWith("The user did not agree to: Promote build");
         assertThat(later.forms()).hasSize(1);
         // Bound to the layout shown, its details shown first too.
-        assertThat(user.seen().getLast()).contains("System/Custom Indices/Acme/V1.0");
+        assertThat(user.seen().getLast()).contains("**Custom Indices/Acme/V1.0** (new)");
     }
 
     @Test
@@ -636,14 +636,14 @@ class TestPromoteBuildTool {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", own, "a2", own));
         final Map<String, Object> shown = chosen(user.context(), Map.of());
         assertThat(String.valueOf(shown.get("layout"))).startsWith(expected)
-                .contains("- Indexing: " + own + "/Indexing/V1.0 (as the user chose)");
+                .contains("- Indexing: " + own + "/Indexing/V1.0 (as you chose)");
         assertThat(String.valueOf(user.forms().getFirst())).doesNotContain("the feed's Events folders");
         // Given in the chat, destinations keyed by the role (a destination given replaces the choice recorded).
         assertThat(String.valueOf(review(Map.of("Events", own, "indexing",
                 "/Feeds and Translations/ABC/abc-feed")).get("layout")))
                 .startsWith(expected)
                 .doesNotContain("ABC-FEED/ABC-FEED")
-                .contains("- Events: " + own + "/Events/V1.0 (as the user chose)");
+                .contains("- Events: " + own + "/Events/V1.0 (as you chose)");
     }
 
     @Test
@@ -657,10 +657,11 @@ class TestPromoteBuildTool {
         final Map<String, Object> shown = chosen(asking(user), given);
 
         assertThat(user.schemas()).hasSize(2);
-        assertThat(String.valueOf(user.schemas().getFirst())).contains("Where Events goes", "Where Indexing goes",
+        assertThat(String.valueOf(user.schemas().getFirst())).contains("Translation pipeline",
+                "Indexing pipeline and index",
                 "default=" + own + "/Events/V1.0");
         assertThat(String.valueOf(shown.get("layout")))
-                .contains("- Events: " + own + "/Events/V1.0 (as the user chose)");
+                .contains("- Events: " + own + "/Events/V1.0 (as you chose)");
         // Given again once the user chose them: only the approval is asked.
         final SequencedUser again = new SequencedUser(List.of((schema, intro) -> answerAll(schema, null, null)));
         chosen(asking(again), given);
@@ -675,11 +676,11 @@ class TestPromoteBuildTool {
         final String own = abcFeed();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", own, "a2", own));
         final Map<String, Object> chosen = chosen(user.context(), Map.of());
-        assertThat(String.valueOf(chosen.get("layout"))).contains("(as the user chose)");
+        assertThat(String.valueOf(chosen.get("layout"))).contains("(as you chose)");
 
         final Map<String, Object> given = review(Map.of("Events", own, "Indexing", own));
 
-        assertThat(String.valueOf(given.get("layout"))).contains("(as the user chose)").doesNotContain("(as given)");
+        assertThat(String.valueOf(given.get("layout"))).contains("(as you chose)").doesNotContain("(as given)");
         assertThat(given.get("review_id")).isEqualTo(chosen.get("review_id"));
         // Another location is another layout.
         assertThat(review(Map.of("Indexing", "/Elastic Indices")).get("review_id"))
@@ -725,11 +726,11 @@ class TestPromoteBuildTool {
         final Map<String, Object> first = asMap(asMap(user.schemas().getFirst().get("properties")).get("a1"));
         assertThat(((List<?>) first.get("oneOf")).stream().map(option -> String.valueOf(((Map<?, ?>) option)
                 .get("const"))).toList()).containsExactly(
-                "System/Feeds/Endpoint/Events/V1.0 (the feed's folder)", OTHER);
+                "System/Feeds/Endpoint/Events/V1.0 (proposed, under the feed's folder)", OTHER);
         assertThat(String.valueOf(user.schemas().getFirst()) + user.intros().getFirst())
                 .doesNotContain("holding the feed's folder").doesNotContain("root");
         // The form says where documents go and that it is for the promotion.
-        assertThat(user.intros().getFirst()).startsWith("Promoting build '").contains("once it is promoted");
+        assertThat(user.intros().getFirst()).startsWith("Choose where build '").contains("once it is promoted");
         // Refused and asked again, saying why; never recorded nor laid out.
         assertThat(user.intros().get(1)).startsWith("Not a folder: Events: 'feed's location' is no folder path");
         assertThat(String.valueOf(shown.get("layout")))
@@ -741,8 +742,8 @@ class TestPromoteBuildTool {
                             + "└── Indexing/  (new)\n"
                             + "    └── V1.0/  (new)\n"
                             + "        └── Endpoint-Logs-V1.0-Indexing  (Pipeline)")
-                .contains("- Events: System/Feeds/Endpoint/Events/V1.0 (as the user chose)")
-                .contains("- Indexing: System/Feeds/Endpoint/Indexing/V1.0 (as the user chose)");
+                .contains("- Events: System/Feeds/Endpoint/Events/V1.0 (as you chose)")
+                .contains("- Indexing: System/Feeds/Endpoint/Indexing/V1.0 (as you chose)");
         assertThat(world.records().promotionRoots(BUILD)).isEqualTo(Map.of("Events", "System/Feeds", "Indexing",
                 "System/Feeds"));
     }
@@ -761,13 +762,14 @@ class TestPromoteBuildTool {
 
         // The roles' form, then the approval: the recorded folder for Indexing offered first, to confirm.
         assertThat(user.schemas()).hasSize(2);
-        assertThat(String.valueOf(user.schemas().getFirst())).contains("Where Events goes", "Where Indexing goes",
+        assertThat(String.valueOf(user.schemas().getFirst())).contains("Translation pipeline",
+                "Indexing pipeline and index",
                 "default=System/Elastic Indices/New/Endpoint/V1.0");
         assertThat(user.intros().getFirst()).contains("The location recorded for Events, 'System/feed's location', "
                                                       + "is no folder path");
         assertThat(String.valueOf(shown.get("layout"))).doesNotContain("feed's location")
-                .contains("- Events: System/Feeds/Endpoint/Events/V1.0 (as the user chose)")
-                .contains("- Indexing: System/Elastic Indices/New/Endpoint/V1.0 (as the user chose)");
+                .contains("- Events: System/Feeds/Endpoint/Events/V1.0 (as you chose)")
+                .contains("- Indexing: System/Elastic Indices/New/Endpoint/V1.0 (as you chose)");
         assertThat(world.records().promotionRoots(BUILD)).isEqualTo(Map.of("Events", "System/Feeds", "Indexing",
                 "System/Elastic Indices/New"));
         // Not asked, it is dropped all the same: the proposal is laid out, to be reviewed.
@@ -777,7 +779,7 @@ class TestPromoteBuildTool {
         // One recorded since answers are checked is laid out as chosen: a new folder in System, say.
         world.records().rememberPromotionRoot(BUILD, "Events", "System/Custom Feeds");
         assertThat(String.valueOf(review(Map.of()).get("layout")))
-                .contains("- Events: System/Custom Feeds/Endpoint/V1.0 (as the user chose)");
+                .contains("- Events: System/Custom Feeds/Endpoint/V1.0 (as you chose)");
     }
 
     @Test
@@ -798,7 +800,7 @@ class TestPromoteBuildTool {
         final SequencedUser typing = new SequencedUser(List.of(
                 (schema, intro) -> answerAll(schema, OTHER, "Elastic Indices")));
         assertThat(String.valueOf(chosen(asking(typing), Map.of()).get("layout")))
-                .contains("- Indexing: System/Elastic Indices/Endpoint/V1.0 (as the user chose)");
+                .contains("- Indexing: System/Elastic Indices/Endpoint/V1.0 (as you chose)");
     }
 
     @Test
@@ -822,7 +824,7 @@ class TestPromoteBuildTool {
         assertThat(world.records().promotionRoots(BUILD)).isEqualTo(Map.of("Events", "System/Feeds", "Indexing",
                 "System/Feeds"));
         assertThat(String.valueOf(review(Map.of()).get("layout")))
-                .contains("- Indexing: System/Feeds/Endpoint/Indexing/V1.0 (as the user chose)");
+                .contains("- Indexing: System/Feeds/Endpoint/Indexing/V1.0 (as you chose)");
         // A role's own destination replaces its recorded choice too, the folder the layout showed for it read as
         // the feed's own; and the hint says which keys change roles.
         exists("System/Elastic Indices");
@@ -1254,7 +1256,7 @@ class TestPromoteBuildTool {
                 + "│       └── Azure-Audit-V1.0-EVENTS - Helpers  (XSLT)\n"
                 + "├── Azure-Audit-V1.0-EVENTS - Source notes  (Documentation)\n"
                 + "└── Azure-Audit-V1.0-EVENTS - Source types  (Documentation)\n\n"
-                + "Where each role goes (destinations keyed by the role change it):\n"
+                + "Where each kind of document goes:\n"
                 + "- Events: System/Feeds/Azure-Audit-V1.0-EVENTS/M365 Messaging/Events/V1.0 (proposed: the "
                 + "feed's own location)\n"
                 + "- Indexing: System/Feeds/Azure-Audit-V1.0-EVENTS/M365 Messaging/Indexing/V1.0 (proposed: the "
@@ -1262,9 +1264,8 @@ class TestPromoteBuildTool {
                 + "Pipeline 'Azure M365 Messaging' has no version in its name (e.g. -V1.0-): placed in V1.0.\n"
                 + "Pipeline 'Azure M365 Messaging Indexing' has no version in its name (e.g. -V1.0-): placed in "
                 + "V1.0.\n\n"
-                + "Tidy-up after promotion (the user can untick it in the approval):\n"
-                + "- test feed 'Azure-Audit-V1.0-EVENTS-MCP-TEST': its 0 stream(s) (0B) marked deleted, as Stroom's "
-                + "Data screen deletes them (data retention purges them later), then the feed deleted");
+                + "Tidy-up after promotion (you can untick it in the approval):\n"
+                + "- test feed 'Azure-Audit-V1.0-EVENTS-MCP-TEST': it has no streams; the feed deleted");
         // A role's location elsewhere: <root>/<feed>/<group>/<version>, the shared modules still under the feed.
         final Map<String, Object> elsewhere = new LinkedHashMap<>(destinations);
         elsewhere.put("Indexing", "/Elastic Indices");
@@ -1645,10 +1646,10 @@ class TestPromoteBuildTool {
         assertThat(String.valueOf(promoted.get("table"))).contains("#### Where the build's documents went\n\n"
                                                                    + "- **[System/Feeds/Acme](?action=open-doc&"
                                                                    + "docType=Folder&docUuid=folder-2)**\n"
-                                                                   + "  - Documentation: ACME notes (updated from its "
+                                                                   + "  - ACME notes (documentation, updated from its "
                                                                    + "working copy, backed up first)\n"
-                                                                   + "  - Documentation: ACME-Events\n"
-                                                                   + "  - Pipeline: ACME-Events")
+                                                                   + "  - ACME-Events (documentation)\n"
+                                                                   + "  - ACME-Events (pipeline)")
                 .contains("#### Updated in place\n\n- [documentation ACME notes](")
                 .doesNotContain("```", "├──", "#### Folders");
         assertThat(promoted.get("promoted")).asList().contains(
@@ -1839,23 +1840,25 @@ class TestPromoteBuildTool {
         final Map<String, Object> shown = review(destinations);
 
         assertThat(shown.get("tidy_up")).isEqualTo(List.of(
-                "test feed 'ACME-MCP-TEST': its 2 stream(s) (3K) marked deleted, as Stroom's Data screen deletes "
+                "test feed 'ACME-MCP-TEST': its 2 streams (3.1 kB) marked deleted, as Stroom's Data screen deletes "
                 + "them (data retention purges them later), then the feed deleted",
-                "test index 'ACME-INDEX-MCP-TEST': its 3 shard(s) deleted, then the index doc deleted",
+                "test index 'ACME-INDEX-MCP-TEST': its 3 shards deleted, then the index doc deleted",
                 "survey doc 'ACME - Survey': deleted (a later build of the feed surveys it afresh)"));
         // What the tidy-up deletes isn't also said to be left in the workspace.
         assertThat(String.valueOf(shown.get("layout")))
                 .doesNotContain("Left in the workspace")
-                .contains("Tidy-up after promotion (the user can untick it in the approval):\n- test feed "
-                          + "'ACME-MCP-TEST': its 2 stream(s)")
+                .contains("Tidy-up after promotion (you can untick it in the approval):\n- test feed "
+                          + "'ACME-MCP-TEST': its 2 streams")
                 .doesNotContain("stays in the build's workspace");
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the tidy_up too");
 
         // Bound to the layout shown, its tree shown first with each item of the tidy-up listed in it: the build, its
         // folders and the tidy-up not listed again under it.
         assertThat(user.forms().getLast().get("details")).isEqualTo(Map.of());
-        assertThat(user.seen().getLast()).contains("```\nSystem/Feeds/Acme/")
-                .contains(String.join("\n- ", JsonValues.strings(shown.get("tidy_up"))))
+        assertThat(user.seen().getLast())
+                .contains("#### Where the build's documents will go\n\n- **[System/Feeds/Acme](")
+                .contains("Tidy-up after promotion (you can untick it in the approval):")
+                .doesNotContain("```")
                 .doesNotContain("as listed in the chat", "as shown in the chat");
         final Map<String, Object> fields = asMap(user.schemas().getLast().get("properties"));
         assertThat(asMap(fields.get(PromotionTidyUp.TIDY_UP))).containsEntry("type", "boolean")
@@ -1982,7 +1985,7 @@ class TestPromoteBuildTool {
         final Map<String, Object> shown = ShownFirst.once(tool, BuildToolCalls.call(ToolName.PROMOTE_BUILD.id(),
                 DocumentationWorld.args(args(destinations, null))), user.context());
         assertThat(shown).containsEntry("status", "needs_showing");
-        assertThat(String.valueOf(shown.get("table"))).contains("its 2 stream(s)");
+        assertThat(String.valueOf(shown.get("table"))).contains("its 2 streams");
         Mockito.when(metaService.findRows(any())).thenReturn(new ResultPage<>(List.of(row(1, "1024"), row(2, "2048"),
                 row(3, "10"))));
 
@@ -1991,7 +1994,7 @@ class TestPromoteBuildTool {
         assertThat(promoted.get("status")).isNotIn("needs_review", "needs_approval");
         assertThat(promoted).containsKey("tidied_up");
         // Approved as it is now, its counts shown as they are when it is asked.
-        assertThat(user.seen().getLast()).contains("its 3 stream(s)");
+        assertThat(user.seen().getLast()).contains("its 3 streams");
     }
 
     @Test
@@ -2249,10 +2252,8 @@ class TestPromoteBuildTool {
         final Map<String, Object> later = review(destinations);
 
         assertThat(shown.get(PromotionReview.FEED_STREAMS)).asList().containsExactly(
-                "ACME-A (Raw Events): 120 streams, about 240K, created 1970-01-01T00:00:00.000Z to "
-                + "1970-01-02T00:00:00.000Z",
-                "ACME-B (Raw Events): 120 streams, about 240K, created 1970-01-01T00:00:00.000Z to "
-                + "1970-01-02T00:00:00.000Z");
+                "ACME-A (Raw Events): 120 streams, about 246 kB, received 1 Jan 1970 00:00 to 2 Jan 1970 00:00",
+                "ACME-B (Raw Events): 120 streams, about 246 kB, received 1 Jan 1970 00:00 to 2 Jan 1970 00:00");
         // The existing streams counted are read too, once the user enables the new filter.
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the feed_streams too: each new filter, created "
                                                                + "disabled, reads every stream of its selection once "
@@ -2321,7 +2322,7 @@ class TestPromoteBuildTool {
 
         // The layout and its approval's details shown above the approval, in the same call.
         assertThat(user.chat()).anySatisfy(line -> assertThat(line)
-                .contains("Events: System/Feeds/Acme-B/Events/V1.0"));
+                .contains("**System/Feeds/Acme-B/Events/V1.0** (new)"));
         final String question = "Build 'bb' is for feeds in different folders (shown above). Where do the documents "
                                 + "they share go: the first feed's folder, or another folder you name?";
         assertThat(user.chat()).startsWith("table: The folders of build 'bb''s feeds:\n\n| Feed | Folder |\n|---|---|"
@@ -2408,7 +2409,7 @@ class TestPromoteBuildTool {
         final Map<String, Object> promoted = docs.call(tool, user.context(),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
         // Bound to the layout shown, its details shown first too.
-        assertThat(user.seen()).anySatisfy(form -> assertThat(form).contains("Old filters selecting the same "
+        assertThat(user.seen()).anySatisfy(form -> assertThat(form).contains("Existing filters on the same "
                                                                              + "feeds"));
         assertThat(world.documentAccess.path(version)).isEqualTo("/Feeds/Acme/Events/V1.1");
         assertThat(world.documentAccess.path(before)).isEqualTo("/Feeds/Acme/Events/V1.0");
@@ -2435,7 +2436,7 @@ class TestPromoteBuildTool {
         final Map<String, Object> shown = call(destinations, null);
 
         assertThat(String.valueOf(approvalForm(destinations, shown.get("review_id"))))
-                .contains("the new filters are turned off: you turn each on in Stroom")
+                .contains("the new filters are turned off. You turn each on in Stroom")
                 .doesNotContain("new filters=", "Which streams");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
@@ -2476,7 +2477,7 @@ class TestPromoteBuildTool {
                 .containsEntry("follow_on_filters_passed_over", List.of(said));
         // Bound to the layout shown, its details shown first too.
         assertThat(String.valueOf(approvalForm(destinations, shown.get("review_id"))))
-                .contains("follow-on filters not made");
+                .contains("filters not added for pipelines reading the earlier version");
         final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.answering(Map.of("value", true)),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
         assertThat(promoted).doesNotContainKey("follow_on_filters")
@@ -2633,11 +2634,12 @@ class TestPromoteBuildTool {
                 .doesNotContain("as shown in the chat", "as listed in the chat");
         // The tree in a code block, then the details, every tidy-up item listed, right above the form.
         assertThat(user.chat()).hasSize(2);
-        assertThat(user.chat().getFirst()).startsWith("table: ### Promote the build\n\nWhere build '" + BUILD
-                                                      + "''s documents go:\n\n```\nSystem/Feeds/Acme/")
-                .contains("- test feed 'ACME-MCP-TEST':", "- test index 'ACME-INDEX-MCP-TEST':")
-                // Each once: in the layout, not listed again under it.
-                .doesNotContain("Test feed 'ACME-MCP-TEST':", "#### Tidy-up")
+        assertThat(user.chat().getFirst()).startsWith("table: ### Promote the build\n\nPromoting build '" + BUILD
+                                                      + "' moves its documents")
+                .contains("#### Where the build's documents will go\n\n- **[System/Feeds/Acme](",
+                        "Test feed 'ACME-MCP-TEST':", "Test index 'ACME-INDEX-MCP-TEST':")
+                // Each once: in the layout, not listed again under it; no tree drawn in a code block.
+                .doesNotContain("#### Tidy-up", "```")
                 .doesNotContain("as shown in the chat", "as listed in the chat");
         assertThat(user.chat()).last().asString().startsWith("form: Promote build '" + BUILD + "'");
     }
@@ -2681,8 +2683,8 @@ class TestPromoteBuildTool {
 
         assertThat(stopped).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
         assertThat(String.valueOf(stopped.get("table"))).startsWith("### Promote the build\n\n")
-                .contains("```\nSystem/Feeds/Acme/", "- test feed 'ACME-MCP-TEST':")
-                .doesNotContain("Test feed 'ACME-MCP-TEST':");
+                .contains("- **[System/Feeds/Acme](", "Test feed 'ACME-MCP-TEST':")
+                .doesNotContain("```");
         assertThat(user.shown()).isEmpty();
         Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
 

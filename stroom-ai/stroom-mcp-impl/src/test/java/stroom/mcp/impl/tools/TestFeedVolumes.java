@@ -65,6 +65,36 @@ class TestFeedVolumes {
     }
 
     @Test
+    void forTheUserTheSizeHasItsUnitAndTheTimesAreReadableDates() {
+        summary(3);
+        rows(List.of(row(1, "1024"), row(2, "1024"), row(3, "2048")));
+
+        final FeedVolumes.Volume volume = volumes.volume("ACME-A", "Raw Events");
+
+        assertThat(volume.saidPlainly(ToolTimeZone.UTC)).isEqualTo("ACME-A (Raw Events): 3 streams, 4.1 kB, "
+                                                                   + "received 2 Jan 2026 03:04 to 20 Nov 2026 00:00");
+        assertThat(volume.saidPlainly(new ToolTimeZone(ZoneId.of("Australia/Sydney"),
+                ToolTimeZone.Source.PREFERENCE, null))).endsWith("received 2 Jan 2026 14:04 to 20 Nov 2026 11:00");
+        // Within one day the date is said once; within one minute, one time.
+        final long noon = Instant.parse("2026-12-16T12:00:30Z").toEpochMilli();
+        assertThat(new FeedVolumes.Volume("ACME-A", "Raw Events", 2, 10L, false, noon, noon + 60_000L * 31, false)
+                .saidPlainly(ToolTimeZone.UTC)).endsWith("2 streams, 10 bytes, received 16 Dec 2026 12:00 to 12:31");
+        assertThat(new FeedVolumes.Volume("ACME-A", "Raw Events", 1, 1L, false, noon, noon, false)
+                .saidPlainly(ToolTimeZone.UTC)).endsWith("1 stream, 1 byte, received 16 Dec 2026 12:00");
+    }
+
+    @Test
+    void aSizeIsSaidWithItsUnit() {
+        assertThat(FeedVolumes.size(0)).isEqualTo("0 bytes");
+        assertThat(FeedVolumes.size(999)).isEqualTo("999 bytes");
+        assertThat(FeedVolumes.size(1_000)).isEqualTo("1 kB");
+        assertThat(FeedVolumes.size(3_100)).isEqualTo("3.1 kB");
+        assertThat(FeedVolumes.size(694_000)).isEqualTo("694 kB");
+        assertThat(FeedVolumes.size(1_200_000)).isEqualTo("1.2 MB");
+        assertThat(FeedVolumes.size(5_000_000_000_000_000L)).isEqualTo("5000 TB");
+    }
+
+    @Test
     void pastTheStreamsSizedTheSizeIsEstimatedAndSaidSo() {
         // A dormant feed with a long history: 5,000 streams, the newest 1,000 read for their size.
         summary(5_000);

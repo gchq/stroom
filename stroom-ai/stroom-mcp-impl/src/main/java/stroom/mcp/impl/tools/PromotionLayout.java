@@ -563,7 +563,7 @@ class PromotionLayout {
 
     /// The layout as the user is shown it: a nested Markdown list of the destination folders, each folder in bold (a
     /// link that opens it where it exists), a chain of folders holding only one folder each merged into one item
-    /// (`Events/V1.0`), and each document named with its kind in words (`Translation pipeline: ACME-V1.0-Events`).
+    /// (`Events/V1.0`), and each document named with its kind in words (`ACME-V1.0-Events (translation pipeline)`).
     /// Screen readers announce the list's levels, where a tree drawn with box-drawing characters reads as noise. Then
     /// what is updated in place, left in the workspace, or not promoted, as sentences.
     ///
@@ -588,14 +588,14 @@ class PromotionLayout {
             final String kind = PromotionLinks.kindOf(type, roleOf(step));
             switch (step.action()) {
                 case MOVE -> placed.computeIfAbsent(step.target(), ignored -> new ArrayList<>())
-                        .add(PromotionLinks.capitalised(kind) + ": " + name);
+                        .add(name + " (" + kind + ")");
                 case WRITE_BACK -> {
                     final Optional<DocRef> original = places.find(step.target());
                     if (original.isPresent()) {
                         placed.computeIfAbsent(places.folderOf(original.get()).orElse("(its folder)"),
-                                ignored -> new ArrayList<>()).add(PromotionLinks.capitalised(kind) + ": "
-                                                                   + original.get().getName() + " (updated from its "
-                                                                   + "working copy, backed up first)");
+                                ignored -> new ArrayList<>()).add(original.get().getName() + " (" + kind
+                                                                   + ", updated from its working copy, backed up "
+                                                                   + "first)");
                     } else {
                         written.add(kind + " " + name);
                     }

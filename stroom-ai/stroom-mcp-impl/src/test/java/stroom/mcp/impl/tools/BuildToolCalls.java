@@ -116,6 +116,8 @@ final class BuildToolCalls {
 
         // A label whose first word is a plain word FormText capitalised: a capital, then lower case letters only.
         private static final Pattern FIRST_WORD_CAPITALISED = Pattern.compile("[A-Z][a-z]*(?=[ :'\"’]|$)");
+        // The heading of the promotion's layout, a section the form's details aren't read from.
+        private static final String LAYOUT_SECTION = "Where the build's documents";
         // A detail's section heading, under the layout or table it is shown with.
         private static final Pattern SECTION = Pattern.compile("^#### (.+)$");
 
@@ -263,6 +265,7 @@ final class BuildToolCalls {
             boolean inFence = false;
             String listing = null;
             boolean sectioned = false;
+            boolean inLayout = false;
             final List<String> listed = new ArrayList<>();
             for (final String line : NullSafe.string(detail).lines().toList()) {
                 if (line.strip().startsWith("```")) {
@@ -274,6 +277,21 @@ final class BuildToolCalls {
                 }
                 // A section of its own (`#### Label`), its values listed under it (`- value`).
                 final Matcher section = SECTION.matcher(line);
+                if (section.matches() && section.group(1).startsWith(LAYOUT_SECTION)) {
+                    // The layout, a nested list of folders, is no detail of the form: as a code block was.
+                    if (listing != null) {
+                        details.put(listing, String.join(", ", listed));
+                        listed.clear();
+                    }
+                    listing = null;
+                    sectioned = false;
+                    inLayout = true;
+                    continue;
+                }
+                if (inLayout && !section.matches()) {
+                    continue;
+                }
+                inLayout = false;
                 if (section.matches()) {
                     if (listing != null) {
                         details.put(listing, String.join(", ", listed));

@@ -281,7 +281,7 @@ class PromotionRoleRoots {
                 record(build, role, given, chosen);
             }
             if (userSettled) {
-                out.add(new RoleRoot(role, PromotionLayout.ownRoot((String) chosen, feedFolder), "as the user chose",
+                out.add(new RoleRoot(role, PromotionLayout.ownRoot((String) chosen, feedFolder), "as you chose",
                         options, false, null));
             } else if (forms) {
                 // Asked, what was given (or the proposal) offered first.
@@ -297,7 +297,7 @@ class PromotionRoleRoots {
             } else if (given != null) {
                 out.add(new RoleRoot(role, given, offeredWhys.get(role), options, false, null));
             } else if (chosen instanceof final String root) {
-                out.add(new RoleRoot(role, PromotionLayout.ownRoot(root, feedFolder), "as the user chose", options,
+                out.add(new RoleRoot(role, PromotionLayout.ownRoot(root, feedFolder), "as you chose", options,
                         false, null));
             } else {
                 out.add(new RoleRoot(role, proposed, whys.get(role), options, true, null));
@@ -311,10 +311,22 @@ class PromotionRoleRoots {
                 }
             }
         }
+        if (!questions.isEmpty() && context.userQuestions().canShow()) {
+            // The layout as proposed, shown right above the folder form, so no folder is chosen unseen.
+            final Map<String, String> proposedRoots = new LinkedHashMap<>();
+            out.forEach(root -> proposedRoots.put(root.role(), root.root()));
+            final List<PromotionLayout.Step> trial = new ArrayList<>(plan);
+            layOut(trial, proposedRoots, placed, markers);
+            final String listed = layout.promotionList(trial.stream()
+                    .filter(step -> PromotionLayout.MOVE.equals(step.action()))
+                    .toList(), List.of(), Set.of(), path -> null);
+            context.userQuestions().show(call.name(), call.id(), "proposed-layout-" + Consent.reviewId(listed),
+                    "#### Where the build's documents would go, as proposed\n\n" + listed);
+        }
         askRoleRoots(call, context, build, feedFolder, questions, rootByLabel, offered,
                 feedKeyCoversRoles(docs, placed.source()), dropped).forEach((role, root) ->
                 out.replaceAll(each -> each.role().equals(role)
-                        ? new RoleRoot(role, root, "as the user chose", each.options(), false, null)
+                        ? new RoleRoot(role, root, "as you chose", each.options(), false, null)
                         : each));
         return out;
     }
@@ -340,11 +352,29 @@ class PromotionRoleRoots {
                                                      final String feedFolder,
                                                      final Map<String, String> labels,
                                                      final Map<String, Consent.OptionNote> notes) {
-        final String typedTitle = role + ", if another folder: the folder to hold "
-                                  + PromotionLayout.lastPart(feedFolder) + "/<version>, e.g. System/Elastic Indices";
-        return new Consent.OpenQuestion("Where " + role + " goes", new ArrayList<>(labels.keySet()), OTHER_FOLDER,
-                typedTitle, notes, List.of(), null, null, null)
-                .withPlaceholder(FormPlaceholders.of(null, "the folder to hold " + role));
+        final String what = documentsOf(role);
+        final String typedTitle = what + ", another folder: the full path, e.g. System/Elastic Indices/"
+                                  + PromotionLayout.lastPart(feedFolder) + "/V1.0";
+        return new Consent.OpenQuestion(what, new ArrayList<>(labels.keySet()), OTHER_FOLDER, typedTitle, notes,
+                List.of(), null, null, null)
+                .withPlaceholder(FormPlaceholders.of(null, "the full path of the folder"));
+    }
+
+    /// What a role's documents are, in words the user knows, as a folder form's field names them.
+    ///
+    /// @param role A role, e.g. `Indexing`.
+    /// @return E.g. `Indexing pipeline and index`; the role itself for one not known.
+    static String documentsOf(final String role) {
+        return switch (NullSafe.string(role)) {
+            case "Events" -> "Translation pipeline";
+            case "Records" -> "Records pipeline";
+            case "Indexing" -> "Indexing pipeline and index";
+            case "CEF" -> "CEF pipeline";
+            case "Reference" -> "Reference data pipeline";
+            case "Common" -> "Common XSLT modules";
+            case "Helpers" -> "Helper XSLT modules";
+            default -> role;
+        };
     }
 
     // Each role's root the user chose in a form, recorded with the folder the form offered first; none where the form
@@ -363,9 +393,9 @@ class PromotionRoleRoots {
         if (questions.isEmpty()) {
             return Map.of();
         }
-        final String asked = "Promoting build '" + build + "': where its documents of each role go once it is "
-                             + "promoted. Choose a folder for each (the first is proposed), or '" + OTHER_FOLDER
-                             + "' and type its path.";
+        final String asked = "Choose where build '" + build + "''s documents go once it is promoted. The proposed "
+                             + "folders follow the feed's folder; to use another, choose '" + OTHER_FOLDER
+                             + "' and type its full path.";
         String intro = dropped.isEmpty()
                 ? asked
                 : String.join(" ", dropped) + " " + asked;
@@ -457,24 +487,29 @@ class PromotionRoleRoots {
     /// @param root     The role's root it stands for.
     /// @param feedRoot The feed's own location.
     /// @param why      Why the root is proposed (`proposed: ...`), or null for none.
-    /// @return The label, e.g. `System/Feeds/Acme/Indexing/V1.0 (the feed's folder)`.
+    /// @return The label, e.g. `System/Feeds/Acme/Indexing/V1.0 (proposed, under the feed's folder)`: a folder under
+    /// the feed's is never called the feed's folder.
     static String optionLabel(final String folder,
                               final String root,
                               final String feedRoot,
                               final String why) {
-        final String tag;
+        final String where;
         if (PromotionLayout.sameFolder(root, feedRoot)) {
-            tag = "the feed's folder";
+            where = "under the feed's folder";
         } else if (why != null && why.contains("earlier version")) {
-            tag = "its earlier version's folder";
+            where = "beside its earlier version";
         } else if (why != null && why.contains("sibling feeds")) {
-            tag = "the sibling feeds' folder";
+            where = "beside the sibling feeds'";
         } else {
-            tag = null;
+            where = null;
         }
-        return folder + (tag == null
-                ? ""
-                : " (" + tag + ")");
+        final boolean proposed = why != null && why.startsWith("proposed");
+        if (where == null) {
+            return folder;
+        }
+        return folder + " (" + (proposed
+                ? "proposed, "
+                : "") + where + ")";
     }
 
     /// Why a role's root is proposed, said under its option, where its label's tag doesn't say it all.
@@ -690,7 +725,7 @@ class PromotionRoleRoots {
         if (roots.isEmpty()) {
             return "";
         }
-        return "\n\nWhere each role goes (destinations keyed by the role change it):\n" + String.join("\n",
+        return "\n\nWhere each kind of document goes:\n" + String.join("\n",
                 roots.stream().map(root -> "- " + root.role() + ": " + root.folder() + " (" + root.why() + ")")
                         .toList());
     }

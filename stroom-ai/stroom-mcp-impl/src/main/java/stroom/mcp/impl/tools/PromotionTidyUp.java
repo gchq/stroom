@@ -48,7 +48,6 @@ import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
-import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.ResultPage;
@@ -417,7 +416,9 @@ class PromotionTidyUp {
         }
         final List<Long> unrecorded = unrecordedOutputs(pipeline, testFeedNames);
         if (!unrecorded.isEmpty()) {
-            passedOver.add(Kind.TEST_PROCESSING.said() + " of '" + pipeline.getName() + "': stream(s) "
+            passedOver.add(Kind.TEST_PROCESSING.said() + " of '" + pipeline.getName() + "': " + (unrecorded.size() == 1
+                    ? "stream "
+                    : "streams ")
                            + String.join(", ", unrecorded.stream().map(String::valueOf).toList()) + " made by it with "
                            + "no processor filter recorded, so not told apart from production's: kept, to delete in "
                            + "Stroom's Data screen if they are the build's");
@@ -516,7 +517,7 @@ class PromotionTidyUp {
                              final boolean counted) {
         final StringBuilder sb = new StringBuilder();
         if (!tidy.items().isEmpty()) {
-            sb.append("\n\nTidy-up after promotion (the user can untick it in the approval):\n")
+            sb.append("\n\nTidy-up after promotion (you can untick it in the approval):\n")
                     .append(String.join("\n", (counted
                             ? tidy.said()
                             : tidy.identities()).stream().map(line -> "- " + line).toList()));
@@ -1080,6 +1081,13 @@ class PromotionTidyUp {
                 : 0L;
     }
 
+    // Processor filters by id, e.g. "processor filter 4", "processor filters 4, 5".
+    private static String filtersSaid(final List<Integer> ids) {
+        return (ids.size() == 1
+                ? "processor filter "
+                : "processor filters ") + Processing.ids(ids);
+    }
+
     // A count with its noun, e.g. "1 stream", "12 streams".
     private static String counted(final long count, final String noun) {
         return count + " " + noun + (count == 1
@@ -1186,7 +1194,7 @@ class PromotionTidyUp {
                                        + "build's pipelines made from them, marked deleted (the feed is promoted)";
                 case SURVEY -> named + ": deleted";
                 case TEST_PROCESSING -> kind.said() + " of pipeline '" + doc.getName() + "' (" + doc.getUuid()
-                                        + "): what its processor filter(s) " + Processing.ids(processing.filters())
+                                        + "): what its " + filtersSaid(processing.filters())
                                         + " made, on any feed, and what was made from that, marked deleted, then "
                                         + "those filters deleted";
             };
@@ -1196,23 +1204,27 @@ class PromotionTidyUp {
         String said() {
             final String named = kind.said() + " '" + doc.getName() + "'";
             return switch (kind) {
-                case FEED -> named + ": its " + streams + " stream(s) (" + (bytes == null
+                case FEED -> named + ": " + (streams == 0
+                        ? "it has no streams; the feed deleted"
+                        : "its " + counted(streams, "stream") + " (" + (bytes == null
                         ? "size not known"
-                        : ModelStringUtil.formatIECByteSizeString(bytes, true)) + ") marked deleted, as Stroom's Data "
-                             + "screen deletes them (data retention purges them later), then the feed deleted";
-                case LUCENE_INDEX -> named + ": its " + shards + " shard(s) deleted, then the index doc deleted";
+                        : FeedVolumes.size(bytes)) + ") marked deleted, as Stroom's Data screen deletes them (data "
+                          + "retention purges them later), then the feed deleted");
+                case LUCENE_INDEX -> named + ": its " + counted(shards, "shard") + " deleted, then the index doc "
+                                     + "deleted";
                 case ELASTIC_INDEX -> named + ": deleted (its index on the cluster is left as it is)";
                 case DASHBOARD -> named + ": deleted";
-                case SAMPLE_STREAMS -> named + ": its " + samples.uploaded().size() + " uploaded sample stream(s) and "
-                                       + (streams - samples.uploaded().size()) + " stream(s) the build's pipelines "
-                                       + "made from them marked deleted, as Stroom's Data screen deletes them (data "
-                                       + "retention purges them later); the feed is promoted, and any other stream "
+                case SAMPLE_STREAMS -> named + ": its " + counted(samples.uploaded().size(), "uploaded sample stream")
+                                       + " and " + counted(streams - samples.uploaded().size(), "stream")
+                                       + " the build's pipelines made from them marked deleted, as Stroom's Data "
+                                       + "screen deletes them (data retention purges them later); the feed is "
+                                       + "promoted, and any other stream "
                                        + "in it is left" + (samples.othersKept() > 0
                         ? ": " + Samples.kept(samples.othersKept()) + ", not uploaded or stepped by the build"
                         : "");
                 case SURVEY -> named + ": deleted (a later build of the feed surveys it afresh)";
-                case TEST_PROCESSING -> kind.said() + " of pipeline '" + doc.getName() + "': the " + streams
-                                        + " stream(s) its processor filter(s) " + Processing.ids(processing.filters())
+                case TEST_PROCESSING -> kind.said() + " of pipeline '" + doc.getName() + "': the "
+                                        + counted(streams, "stream") + " its " + filtersSaid(processing.filters())
                                         + " made (any type, on any feed but a test feed tidied up above) and what was "
                                         + "made from them marked deleted, as Stroom's Data screen deletes them (data "
                                         + "retention purges them later), then those filters deleted (the pipeline's "
@@ -1231,7 +1243,7 @@ class PromotionTidyUp {
         /// @param others Streams uploaded to a new feed that aren't the build's.
         /// @return Them, as the review says they are kept.
         static String kept(final int others) {
-            return others + " other uploaded stream(s) kept";
+            return counted(others, "other uploaded stream") + " kept";
         }
 
     }

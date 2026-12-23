@@ -27,13 +27,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestPromotionReview {
 
     @Test
+    void theLayoutIsShownUnderAHeadingAsAListNeverACodeBlock() {
+        assertThat(PromotionReview.layoutShown("acme-v1.0", "- **System/Feeds/Acme**\n"
+                                                            + "  - ACME-Events (translation pipeline)\n"))
+                .isEqualTo("Promoting build 'acme-v1.0' moves its documents into the folders below and creates its "
+                           + "processing filters, turned off.\n\n#### Where the build's documents will go\n\n"
+                           + "- **System/Feeds/Acme**\n  - ACME-Events (translation pipeline)")
+                .doesNotContain("```");
+    }
+
+    @Test
     void howEveryNewFilterReadsIsShownOnceWhereWhatEachPipelineProcessesSaysItAlready() {
         final Map<String, Object> details = new LinkedHashMap<>();
-        details.put("processing after promotion", List.of("ACME-Events: feed ACME (Raw Events)",
+        details.put("what each pipeline will process", List.of("ACME-Events: feed ACME (Raw Events)",
                 PromotionProcessing.READS_EVERY_STREAM));
         details.put("new filters", PromotionProcessing.READS_EVERY_STREAM);
 
-        final String shown = PromotionReview.layoutShown("acme-v1.0", "System/Feeds/Acme", details);
+        final String shown = PromotionReview.layoutShown("acme-v1.0", "- **System/Feeds/Acme**", details);
 
         assertThat(shown.split(java.util.regex.Pattern.quote(PromotionProcessing.READS_EVERY_STREAM), -1))
                 .hasSize(2);
@@ -45,7 +55,7 @@ class TestPromotionReview {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("new filters", PromotionProcessing.READS_EVERY_STREAM);
 
-        assertThat(PromotionReview.layoutShown("acme-v1.0", "System/Feeds/Acme", details))
+        assertThat(PromotionReview.layoutShown("acme-v1.0", "- **System/Feeds/Acme**", details))
                 .contains("#### New filters", PromotionProcessing.READS_EVERY_STREAM);
     }
 }

@@ -72,8 +72,8 @@ class PromotionProcessing {
     /// The key of a promoted filter's result naming the pipelines whose Events it reads.
     static final String READS_PIPELINES = "reads_pipelines";
     /// What every filter promotion makes reads once enabled, as the approval and the review say it.
-    static final String READS_EVERY_STREAM = "The new filters are turned off: you turn each on in Stroom, on its "
-                                             + "pipeline's Processors tab. Once on, a filter processes all matching "
+    static final String READS_EVERY_STREAM = "The new filters are turned off. You turn each on in Stroom, on its "
+                                             + "pipeline's Processors tab; once on, a filter processes all matching "
                                              + "streams, existing ones included.";
 
     private final ProcessorFilterWrites filterWrites;

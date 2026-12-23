@@ -222,9 +222,9 @@ class TestPromotionLayout {
         // The chain of folders each holding one folder merged into one item; a folder not made yet not linked.
         assertThat(list).isEqualTo("- **[System/Feeds/Events/Acme](?open=System/Feeds/Events/Acme)**\n"
                                    + "  - **V1.1** (new)\n"
-                                   + "    - Translation pipeline: ACME-V1.1-Events\n"
-                                   + "    - Translation XSLT: ACME-V1.1-Events\n"
-                                   + "  - Pipeline: ACME-V1.0-Events (updated from its working copy, backed up "
+                                   + "    - ACME-V1.1-Events (translation pipeline)\n"
+                                   + "    - ACME-V1.1-Events (translation XSLT)\n"
+                                   + "  - ACME-V1.0-Events (pipeline, updated from its working copy, backed up "
                                    + "first)\n\n"
                                    + "Left in the workspace: feed ACME-MCP-TEST.")
                 .doesNotContain("ACME-GONE", "├──");

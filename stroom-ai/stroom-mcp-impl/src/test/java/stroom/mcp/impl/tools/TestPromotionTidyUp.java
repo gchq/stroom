@@ -467,11 +467,11 @@ class TestPromotionTidyUp {
         // Not the test feed's stream: its own item marks it deleted.
         assertThat(processing.processing().streams()).containsExactly(34L, 35L, 50L);
         assertThat(processing.said()).startsWith("the build's test processing of pipeline 'ACME-Events': the 3 "
-                                                 + "stream(s) its processor filter(s) 184, 185 made");
+                                                 + "streams its processor filters 184, 185 made");
         assertThat(plan.passedOver()).containsExactly(
                 "the build's test processing of 'ACME-Events': filter 190 is enabled with no end time, so it goes on "
                 + "processing what arrives: kept, with what it made (disable it in Stroom first)",
-                "the build's test processing of 'ACME-Events': stream(s) 60 made by it with no processor filter "
+                "the build's test processing of 'ACME-Events': stream 60 made by it with no processor filter "
                 + "recorded, so not told apart from production's: kept, to delete in Stroom's Data screen if they "
                 + "are the build's");
 
@@ -551,11 +551,11 @@ class TestPromotionTidyUp {
 
         final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, moved, Set.of(), List.of());
 
-        assertThat(plan.said()).containsExactly("new feed's sample streams 'ACME': its 2 uploaded sample stream(s) "
-                                                + "and 2 stream(s) the build's pipelines made from them marked "
+        assertThat(plan.said()).containsExactly("new feed's sample streams 'ACME': its 2 uploaded sample streams "
+                                                + "and 2 streams the build's pipelines made from them marked "
                                                 + "deleted, as Stroom's Data screen deletes them (data retention "
                                                 + "purges them later); the feed is promoted, and any other stream in "
-                                                + "it is left: 1 other uploaded stream(s) kept, not uploaded or "
+                                                + "it is left: 1 other uploaded stream kept, not uploaded or "
                                                 + "stepped by the build");
         assertThat(plan.items()).singleElement().extracting(PromotionTidyUp.Item::doc).isEqualTo(feed);
 
@@ -600,7 +600,7 @@ class TestPromotionTidyUp {
         final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, moved, Set.of(), List.of());
 
         assertThat(plan.items()).isEmpty();
-        assertThat(plan.passedOver()).containsExactly("new feed's sample streams 'ACME': 1 other uploaded stream(s) "
+        assertThat(plan.passedOver()).containsExactly("new feed's sample streams 'ACME': 1 other uploaded stream "
                                                       + "kept; none is one the build uploaded or stepped");
         Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
     }
@@ -610,7 +610,7 @@ class TestPromotionTidyUp {
         final PromotionTidyUp.Item feed = new PromotionTidyUp.Item(PromotionTidyUp.Kind.FEED,
                 new DocRef(FeedDoc.TYPE, "a", "A-MCP-TEST"), 3, null, 0, Set.of());
 
-        assertThat(feed.said()).isEqualTo("test feed 'A-MCP-TEST': its 3 stream(s) (size not known) marked deleted, "
+        assertThat(feed.said()).isEqualTo("test feed 'A-MCP-TEST': its 3 streams (size not known) marked deleted, "
                                           + "as Stroom's Data screen deletes them (data retention purges them "
                                           + "later), then the feed deleted");
         assertThat(PromotionTidyUp.wanted(null)).isTrue();
