@@ -19,6 +19,7 @@ package stroom.mcp.impl.e2e;
 import stroom.ai.impl.EvalChat;
 import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.indexing.IndexTemplates;
+import stroom.ai.impl.tools.indexing.TemplateMappings;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -267,7 +268,7 @@ class TestEvalCases {
                 .filter(id -> !EvalCases.elasticIndex(EvalCases.load(id)).isEmpty())
                 .toList();
         assertThat(elastic).containsExactly("153_jsonl_mft_elastic_example_template",
-                "162_jsonl_mft_elastic_own_committed_template");
+                "162_jsonl_mft_elastic_own_committed_template", "171_jsonl_mail_relay_flat_template_objects");
         for (final String id : elastic) {
             final Map<String, Object> evalCase = EvalCases.load(id);
             if (EvalCases.exampleIndexTemplate(evalCase) == null) {
@@ -284,7 +285,19 @@ class TestEvalCases {
             final Map<String, Object> template = EvalCases.map(EvalCases.map(EvalCases.map(evalCase.get(
                     "expected")).get("elastic_index")).get("template"));
             assertThat(EvalCases.strings(evalCase.get("capabilities"))).as(id).contains("elasticsearch");
-            assertThat(EvalCases.elasticIndex(evalCase)).as(id).containsKeys("naming_choice", "convention");
+            final Map<String, Object> reference = EvalCases.elasticIndex(evalCase);
+            if ("From an index template".equals(reference.get("naming_choice"))) {
+                // Named from the example itself: each name the agent pairs is one the example maps.
+                final Map<String, Map<String, Object>> mapped = TemplateMappings.readMappingFields(example.body());
+                assertThat(EvalCases.maps(reference.get("changes"))).as(id).isNotEmpty()
+                        .allSatisfy(change -> assertThat(mapped).as(id).containsKey(String.valueOf(
+                                change.get("name"))));
+                assertThat(EvalCases.strings(template.get("not_composed_of"))).as(id).contains("ecs@mappings");
+                assertThat(EvalCases.map(template.get("fields")).keySet()).as(id)
+                        .allSatisfy(name -> assertThat(mapped).as(id).containsKey(name));
+            } else {
+                assertThat(reference).as(id).containsKeys("naming_choice", "convention");
+            }
             // What the template is to carry is the example's own.
             assertThat(EvalCases.strings(example.body().get("composed_of"))).as(id)
                     .containsAll(EvalCases.strings(template.get("composed_of")));

@@ -3957,6 +3957,53 @@ class TestEvalScore {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anElasticBuildNamedFromAFlatExampleKeepsItsObjectsTimeFieldAndPairings() {
+        final Map<String, Object> evalCase = expecting(Map.of("elastic_index", Map.of(
+                "time_field", "EventTime",
+                "documents", Map.of("UserId", List.of("alice"), "Email.Recipient.Id", List.of("ravi@h.example")),
+                "template", Map.of("not_composed_of", List.of("ecs@mappings"),
+                        "fields", Map.of("EventTime", "date", "Email.Recipient.Id", "keyword"),
+                        "objects", List.of("Email", "Email.Recipient"),
+                        "absent", List.of("@timestamp", "Send.Destination")))));
+        final List<Map<String, Object>> docs = List.of(Map.of("type", "ElasticIndex", "name", "F",
+                "index_name", "mail-v1", "time_field", "EventTime"));
+
+        final EvalScore passing = new EvalScore("c");
+        passing.scoreElasticIndex(evalCase, "mail-v1", docs, List.of(agreedTemplate("mail-v1",
+                "{\"index_patterns\":[\"mail-v1\"],\"template\":{\"mappings\":{\"properties\":{"
+                + "\"EventTime\":{\"type\":\"date\"},\"Email\":{\"type\":\"object\",\"properties\":"
+                + "{\"Recipient\":{\"properties\":{\"Id\":{\"type\":\"keyword\"}}}}}}}}}")), List.of(),
+                Map.of("UserId", Map.of("alice", 3L), "Email.Recipient.Id", Map.of("ravi@h.example", 1L)));
+        assertThat((List<String>) passing.toMap().get("problems")).isEmpty();
+
+        // ecs@mappings and @timestamp, the objects as dotted names at the top level, one nested, a tool's field
+        // beside the example's, and UserId holding a recipient's values, not the actor's.
+        final EvalScore failing = new EvalScore("c");
+        failing.scoreElasticIndex(evalCase, "mail-v1", List.of(Map.of("type", "ElasticIndex", "name", "F",
+                        "index_name", "mail-v1", "time_field", "@timestamp")), List.of(agreedTemplate("mail-v1",
+                "{\"index_patterns\":[\"mail-v1\"],\"composed_of\":[\"ecs@mappings\"],\"template\":"
+                + "{\"mappings\":{\"properties\":{\"@timestamp\":{\"type\":\"date\"},"
+                + "\"Email.Recipient.Id\":{\"type\":\"keyword\"},\"Email\":{\"type\":\"nested\","
+                + "\"properties\":{\"Sender\":{\"properties\":{\"Id\":{\"type\":\"keyword\"}}}}},"
+                + "\"Send\":{\"properties\":{\"Destination\":{\"properties\":{\"Id\":{\"type\":"
+                + "\"keyword\"}}}}}}}}}")), List.of(), Map.of("UserId", Map.of("alice", 0L)));
+        assertThat((List<String>) failing.toMap().get("problems")).containsExactly(
+                "time field: the Elastic Index doc's time field is [@timestamp], not EventTime",
+                "documents hold UserId: no document of the index holds UserId [alice]",
+                "documents hold Email.Recipient.Id: no document of the index holds Email.Recipient.Id "
+                + "[ravi@h.example]",
+                "doesn't compose ecs@mappings: the template composes ecs@mappings",
+                "maps EventTime: the template maps EventTime as null, not date",
+                "object Email: the template maps Email as nested, not an object",
+                "object Email.Recipient: the template has no object Email.Recipient (its objects: [Email, "
+                + "Email.Sender, Send, Send.Destination])",
+                "no dotted names: the template names properties with dots, not as objects: [Email.Recipient.Id]",
+                "no @timestamp: the template maps [@timestamp]",
+                "no Send.Destination: the template maps [Send.Destination.Id]");
+    }
+
+    @Test
     void theFieldsATemplateMapsAreItsLeavesByDottedNameNotItsObjectsOrSubFields() {
         final List<Map<String, Object>> fields = new ArrayList<>();
         EvalScore.mappedFields(Map.of("a", Map.of("properties", Map.of("b", Map.of("type", "keyword"),

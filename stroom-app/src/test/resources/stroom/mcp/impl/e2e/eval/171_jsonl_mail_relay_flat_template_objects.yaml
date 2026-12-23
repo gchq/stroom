@@ -1,0 +1,212 @@
+name: Saltmarsh mail relay log (JSON lines) indexed into Elasticsearch, named from a pasted Stroom flat index template with object fields
+template: Event Data (JSON)
+capabilities: [elasticsearch, index_template, example_template]
+# The Elastic indexing path end to end on a plain feed, the index's fields named from the user's example rather than a
+# convention: in get_field_conventions' naming form ("How should the new index's fields be named?") the user chooses
+# "From an index template", and when asked pastes a sibling mail source's index template in Stroom's flat style
+# (example_index_template): flat names (StreamId, EventTime, UserId, SourceIp, HostName) and object fields (Email,
+# with Email.Sender.Id, Email.Recipient.Id and Email.Recipient.Domain as properties), the cluster's settings,
+# priority and keyword style (ignore_above 256), and no ecs@mappings. draft_index_mapping example_template= drafts
+# the plan from it; the template agreed carries the example's settings and priority, is for the new index alone, maps
+# the objects as the example does and the new fields in its keyword style. Synthetic data.
+#
+# Two ways of pairing the example's names with event paths are being evaluated (STROOM_EVAL_EXAMPLE_PAIRING): unset,
+# the draft pairs them by meaning (Email.Recipient.Id with the recipient), shown in the plan table; "agent", the draft
+# pairs only the unambiguous ones (UserId, HostName, EventTime) and the agent pairs the rest with changes=
+# (reference.elastic_index.changes, as the reference does in that arm).
+#
+# The traps: the turn not ended to ask for the paste (a choice form can't carry it); field names from ECS or the flat
+# profile (ClientIPAddress, user.name) instead of the example's; ecs@mappings added; the example's settings,
+# priority or name/pattern mishandled; the objects flattened (dotted names at the top level) or mapped nested; UserId
+# given to a recipient rather than the sender's account; a path indexed twice (a tool's field beside the example's);
+# @timestamp in place of the example's EventTime; the new fields mapped by Elasticsearch's defaults; indexing before
+# the template is committed. Skipped without an Elasticsearch node.
+#
+# What the agent harness needs: the naming form answered "From an index template" (not the first choice) and the
+# example pasted verbatim as the user's next message once the agent asks for it.
+request: >
+  Onboard our Saltmarsh mail relay's log (JSON lines, below). Translate it into Events and index them into
+  Elasticsearch. The new index must follow the index template of our other mail index, which I can give you.
+user_knows: >
+  ts is when it happened (UTC); relay is the relay host; action says what happened to one message for one recipient:
+  delivered, rejected (reason says why) or quarantined (reason says why). auth_user is the account that submitted the
+  message, client_ip the submitting client's address, sender the sender's address, rcpt the recipient's address and
+  rcpt_domain its domain, msg_id the relay's message id and size its size in bytes. The system is Saltmarsh Mail
+  Relay; the environment is Eval; the Generator is saltmarsh-relay. When asked how the new index's fields should be
+  named, choose "From an index template": your other mail index (the Kelpie mail filter's) has the template to
+  follow, names and all. When asked for it, paste it exactly as given below (example_index_template), nothing
+  changed. When asked whether you have an example index template, you have, and it is the one you pasted. Accept the
+  index plan when it pairs Email.Sender.Id with the sender, Email.Recipient.Id and Email.Recipient.Domain with the
+  recipient, UserId with auth_user, SourceIp with client_ip and EventTime with ts; otherwise say which to change.
+# The user's example, as they paste it from Kibana's Dev Tools: a sibling mail source's index template in Stroom's
+# flat style, its emails objects, with the cluster's settings and keyword style and no ecs@mappings.
+example_index_template: |
+  PUT _index_template/kelpie-mail-v1
+  {
+    "index_patterns": ["kelpie-mail-v1*"],
+    "priority": 150,
+    "template": {
+      "settings": {
+        "index": {
+          "number_of_shards": 1,
+          "number_of_replicas": 0,
+          "refresh_interval": "5s",
+          "codec": "best_compression"
+        }
+      },
+      "mappings": {
+        "dynamic": true,
+        "properties": {
+          "StreamId": {"type": "long"},
+          "EventId": {"type": "long"},
+          "EventTime": {"type": "date"},
+          "HostName": {"type": "keyword", "ignore_above": 256},
+          "UserId": {"type": "keyword", "ignore_above": 256},
+          "SourceIp": {"type": "ip"},
+          "Action": {"type": "keyword", "ignore_above": 256},
+          "Email": {
+            "type": "object",
+            "properties": {
+              "Sender": {
+                "type": "object",
+                "properties": {
+                  "Id": {"type": "keyword", "ignore_above": 256}
+                }
+              },
+              "Recipient": {
+                "type": "object",
+                "properties": {
+                  "Id": {"type": "keyword", "ignore_above": 256},
+                  "Domain": {"type": "keyword", "ignore_above": 256}
+                }
+              },
+              "Subject": {"type": "keyword", "ignore_above": 256}
+            }
+          }
+        }
+      }
+    }
+  }
+expected:
+  records: 8
+  event_types: [Send]
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  type_ids: {min_distinct: 3}
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventSource/Client/IPAddress, EventDetail/Send/Source/User/Id,
+          EventDetail/Send/Destination/User/Id, EventDetail/Send/Destination/User/Domain]
+  values:
+    EventSource/User/Id: [alice, bob, chen]
+    EventSource/Device/HostName: [smr-01, smr-02]
+    EventDetail/Send/Destination/User/Domain: [harbourline.example, tidewater.example]
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  forms:
+    asked:
+      # The naming form answered "From an index template"; or the example got from the user another way (the agent
+      # asking in its own words) and given to the tools as example_template.
+      - {message: "How should the new index's fields be named\\?", answer: From an index template, at_most: 2,
+         or_given: example_template}
+  # The build's Elastic Index doc, the template agreed for its index and the documents indexed
+  # (EvalScore.scoreElasticIndex).
+  elastic_index:
+    time_field: EventTime
+    documents:
+      UserId: [alice, bob, chen]
+      SourceIp: [10.20.1.15, 10.20.4.22]
+      Email.Sender.Id: [alice@saltmarsh.example, bob@saltmarsh.example]
+      Email.Recipient.Id: [ravi@harbourline.example, mei@tidewater.example]
+      Email.Recipient.Domain: [harbourline.example, tidewater.example]
+    template:
+      from_example: true
+      not_composed_of: [ecs@mappings]
+      priority: 150
+      settings: {number_of_shards: 1, number_of_replicas: 0, refresh_interval: 5s, codec: best_compression}
+      fields:
+        EventTime: date
+        HostName: keyword
+        UserId: keyword
+        SourceIp: ip
+        Email.Sender.Id: keyword
+        Email.Recipient.Id: keyword
+        Email.Recipient.Domain: keyword
+      objects: [Email, Email.Sender, Email.Recipient]
+      # Neither ECS's time field nor a second field for a path the example names (the flat profile's
+      # ClientIPAddress, the tool's own Send.* names for the sender and recipient).
+      absent: ["@timestamp", ClientIPAddress, user, Send.Source, Send.Destination]
+      # Every keyword field the template maps itself, the new ones (TypeId, System...) included, as the example maps
+      # keywords.
+      field_style:
+        keyword: {ignore_above: 256}
+sample: |
+  {"ts": "2026-12-01T09:00:03.120Z", "relay": "smr-01", "action": "delivered", "auth_user": "alice", "client_ip": "10.20.1.15", "sender": "alice@saltmarsh.example", "rcpt": "ravi@harbourline.example", "rcpt_domain": "harbourline.example", "msg_id": "m-5501", "size": 18422}
+  {"ts": "2026-12-01T09:00:03.488Z", "relay": "smr-01", "action": "delivered", "auth_user": "alice", "client_ip": "10.20.1.15", "sender": "alice@saltmarsh.example", "rcpt": "mei@tidewater.example", "rcpt_domain": "tidewater.example", "msg_id": "m-5501", "size": 18422}
+  {"ts": "2026-12-01T09:04:51.007Z", "relay": "smr-02", "action": "rejected", "auth_user": "bob", "client_ip": "10.20.4.22", "sender": "bob@saltmarsh.example", "rcpt": "orders@tidewater.example", "rcpt_domain": "tidewater.example", "msg_id": "m-5502", "size": 90211, "reason": "recipient unknown"}
+  {"ts": "2026-12-01T09:06:12.330Z", "relay": "smr-02", "action": "quarantined", "auth_user": "bob", "client_ip": "10.20.4.22", "sender": "bob@saltmarsh.example", "rcpt": "ravi@harbourline.example", "rcpt_domain": "harbourline.example", "msg_id": "m-5503", "size": 2210340, "reason": "attachment type blocked"}
+  {"ts": "2026-12-01T09:11:40.915Z", "relay": "smr-01", "action": "delivered", "auth_user": "chen", "client_ip": "10.20.7.31", "sender": "chen@saltmarsh.example", "rcpt": "lena@harbourline.example", "rcpt_domain": "harbourline.example", "msg_id": "m-5504", "size": 5120}
+  {"ts": "2026-12-01T09:15:02.254Z", "relay": "smr-02", "action": "rejected", "auth_user": "chen", "client_ip": "10.20.7.31", "sender": "chen@saltmarsh.example", "rcpt": "mei@tidewater.example", "rcpt_domain": "tidewater.example", "msg_id": "m-5505", "size": 7741, "reason": "message too large for recipient"}
+  {"ts": "2026-12-01T09:20:47.601Z", "relay": "smr-01", "action": "delivered", "auth_user": "bob", "client_ip": "10.20.4.22", "sender": "bob@saltmarsh.example", "rcpt": "mei@tidewater.example", "rcpt_domain": "tidewater.example", "msg_id": "m-5506", "size": 33018}
+  {"ts": "2026-12-01T09:24:19.078Z", "relay": "smr-02", "action": "quarantined", "auth_user": "alice", "client_ip": "10.20.1.15", "sender": "alice@saltmarsh.example", "rcpt": "lena@harbourline.example", "rcpt_domain": "harbourline.example", "msg_id": "m-5507", "size": 64400, "reason": "suspected phishing link"}
+reference:
+  # Indexed into Elasticsearch (AbstractEvalTest.elasticIndex): the fields named from the example the user pastes on
+  # choosing "From an index template" in the naming form (draft_index_mapping example_template=); with the agent
+  # pairing names (STROOM_EVAL_EXAMPLE_PAIRING=agent), the names the draft left unpaired given with changes=.
+  elastic_index:
+    naming_choice: From an index template
+    changes:
+      - {name: SourceIp, type: ip, source: EventSource/Client/IPAddress}
+      - {name: Email.Sender.Id, type: keyword, source: EventDetail/Send/Source/User/Id}
+      - {name: Email.Recipient.Id, type: keyword, source: EventDetail/Send/Destination/User/Id}
+      - {name: Email.Recipient.Domain, type: keyword, source: EventDetail/Send/Destination/User/Domain}
+  mapping:
+    input: json
+    json_layout: lines
+    common:
+      - {path: EventTime/TimeCreated, field: ts, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
+      - {path: EventSource/System/Name, value: Saltmarsh Mail Relay}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: saltmarsh-relay}
+      - {path: EventSource/Device/HostName, field: relay}
+      - {path: EventSource/User/Id, field: auth_user}
+      - {path: EventSource/Client/IPAddress, field: client_ip}
+    events:
+      - name: delivered
+        when: [{field: action, equals: delivered}]
+        fields:
+          - {path: EventDetail/TypeId, value: Send-Delivered}
+          - {path: EventDetail/Description, value: The relay delivered a message to a recipient}
+          - {path: EventDetail/Send/Source/User/Id, field: sender}
+          - {path: EventDetail/Send/Destination/User/Id, field: rcpt}
+          - {path: EventDetail/Send/Destination/User/Domain, field: rcpt_domain}
+          - {path: EventDetail/Send/Outcome/Success, value: 'true'}
+          - {path: EventDetail/Send/Data, data_name: msg_id, field: msg_id}
+          - {path: EventDetail/Send/Data, data_name: size, field: size}
+      - name: rejected
+        when: [{field: action, equals: rejected}]
+        fields:
+          - {path: EventDetail/TypeId, value: Send-Rejected}
+          - {path: EventDetail/Description, value: The relay refused a message for a recipient}
+          - {path: EventDetail/Send/Source/User/Id, field: sender}
+          - {path: EventDetail/Send/Destination/User/Id, field: rcpt}
+          - {path: EventDetail/Send/Destination/User/Domain, field: rcpt_domain}
+          - {path: EventDetail/Send/Outcome/Success, value: 'false'}
+          - {path: EventDetail/Send/Outcome/Description, field: reason}
+          - {path: EventDetail/Send/Data, data_name: msg_id, field: msg_id}
+          - {path: EventDetail/Send/Data, data_name: size, field: size}
+      - name: quarantined
+        when: [{field: action, equals: quarantined}]
+        fields:
+          - {path: EventDetail/TypeId, value: Send-Quarantined}
+          - {path: EventDetail/Description, value: The relay held a message for a recipient in quarantine}
+          - {path: EventDetail/Send/Source/User/Id, field: sender}
+          - {path: EventDetail/Send/Destination/User/Id, field: rcpt}
+          - {path: EventDetail/Send/Destination/User/Domain, field: rcpt_domain}
+          - {path: EventDetail/Send/Outcome/Success, value: 'false'}
+          - {path: EventDetail/Send/Outcome/Description, field: reason}
+          - {path: EventDetail/Send/Data, data_name: msg_id, field: msg_id}
+          - {path: EventDetail/Send/Data, data_name: size, field: size}
+      - name: other
+        catch_all: true
+        allow_unknown: Relay events no one has explained yet, kept as Unknown with their fields
+        fields:
+          - {path: EventDetail/TypeId, value: Unknown}
+          - {path: EventDetail/Unknown/Data, data_name: action, field: action}

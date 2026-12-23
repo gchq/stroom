@@ -24,6 +24,7 @@ import stroom.ai.impl.UserActionRecord;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.indexing.ExampleNames;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.PlannedField;
@@ -266,6 +267,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final long NOT_PLANNED = -1L;
     // propose_index_template's answer, when no example was given, of a user who will paste theirs.
     private static final String EXAMPLE_PASTED = "I'll paste one in the chat";
+    // get_field_conventions' naming choice of a user who pastes a sibling source's index template.
+    private static final String FROM_TEMPLATE = "From an index template";
+    /// The environment variable choosing how a pasted example's names are paired with event paths in a run
+    /// ("agent": the agent pairs those the draft can't pair unambiguously; else the draft pairs them by meaning), as
+    /// [ExampleNames#PAIRING_PROPERTY] says; for evaluating the two on case 171.
+    static final String PAIRING_ENV = "STROOM_EVAL_EXAMPLE_PAIRING";
     // A scripted turn's answers typed once each in a form ([EvalCases#typedOnce]).
     private static final String TYPES_ONCE = "types_once";
     // A scripted turn's forms declined the first time each asks ([#declinesOnce]).
@@ -4010,10 +4017,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// them; then
     ///
     /// 1. the field plan drafted with the user's naming chosen in get_field_conventions' form (`naming_choice`), no
-    ///    example given for it, the indexing XSLT saved from it and the indexing pipeline made, stepped;
+    ///    example given for it (for "From an index template", from the case's example, given as pasted, and with the
+    ///    agent pairing names ([#PAIRING_ENV] "agent") the names the draft left unpaired given by `changes=`), the
+    ///    indexing XSLT saved from it and the indexing pipeline made, stepped;
     /// 2. propose_index_template with no example: the user answers its form "I'll paste one in the chat", and nothing
     ///    is built; called again with the case's example as pasted ([EvalCases#exampleIndexTemplate]), the template is
-    ///    shown and agreed, kept with the pipeline;
+    ///    shown and agreed, kept with the pipeline (named from the example: called with it at once);
     /// 3. the agreed template committed to the cluster by the user (here, the test) and confirmed with
     ///    check_index_template, the Events indexed, the Elastic Index doc made and the index verified, and the
     ///    indexing pipeline documented;
@@ -4055,13 +4064,24 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             final DocRef cluster = liveElasticCluster(node, "Eval cluster " + indexName);
             final String template = elasticEventsTemplate("Eval Events to Elasticsearch " + indexName,
                     "Fixture for " + evalCase.get("id"));
-            // The fields named as the user chooses in the naming form: no example asked for here.
+            final boolean fromTemplate = FROM_TEMPLATE.equals(spec.get("naming_choice"));
+            pairExampleNamesAsTheRunSays();
+            // The fields named as the user chooses in the naming form: from the example they paste for "From an index
+            // template", else no example asked for here.
             answering(choosing(String.valueOf(spec.get("naming_choice")), "Keep as is"));
-            final Map<String, Object> plan;
+            Map<String, Object> plan;
             try {
-                plan = map(agreed("draft_index_mapping", args("backend", "elasticsearch", "index_name", indexName,
-                        "convention", spec.get("convention"), "custom_namespaces", spec.get("custom_namespaces"),
-                        "events_stream_ids", events)), "plan");
+                plan = map(agreed("draft_index_mapping", fromTemplate
+                        ? args("backend", "elasticsearch", "index_name", indexName, "example_template", example,
+                                "events_stream_ids", events)
+                        : args("backend", "elasticsearch", "index_name", indexName, "convention",
+                                spec.get("convention"), "custom_namespaces", spec.get("custom_namespaces"),
+                                "events_stream_ids", events)), "plan");
+                if (fromTemplate && ExampleNames.pairedByAgent() && spec.get("changes") != null) {
+                    // The agent pairs the example's names the draft left unpaired.
+                    plan = map(agreed("draft_index_mapping", args("backend", "elasticsearch", "index_name",
+                            indexName, "changes", Map.of("fields", spec.get("changes")))), "plan");
+                }
             } finally {
                 answering(choosing("Keep as is"));
             }
@@ -4082,7 +4102,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 // theirs in create_processor_filter's form.
                 committed = applyDevTools(node, own);
             } else {
-                committed = agreeFromExample(pipeline, plan, events, example, node, score);
+                committed = agreeFromExample(pipeline, plan, events, example, node, score, !fromTemplate);
             }
             final Map<String, Object> started = agreed("create_processor_filter", args("pipeline_uuid", pipeline,
                     "stream_ids", events, "source_pipeline_uuid", eventsPipeline, "template_committed_by_user",
@@ -4118,6 +4138,40 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
     }
 
+    /// Sets how a pasted example's names are paired with event paths in this JVM's Stroom, as the run's
+    /// [#PAIRING_ENV] says (unset: the draft pairs them by meaning).
+    static void pairExampleNamesAsTheRunSays() {
+        final String pairing = System.getenv(PAIRING_ENV);
+        if (pairing == null || pairing.isBlank()) {
+            System.clearProperty(ExampleNames.PAIRING_PROPERTY);
+        } else {
+            System.setProperty(ExampleNames.PAIRING_PROPERTY, pairing.strip());
+        }
+    }
+
+    // The documents of the index holding each value expected.elastic_index.documents gives for a field, by field and
+    // value: none where the case gives none.
+    private static Map<String, Map<String, Long>> documentCounts(final Map<String, Object> evalCase,
+                                                                 final String indexName) {
+        final Map<String, Object> expected = EvalCases.map(EvalCases.map(EvalCases.map(evalCase.get("expected"))
+                .get("elastic_index")).get("documents"));
+        final Map<String, Map<String, Long>> counts = new LinkedHashMap<>();
+        if (expected.isEmpty()) {
+            return counts;
+        }
+        final ElasticTestNode node = ElasticTestNode.getOrSkip();
+        node.refresh(indexName);
+        expected.forEach((field, values) -> {
+            final Map<String, Long> byValue = new LinkedHashMap<>();
+            for (final String value : EvalCases.strings(values)) {
+                byValue.put(value, node.count(indexName, JsonUtil.writeValueAsString(Map.of("term",
+                        Map.of(field, value)), false)));
+            }
+            counts.put(field, byValue);
+        });
+        return counts;
+    }
+
     // No example yet: asked in a form, the user will paste theirs, so nothing is built; then the example pasted,
     // exactly as given: the template built from it, shown, agreed, kept, committed by the user and checked. Returns
     // the template committed.
@@ -4126,18 +4180,21 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                                     final List<Long> events,
                                     final String example,
                                     final ElasticTestNode node,
-                                    final EvalScore score) {
-        answering(choosing(EXAMPLE_PASTED, "Keep as is"));
-        final Map<String, Object> asked;
-        try {
-            asked = json("propose_index_template", args("pipeline_uuid", pipeline, "plan", plan,
-                    "events_stream_ids", events));
-        } finally {
-            answering(choosing("Keep as is"));
-        }
-        if (!"example_template".equals(asked.get("needs")) || asked.containsKey("dev_tools")) {
-            score.problem("propose_index_template with no example built a template, or asked for no example: "
-                          + firstLines(String.valueOf(asked)));
+                                    final EvalScore score,
+                                    final boolean askedFirst) {
+        if (askedFirst) {
+            answering(choosing(EXAMPLE_PASTED, "Keep as is"));
+            final Map<String, Object> asked;
+            try {
+                asked = json("propose_index_template", args("pipeline_uuid", pipeline, "plan", plan,
+                        "events_stream_ids", events));
+            } finally {
+                answering(choosing("Keep as is"));
+            }
+            if (!"example_template".equals(asked.get("needs")) || asked.containsKey("dev_tools")) {
+                score.problem("propose_index_template with no example built a template, or asked for no example: "
+                              + firstLines(String.valueOf(asked)));
+            }
         }
         final Map<String, Object> agreedTemplate = agreed("propose_index_template", args("pipeline_uuid",
                 pipeline, "plan", plan, "events_stream_ids", events, "example_template", example));
@@ -4183,15 +4240,18 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 indexDoc.put("type", doc.get("type"));
                 indexDoc.put("name", doc.get("name"));
                 if (ElasticIndexDoc.TYPE.equals(doc.get("type"))) {
-                    indexDoc.put("index_name", asUser(admin, () -> elasticIndexStore.readDocument(
-                            new DocRef(ElasticIndexDoc.TYPE, uuid)).getIndexName()));
+                    final ElasticIndexDoc read = asUser(admin, () -> elasticIndexStore.readDocument(
+                            new DocRef(ElasticIndexDoc.TYPE, uuid)));
+                    indexDoc.put("index_name", read.getIndexName());
+                    indexDoc.put("time_field", read.getTimeField());
                 }
                 indexDocs.add(indexDoc);
             } else if (PipelineDoc.TYPE.equals(doc.get("type"))) {
                 KeptMapping.readAgreedTemplate(readPipeline(uuid).getDescription()).ifPresent(agreedTemplates::add);
             }
         }
-        score.scoreElasticIndex(evalCase, indexName, indexDocs, agreedTemplates, evalCalls(calls));
+        score.scoreElasticIndex(evalCase, indexName, indexDocs, agreedTemplates, evalCalls(calls),
+                documentCounts(evalCase, indexName));
     }
 
     // The ERROR, FATAL and WARN lines of the Error streams a processing round wrote, up to a limit a stream.

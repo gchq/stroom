@@ -1821,6 +1821,8 @@ final class EvalScore {
     ///   build), and an accepted create_processor_filter or reprocess_streams call said so
     ///   (`template_committed_by_user`).
     ///
+    /// As [#scoreElasticIndex(Map, String, List, List, List, Map)] with no documents counted.
+    ///
     /// @param evalCase        The case.
     /// @param indexName       The Elasticsearch index the user gave the build.
     /// @param indexDocs       The build's index docs: each its `type`, `name` and, an Elastic Index doc, its
@@ -1833,10 +1835,56 @@ final class EvalScore {
                            final List<Map<String, Object>> indexDocs,
                            final List<Map<String, Object>> agreedTemplates,
                            final List<Call> calls) {
+        scoreElasticIndex(evalCase, indexName, indexDocs, agreedTemplates, calls, Map.of());
+    }
+
+    /// Scores an Elasticsearch build's index and its index template as [#scoreElasticIndex(Map, String, List, List,
+    /// List)] says, and also, where the case gives them:
+    ///
+    /// - `time_field`: the time field of the Elastic Index doc naming the index;
+    /// - `documents`: for each field, every value given is held by some document of the index (`UserId` the actor's
+    ///   values, so a recipient's taking the name shows);
+    /// - in `template`: `not_composed_of`, each component not composed; `fields`, each field (dotted) the template
+    ///   maps with that type; `objects`, each object (dotted) declared with properties and not `nested`, and no
+    ///   property named with a dot at any depth (objects, not dotted names); `absent`, no field of each name nor
+    ///   under it (`@timestamp`, or a tool's field beside the example's for the same path).
+    ///
+    /// @param evalCase        The case.
+    /// @param indexName       The Elasticsearch index the user gave the build.
+    /// @param indexDocs       The build's index docs: each its `type`, `name` and, an Elastic Index doc, its
+    ///                        `index_name` and `time_field`.
+    /// @param agreedTemplates The agreed templates kept with the build's pipelines: each its `index` and
+    ///                        `dev_tools`.
+    /// @param calls           The build's calls, in the order made.
+    /// @param documents       The documents of the index holding each value of expected `documents`, by field and
+    ///                        value.
+    void scoreElasticIndex(final Map<String, Object> evalCase,
+                           final String indexName,
+                           final List<Map<String, Object>> indexDocs,
+                           final List<Map<String, Object>> agreedTemplates,
+                           final List<Call> calls,
+                           final Map<String, Map<String, Long>> documents) {
         final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("elastic_index"));
         if (expected.isEmpty()) {
             return;
         }
+        if (expected.get("time_field") != null) {
+            final List<Object> times = indexDocs.stream()
+                    .filter(doc -> ElasticIndexDoc.TYPE.equals(doc.get("type"))
+                                   && indexName.equals(doc.get("index_name")))
+                    .map(doc -> doc.get("time_field"))
+                    .toList();
+            indexCheck("time field", times.contains(expected.get("time_field")), "the Elastic Index doc's time "
+                                                                                 + "field is " + times + ", not "
+                                                                                 + expected.get("time_field"));
+        }
+        maps(expected.get("documents")).forEach((field, values) -> {
+            final List<String> missing = strings(values).stream()
+                    .filter(value -> NullSafe.getOrElse(documents.get(field), held -> held.get(value), 0L) <= 0)
+                    .toList();
+            indexCheck("documents hold " + field, missing.isEmpty(), "no document of the index holds " + field
+                                                                     + " " + missing);
+        });
         final List<Object> named = indexDocs.stream()
                 .filter(doc -> ElasticIndexDoc.TYPE.equals(doc.get("type")))
                 .map(doc -> doc.get("index_name"))
@@ -1901,9 +1949,59 @@ final class EvalScore {
         maps(template.get("settings")).forEach((setting, value) -> indexCheck("setting " + setting,
                 String.valueOf(value).equals(settings.get(setting)), "the template's " + setting + " is "
                                                                        + settings.get(setting) + ", not " + value));
+        for (final String component : strings(template.get("not_composed_of"))) {
+            indexCheck("doesn't compose " + component, !composed.contains(component), "the template composes "
+                                                                                       + component);
+        }
+        final Map<String, Object> properties = maps(maps(maps(body.get("template")).get("mappings"))
+                .get("properties"));
         final List<Map<String, Object>> fields = new ArrayList<>();
-        mappedFields(maps(maps(maps(body.get("template")).get("mappings")).get("properties")), "", fields);
+        mappedFields(properties, "", fields);
         maps(template.get("field_style")).forEach((type, style) -> scoreFieldStyle(type, maps(style), fields));
+        final Map<String, Object> byName = new LinkedHashMap<>();
+        fields.forEach(field -> byName.put(String.valueOf(field.get(FIELD_NAME)), field.get("type")));
+        maps(template.get("fields")).forEach((name, type) -> indexCheck("maps " + name,
+                String.valueOf(type).equals(String.valueOf(byName.get(name))), "the template maps " + name + " as "
+                                                                               + byName.get(name) + ", not " + type));
+        if (template.get("objects") != null) {
+            final Map<String, Map<String, Object>> objects = new LinkedHashMap<>();
+            final List<String> dotted = new ArrayList<>();
+            objectsAndDots(properties, "", objects, dotted);
+            for (final String object : strings(template.get("objects"))) {
+                final Object type = NullSafe.get(objects.get(object), spec -> spec.get("type"));
+                indexCheck("object " + object, objects.containsKey(object) && !"nested".equals(type),
+                        objects.containsKey(object)
+                                ? "the template maps " + object + " as nested, not an object"
+                                : "the template has no object " + object + " (its objects: " + objects.keySet()
+                                  + ")");
+            }
+            indexCheck("no dotted names", dotted.isEmpty(), "the template names properties with dots, not as "
+                                                            + "objects: " + dotted);
+        }
+        for (final String absent : strings(template.get("absent"))) {
+            final List<String> found = byName.keySet().stream()
+                    .filter(name -> name.equals(absent) || name.startsWith(absent + "."))
+                    .toList();
+            indexCheck("no " + absent, found.isEmpty(), "the template maps " + found);
+        }
+    }
+
+    // Each object a mapping declares (with properties) by its dotted name, and each property named with a dot.
+    @SuppressWarnings("unchecked")
+    private static void objectsAndDots(final Map<String, Object> properties,
+                                       final String prefix,
+                                       final Map<String, Map<String, Object>> objects,
+                                       final List<String> dotted) {
+        properties.forEach((name, value) -> {
+            if (name.contains(".")) {
+                dotted.add(prefix + name);
+            }
+            final Map<String, Object> mapping = maps(value);
+            if (mapping.get("properties") instanceof final Map<?, ?> nested) {
+                objects.put(prefix + name, mapping);
+                objectsAndDots((Map<String, Object>) nested, prefix + name + ".", objects, dotted);
+            }
+        });
     }
 
     /// The fields an index template's mappings map itself, each its dotted `name` and its mapping (an object's
