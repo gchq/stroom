@@ -3437,7 +3437,7 @@ public final class DraftMapping {
                     ? ""
                     : " (drafted as '" + user.get(FIELD) + "')") + "; for each kind, decide which field is the "
                       + "actor and which the user or account acted on, and map that one in the action element (e.g. "
-                      + "Authenticate/User, or the object a Create, Update or Delete names), not as Data.");
+                      + "Authenticate/User/Id, or the object a Create, Update or Delete names), not as Data.");
         }
 
         // Records tied by a correlation id that two or more of them share (one change written as several records):
