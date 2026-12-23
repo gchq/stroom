@@ -1073,16 +1073,18 @@ class TestE2eChatReplay extends AbstractEvalTest {
         /// @param schema The schema the side call asks its answer in.
         /// @param system Its instructions, the same for every side call of its kind.
         /// @param asked  What it asks, as text.
-        /// @return The run's answer, not yet given, in that schema that names most of what this side call asks
-        ///         about (of those naming as much, the one naming least else, then the first); one in the schema left
-        ///         empty if the run gave none.
+        /// @return The run's answer, not yet given, in that schema to the question most like this one, where the run
+        ///         kept its questions; else the one that names most of what this side call asks about (of those naming
+        ///         as much, the one naming least else, then the first); one in the schema left empty if the run gave
+        ///         none.
         synchronized String answer(final Map<String, Object> schema, final String system, final String asked) {
             final Map<String, Object> properties = map(schema.get("properties"));
             final List<String> keys = new ArrayList<>(new TreeSet<>(properties.keySet()));
-            int best = -1;
+            final int toItsQuestion = byQuestion(keys, asked);
+            int best = toItsQuestion;
             long bestNamed = -1;
             long bestUnnamed = Long.MAX_VALUE;
-            for (int i = 0; i < answers.size(); i++) {
+            for (int i = 0; toItsQuestion < 0 && i < answers.size(); i++) {
                 if (!given[i] && answers.get(i).keys().equals(keys)) {
                     final Set<String> words = valueWords(answers.get(i).answer());
                     final long named = words.stream()
@@ -1114,6 +1116,40 @@ class TestE2eChatReplay extends AbstractEvalTest {
             return JsonUtil.writeValueAsString(empty, false);
         }
 
+        // The run's answer, not yet given, in the schema whose question (where the run kept them) is most like the one
+        // asked: the most words in common for the words of both; -1 if the run kept no questions for them.
+        private int byQuestion(final List<String> keys, final String asked) {
+            final Set<String> askedWords = words(asked);
+            int best = -1;
+            double bestLike = -1;
+            for (int i = 0; i < answers.size(); i++) {
+                final String question = answers.get(i).question();
+                if (!given[i] && question != null && answers.get(i).keys().equals(keys)) {
+                    final Set<String> questionWords = words(question);
+                    final Set<String> both = new HashSet<>(questionWords);
+                    both.addAll(askedWords);
+                    final long common = questionWords.stream().filter(askedWords::contains).count();
+                    final double like = both.isEmpty()
+                            ? 1
+                            : (double) common / both.size();
+                    if (like > bestLike) {
+                        best = i;
+                        bestLike = like;
+                    }
+                }
+            }
+            return best;
+        }
+
+        private static Set<String> words(final String text) {
+            final Set<String> words = new HashSet<>();
+            final Matcher matcher = WORD.matcher(text);
+            while (matcher.find()) {
+                words.add(matcher.group());
+            }
+            return words;
+        }
+
         // The distinct words of an answer's values (names of fields, event types, elements), not its keys, which
         // are its schema's.
         private static Set<String> valueWords(final String answer) {
@@ -1142,7 +1178,10 @@ class TestE2eChatReplay extends AbstractEvalTest {
                 for (final Object message : messages) {
                     final Map<String, Object> each = map(message);
                     if ("system".equals(each.get("role")) == system) {
-                        said.append(JsonUtil.writeValueAsString(each.get("content"), false)).append('\n');
+                        final Object content = each.get("content");
+                        said.append(content instanceof final String text
+                                ? text
+                                : JsonUtil.writeValueAsString(content, false)).append('\n');
                     }
                 }
             }

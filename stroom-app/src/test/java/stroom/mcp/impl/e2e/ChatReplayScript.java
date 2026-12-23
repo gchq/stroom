@@ -175,9 +175,11 @@ public record ChatReplayScript(String evalCase,
 
     /// A side call's answer in the run.
     ///
-    /// @param keys   The answer's top-level keys, sorted: what tells which side call it answered.
-    /// @param answer The answer, as JSON.
-    public record SideAnswer(List<String> keys, String answer) {
+    /// @param keys     The answer's top-level keys, sorted: what tells which side call it answered.
+    /// @param answer   The answer, as JSON.
+    /// @param question The question it answered (the side call's message, not its instructions), or null where the
+    ///                 run didn't keep it.
+    public record SideAnswer(List<String> keys, String answer, String question) {
 
     }
 

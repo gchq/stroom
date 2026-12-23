@@ -722,7 +722,10 @@ public final class ChatReplayConverter {
             if (answer instanceof final Map<?, ?> map) {
                 final Set<String> keys = new TreeSet<>();
                 map.keySet().forEach(name -> keys.add(String.valueOf(name)));
-                sides.add(new SideAnswer(List.copyOf(keys), JsonUtil.writeValueAsString(map, false)));
+                sides.add(new SideAnswer(List.copyOf(keys), JsonUtil.writeValueAsString(map, false),
+                        event.get("question") instanceof final String question
+                                ? question
+                                : null));
             }
         }
         return sides;

@@ -9114,7 +9114,9 @@ Where the chat differs from `/mcp` by design, the replay follows the chat and lo
 * Side calls go to the chat's own model: answered from the run's stand-in answers by the keys their schema asks for.
   Of those, the answer whose values (field, event type and element names) the side call's own question names most,
   not its instructions, which every side call of its kind shares; of answers naming as much, the one naming least else.
-  The run kept no questions, so side calls made together can only be told apart by what they name.
+  A run recorded with its side calls' questions (each answer kept with the message it answered) answers each by the
+  run's answer to the question most like it, whatever order side calls made together come in; a script recorded
+  without them falls back to what the answers name.
 * A tool the chat doesn't offer yet is turned on by its group's `activate_` tool first.
 * A result too large for the chat's model is saved to the chat's workspace; the replay reads it back from there.
 * Calls made together are made one after another; the user's messages, absent from the transcript, are made from the

@@ -74,7 +74,9 @@ class TestChatReplayConverter {
         result.put("run_checks", List.of(Map.of("check", "a", "passed", true), Map.of("check", "b", "passed",
                 false)));
         final List<String> sides = List.of(JsonUtil.writeValueAsString(Map.of("structured_output",
-                Map.of("verdict", "ok", "notes", List.of())), false), "{\"is_error\":true}");
+                Map.of("verdict", "ok", "notes", List.of())), false), "{\"is_error\":true}",
+                JsonUtil.writeValueAsString(Map.of("structured_output", Map.of("verdict", "drop"), "question",
+                        "Event type Delete-File: keep it?"), false));
 
         final ChatReplayScript script = ChatReplayConverter.convert(transcript, result, sides, "here",
                 EvalCases.load("01_csv_vpn"));
@@ -114,8 +116,11 @@ class TestChatReplayConverter {
         // No upload_sample here stored a sample to have stored them before.
         assertThat(script.beyondFirst()).isFalse();
         assertThat(script.forms()).hasSize(1);
-        assertThat(script.sides()).singleElement()
-                .satisfies(side -> assertThat(side.keys()).containsExactly("notes", "verdict"));
+        // Each answer with the question it answered, where the run kept it.
+        assertThat(script.sides()).hasSize(2);
+        assertThat(script.sides().getFirst().keys()).containsExactly("notes", "verdict");
+        assertThat(script.sides().getFirst().question()).isNull();
+        assertThat(script.sides().get(1).question()).isEqualTo("Event type Delete-File: keep it?");
         assertThat(script.outcome()).isEqualTo(new Outcome(true, true, 3, 3, List.of("logon"),
                 Map.of("run_checks", Map.of("a", true, "b", false))));
         assertThat(ChatReplayScript.parse(script.toJson())).isEqualTo(script);
@@ -417,8 +422,8 @@ class TestChatReplayConverter {
     @Test
     void aSideCallIsAnsweredByTheRunsAnswerNamingWhatItAsksAbout() {
         final TestE2eChatReplay.Sides sides = new TestE2eChatReplay.Sides(List.of(
-                new ChatReplayScript.SideAnswer(List.of("verdict"), "{\"verdict\":\"Logon-User keep\"}"),
-                new ChatReplayScript.SideAnswer(List.of("verdict"), "{\"verdict\":\"Delete-File drop\"}")));
+                new ChatReplayScript.SideAnswer(List.of("verdict"), "{\"verdict\":\"Logon-User keep\"}", null),
+                new ChatReplayScript.SideAnswer(List.of("verdict"), "{\"verdict\":\"Delete-File drop\"}", null)));
         final Map<String, Object> schema = Map.of("properties", Map.of("verdict", Map.of("type", "string")));
 
         assertThat(sides.answer(schema, "", "Is the placement of Delete-File's path right?")).contains("Delete-File");
@@ -431,10 +436,11 @@ class TestChatReplayConverter {
         final TestE2eChatReplay.Sides sides = new TestE2eChatReplay.Sides(List.of(
                 new ChatReplayScript.SideAnswer(List.of("placements"),
                         "{\"placements\":[{\"field\":\"result\",\"path\":\"Outcome/Success\",\"map\":[{\"value\":"
-                        + "\"ok\",\"to\":\"true\"}]}]}"),
+                        + "\"ok\",\"to\":\"true\"}]}]}", null),
                 new ChatReplayScript.SideAnswer(List.of("placements"),
-                        "{\"placements\":[{\"field\":\"json.file.path\",\"path\":\"Source/File/Path\",\"map\":[]}]}"),
-                new ChatReplayScript.SideAnswer(List.of("placements"), "{\"placements\":[]}")));
+                        "{\"placements\":[{\"field\":\"json.file.path\",\"path\":\"Source/File/Path\",\"map\":[]}]}",
+                        null),
+                new ChatReplayScript.SideAnswer(List.of("placements"), "{\"placements\":[]}", null)));
         final Map<String, Object> schema = Map.of("properties", Map.of("placements", Map.of("type", "array")));
         final String system = "Answer {\"placements\": [{\"field\": ..., \"path\": ..., \"map\": [{\"value\": ..., "
                               + "\"to\": ...}]}], e.g. Outcome/Success true where the element takes set values.";
@@ -448,6 +454,30 @@ class TestChatReplayConverter {
                 .isEqualTo("{\"placements\":[]}");
         assertThat(sides.answer(schema, system, "Event type Logon-Admin. Fields: result; e.g. 'ok'"))
                 .contains("Outcome/Success");
+    }
+
+    @Test
+    void aSideCallIsAnsweredByTheRunsAnswerToTheQuestionItAsks() {
+        final TestE2eChatReplay.Sides sides = new TestE2eChatReplay.Sides(List.of(
+                new ChatReplayScript.SideAnswer(List.of("placements"),
+                        "{\"placements\":[{\"field\":\"event.MailboxOwnerUPN\",\"path\":\"User/EmailAddress\"}]}",
+                        "Event type Create-InboxRule. Fields: event.MailboxOwnerUPN; event.Parameters"),
+                new ChatReplayScript.SideAnswer(List.of("placements"), "{\"placements\":[]}",
+                        "Event type Read-MailItems. Fields: event.MailboxOwnerUPN; event.MailboxGuid"),
+                new ChatReplayScript.SideAnswer(List.of("placements"),
+                        "{\"placements\":[{\"field\":\"event.MailboxGuid\",\"path\":\"Source/Id\"}]}",
+                        "Event type Send-Mail. Fields: event.MailboxGuid; event.Item.Recipients")));
+        final Map<String, Object> schema = Map.of("properties", Map.of("placements", Map.of("type", "array")));
+
+        // Asked in another order than the run's: each gets the answer to its own question, not the one naming most
+        // of it.
+        assertThat(sides.answer(schema, "", "Event type Read-MailItems. Fields: event.MailboxOwnerUPN; "
+                                            + "event.MailboxGuid")).isEqualTo("{\"placements\":[]}");
+        // A question worded a little differently now: the answer to the run's question most like it.
+        assertThat(sides.answer(schema, "", "Event type Send-Mail (2 records). Fields: event.MailboxGuid; "
+                                            + "event.Item.Recipients")).contains("Source/Id");
+        assertThat(sides.answer(schema, "", "Event type Create-InboxRule. Fields: event.MailboxOwnerUPN; "
+                                            + "event.Parameters")).contains("User/EmailAddress");
     }
 
     private static TestE2eChatReplay.Result diverged(final int call) {
