@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueSample;
 import stroom.ai.impl.tools.catalogue.DocumentedMatches;
 import stroom.ai.impl.tools.catalogue.DocumentedReconcile;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.draft.DocumentedFields;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
@@ -504,7 +505,8 @@ final class DocumentedTypes {
                          + "[{documented, sampled}] for a documented type that is a confirmed one by another name "
                          + "(put to the user in one form), labels: [{label, field}] for each field label the "
                          + "documentation uses that a record field holds (by its values, then its name, then its "
-                         + "section: 'Subject: Account Name' -> SubjectUserName; record_fields), examples: [{type_id, "
+                         + "section), the field as record_fields names it (e.g. 'Subject: Account Name' -> "
+                         + "EventData/Data[@Name='SubjectUserName']), examples: [{type_id, "
                          + "text}] for each example of a documented type the documentation gives (a raw line, or "
                          + "what an annotated or reformatted one shows), read as the feed's records are"
                          + (differ.isEmpty()
@@ -580,10 +582,13 @@ final class DocumentedTypes {
             examples.put(type.typeId(), ofType);
             examplesSaid.add(type.typeId() + ": " + exampleSaid(checked));
         }
+        final List<String> labelsSaid = new ArrayList<>();
         for (final Map<String, Object> label : JsonValues.maps(given.get(LABELS))) {
-            final String field = JsonValues.text(label.get("field"));
+            final String labelText = JsonValues.text(label.get("label"));
+            final String givenField = JsonValues.text(label.get("field"));
+            final String field = labelField(labelText, givenField, recordFields, exampleFields, labelsSaid);
             final Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("label", JsonValues.text(label.get("label")));
+            entry.put("label", labelText);
             entry.put("field", field);
             entry.put("in", recordFields.contains(field)
                     ? "records"
@@ -604,7 +609,46 @@ final class DocumentedTypes {
         if (!examplesSaid.isEmpty()) {
             merged.add("Examples: " + String.join("; ", examplesSaid));
         }
+        if (!labelsSaid.isEmpty()) {
+            merged.add("Labels: " + String.join("; ", labelsSaid));
+        }
         return new Aligned(now, null);
+    }
+
+    // The field a label is given for: as given where the records or an example hold it; else the one field (of the
+    // records, then the examples) whose last part is the given name, any case or punctuation, said as taken; else as
+    // given, said as in neither with the fields ending in its name as the likely ones.
+    private static String labelField(final String label,
+                                     final String given,
+                                     final Set<String> recordFields,
+                                     final Set<String> exampleFields,
+                                     final List<String> said) {
+        if (recordFields.contains(given) || exampleFields.contains(given)) {
+            return given;
+        }
+        final String name = DocumentedReconcile.normalised(DocumentedFields.lastPart(given));
+        final List<String> ending = new ArrayList<>(endingIn(recordFields, name));
+        if (ending.isEmpty()) {
+            ending.addAll(endingIn(exampleFields, name));
+        }
+        if (ending.size() == 1 && !name.isEmpty()) {
+            said.add("'" + label + "' -> " + given + " taken as " + ending.getFirst() + ", the one field ending in "
+                     + "that name");
+            return ending.getFirst();
+        }
+        said.add("'" + label + "' -> " + given + " is in neither the records nor a pristine example"
+                 + (ending.isEmpty() || name.isEmpty()
+                ? ""
+                : "; likely one of " + String.join(", ", ending))
+                 + ": give the field as record_fields names it");
+        return given;
+    }
+
+    // The fields whose last part is the name, normalised.
+    private static List<String> endingIn(final Set<String> fields, final String name) {
+        return fields.stream()
+                .filter(field -> DocumentedReconcile.normalised(DocumentedFields.lastPart(field)).equals(name))
+                .toList();
     }
 
     // The user's answer to the agent's looser matches: one form for all; empty where it must be asked in the chat.

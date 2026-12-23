@@ -181,6 +181,39 @@ class TestCatalogueDocumentedStage {
     }
 
     @Test
+    void aLabelsBareNameEndingOneRecordFieldIsTakenAsItAndOneInNeitherIsSaidWithTheLikelyFields() {
+        sampleIs(json("login", "u1") + json("logout", "u1") + json("login", "u2"));
+        propose(List.of(proposal("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "code", "login",
+                        "actor.name"),
+                proposal("Authenticate-Logoff", "Authenticate", EventType.AGENT_KNOWLEDGE, "code", "logout",
+                        "actor.name"),
+                proposal("Create-Archive", "Create", EventType.DOCUMENTATION, "code", "archive", "actor.name")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        final Map<String, Object> alignment = Map.of("labels", List.of(
+                Map.of("label", "Account Domain", "field", "Domain"),
+                Map.of("label", "Account Name", "field", "name"),
+                Map.of("label", "Workstation", "field", "WorkstationName"),
+                Map.of("label", "Operation", "field", "code")));
+
+        confirmAll(user, alignment);
+
+        final Map<String, Object> state = map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY));
+        assertThat(list(state.get(DocumentedTypes.LABELS)))
+                .extracting(label -> label.get("field"), label -> label.get("in"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("actor.domain", "records"),
+                        org.assertj.core.groups.Tuple.tuple("name", "neither"),
+                        org.assertj.core.groups.Tuple.tuple("WorkstationName", "neither"),
+                        org.assertj.core.groups.Tuple.tuple("code", "records"));
+        assertThat(merged.toString())
+                .contains("'Account Domain' -> Domain taken as actor.domain, the one field ending in that name")
+                .contains("'Account Name' -> name is in neither the records nor a pristine example; likely one of "
+                          + "actor.name, target.name")
+                .contains("'Workstation' -> WorkstationName is in neither the records nor a pristine example: give "
+                          + "the field as record_fields names it")
+                .doesNotContain("'Operation'");
+    }
+
+    @Test
     void anExampleOfAConfirmedSampledTypeIsRefusedAsTheSamePairsAre() {
         propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
                 kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive")));
@@ -488,6 +521,12 @@ class TestCatalogueDocumentedStage {
 
     private static String kv(final String action, final String user) {
         return "time=2026-12-01T10:00:00Z action=" + action + " user=" + user + "\n";
+    }
+
+    // A JSON line naming who acted and on whom, by a nested name each.
+    private static String json(final String code, final String user) {
+        return "{\"time\":\"2026-12-01T10:00:00Z\",\"code\":\"" + code + "\",\"actor\":{\"name\":\"" + user
+               + "\",\"domain\":\"CORP\"},\"target\":{\"name\":\"srv1\"}}\n";
     }
 
     // A record with its message, or none for null.

@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
 /// ([SourceNotes#DOCUMENT_TEXTS]) or given as a pristine example of a documented event type
 /// ([SourceNotes#DOCUMENTED_EXAMPLES]). A draft reads them for an event
 /// type no sampled record has, where the records can't say what its fields are.
-final class DocumentedFields {
+public final class DocumentedFields {
 
     /// None: no documentation.
     static final DocumentedFields NONE = new DocumentedFields(List.of(), List.of());
@@ -119,8 +119,9 @@ final class DocumentedFields {
         return PREFIX.matcher(path).replaceAll("");
     }
 
-    // A path's last part: the name its attribute gives (`Data[@Name='X']`), else its last step or key, without @.
-    static String lastPart(final String path) {
+    /// @param path A field's path, e.g. `EventData/Data[@Name='SubjectUserName']` or `detail.actor.name`.
+    /// @return Its last part: the name its attribute gives (`SubjectUserName`), else its last step or key, without @.
+    public static String lastPart(final String path) {
         final Matcher named = NAMED_LAST.matcher(path);
         if (named.find()) {
             return named.group(1);

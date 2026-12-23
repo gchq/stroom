@@ -6664,8 +6664,9 @@ step**:
   sampled}], labels: [{label, field}], examples: [{type_id, text}], descriptions: [{type_id, suggested}]}` (`{}` for
   none). `same` is put to the user in
   one form ("Are these documented event types the confirmed ones named?": merge or keep apart; `documented=merge|apart`
-  where asked in the chat). `labels` is the label-to-field lookup (each `in` records, example or neither), kept in
-  the confirmation (`labels`). Each example is read as a record of the feed: one read whole is pristine, a check
+  where asked in the chat). `labels` is the label-to-field lookup, each field as `record_fields` names it (each `in`
+  records, example or neither), kept in the confirmation (`labels`); a bare name ending exactly one field is taken as
+  it, and one in neither is kept, both said in `merged` (the latter with the fields ending in its name). Each example is read as a record of the feed: one read whole is pristine, a check
   record (its type's conditions and placements checked against it, never stepped or stored); one that isn't
   (annotated, reformatted, cut) is kept as text and its type stays unverified (`examples`). The draft reads a
   kept type's fields from the lookup and the pristine examples (`SourceNotes.DOCUMENTED_LABEL_FIELDS`,
