@@ -470,8 +470,8 @@ class TestEventVersions {
         assertThat(world.eventVersions.target(CALL, context, FORK_NS, "b1").version()).isEqualTo("1.0.0");
 
         assertThat(world.eventVersions.chosenDocs(context, "b1")).isEqualTo(Map.of(FORK_SYSTEM_ID, "fork-0"));
-        assertThat(world.chat).containsExactly("table: The documents holding the environment's fork (namespace "
-                                               + FORK_NS + "):", "form: " + EventVersions.forkVersionQuestion(FORK_NS));
+        assertThat(world.chat).containsExactly("table: ### Schema fork version",
+                "form: " + EventVersions.forkVersionQuestion(FORK_NS));
         assertThat(String.valueOf(world.formsShown.getFirst())).contains("Version 4.1.0", "Version 1.0.0")
                 .doesNotContain("/XML Schemas");
     }
@@ -566,7 +566,7 @@ class TestEventVersions {
         assertThat(world.eventVersions.target(CALL, context, null, "b1").version()).isEqualTo("4.1.0");
 
         assertThat(world.eventVersions.chosenDocs(context, "b1")).isEqualTo(Map.of(FORK_SYSTEM_ID, "fork-1"));
-        assertThat(world.chat).containsExactly("table: The Events schemas this Stroom holds:",
+        assertThat(world.chat).containsExactly("table: ### Schema variant",
                 "form: " + EventVersions.VARIANT_QUESTION);
         assertThat(String.valueOf(world.formsShown.getFirst())).contains("event-logging (the standard schema)",
                 "This environment's fork").doesNotContain("namespace", "versions");
@@ -583,7 +583,7 @@ class TestEventVersions {
         assertThat(world.eventVersions.target(CALL, context, "4.1.0", "b1").version()).isEqualTo("4.1.0");
 
         assertThat(world.eventVersions.chosenDoc(context, "b1", "4.1.0")).contains("doc-b");
-        assertThat(world.chat).containsExactly("table: The XML schema documents holding event-logging 4.1.0:",
+        assertThat(world.chat).containsExactly("table: ### Schema document",
                 "form: " + EventVersions.docQuestion("4.1.0", 2));
         assertThat(String.valueOf(world.formsShown.getFirst())).contains("Document 1 (schema group EVENTS)")
                 .doesNotContain("UUID");

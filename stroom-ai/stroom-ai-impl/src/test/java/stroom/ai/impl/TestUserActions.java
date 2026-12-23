@@ -921,6 +921,26 @@ class TestUserActions {
     }
 
     @Test
+    void aRequestOnlyToCopyIsShownWithNoButton() {
+        // An index template's commit: its tool asks in its own form whether it is committed, so no Done waits on it.
+        final Map<String, Object> commit = new HashMap<>(es("commit", "PUT _index_template/ecs-acme-v1\n{}"));
+        commit.put(UserActions.COPY_ONLY, true);
+
+        final List<UserActionRecord> actions = userActions.check(withPipeline(commit), NOW);
+
+        assertThat(actions).filteredOn(action -> action.id().equals("commit")).singleElement().satisfies(action -> {
+            assertThat(action.request()).isEqualTo("PUT _index_template/ecs-acme-v1\n{}");
+            assertThat(action.status()).isEqualTo(Status.DONE);
+            assertThat(action.outcome()).isEqualTo(UserActions.COPIED_BY_ADMIN);
+        });
+        // Not marked so, it is a step with its Done.
+        assertThat(userActions.check(withPipeline(es("commit", "PUT _index_template/ecs-acme-v1\n{}")), NOW))
+                .filteredOn(action -> action.id().equals("commit"))
+                .singleElement()
+                .satisfies(action -> assertThat(action.status()).isEqualTo(Status.PENDING));
+    }
+
+    @Test
     void anElasticsearchRequestNeedsAPipelineInTheResult() {
         assertThat(userActions.check(List.of(es("drop", "DELETE ecs-acme-v1")), NOW)).isEmpty();
     }

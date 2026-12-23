@@ -174,7 +174,7 @@ class TestEventFieldDocs {
 
         for (final String layout : List.of(FieldDocs.COMPACT, FieldDocs.BY_EVENT_TYPE)) {
             assertThat(EventFieldDocs.fieldMappingMarkdown(m, SCHEMA, events, layout, null, Map.of(), Map.of(),
-                    unseen)).contains("**Kept from the documentation, not translated:**",
+                    unseen)).contains("### Kept from the documentation, not translated",
                     "- `View-MailFile`: from the vendor documentation, not seen in the data (unverified: its value "
                     + "is shared); no rule writes it").doesNotContain("- `Logon`");
         }

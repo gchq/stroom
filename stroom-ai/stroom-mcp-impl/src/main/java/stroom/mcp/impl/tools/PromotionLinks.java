@@ -16,73 +16,159 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.docref.DocRef;
+import stroom.pipeline.shared.PipelineDoc;
+import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// The buttons a promotion's card gives the user: what comes before enabling a new filter first (dropping the
-/// build's test Elasticsearch index, or emptying its Lucene index), then a button opening each key artefact, so the
-/// user manages the transition in Stroom: the promoted pipelines (their new filters, disabled), an earlier version's
-/// pipelines (their filters), the index docs and the documentation. No button enables, disables or ends a filter:
-/// that is the user's, in Stroom.
+/// What a promotion shows the user once done: its card's steps (only what comes before enabling a new filter:
+/// dropping the build's test Elasticsearch index, or emptying its Lucene index) and, in the chat, how to start
+/// processing, each pipeline and document a plain link: the existing pipelines (an earlier version's, or those whose
+/// filters select the same feeds) and what to do about their filters, then the new pipelines and their new filters,
+/// created disabled. No button only opens a document, and none enables, disables or ends a filter: that is the user's,
+/// in Stroom.
 final class PromotionLinks {
 
     /// The most buttons a card shows, as Stroom AI's chat caps them.
     static final int MAX_CARD_ACTIONS = 20;
-    // A link's id: the document's whole UUID, so two documents never share one.
-    private static final String ID_PREFIX = "link-";
+    /// The heading of the section saying how to start processing.
+    static final String STARTING_PROCESSING = "### Starting processing";
 
     private PromotionLinks() {
         // Static only.
     }
 
-    /// The card's buttons: those coming before enabling a filter, in the order given, then a button opening each
-    /// artefact, once each (a document the steps open already is not linked again), as many as the card has room for.
+    /// The card's buttons: the steps coming before enabling a filter, in the order given, as many as the card has
+    /// room for. A document is linked in the chat instead ([#startingProcessing]), never a button only opening it.
+    ///
+    /// @param first The steps before enabling the new filters, any of them null (left out).
+    /// @return The buttons, at most [#MAX_CARD_ACTIONS].
+    static List<Map<String, Object>> card(final List<Map<String, Object>> first) {
+        return first.stream()
+                .filter(Objects::nonNull)
+                .limit(MAX_CARD_ACTIONS)
+                .toList();
+    }
+
+    /// The section saying how to start processing, as Markdown: the existing pipelines (if any) and what to do about
+    /// their filters, then the new pipelines with their new filters (their ids, disabled) and what comes first, then
+    /// the other promoted documents, each a plain link; then the steps to take, if any.
     ///
     /// @param links     How the caller links to Stroom.
-    /// @param first     The steps before enabling the new filters, any of them null (left out).
-    /// @param artefacts The artefacts to link, in order.
-    /// @return The buttons, at most [#MAX_CARD_ACTIONS].
-    static List<Map<String, Object>> card(final StroomLinks links,
-                                          final List<Map<String, Object>> first,
-                                          final List<Artefact> artefacts) {
-        final List<Map<String, Object>> out = new ArrayList<>();
-        final Set<String> opened = new LinkedHashSet<>();
-        for (final Map<String, Object> step : first) {
-            if (step != null && out.size() < MAX_CARD_ACTIONS) {
-                out.add(step);
-                if (UserActions.OPEN_DOCUMENT.equals(step.get("action"))
-                    && step.get("doc") instanceof final Map<?, ?> doc) {
-                    opened.add(String.valueOf(doc.get("uuid")));
-                }
-            }
-        }
+    /// @param filters   The filters promotion made for the promoted pipelines, in order.
+    /// @param followOns The filters it made for pipelines reading an earlier version's Events, in order.
+    /// @param artefacts The documents to link, each with what the user finds there.
+    /// @param promoted  The UUIDs of the documents the promotion moved out of the build.
+    /// @param steps     The steps to take before or after enabling, numbered, or none.
+    /// @return The section.
+    static String startingProcessing(final StroomLinks links,
+                                     final List<Map<String, Object>> filters,
+                                     final List<Map<String, Object>> followOns,
+                                     final List<Artefact> artefacts,
+                                     final Set<String> promoted,
+                                     final List<String> steps) {
+        final Map<String, DocRef> byName = new LinkedHashMap<>();
+        artefacts.forEach(artefact -> byName.putIfAbsent(artefact.doc().getName(), artefact.doc()));
+        final List<String> existing = new ArrayList<>();
+        final List<String> others = new ArrayList<>();
         for (final Artefact artefact : artefacts) {
-            if (out.size() >= MAX_CARD_ACTIONS) {
-                break;
-            }
-            if (opened.add(artefact.doc().getUuid())) {
-                final Map<String, Object> open = UserActionEntries.openDocument(links, artefact.doc(),
-                        artefact.why());
-                open.put("id", ID_PREFIX + artefact.doc().getUuid());
-                out.add(open);
+            final boolean pipeline = PipelineDoc.TYPE.equals(artefact.doc().getType());
+            if (pipeline && !promoted.contains(artefact.doc().getUuid())) {
+                existing.add("- " + link(links, artefact.doc()) + ": " + artefact.why() + ".");
+            } else if (!pipeline) {
+                others.add("- " + link(links, artefact.doc()) + ": " + artefact.why() + ".");
             }
         }
-        return out;
+        final List<String> made = new ArrayList<>();
+        filters.forEach(filter -> made.add(newFilter(links, filter, byName, null)));
+        followOns.forEach(filter -> made.add(newFilter(links, filter, byName, filter.get("reads"))));
+        final List<String> out = new ArrayList<>(List.of(STARTING_PROCESSING, "", "Each new filter is created "
+                                                                               + "disabled. Once enabled it reads "
+                                                                               + "every stream of its selection, "
+                                                                               + "existing streams included. "
+                                                                               + "Enabling, ending or splitting "
+                                                                               + "filters is yours, on each "
+                                                                               + "pipeline's Processors tab."));
+        if (!existing.isEmpty()) {
+            out.addAll(List.of("", "#### Existing pipelines", ""));
+            out.addAll(existing);
+        }
+        if (!made.isEmpty()) {
+            out.addAll(List.of("", "#### New pipelines", ""));
+            out.addAll(made);
+        }
+        if (!others.isEmpty()) {
+            out.addAll(List.of("", "#### Indexes and documentation", ""));
+            out.addAll(others);
+        }
+        if (!steps.isEmpty()) {
+            out.addAll(List.of("", "#### Before and after enabling", ""));
+            out.addAll(steps);
+        }
+        return String.join("\n", out);
+    }
+
+    // A new filter's line: its pipeline linked, the filter's id and state, what it reads, and what comes first.
+    private static String newFilter(final StroomLinks links,
+                                    final Map<String, Object> filter,
+                                    final Map<String, DocRef> byName,
+                                    final Object reads) {
+        final String name = String.valueOf(filter.get("pipeline"));
+        final DocRef pipeline = byName.get(name);
+        final String linked = pipeline != null
+                ? link(links, pipeline)
+                : filter.get("pipeline_link") instanceof final String target
+                        ? "[" + name + "](" + target + ")"
+                        : name;
+        final StringBuilder sb = new StringBuilder("- ").append(linked).append(": filter ")
+                .append(filter.get("filter_id")).append(", ").append(Boolean.TRUE.equals(filter.get("enabled"))
+                        ? "enabled"
+                        : "disabled");
+        if (reads != null) {
+            sb.append(", reads the Events of '").append(reads).append("'");
+        } else if (filter.get("stream_type") != null) {
+            sb.append(", reads ").append(filter.get("stream_type"));
+            if (filter.get("feed") != null) {
+                sb.append(" of feed '").append(filter.get("feed")).append("'");
+            } else if (filter.get("feeds") instanceof final List<?> feeds) {
+                sb.append(" of feeds ").append(String.join(", ", feeds.stream().map(String::valueOf).toList()));
+            }
+        }
+        sb.append(".");
+        for (final String key : List.of(PromotionProcessing.BUILD_FILTERS_RUNNING, "before_enabling")) {
+            if (filter.get(key) != null) {
+                final String said = String.valueOf(filter.get(key)).strip();
+                sb.append(" ").append(Character.toUpperCase(said.charAt(0))).append(said.substring(1))
+                        .append(said.endsWith(".")
+                                ? ""
+                                : ".");
+            }
+        }
+        if (filter.get(PromotionProcessing.BUILD_FILTERS) instanceof final List<?> own && !own.isEmpty()) {
+            sb.append(" The build's own: ").append(String.join("; ", own.stream().map(String::valueOf).toList()))
+                    .append(".");
+        }
+        return sb.toString();
+    }
+
+    // A document as a plain Markdown link that opens it in Stroom.
+    private static String link(final StroomLinks links, final DocRef doc) {
+        return "[" + NullSafe.nonBlankStringElse(doc.getName(), doc.getUuid()) + "](" + links.documentTarget(doc)
+               + ")";
     }
 
 
     // --------------------------------------------------------------------------------
 
 
-    /// A document the card links, and what the user finds there.
+    /// A document the promotion links, and what the user finds there.
     ///
     /// @param doc The document, its type given.
     /// @param why What the user finds or does there.

@@ -515,7 +515,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             return TemplateReviews.asking(gate.get(), result);
         }
         result.put("agreed", true);
-        return reviews.afterAgreement(context, result, pipelineUuid, name, destination, streamIds);
+        return reviews.afterAgreement(call, context, ToolName.PROPOSE_INDEX_TEMPLATE.id(), result, pipelineUuid, name,
+                destination, streamIds);
     }
 
     // Keeps the example given in this call, or the kept one with component templates given now, in the build.

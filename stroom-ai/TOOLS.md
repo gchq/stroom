@@ -4815,11 +4815,15 @@ back with the call to make: `promote_build` again with their changes as `destina
 shown the same way. Without forms, two calls: the first returns the layout without changing anything (`status:
 needs_review`, a `layout` tree and a `review_id`, the first 12 hex characters of the tree's SHA-256), the agent shows
 it, and the second passes `reviewed=<review_id>`, refused for want of a form. The role-location form comes first in
-either case. `reviewed=true`, or an id
+either case: where forms can be shown it asks each role's location unless the user chose it in a form in this build,
+the agent's role-keyed destination (or a recorded folder, or the proposal) offered first, as the default, so an agent
+can't settle where production documents go unasked. Shown above the approval: the layout as a code block, then only
+the details it doesn't show, each under its own `####` heading (`PromotionReview.layoutShown`), never a flat list of
+every detail again. `reviewed=true`, or an id
 for another layout, gets the review again (otherwise, with `reviewed=true` on the first call, the user would approve a form whose
 layout was never shown). Any change of destinations changes the tree and so the id; a role's location is bound by
 where it goes, not by who settled it (`PromotionRoleRoots.rootsBound`: the same locations given keyed by role after
-the user chose them keep the id, though the layout then says "as given").
+the user chose them keep the id, the layout saying "as the user chose").
 
 Where each document goes (`plan`):
 
@@ -5036,16 +5040,21 @@ feed the build works from, the survey doc and the build record.
   to see as they are, so Stroom AI's chat gives the result whole up to 64,000 characters, not
   stubbed without `layout` or `tidied_up` and read from the saved file), `build`,
   `tidied_up` (per item: `document`, `streams_marked_deleted` or `shards_deleted`, `deleted`, and `failed` or
-  `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it), `layout`,
-  `folders` (each with a link to open it), `updated_in_place`, `promoted` (what was done), `promoted_with_warnings`,
+  `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it), `table` (shown to the user as
+  it is: `### Promoted: build '...'`, the layout as a code block, `#### Folders` and `#### Updated in place` as plain
+  links, then `### Starting processing` (`PromotionLinks.startingProcessing`): `#### Existing pipelines` (each a
+  link, with what to do about its filters), `#### New pipelines` (each a link, with its new filter's id and state as
+  made, what it reads and what comes before enabling), `#### Indexes and documentation` and `#### Before and after
+  enabling`; the hint tells the agent to say nothing more of any filter's state), `promoted` (what was done),
+  `promoted_with_warnings`,
   `processing_filters` (each with `pipeline_link`, and `before_enabling` for an index that must start fresh, or for a production index what the user decides instead) with a
   `next` telling the user to review and enable them in Stroom, `follow_on_filters`, `follow_on_filters_passed_over`,
-  `next_steps` and `user_actions` (`PromotionLinks.card`: no processor filter button; first the steps before
-  enabling, an index's drop request or a Lucene index's shards to delete, then `open_document` links, `link-<uuid>`,
-  to the key artefacts: each promoted pipeline (its new disabled filter on its Processors tab), the earlier version's
-  pipeline beside a new version's and any old pipeline whose filter selects the same feeds, each follow-on pipeline,
-  each promoted index doc (Elastic or Lucene) with the earlier version's (`version_of`) beside it, and the promoted
-  documentation; at most 20).
+  `next_steps` and `user_actions` (`PromotionLinks.card`: only the steps before enabling, an index's drop request
+  or a Lucene index's shards to delete; no processor filter button and no button only opening a document. The key
+  artefacts are plain links in `table` instead: each promoted pipeline (its new disabled filter on its Processors
+  tab), the earlier version's pipeline beside a new version's and any old pipeline whose filter selects the same
+  feeds, each follow-on pipeline, each promoted index doc (Elastic or Lucene) with the earlier version's
+  (`version_of`) beside it, and the promoted documentation).
 * **Follow-on filters** (`PromotionProcessing.followOns`, `createFollowOnFilters`): for
   each new events (or records) version promoted, every filter outside the build and every other build with a
   `Pipeline IS_DOC_REF <predecessor>` term (a CEF flattener's, an indexing pipeline's), not one selecting stream ids,
@@ -11680,10 +11689,12 @@ in the chat, over /mcp a `needs_showing` stop once), bound to the request. Witho
 whose `dev_tools` the agent shows, then, called again with `reviewed=<review_id>`, refused for want of a form. Agreed, it is kept with the pipeline (`KeptMapping.withAgreedTemplate`) with its
 index, cluster, component names, the digest of the indexing XSLT, the time and the request; the reply reads which
 template applies to the index on the cluster (`on_cluster`, through the index's Elastic Index doc). Not yet on it, the
-reply carries the `commit-template` request, shown for the cluster admin to copy, and its hint has the agent end the
-turn with an `ask_user` form ("Committed, check it" / "Not yet"); on "Committed,
-check it" the agent calls `check_index_template` with the review id, which reads the cluster again. Once it applies,
-the hint goes on to `create_processor_filter`. `create_processor_filter` refuses an Elasticsearch pipeline without an agreed template
+reply carries the `commit-template` request, shown for the cluster admin to copy (`copy_only`: no Done button),
+and the tool asks in its own form whether it is committed ("Committed, check it" / "Not yet"; `TemplateReviews`,
+also from `check_index_template`). On "Committed, check it" it reads the cluster again itself: found, the reply has
+`on_cluster` and no request; not found, `committed` and `on_cluster` say so. On "Not yet" (`committed`), the hint
+has the agent wait, then call `check_index_template` with the review id. Without forms the hint has the agent ask in
+the chat. Once it applies, the hint goes on to `create_processor_filter`. `create_processor_filter` refuses an Elasticsearch pipeline without an agreed template
 for its current index and code.
 
 * **Arguments**: `pipeline_uuid` (required); `events_stream_ids` (required); `plan` (omitted: the one kept with the

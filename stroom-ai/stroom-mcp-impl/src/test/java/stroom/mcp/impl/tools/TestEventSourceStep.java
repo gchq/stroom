@@ -141,13 +141,12 @@ class TestEventSourceStep {
 
         assertThat(draft).isNotNull().doesNotContainEntry("status", "needs_showing");
         assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).containsExactly(
-                "table: What the sample shows of the required EventSource values:",
-                "table: Optional EventSource values found (the schema doesn't require them):");
+                "table: ### " + EventSourceForm.REQUIRED_TABLE_TITLE,
+                "table: ### " + EventSourceForm.OPTIONAL_FORM_TITLE);
         // The required values' sources right above their first form.
-        assertThat(world.chat.get(world.chat.indexOf("table: What the sample shows of the required EventSource "
-                                                     + "values:") + 1)).startsWith("form: Choose where each required");
-        final int table = world.chat.indexOf("table: Optional EventSource values found (the schema doesn't require "
-                                             + "them):");
+        assertThat(world.chat.get(world.chat.indexOf("table: ### " + EventSourceForm.REQUIRED_TABLE_TITLE) + 1))
+                .startsWith("form: Choose where each required");
+        final int table = world.chat.indexOf("table: ### " + EventSourceForm.OPTIONAL_FORM_TITLE);
         assertThat(world.chat.get(table + 1)).startsWith("form: " + EventSourceForm.OPTIONAL_INTRO);
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED).orElseThrow())
                 .isEqualTo(Map.of("System/Classification/Text", EventSourceAnswers.ACCEPTED));

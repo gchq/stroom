@@ -149,6 +149,9 @@ public class BuildRecords {
     /// The key of the roles whose root was recorded after it was checked to be a folder (a role recorded before
     /// typed answers were checked has none).
     public static final String PROMOTION_ROOTS_CHECKED = "promotion_roots_checked";
+    /// The key of the roles whose root the user chose in a form, each with the folder the form offered first then
+    /// (what the agent gave, or the proposal): a root only given, or recorded otherwise, is asked again.
+    public static final String PROMOTION_ROOTS_CHOSEN = "promotion_roots_chosen";
     /// The record's key for the kind of work the build was started as, when it was named: `events`, `discovery`,
     /// `reference` or `assessment` (a feed surveyed and its source types registered, nothing onboarded).
     public static final String KIND = "kind";
@@ -721,7 +724,52 @@ public class BuildRecords {
                 roles.remove(role);
             }
             state.put(PROMOTION_ROOTS_CHECKED, new ArrayList<>(roles));
+            // Recorded other than by the user's answer in a form: no longer their choice.
+            final Map<String, Object> chosen = chosenRoles(state);
+            if (chosen.remove(role) != null) {
+                state.put(PROMOTION_ROOTS_CHOSEN, chosen);
+            }
         });
+    }
+
+    /// Records where the user chose, in a form, a role's documents go at promotion, with the folder the form offered
+    /// first, so a later call giving that folder again doesn't ask them again.
+    ///
+    /// @param build   A build's name.
+    /// @param role    The role, e.g. `Indexing`.
+    /// @param root    The folder chosen, from System.
+    /// @param offered The folder the form offered first (the one given, or the proposal), from System.
+    /// @return The record as saved.
+    public Map<String, Object> rememberChosenPromotionRoot(final String build,
+                                                           final String role,
+                                                           final String root,
+                                                           final String offered) {
+        rememberPromotionRoot(build, role, root, true);
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> {
+            final Map<String, Object> chosen = chosenRoles(state);
+            chosen.put(role, NullSafe.string(offered));
+            state.put(PROMOTION_ROOTS_CHOSEN, chosen);
+        });
+    }
+
+    /// @param build A build's name.
+    /// @return The roles whose root the user chose in a form, each with the folder the form offered first; empty when
+    /// none was.
+    public Map<String, String> chosenPromotionRoots(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        chosenRoles(load(build)).forEach((role, offered) -> out.put(role, String.valueOf(offered)));
+        return out;
+    }
+
+    // The roles a state records as chosen by the user in a form, each with the folder offered first.
+    private static Map<String, Object> chosenRoles(final Map<String, Object> state) {
+        return state.get(PROMOTION_ROOTS_CHOSEN) instanceof final Map<?, ?> chosen
+                ? new LinkedHashMap<>(asMap(chosen))
+                : new LinkedHashMap<>();
     }
 
     /// @param build A build's name.
@@ -748,6 +796,10 @@ public class BuildRecords {
             final Set<String> roles = checkedRoles(state);
             if (roles.remove(role)) {
                 state.put(PROMOTION_ROOTS_CHECKED, new ArrayList<>(roles));
+            }
+            final Map<String, Object> chosen = chosenRoles(state);
+            if (chosen.remove(role) != null) {
+                state.put(PROMOTION_ROOTS_CHOSEN, chosen);
             }
         });
     }

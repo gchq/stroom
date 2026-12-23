@@ -122,7 +122,7 @@ class TestSetShapeHandlingTool {
         // again with the answer.
         assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().get(0)).isEqualTo(
-                ChatTableUser.TABLE + "## Leave untranslated (no Events): kinds of event in 'ACME'");
+                ChatTableUser.TABLE + "### Leave untranslated (no Events): kinds of event in 'ACME'");
         assertThat(user.tables().getFirst()).contains("- **Feed:** ACME");
         assertThat(user.chat().get(1)).isEqualTo(ChatTableUser.FORM + user.forms().getFirst());
         assertThat(user.forms().getFirst()).startsWith("Leave untranslated (no Events): 1 kind(s) of event in "
@@ -200,7 +200,7 @@ class TestSetShapeHandlingTool {
 
         assertThat(first).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(first.get("table"))).as("the kinds table shown before its form")
-                .startsWith("## Leave untranslated (no Events): kinds of event in 'ACME'")
+                .startsWith("### Leave untranslated (no Events): kinds of event in 'ACME'")
                 .contains("| # | Kind of event | Records | Share |", "org.jgroups",
                         "- **Kinds:** 1, in the table shown");
         assertThat(again).as("asked at once, not stopped again").doesNotContainEntry("status", "needs_showing")
@@ -223,7 +223,7 @@ class TestSetShapeHandlingTool {
 
         assertThat(done).containsEntry("handling", "drop");
         assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE
-                                                      + "## Leave untranslated (no Events): kinds of event in 'ACME'");
+                                                      + "### Leave untranslated (no Events): kinds of event in 'ACME'");
         assertThat(user.chat().getLast()).startsWith(ChatTableUser.FORM);
     }
 

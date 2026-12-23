@@ -202,8 +202,8 @@ final class ConfirmedEventTypes {
     /// @param records The sample's records, counted.
     /// @return The markdown.
     static String markdown(final List<Lost> lost, final Object records) {
-        final List<String> lines = new ArrayList<>(List.of("**Event types you confirmed that this mapping "
-                                                           + "translates otherwise**", "",
+        final List<String> lines = new ArrayList<>(List.of("### Event types you confirmed that this mapping "
+                                                           + "translates otherwise", "",
                 "| Event type | Recognised by | You confirmed | Records (of " + records + ") | Now | Rule |",
                 "| --- | --- | --- | --- | --- | --- |"));
         lost.forEach(one -> lines.add("| " + cell(one.label()) + " | " + cell(one.recognisedBy()) + " | "

@@ -349,7 +349,7 @@ public final class EventFieldDocs {
         if (lines.isEmpty()) {
             return List.of();
         }
-        final List<String> out = new ArrayList<>(List.of("", "**Kept from the documentation, not translated:**", ""));
+        final List<String> out = new ArrayList<>(List.of("", "### Kept from the documentation, not translated", ""));
         out.addAll(lines);
         return out;
     }

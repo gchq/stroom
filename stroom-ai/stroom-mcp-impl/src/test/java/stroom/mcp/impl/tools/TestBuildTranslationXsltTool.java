@@ -674,7 +674,7 @@ class TestBuildTranslationXsltTool {
                 "sample", sample));
 
         assertThat(shown.get("status")).isEqualTo("needs_review");
-        assertThat((String) shown.get("show_user")).contains("**Records no other rule matches** (rule `other`)\n\n- 1 "
+        assertThat((String) shown.get("show_user")).contains("#### Records no other rule matches (rule `other`)\n\n- 1 "
                                                              + "of the 2 sample records\n");
     }
 
@@ -716,7 +716,7 @@ class TestBuildTranslationXsltTool {
         assertThat(done).as(String.valueOf(done)).containsKey("saved").doesNotContainEntry("status", "needs_review")
                 .doesNotContainKey("review_id");
         assertThat(world.chat).hasSize(2);
-        assertThat(world.chat.getFirst()).isEqualTo("table: **Records to translate as Unknown events**");
+        assertThat(world.chat.getFirst()).isEqualTo("table: ### Records to translate as Unknown events");
         assertThat(world.chat.getLast()).startsWith("form: Translate these records as Unknown events");
     }
 
@@ -730,7 +730,7 @@ class TestBuildTranslationXsltTool {
         assertThatThrownBy(() -> world.callOnce(tool, args)).isInstanceOfSatisfying(NeedsShowing.class, stop -> {
             assertThat(stop.result()).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
             assertThat(String.valueOf(stop.result().get("table")))
-                    .startsWith("**Records to translate as Unknown events**");
+                    .startsWith("### Records to translate as Unknown events");
         });
         assertThat(world.shown).isEmpty();
         final Map<String, Object> done = world.callOnce(tool, args);
@@ -754,10 +754,10 @@ class TestBuildTranslationXsltTool {
 
         assertThat(done).as(String.valueOf(done)).containsKey("saved").doesNotContainKey("review_id");
         assertThat(world.chat).hasSize(4);
-        assertThat(world.chat.getFirst()).isEqualTo("table: **Event types you confirmed that this mapping translates "
-                                                    + "otherwise**");
+        assertThat(world.chat.getFirst()).isEqualTo("table: ### Event types you confirmed that this mapping translates "
+                                                    + "otherwise");
         assertThat(world.chat.get(1)).startsWith("form: This mapping translates event types you confirmed otherwise");
-        assertThat(world.chat.get(2)).isEqualTo("table: **Records to translate as Unknown events**");
+        assertThat(world.chat.get(2)).isEqualTo("table: ### Records to translate as Unknown events");
         assertThat(world.chat.get(3)).startsWith("form: Translate these records as Unknown events");
     }
 
@@ -771,8 +771,8 @@ class TestBuildTranslationXsltTool {
         final Map<String, Object> shown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
                 "sample", SAMPLE));
         assertThat(shown.get("status")).isEqualTo("needs_review");
-        assertThat((String) shown.get("show_user")).startsWith("**Event types you confirmed that this mapping "
-                                                               + "translates otherwise**")
+        assertThat((String) shown.get("show_user")).startsWith("### Event types you confirmed that this mapping "
+                                                               + "translates otherwise")
                 .contains("| Authenticate-Logoff (status check) | action = status | Authenticate, Action Logoff, "
                           + "TypeId Authenticate-Logoff | 2 | Unknown | status |");
         world.forms = true;
@@ -896,14 +896,14 @@ class TestBuildTranslationXsltTool {
                 "sample", SAMPLE));
         final Map<String, Object> unknown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name",
                 "N", "sample", SAMPLE, "reviewed", first.get("review_id")));
-        assertThat((String) unknown.get("show_user")).startsWith("**Records to translate as Unknown events**");
+        assertThat((String) unknown.get("show_user")).startsWith("### Records to translate as Unknown events");
 
         // Another target (another XSLT's name) has had no review: shown to it too.
         final Map<String, Object> other = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N2",
                 "sample", SAMPLE, "reviewed", unknown.get("review_id")));
         assertThat(other).containsEntry("status", "needs_review");
-        assertThat((String) other.get("show_user")).startsWith("**Event types you confirmed that this mapping "
-                                                               + "translates otherwise**");
+        assertThat((String) other.get("show_user")).startsWith("### Event types you confirmed that this mapping "
+                                                               + "translates otherwise");
     }
 
     @Test
@@ -1182,7 +1182,7 @@ class TestBuildTranslationXsltTool {
         assertThat(byUuid).as(String.valueOf(byUuid)).doesNotContainKey("saved")
                 .containsEntry("status", "needs_review");
         assertThat((String) byUuid.get("show_user")).isEqualTo(byBuild.get("show_user"))
-                .startsWith("**Event types you confirmed that this mapping translates otherwise**");
+                .startsWith("### Event types you confirmed that this mapping translates otherwise");
     }
 
     @Test
@@ -1360,9 +1360,9 @@ class TestBuildTranslationXsltTool {
         assertThat(again.get("status")).isEqualTo("needs_review");
         assertThat((String) again.get("hint")).contains("true is not one");
         final String md = String.valueOf(shown.get("show_user"));
-        assertThat(md).startsWith("**Records to translate as Unknown events**\n\nAn Unknown event says what happened "
-                                  + "isn't known: it has no Authenticate, Create or other action.\n\n**Records rule "
-                                  + "`status` matches**\n\n- 2 of the 4 sample records\n- What they hold:\n  - ")
+        assertThat(md).startsWith("### Records to translate as Unknown events\n\nAn Unknown event says what happened "
+                                  + "isn't known: it has no Authenticate, Create or other action.\n\n#### Records rule "
+                                  + "`status` matches\n\n- 2 of the 4 sample records\n- What they hold:\n  - ")
                 .contains("  - action: status\n")
                 .endsWith("- Reason given: status lines carry no activity\n");
         // Without a form the user can't agree: nothing is saved, and no id is given to pass back.

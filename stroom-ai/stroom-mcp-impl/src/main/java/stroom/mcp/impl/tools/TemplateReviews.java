@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -51,6 +52,11 @@ import java.util.function.Supplier;
 /// agreed one, which create_processor_filter asks the user to confirm is committed to the cluster. Nothing is written
 /// to Elasticsearch: the user's cluster admin commits the template.
 class TemplateReviews {
+
+    /// The answer to whether the template is committed that has the tool read the cluster.
+    static final String COMMITTED = "Committed, check it";
+    /// The answer to whether the template is committed that waits for the user to say it is.
+    static final String NOT_YET = "Not yet";
 
     // The agreed template's component templates, as Dev Tools requests, kept with it.
     static final String COMPONENT_REQUESTS = "component_requests";
@@ -394,18 +400,24 @@ class TemplateReviews {
     }
 
     /// Once the user has agreed the template: whether it is on the cluster yet (read through the index's Elastic Index
-    /// doc), and when it isn't known to be, its request shown for the cluster admin to copy, and a hint to end the turn
-    /// asking the user, in a form, whether it is committed (otherwise the agent goes on as though it were, and the
-    /// approval that asked is accepted before it is).
+    /// doc), and when it isn't known to be, its request shown for the cluster admin to copy (no button), and the user
+    /// asked in a form whether it is committed: on [#COMMITTED] the cluster is read again here (as check_index_template
+    /// would), so no agent goes on as though it were without the check. Where no form can be shown, the agent is told
+    /// to ask in the chat.
     ///
+    /// @param call         The call.
     /// @param context      The call's context.
+    /// @param action       The tool asking, e.g. `propose_index_template`.
     /// @param result       The tool's result, with `dev_tools`.
     /// @param pipelineUuid The indexing pipeline.
     /// @param name         The template's name.
     /// @param destination  Where the pipeline writes.
     /// @param streamIds    The Events streams the template was checked over.
     /// @return The result, with `on_cluster`, the hint, and the request in `user_actions` when not yet committed.
-    Map<String, Object> afterAgreement(final ToolCallContext context,
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    Map<String, Object> afterAgreement(final ToolCall call,
+                                       final ToolCallContext context,
+                                       final String action,
                                        final Map<String, Object> result,
                                        final String pipelineUuid,
                                        final String name,
@@ -415,22 +427,10 @@ class TemplateReviews {
         final Object cluster = destination.get("cluster");
         final Object index = destination.get("index name");
         final ClusterTemplates.OnCluster onCluster = clusterTemplates.read(destination);
-        if (onCluster.state() == ClusterTemplates.State.APPLIES && name.equals(onCluster.applies())) {
-            result.put("on_cluster", "'" + name + "' is committed to cluster " + cluster + " and applies to '"
-                                     + index + "' (read through Elastic Index '" + onCluster.readThrough() + "')");
-            result.put("hint", "The user agreed this index template, it is kept with the pipeline, and it is on the "
-                               + "cluster (on_cluster): create_processor_filter next; its approval starts indexing.");
-            return result;
+        if (committed(onCluster, name)) {
+            return committed(result, name, cluster, index, onCluster);
         }
-        result.put("on_cluster", switch (onCluster.state()) {
-            case APPLIES -> onCluster.matches(name)
-                    ? "'" + name + "' is on cluster " + cluster + ", but '" + onCluster.applies() + "' applies to '"
-                      + index + "' over it (a higher priority): the cluster admin decides which is meant"
-                    : "'" + name + "' is not on cluster " + cluster + " yet: '" + onCluster.applies()
-                      + "' applies to '" + index + "' now";
-            case NONE -> "no index template matching '" + index + "' is on cluster " + cluster + " yet";
-            case UNKNOWN -> "not known: " + onCluster.why();
-        });
+        result.put("on_cluster", onClusterSaid(onCluster, name, cluster, index));
         if (onCluster.state() == ClusterTemplates.State.APPLIES && onCluster.matches(name)) {
             result.put("hint", "The user agreed this index template and it is on the cluster, but another applies "
                                + "over it (on_cluster): tell the user, and index only once they say which is meant.");
@@ -439,20 +439,91 @@ class TemplateReviews {
         withCommitAction(result, new DocRef(PipelineDoc.TYPE, pipelineUuid), name, destination);
         // Kept for the session, so check_index_template can be given its review id rather than the template.
         memory.showTemplate(devTools);
-        final String reviewId = Consent.reviewId(devTools);
-        final String ask = context.session() != null && context.session().isChat()
-                ? "End your turn with an ask_user form asking whether the cluster admin has committed it, with the "
-                  + "options 'Committed, check it' (first and recommended: the user may well commit it themselves) "
-                  + "and 'Not yet'."
-                : "End your turn asking the user whether the cluster admin has committed it ('Committed, check it' "
-                  + "(recommended) or 'Not yet').";
-        result.put("hint", "The user agreed this index template; it is kept with the pipeline. Its request "
-                           + "(dev_tools) is shown for the cluster admin to copy (user_actions), never a button. "
-                           + ask + " On 'Committed, check it': check_index_template with reviewed='" + reviewId
-                           + "' and events_stream_ids=" + streamIds + ", which reads the cluster; on 'Not yet', "
-                           + "wait for them to say it is. Don't create_processor_filter before it is on the "
-                           + "cluster.");
+        final String check = ToolName.CHECK_INDEX_TEMPLATE.id() + " with reviewed='" + Consent.reviewId(devTools)
+                             + "' and events_stream_ids=" + streamIds;
+        final String agreed = "The user agreed this index template; it is kept with the pipeline. Its request "
+                              + "(dev_tools) is shown for the cluster admin to copy (user_actions), never a button. ";
+        final String notBefore = " Don't create_processor_filter before it is on the cluster.";
+        final Optional<String> answer = askCommitted(call, context, action, name, cluster);
+        if (answer.isEmpty()) {
+            result.put("hint", agreed + "Ask the user whether the cluster admin has committed it ('" + COMMITTED
+                               + "' (recommended) or '" + NOT_YET + "'). On '" + COMMITTED + "': " + check
+                               + ", which reads the cluster; on '" + NOT_YET + "', wait for them to say it is."
+                               + notBefore);
+            return result;
+        }
+        if (NOT_YET.equals(answer.get())) {
+            result.put("committed", "not yet, as the user said");
+            result.put("hint", agreed + "The user said it isn't committed yet: wait for them to say it is, then "
+                               + check + "." + notBefore);
+            return result;
+        }
+        // Checked here, as the user asked: the cluster read again.
+        final ClusterTemplates.OnCluster now = clusterTemplates.read(destination);
+        if (committed(now, name)) {
+            result.remove(UserActionEntries.USER_ACTIONS);
+            return committed(result, name, cluster, index, now);
+        }
+        result.put("on_cluster", onClusterSaid(now, name, cluster, index));
+        result.put("committed", "the user said it is, but the cluster doesn't show it (on_cluster)");
+        result.put("hint", agreed + "The user said it is committed, but the cluster doesn't show it (on_cluster): "
+                           + "tell them what on_cluster says; once they say it is there, " + check + "."
+                           + notBefore);
         return result;
+    }
+
+    // Whether the template is the one applying to the index on the cluster.
+    private static boolean committed(final ClusterTemplates.OnCluster onCluster, final String name) {
+        return onCluster.state() == ClusterTemplates.State.APPLIES && name.equals(onCluster.applies());
+    }
+
+    // The result once the template is on the cluster: indexing next.
+    private static Map<String, Object> committed(final Map<String, Object> result,
+                                                 final String name,
+                                                 final Object cluster,
+                                                 final Object index,
+                                                 final ClusterTemplates.OnCluster onCluster) {
+        result.put("on_cluster", "'" + name + "' is committed to cluster " + cluster + " and applies to '" + index
+                                 + "' (read through Elastic Index '" + onCluster.readThrough() + "')");
+        result.put("hint", "The user agreed this index template, it is kept with the pipeline, and it is on the "
+                           + "cluster (on_cluster): create_processor_filter next; its approval starts indexing.");
+        return result;
+    }
+
+    // What the cluster shows of the template, where it isn't the one applying to the index.
+    private static String onClusterSaid(final ClusterTemplates.OnCluster onCluster,
+                                        final String name,
+                                        final Object cluster,
+                                        final Object index) {
+        return switch (onCluster.state()) {
+            case APPLIES -> onCluster.matches(name)
+                    ? "'" + name + "' is on cluster " + cluster + ", but '" + onCluster.applies() + "' applies to '"
+                      + index + "' over it (a higher priority): the cluster admin decides which is meant"
+                    : "'" + name + "' is not on cluster " + cluster + " yet: '" + onCluster.applies()
+                      + "' applies to '" + index + "' now";
+            case NONE -> "no index template matching '" + index + "' is on cluster " + cluster + " yet";
+            case UNKNOWN -> "not known: " + onCluster.why();
+        };
+    }
+
+    // Whether the cluster admin has committed the template, asked in a form; empty where no form can be shown (the
+    // agent then asks in the chat).
+    private Optional<String> askCommitted(final ToolCall call,
+                                          final ToolCallContext context,
+                                          final String action,
+                                          final String name,
+                                          final Object cluster) {
+        final String question = "Has the cluster admin committed index template '" + name + "' to cluster "
+                                + cluster + "?";
+        if (consent.takesChatAnswer(context, action, question)) {
+            return Optional.empty();
+        }
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Commit the index template"),
+                action, question, List.of(COMMITTED, NOT_YET), "Committed to the cluster?");
+        if (chosen.isEmpty()) {
+            consent.askInChat(context, action, question);
+        }
+        return chosen;
     }
 
     /// The agreed template's request, shown for the cluster admin to copy.
@@ -466,10 +537,15 @@ class TemplateReviews {
                                                 final DocRef pipeline,
                                                 final String name,
                                                 final Map<String, Object> destination) {
-        return UserActionEntries.withEntries(result, Collections.singletonList(
-                UserActionEntries.esRequest("commit-template", NullSafe.string((String) result.get("dev_tools")),
-                        "Commit the agreed index template '" + name + "' to cluster "
-                        + destination.get("cluster"), pipeline)));
+        final Map<String, Object> request = UserActionEntries.esRequest("commit-template",
+                NullSafe.string((String) result.get("dev_tools")), "Commit the agreed index template '" + name
+                                                                   + "' to cluster " + destination.get("cluster"),
+                pipeline);
+        if (request != null) {
+            // Only to copy: the user says whether it is committed in the tool's own form.
+            request.put(UserActions.COPY_ONLY, true);
+        }
+        return UserActionEntries.withEntries(result, Collections.singletonList(request));
     }
 
     // Whether the template kept with the pipeline is this one, for the same index, cluster and components, agreed

@@ -307,7 +307,8 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
             return TemplateReviews.asking(gate.get(), result);
         }
         result.put("agreed", true);
-        return reviews.afterAgreement(context, result, pipelineUuid, templateName, destination, streamIds);
+        return reviews.afterAgreement(call, context, ToolName.CHECK_INDEX_TEMPLATE.id(), result, pipelineUuid,
+                templateName, destination, streamIds);
     }
 
     // The component templates given or remembered, with any still missing filled in from those kept in the build:

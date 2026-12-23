@@ -133,8 +133,9 @@ final class DoubtedPlacements {
     /// @return Them as the table shown before the form: event type, field, suggested element, and why doubtful.
     static String table(final List<Doubted> open) {
         final List<String> lines = new ArrayList<>();
-        lines.add("**Suggested placements not applied** (" + open.size() + "): each was doubted when checked, so its "
-                  + "field is still Data.");
+        lines.add("### Suggested placements not applied (" + open.size() + ")");
+        lines.add("");
+        lines.add("Each was doubted when checked, so its field is still Data.");
         lines.add("");
         lines.add("| Event type | Field | Suggested element | Why it's doubtful |");
         lines.add("| --- | --- | --- | --- |");

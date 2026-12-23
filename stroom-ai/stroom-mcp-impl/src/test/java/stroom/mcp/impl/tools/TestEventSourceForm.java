@@ -441,7 +441,7 @@ class TestEventSourceForm {
     // What the sample shows of the required values is always shown before their forms over /mcp, as in Stroom AI's
     // chat, not only where a value is standardised or optional values are asked.
     @Test
-    void theRequiredValuesSourcesAreAlwaysShownFirst() {
+    void theRequiredValuesSourcesAreAlwaysShownFirstEachTableUnderItsHeading() {
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS,
                 Map.of("Environment", "System/Environment"), Map.of(), Map.of(), Set.of());
         assertThat(plan.rows()).flatExtracting(EventSourceForm.Row::options).extracting(EventSourceForm.Option::label)
@@ -449,7 +449,8 @@ class TestEventSourceForm {
         final String sources = EventSourceForm.sourcesTable(plan.rows()).orElseThrow();
 
         assertThat(EventSourceForm.shownFirst(plan.rows(), null)).isEqualTo(sources);
-        assertThat(EventSourceForm.shownFirst(plan.rows(), "T")).isEqualTo(sources + "\n\nT");
+        assertThat(EventSourceForm.shownFirst(plan.rows(), "T")).isEqualTo(sources + "\n\n### "
+                                                                       + EventSourceForm.OPTIONAL_FORM_TITLE + "\n\nT");
     }
 
     @Test
@@ -488,6 +489,8 @@ class TestEventSourceForm {
         // What the sample shows is said in the table before the form, the description short.
         assertThat(EventSourceForm.description(host)).doesNotContain("sampled records").hasSizeLessThanOrEqualTo(150);
         assertThat(EventSourceForm.sourcesTable(List.of(host))).hasValue("""
+                ### EventSource required values
+
                 What the sample shows of the required EventSource values:
 
                 | EventSource element | Source | Sample values |
@@ -558,6 +561,8 @@ class TestEventSourceForm {
                 EventSourceForm.required(SCHEMA), EventSourceForm.SampleFill.NONE);
 
         assertThat(EventSourceForm.sourcesTable(List.of(row(plan, "System/Environment")))).hasValue("""
+                ### EventSource required values
+
                 What the sample shows of the required EventSource values:
 
                 | EventSource element | Source | Sample values |

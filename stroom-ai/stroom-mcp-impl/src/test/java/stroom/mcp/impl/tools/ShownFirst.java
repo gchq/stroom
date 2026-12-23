@@ -146,7 +146,7 @@ final class ShownFirst {
         }
         if (!"needs_showing".equals(answer.get("status")) || !(answer.get("next") instanceof final Map<?, ?> next)
             || !call.name().equals(next.get("tool")) || !SHORT_FORM.equals(next.get("then"))
-            || NEWLY_SHOWN_FIRST.stream().noneMatch(String.valueOf(answer.get("table"))::startsWith)) {
+            || NEWLY_SHOWN_FIRST.stream().noneMatch(start -> shownFirst(String.valueOf(answer.get("table")), start))) {
             return null;
         }
         final Map<String, Object> arguments = NullSafe.isBlankString(call.arguments())
@@ -155,6 +155,11 @@ final class ShownFirst {
         return sameCall(arguments, next)
                 ? answer
                 : null;
+    }
+
+    // Whether a table starts as given, under the heading naming what it is for or with none.
+    private static boolean shownFirst(final String table, final String start) {
+        return table.startsWith(start) || (table.startsWith("#") && table.contains("\n\n" + start));
     }
 
     // Whether the next call is the one made: every argument it names given, as given or as too long to repeat

@@ -149,8 +149,8 @@ class TestConfirmedEventTypes {
 
         assertThat(lost).extracting(ConfirmedEventTypes.Lost::writes).containsExactly("taken by no rule",
                 "dropped (noise)");
-        assertThat(ConfirmedEventTypes.markdown(lost, 4)).startsWith("**Event types you confirmed that this "
-                                                                     + "mapping translates otherwise**")
+        assertThat(ConfirmedEventTypes.markdown(lost, 4)).startsWith("### Event types you confirmed that this "
+                                                                     + "mapping translates otherwise")
                 .contains("| Authenticate-Logoff (logout records) | action = logout | Authenticate, Action "
                           + "Logoff, TypeId Authenticate-Logoff | 2 | taken by no rule | none |");
     }

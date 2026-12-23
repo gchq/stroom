@@ -92,6 +92,10 @@ public class UserActions {
     public static final String DISABLE_PROCESSOR_FILTER = "disable_processor_filter";
     public static final String OPEN_DOCUMENT = "open_document";
     public static final String ELASTICSEARCH_REQUEST = "elasticsearch_request";
+    /// The key on one of Stroom's own Elasticsearch requests marking it only to copy: shown with no button.
+    public static final String COPY_ONLY = "copy_only";
+    /// What the card says of a request only to copy, in place of its button.
+    public static final String COPIED_BY_ADMIN = "For the cluster admin to copy.";
     /// What the card says of a step to enable a filter that was enabled by hand in Stroom.
     public static final String ALREADY_ENABLED = "Already enabled in Stroom.";
     /// What the card says of a step to disable a filter that was disabled by hand in Stroom.
@@ -298,6 +302,9 @@ public class UserActions {
 
         final Map<String, UserActionRecord> checked = new LinkedHashMap<>();
         final Map<String, List<?>> afters = new LinkedHashMap<>();
+        // Requests only to copy (an index template's commit, whose tool asks in its own form whether it is committed):
+        // shown with no button, as no step waits on them.
+        final Set<String> copyOnly = new HashSet<>();
         // What Stroom's own tools say of the actions not shown, by id, for an action that must come after one.
         final Map<String, String> notShown = new LinkedHashMap<>();
         for (final Map<?, ?> map : maps) {
@@ -357,6 +364,10 @@ public class UserActions {
             };
             if (record.isPresent()) {
                 checked.put(id, record.get());
+                // Any server may mark its own request only to copy: it only takes away the request's button.
+                if (ELASTICSEARCH_REQUEST.equals(action) && Boolean.TRUE.equals(map.get(COPY_ONLY))) {
+                    copyOnly.add(id);
+                }
                 if (map.get("after") instanceof final List<?> after) {
                     afters.put(id, after);
                 }
@@ -398,6 +409,10 @@ public class UserActions {
                     .status(Status.PENDING)
                     .outcome(null)
                     .build();
+            if (copyOnly.contains(record.id())) {
+                result.add(pending.withStatus(Status.DONE, COPIED_BY_ADMIN));
+                continue;
+            }
             // A drop of a name its cluster doesn't have is not a step for the user.
             result.add(notNeeded(pending)
                     .map(outcome -> pending.withStatus(Status.DONE, outcome))

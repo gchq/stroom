@@ -227,7 +227,8 @@ final class ShownAgain {
                 : "";
         final Map<String, Object> showing = new LinkedHashMap<>();
         showing.put("status", "needs_showing");
-        showing.put("table", shown);
+        // Headed by what it is for, as the chat heads it (the marks are of the detail as given).
+        showing.put("table", context.userQuestions().headed(shown));
         showing.put("hint", why + "Show the table to the user in your reply, as it is, whole (Markdown: don't "
                             + "shorten, restyle or summarise it), then, in the same turn and without waiting for a "
                             + "reply (the form is what asks the user), call " + again + ": "

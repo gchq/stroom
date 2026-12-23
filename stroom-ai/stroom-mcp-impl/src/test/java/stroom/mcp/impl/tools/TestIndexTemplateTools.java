@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
+import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCall;
@@ -49,6 +50,7 @@ import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.UserRef;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -71,6 +73,8 @@ import static org.mockito.ArgumentMatchers.eq;
 /// propose_index_template and check_index_template: the pipeline's destination and the documents it writes are
 /// given; the pipeline itself, its description and the user's confirmations are the in-memory world's.
 class TestIndexTemplateTools {
+
+    private static final String COMMIT_QUESTION = "Has the cluster admin committed index template";
 
     private static final String OUTPUT = """
             <?xml version="1.1"?><array xmlns="http://www.w3.org/2005/xpath-functions">
@@ -203,11 +207,13 @@ class TestIndexTemplateTools {
         assertThat(agreed).containsEntry("agreed", true).doesNotContainEntry("status", "needs_review")
                 .doesNotContainKey("review_id");
         // The request in a code block right above the one-line form, asked in the same call.
-        assertThat(user.shown()).singleElement().asString()
+        assertThat(beforeCommit(user.shown())).singleElement().asString()
                 .startsWith("Use Elasticsearch index template 'ecs-acme-v2' for index 'ecs-acme-v2' (cluster ES_DEV)")
                 .doesNotContain("as shown in the chat");
-        assertThat(user.chat()).hasSize(2);
-        assertThat(user.chat().getFirst()).startsWith("table: **Index template**\n\nIndex template 'ecs-acme-v2', as a "
+        // Then the question whether it is committed, in the tool's own form.
+        assertThat(user.chat()).hasSize(3);
+        assertThat(user.chat().getLast()).startsWith("form: " + COMMIT_QUESTION);
+        assertThat(user.chat().getFirst()).startsWith("table: ### Index template\n\nIndex template 'ecs-acme-v2', as a "
                                                       + "Dev Tools request")
                 .contains("```\nPUT _index_template/ecs-acme-v2\n{");
         assertThat(KeptMapping.readAgreedTemplate(description())).isPresent();
@@ -226,7 +232,7 @@ class TestIndexTemplateTools {
         assertThat(stopped).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
         assertThat(user.shown()).isEmpty();
         assertThat(ShownFirst.once(proposeTool(), call, context(user))).containsEntry("agreed", true);
-        assertThat(user.shown()).hasSize(1);
+        assertThat(beforeCommit(user.shown())).hasSize(1);
     }
 
     @Test
@@ -248,8 +254,8 @@ class TestIndexTemplateTools {
 
         assertThat(user.shown()).filteredOn(form -> form.startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION))
                 .hasSize(1);
-        assertThat(user.forms()).last().satisfies(form -> assertThat(form)
-                .containsEntry("status", "needs_confirmation"));
+        assertThat(formsBeforeCommit(user)).last()
+                .satisfies(form -> assertThat(form).containsEntry("status", "needs_confirmation"));
         assertThat(agreed).containsEntry("agreed", true).doesNotContainKey("status");
     }
 
@@ -273,7 +279,7 @@ class TestIndexTemplateTools {
 
         assertThat(refused.isError()).as(refused.text()).isTrue();
         assertThat(refused.text()).contains("build acme-b has no feed yet", "create_feed build=acme-b");
-        assertThat(user.shown()).isEmpty();
+        assertThat(beforeCommit(user.shown())).isEmpty();
         assertThat(propose(args("plan", plan.toJson(), "without_example", true))).containsKey("dev_tools");
     }
 
@@ -312,7 +318,8 @@ class TestIndexTemplateTools {
         assertThat(JsonValues.strings(agreed.get("from_example")).getFirst())
                 .isEqualTo("the example index template as the user pasted it, kept in the build");
         assertThat(user.shown()).noneMatch(form -> form.startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION));
-        assertThat(user.forms()).extracting(form -> form.get("status")).containsExactly("needs_confirmation");
+        assertThat(formsBeforeCommit(user)).extracting(form -> form.get("status"))
+                .containsExactly("needs_confirmation");
         // Given again as it is kept: not written again.
         final String text = world.world.body(keptDocUuid());
         run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1", "plan", plan.toJson(),
@@ -387,7 +394,7 @@ class TestIndexTemplateTools {
                 "plan", plan().toJson()), user);
 
         final String reviewId = Consent.reviewId(devTools);
-        assertThat(user.shown()).isEmpty();
+        assertThat(beforeCommit(user.shown())).isEmpty();
         assertThat(result).containsEntry("status", "already_agreed").doesNotContainKey("needs")
                 .doesNotContainKey("dev_tools").containsEntry("template_name", "ecs-acme-v2")
                 .containsEntry("review_id", reviewId).containsEntry("agreed_at", "2026-12-06T09:00:00Z");
@@ -425,7 +432,7 @@ class TestIndexTemplateTools {
         final BuildToolCalls.FormUser confirms = BuildToolCalls.user(Map.of("value", true));
         assertThat(check(args("template", devTools, "reviewed", shown.get("review_id")), confirms))
                 .containsEntry("agreed", true);
-        assertThat(confirms.forms()).hasSize(1);
+        assertThat(formsBeforeCommit(confirms)).hasSize(1);
         assertThat(agreementProblem()).isEmpty();
 
         // Back to A: agreed already, nothing asked.
@@ -434,7 +441,7 @@ class TestIndexTemplateTools {
         final BuildToolCalls.FormUser unasked = BuildToolCalls.user(Map.of("value", true));
         assertThat(check(args("template", devTools), unasked)).containsEntry("agreed", true)
                 .doesNotContainKey("status");
-        assertThat(unasked.forms()).isEmpty();
+        assertThat(formsBeforeCommit(unasked)).isEmpty();
         assertThat(String.valueOf(propose(args("plan", plan().toJson())).get("hint")))
                 .doesNotContain("XSLT changed");
 
@@ -473,7 +480,7 @@ class TestIndexTemplateTools {
         final Map<String, Object> again = propose(args("plan", plan.toJson()), user);
 
         assertThat(again).containsEntry("agreed", true).doesNotContainKey("status");
-        assertThat(user.shown()).isEmpty();
+        assertThat(beforeCommit(user.shown())).isEmpty();
     }
 
     @Test
@@ -508,7 +515,7 @@ class TestIndexTemplateTools {
         assertThat(JsonValues.strings(checked.get("notes"))).contains("component templates ['ecs-base', "
                                                                       + "'ecs-source'] are those kept in the build "
                                                                       + "(given before): not asked for again");
-        assertThat(user.forms()).isEmpty();
+        assertThat(formsBeforeCommit(user)).isEmpty();
 
         // Another, never shown the template: the review id of the agreed one stands for it.
         user("carol");
@@ -724,18 +731,24 @@ class TestIndexTemplateTools {
         assertThat(user.seen().getFirst()).contains("```\nPUT _index_template/ecs-acme-v2\n{");
         assertThat(String.valueOf(details.get("applies to"))).startsWith("ecs-acme-v2 (priority ");
         assertThat(Integer.parseInt(String.valueOf(details.get("fields mapped here")))).isPositive();
-        assertThat(user.seen()).singleElement().asString().doesNotContain(String.valueOf(shown.get("review_id")));
+        assertThat(user.seen().getFirst()).doesNotContain(String.valueOf(shown.get("review_id")));
         // Short (with every field, note and component it can run to 2,000 characters, which the client declines as too
         // long): the notes are beside it in the reply, for the chat.
         assertThat(user.shown().getFirst()).hasSizeLessThan(400);
         assertThat(agreed.get("from_example")).isNotNull();
         assertThat(agreed).containsEntry("agreed", true);
-        // The turn ends asking, in a form, whether it is committed; on "Committed, check it" check_index_template reads
-        // the cluster. That one first and recommended (the user may well commit it themselves).
-        assertThat(String.valueOf(agreed.get("hint"))).contains("'Committed, check it' (recommended) or 'Not yet'")
+        // The tool asks in its own form whether it is committed (never an agent's ask_user, which may skip the check):
+        // answered "Not yet", it waits for the user, then check_index_template reads the cluster.
+        assertThat(user.forms().getLast()).containsEntry("summary", COMMIT_QUESTION + " 'ecs-acme-v2' to cluster "
+                                                                    + "ES_DEV?");
+        assertThat(String.valueOf(user.schemas().getLast())).contains(TemplateReviews.COMMITTED,
+                TemplateReviews.NOT_YET);
+        assertThat(agreed).containsEntry("committed", "not yet, as the user said");
+        assertThat(String.valueOf(agreed.get("hint"))).contains("isn't committed yet")
                 .contains("check_index_template with reviewed='" + shown.get("review_id") + "'")
                 .contains("events_stream_ids=[")
                 .contains("never a button")
+                .doesNotContain("ask_user")
                 .doesNotContain("create_processor_filter:");
         assertThat(String.valueOf(agreed.get("on_cluster"))).startsWith("not known: ");
         // As a button for the cluster admin to copy: the request exactly as agreed.
@@ -743,7 +756,8 @@ class TestIndexTemplateTools {
         assertThat(actions).hasSize(1);
         assertThat(actions.getFirst()).containsEntry("action", "elasticsearch_request")
                 .containsEntry("request", String.valueOf(agreed.get("dev_tools")).strip())
-                .containsEntry("by", "cluster admin");
+                .containsEntry("by", "cluster admin")
+                .containsEntry(UserActions.COPY_ONLY, true);
         assertThat(String.valueOf(actions.getFirst().get("summary"))).contains("'ecs-acme-v2'");
         final Map<String, Object> kept = KeptMapping.readAgreedTemplate(description()).orElseThrow();
         assertThat(kept).containsEntry("name", "ecs-acme-v2").containsEntry("index", "ecs-acme-v2")
@@ -908,7 +922,8 @@ class TestIndexTemplateTools {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> asked = propose(args("plan", plan.toJson(), "without_example", true,
                 "reviewed", shown.get("review_id")), user);
-        assertThat(user.forms()).extracting(form -> form.get("status")).containsExactly("needs_confirmation");
+        assertThat(formsBeforeCommit(user)).extracting(form -> form.get("status"))
+                .containsExactly("needs_confirmation");
         assertThat(asked).containsEntry("agreed", true)
                 .containsEntry("template_name", "stroom-discovery-acme-v1");
         final List<?> notes = (List<?>) asked.get("notes");
@@ -1072,6 +1087,70 @@ class TestIndexTemplateTools {
 
     private String description() {
         return world.pipelineDoc(P1.getUuid()).getDescription();
+    }
+
+    @Test
+    void testOnCommittedCheckItTheToolReadsTheClusterItselfAndIndexingIsNext() {
+        final FieldPlan plan = fittingPlan();
+        final Map<String, Object> given = args("plan", plan.toJson(), "example_template", EXAMPLE,
+                "component_templates", COMPONENTS);
+        final Map<String, Object> shown = propose(given);
+        // The cluster admin commits it while the form is up: the tool reads the cluster again on the answer.
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true))
+                .committing(TemplateReviews.COMMITTED);
+        final UserQuestions committing = new UserQuestions() {
+            @Override
+            public boolean canAsk() {
+                return user.canAsk();
+            }
+
+            @Override
+            public ElicitResult ask(final String toolName,
+                                    final String callId,
+                                    final String intro,
+                                    final Map<String, Object> form) {
+                if (String.valueOf(form).contains(TemplateReviews.COMMITTED)) {
+                    world.elasticIndexDoc("ecs-acme-v2", "ecs-acme-v2");
+                }
+                return user.ask(toolName, callId, intro, form);
+            }
+        };
+
+        final Map<String, Object> agreed = propose(with(given, "reviewed", shown.get("review_id")), committing);
+
+        assertThat(String.valueOf(agreed.get("on_cluster"))).startsWith("'ecs-acme-v2' is committed to cluster ES_DEV");
+        assertThat(String.valueOf(agreed.get("hint"))).contains("create_processor_filter next");
+        // Nothing left for the cluster admin to copy.
+        assertThat(agreed).doesNotContainKey("user_actions");
+    }
+
+    @Test
+    void testOnCommittedCheckItWithNothingOnTheClusterTheUserIsToldSo() {
+        final FieldPlan plan = fittingPlan();
+        final Map<String, Object> given = args("plan", plan.toJson(), "example_template", EXAMPLE,
+                "component_templates", COMPONENTS);
+        final Map<String, Object> shown = propose(given);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true))
+                .committing(TemplateReviews.COMMITTED);
+
+        final Map<String, Object> agreed = propose(with(given, "reviewed", shown.get("review_id")), user);
+
+        assertThat(agreed).containsEntry("committed", "the user said it is, but the cluster doesn't show it "
+                                                      + "(on_cluster)");
+        assertThat(String.valueOf(agreed.get("hint"))).contains("tell them what on_cluster says")
+                .contains("Don't create_processor_filter before it is on the cluster");
+        assertThat(agreed).containsKey("user_actions");
+    }
+
+    // The forms shown, but the question whether the agreed template is committed, which follows its agreement.
+    private static List<String> beforeCommit(final List<String> shown) {
+        return shown.stream().filter(form -> !form.startsWith(COMMIT_QUESTION)).toList();
+    }
+
+    private static List<Map<String, Object>> formsBeforeCommit(final BuildToolCalls.FormUser user) {
+        return user.forms().stream()
+                .filter(form -> !String.valueOf(form.get("summary")).startsWith(COMMIT_QUESTION))
+                .toList();
     }
 
     private Map<String, Object> propose(final Map<String, Object> arguments) {

@@ -52,6 +52,8 @@ class PromotionRoleRoots {
     // How a settled location is said in what an approval is bound to.
     private static final String SETTLED = "settled";
 
+    // Why a role goes where a destination (or a location recorded but never chosen in a form) puts it.
+    private static final String AS_GIVEN = "as given";
     // The last option of where a role goes: a folder the user types.
     private static final String OTHER_FOLDER = "Another folder (type it)";
     // The most times the form of where each role goes is asked in a call, while an answer is no folder.
@@ -131,12 +133,13 @@ class PromotionRoleRoots {
         return null;
     }
 
-    /// Each role's root, for a build whose source's folder is known: a destination keyed by the role, else the feed's
-    /// own folder given for the feed (so the user's correction, passed as `{'Feed': <the feed's folder>}`, doesn't
-    /// leave their earlier choice in place), else what the user chose in a form before (kept in the build's record, so
-    /// the approval's layout is the one reviewed), else asked now in one form on the review's call, else the proposal:
-    /// a new version's predecessor's root, else where the sibling feeds' pipelines of the role are, else the feed's
-    /// own. A destination given replaces the choice recorded.
+    /// Each role's root, for a build whose source's folder is known. Where forms can be shown, the user confirms each
+    /// role's location in one form, the folder given (a destination keyed by the role, or the feed's own folder given
+    /// for the feed), else the proposal, offered first, unless they chose it in a form in this build already (kept in
+    /// the build's record with the folder their form offered first, so the approval's layout is the one reviewed).
+    /// Without forms: a destination given, else what the user chose before, else the proposal (asked of the agent).
+    /// The proposal: a new version's predecessor's root, else where the sibling feeds' pipelines of the role are,
+    /// else the feed's own. A destination given replaces the choice recorded.
     ///
     /// @param call         The call.
     /// @param context      The call's context.
@@ -192,33 +195,29 @@ class PromotionRoleRoots {
             whys.put(role, why);
             feedsOwn.put(role, feedRoot);
         }
-        // Each option shown as the folder it gives (otherwise "System/Feeds", the folder holding the feed's, is read as
-        // the wrong place), as the layout puts the role's pipeline.
-        final Map<String, String> proposedFolders = trialFolders(plan, proposals, placed, markers);
-        final Map<String, String> ownFolders = trialFolders(plan, feedsOwn, placed, markers);
+        // Where each role is given to go: a destination keyed by the role, else the feed's own folder given for the
+        // feed (so the user's correction, passed as {'Feed': <the feed's folder>}, doesn't leave their earlier choice
+        // in place).
         final boolean feedsOwnGiven = feedsOwnFolderGiven(docs, destinations, placed.source());
+        final Map<String, String> givenRoots = new LinkedHashMap<>();
+        for (final String role : roles) {
+            final String given = roleKeyed(destinations, role);
+            if (given != null) {
+                givenRoots.put(role, PromotionLayout.givenRoot(given, feedFolder));
+            } else if (feedsOwnGiven) {
+                givenRoots.put(role, feedRoot);
+            }
+        }
+        // Where the forms can be shown, the user confirms each role's location in one, what was given (else the
+        // proposal) offered first, unless they chose it in a form in this build already: an agent's destinations are
+        // never taken as the user's choice.
+        final boolean forms = asking && context.userQuestions().canAsk();
         final Map<String, Object> recorded = buildRecords.promotionRoots(build);
         final Set<String> checked = buildRecords.checkedPromotionRoots(build);
+        final Map<String, String> chosenInForms = buildRecords.chosenPromotionRoots(build);
         final List<String> dropped = new ArrayList<>();
-        final List<RoleRoot> out = new ArrayList<>();
-        final Map<String, Consent.OpenQuestion> questions = new LinkedHashMap<>();
-        final Map<String, Map<String, String>> rootByLabel = new LinkedHashMap<>();
+        final Map<String, Object> recordedRoots = new LinkedHashMap<>();
         for (final String role : roles) {
-            final String proposed = proposals.get(role);
-            final Map<String, String> labels = new LinkedHashMap<>();
-            final Map<String, Consent.OptionNote> notes = new LinkedHashMap<>();
-            final String proposedLabel = optionLabel(proposedFolders.get(role), proposed, feedRoot, whys.get(role));
-            labels.put(proposedLabel, proposed);
-            optionWhy(proposed, feedRoot, whys.get(role)).ifPresent(why -> notes.put(proposedLabel,
-                    new Consent.OptionNote(why, null, null)));
-            final List<String> options = new ArrayList<>(List.of(proposedFolders.get(role)));
-            if (!PromotionLayout.sameFolder(proposed, feedRoot)) {
-                labels.put(optionLabel(ownFolders.get(role), feedRoot, feedRoot, null), feedRoot);
-                options.add(ownFolders.get(role));
-            }
-            // The feed's own folder given (or chosen) as a role's root is the feed's own location (read as a root
-            // elsewhere, it would give <feed>/<feed>/V1.0 with no role folders).
-            final String given = roleKeyed(destinations, role);
             Object chosen = recorded.get(role);
             final String recordedProblem = chosen instanceof final String root && !root.isBlank()
                                            && !checked.contains(role)
@@ -234,30 +233,85 @@ class PromotionRoleRoots {
                             + ": choose again.");
                 chosen = null;
             }
-            if (given != null) {
-                final String root = PromotionLayout.givenRoot(given, feedFolder);
-                record(build, role, root, chosen);
-                out.add(new RoleRoot(role, root, "as given", options, false, null));
-            } else if (feedsOwnGiven) {
-                record(build, role, feedRoot, chosen);
-                out.add(new RoleRoot(role, feedRoot, "as given: the feed's own folder", options, false, null));
-            } else if (chosen instanceof final String root && !root.isBlank()) {
+            if (chosen instanceof final String root && !root.isBlank()) {
+                recordedRoots.put(role, root);
+            }
+        }
+        // What each role's form offers first: what was given, else a location recorded but not chosen in a form, else
+        // the proposal.
+        final Map<String, String> offered = new LinkedHashMap<>();
+        final Map<String, String> offeredWhys = new LinkedHashMap<>();
+        for (final String role : roles) {
+            if (givenRoots.containsKey(role)) {
+                offered.put(role, givenRoots.get(role));
+                offeredWhys.put(role, roleKeyed(destinations, role) != null
+                        ? AS_GIVEN
+                        : AS_GIVEN + ": the feed's own folder");
+            } else if (recordedRoots.get(role) instanceof final String root && !chosenInForms.containsKey(role)) {
+                offered.put(role, PromotionLayout.ownRoot(root, feedFolder));
+                offeredWhys.put(role, AS_GIVEN);
+            } else {
+                offered.put(role, proposals.get(role));
+                offeredWhys.put(role, whys.get(role));
+            }
+        }
+        // Each option shown as the folder it gives (otherwise "System/Feeds", the folder holding the feed's, is read as
+        // the wrong place), as the layout puts the role's pipeline.
+        final Map<String, String> proposedFolders = trialFolders(plan, proposals, placed, markers);
+        final Map<String, String> ownFolders = trialFolders(plan, feedsOwn, placed, markers);
+        final Map<String, String> offeredFolders = trialFolders(plan, offered, placed, markers);
+        final List<RoleRoot> out = new ArrayList<>();
+        final Map<String, Consent.OpenQuestion> questions = new LinkedHashMap<>();
+        final Map<String, Map<String, String>> rootByLabel = new LinkedHashMap<>();
+        for (final String role : roles) {
+            final String proposed = proposals.get(role);
+            final String given = givenRoots.get(role);
+            final Object chosen = recordedRoots.get(role);
+            final List<String> options = new ArrayList<>(List.of(proposedFolders.get(role)));
+            if (!PromotionLayout.sameFolder(proposed, feedRoot)) {
+                options.add(ownFolders.get(role));
+            }
+            // The user's choice in a form stands while what is given is the same folder, or the one their form
+            // offered first.
+            final String offeredWhenChosen = chosenInForms.get(role);
+            final boolean userSettled = offeredWhenChosen != null && chosen instanceof final String root
+                                        && (given == null || PromotionLayout.sameFolder(given, root)
+                                            || PromotionLayout.sameFolder(given, offeredWhenChosen));
+            if (given != null && !userSettled) {
+                record(build, role, given, chosen);
+            }
+            if (userSettled) {
+                out.add(new RoleRoot(role, PromotionLayout.ownRoot((String) chosen, feedFolder), "as the user chose",
+                        options, false, null));
+            } else if (forms) {
+                // Asked, what was given (or the proposal) offered first.
+                final String first = offered.get(role);
+                out.add(new RoleRoot(role, first, offeredWhys.get(role), options, true, null));
+                final Map<String, String> labels = new LinkedHashMap<>();
+                final Map<String, Consent.OptionNote> notes = new LinkedHashMap<>();
+                addOption(labels, notes, offeredFolders.get(role), first, feedRoot, offeredWhys.get(role));
+                addOption(labels, notes, proposedFolders.get(role), proposed, feedRoot, whys.get(role));
+                addOption(labels, notes, ownFolders.get(role), feedRoot, feedRoot, null);
+                questions.put(role, roleQuestion(role, feedFolder, labels, notes));
+                rootByLabel.put(role, labels);
+            } else if (given != null) {
+                out.add(new RoleRoot(role, given, offeredWhys.get(role), options, false, null));
+            } else if (chosen instanceof final String root) {
                 out.add(new RoleRoot(role, PromotionLayout.ownRoot(root, feedFolder), "as the user chose", options,
                         false, null));
             } else {
                 out.add(new RoleRoot(role, proposed, whys.get(role), options, true, null));
                 if (asking) {
-                    final String typedTitle = role + ", if another folder: the folder to hold "
-                                              + PromotionLayout.lastPart(feedFolder) + "/<version>, e.g. "
-                                              + "System/Elastic Indices";
-                    questions.put(role, new Consent.OpenQuestion("Where " + role + " goes",
-                            new ArrayList<>(labels.keySet()), OTHER_FOLDER, typedTitle, notes, List.of(), null,
-                            null).withPlaceholder(FormPlaceholders.of(null, "the folder to hold " + role)));
+                    final Map<String, String> labels = new LinkedHashMap<>();
+                    final Map<String, Consent.OptionNote> notes = new LinkedHashMap<>();
+                    addOption(labels, notes, proposedFolders.get(role), proposed, feedRoot, whys.get(role));
+                    addOption(labels, notes, ownFolders.get(role), feedRoot, feedRoot, null);
+                    questions.put(role, roleQuestion(role, feedFolder, labels, notes));
                     rootByLabel.put(role, labels);
                 }
             }
         }
-        askRoleRoots(call, context, build, feedFolder, questions, rootByLabel,
+        askRoleRoots(call, context, build, feedFolder, questions, rootByLabel, offered,
                 feedKeyCoversRoles(docs, placed.source()), dropped).forEach((role, root) ->
                 out.replaceAll(each -> each.role().equals(role)
                         ? new RoleRoot(role, root, "as the user chose", each.options(), false, null)
@@ -265,7 +319,36 @@ class PromotionRoleRoots {
         return out;
     }
 
-    // Each role's root the user chose in a form, recorded; none where the form can't be shown. An answer that is no
+    // An option of where a role goes, added once: a folder already offered (the one given, say, the same as the
+    // proposal) isn't offered twice.
+    private static void addOption(final Map<String, String> labels,
+                                  final Map<String, Consent.OptionNote> notes,
+                                  final String folder,
+                                  final String root,
+                                  final String feedRoot,
+                                  final String why) {
+        if (labels.values().stream().anyMatch(offered -> PromotionLayout.sameFolder(offered, root))) {
+            return;
+        }
+        final String label = optionLabel(folder, root, feedRoot, why);
+        labels.put(label, root);
+        optionWhy(root, feedRoot, why).ifPresent(note -> notes.put(label, new Consent.OptionNote(note, null, null)));
+    }
+
+    // The question of where a role's documents go, its options as labelled.
+    private static Consent.OpenQuestion roleQuestion(final String role,
+                                                     final String feedFolder,
+                                                     final Map<String, String> labels,
+                                                     final Map<String, Consent.OptionNote> notes) {
+        final String typedTitle = role + ", if another folder: the folder to hold "
+                                  + PromotionLayout.lastPart(feedFolder) + "/<version>, e.g. System/Elastic Indices";
+        return new Consent.OpenQuestion("Where " + role + " goes", new ArrayList<>(labels.keySet()), OTHER_FOLDER,
+                typedTitle, notes, List.of(), null, null, null)
+                .withPlaceholder(FormPlaceholders.of(null, "the folder to hold " + role));
+    }
+
+    // Each role's root the user chose in a form, recorded with the folder the form offered first; none where the form
+    // can't be shown. An answer that is no
     // folder (e.g. "feed's location" typed, taken for a folder) is never recorded nor used: the form is asked again,
     // saying why, and after MAX_ROLE_ASKS the call is refused.
     private Map<String, String> askRoleRoots(final ToolCall call,
@@ -274,6 +357,7 @@ class PromotionRoleRoots {
                                              final String feedFolder,
                                              final Map<String, Consent.OpenQuestion> questions,
                                              final Map<String, Map<String, String>> rootByLabel,
+                                             final Map<String, String> offered,
                                              final boolean feedKeyCovers,
                                              final List<String> dropped) {
         if (questions.isEmpty()) {
@@ -310,7 +394,8 @@ class PromotionRoleRoots {
                 }
             });
             if (problems.isEmpty()) {
-                chosen.forEach((role, root) -> buildRecords.rememberPromotionRoot(build, role, root));
+                chosen.forEach((role, root) -> buildRecords.rememberChosenPromotionRoot(build, role, root,
+                        offered.get(role)));
                 return chosen;
             }
             LOGGER.debug(() -> LogUtil.message("Role locations for build {} not folders: {}", build, problems));
@@ -400,7 +485,7 @@ class PromotionRoleRoots {
     /// @return One short sentence, e.g. `Where the sibling feeds' Indexing pipelines are.`; empty for the feed's
     /// own location proposed for want of another.
     static Optional<String> optionWhy(final String root, final String feedRoot, final String why) {
-        if (why == null || why.endsWith("the feed's own location")) {
+        if (why == null || why.endsWith("the feed's own location") || why.startsWith(AS_GIVEN)) {
             return Optional.empty();
         }
         final String reason = why.replace("proposed: ", "");

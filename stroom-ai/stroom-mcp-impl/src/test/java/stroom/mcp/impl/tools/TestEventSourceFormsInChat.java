@@ -89,8 +89,8 @@ class TestEventSourceFormsInChat {
                 "EventSource optional values");
         // The required values' sources above the System form, the optional values above theirs.
         assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).containsExactly(
-                "table: What the sample shows of the required EventSource values:",
-                "table: Optional EventSource values found (the schema doesn't require them):");
+                "table: ### " + EventSourceForm.REQUIRED_TABLE_TITLE,
+                "table: ### " + EventSourceForm.OPTIONAL_FORM_TITLE);
         assertThat(common(drafted)).contains(Map.of("path", "EventSource/System/Name", "value", "Acme shop"),
                 Map.of("path", "EventSource/Generator", "value", "Acme agent"));
     }
@@ -239,8 +239,8 @@ class TestEventSourceFormsInChat {
         assertThat(formsShown()).contains("EventSource optional values").doesNotHaveDuplicates();
         // The required values' sources above the System form, the optional values above theirs.
         assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).containsExactly(
-                "table: What the sample shows of the required EventSource values:",
-                "table: Optional EventSource values found (the schema doesn't require them):");
+                "table: ### " + EventSourceForm.REQUIRED_TABLE_TITLE,
+                "table: ### " + EventSourceForm.OPTIONAL_FORM_TITLE);
     }
 
     @Test

@@ -685,7 +685,7 @@ class TestCatalogueEventTypesTool {
                 user(McpAnswers.ACCEPT).context());
         assertThat(shown).containsEntry("status", "needs_showing");
         // The low one is worth a look, so no table by action: only the rows worth a look.
-        assertThat(String.valueOf(shown.get("table"))).contains("**Worth a look** (1 low-confidence event type):")
+        assertThat(String.valueOf(shown.get("table"))).contains("#### Worth a look (1 low-confidence event type)")
                 .contains("| Delete | `Delete-Records` Delete Records |").doesNotContain("could_type", "orders");
     }
 
@@ -1711,7 +1711,7 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
         assertThat(shown).containsEntry("status", "needs_showing");
         // The high-confidence ones summarised, whatever their number; every row in the source notes.
-        assertThat(String.valueOf(shown.get("table"))).contains("**High-confidence event types**",
+        assertThat(String.valueOf(shown.get("table"))).contains("#### High-confidence event types",
                         "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 8 | action is logout |\n"
                         + "|  | `Authenticate-Logon` Authenticate Logon | 8 | action is login |", NOTES_LINK)
                 .doesNotContain("Export-Report", TABLE_HEADER);
@@ -2457,7 +2457,7 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> review = call(Map.of("build", BUILD, "confirm", true), plain());
         assertThat(review).containsEntry("status", "needs_review").containsKey("review_id");
         // The same summary as a client with forms is shown.
-        assertThat(String.valueOf(review.get("table"))).contains("**High-confidence event types**",
+        assertThat(String.valueOf(review.get("table"))).contains("#### High-confidence event types",
                 "| Authenticate | `Authenticate-Logon` Authenticate Logon | 8 | action is login |");
         // Not its id: shown again.
         assertThat(call(Map.of("build", BUILD, "confirm", true, "reviewed", "true"), plain()))
@@ -2668,10 +2668,10 @@ class TestCatalogueEventTypesTool {
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
 
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
-        assertThat(String.valueOf(shown.get("table"))).contains("**High-confidence event types**",
+        assertThat(String.valueOf(shown.get("table"))).contains("#### High-confidence event types",
                         "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 8 | action is logout |")
                 .doesNotContain("| `Exports`")
-                .contains("**Drop rules (not translated)** (1)", "- `Exports` Exports: recognised by action is "
+                .contains("#### Drop rules (not translated) (1)", "- `Exports` Exports: recognised by action is "
                                                                  + "export; 8 records");
         final Map<String, Object> catchAll = call(Map.of("build", BUILD, "confirm", true), user.context());
         assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
@@ -3622,7 +3622,7 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
 
         assertThat(shown).containsEntry("status", "needs_showing");
-        assertThat(String.valueOf(shown.get("table"))).contains("**Worth a look** (1 high-confidence event type):",
+        assertThat(String.valueOf(shown.get("table"))).contains("#### Worth a look (1 high-confidence event type)",
                 "the review asks whether Authorise fits better than Authenticate (A logon here grants a session): "
                 + "accept, or type 'Authenticate-Logon as Authorise'");
         final List<String> hints = new ArrayList<>();

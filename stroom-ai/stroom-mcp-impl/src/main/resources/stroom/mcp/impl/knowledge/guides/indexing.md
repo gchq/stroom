@@ -90,8 +90,8 @@ that changes gets a new id, to show again). The template has the example's prior
 none: pass `priority` only when the user asks for one. Show the template in your answer,
 not in your thinking. `check_index_template` after a review needs only `reviewed=`: the template shown is kept, so
 don't retype it. They confirm it, or correct it (`check_index_template`). The agreed request is shown for the
-cluster admin to copy; ask with an `ask_user` form ("Committed, check it" / "Not yet"): on "Committed",
-`check_index_template` reads the cluster. `create_processor_filter` and `reprocess_streams` refuse while no matching
+cluster admin to copy, and the tool asks whether it is committed in its own form, reading the cluster on "Committed,
+check it": don't ask it again with `ask_user`. `create_processor_filter` and `reprocess_streams` refuse while no matching
 template is on the cluster. An alias in the example
 becomes a field when the pipeline writes that field (documents can't write to an alias), typed as its target.
 

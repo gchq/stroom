@@ -549,7 +549,7 @@ class TestDraftTranslationMappingTool {
         }
 
         assertThat(kept).isNotNull().doesNotContainEntry("status", "needs_showing");
-        final int table = world.chat.indexOf("table: " + WRAPPER_TABLE.lines().findFirst().orElseThrow());
+        final int table = world.chat.indexOf("table: ### Wrapper field");
         assertThat(table).as("the table in %s", world.chat).isNotNegative();
         assertThat(world.chat.get(table + 1)).startsWith("form: " + WRAPPER_MESSAGE);
         assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).hasSize(1);

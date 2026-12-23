@@ -190,9 +190,9 @@ final class CatalogueSummary {
         if (!types.isEmpty()) {
             // The set's confidence heads it always, its table by action or not (otherwise a medium set, every one worth
             // a look, shows only Worth a look, its confidence unsaid).
-            lines.add("**" + (doubtful
+            lines.add("#### " + (doubtful
                     ? "Event types the agent isn't sure of"
-                    : capitalised(confidence) + "-confidence event types") + "**");
+                    : capitalised(confidence) + "-confidence event types"));
             lines.add("");
         }
         if (!rest.isEmpty()) {
@@ -229,8 +229,8 @@ final class CatalogueSummary {
             return String.join("\n", lines);
         }
         // Their confidence in the count too.
-        lines.add("**Worth a look** (" + unusual.size() + " " + confidence.toLowerCase(Locale.ROOT)
-                  + "-confidence event type" + plural(unusual.size()) + "):");
+        lines.add("#### Worth a look (" + unusual.size() + " " + confidence.toLowerCase(Locale.ROOT)
+                  + "-confidence event type" + plural(unusual.size()) + ")");
         lines.add("");
         lines.add(UNUSUAL_HEADER);
         lines.add("| --- | --- | --- | --- | --- |");
@@ -298,8 +298,9 @@ final class CatalogueSummary {
                                           final Amendments amendments,
                                           final boolean doubtful) {
         final List<String> lines = new ArrayList<>();
-        lines.add("**" + heading(DROPPED) + "** (" + drops.size() + "): their records are left untranslated, no "
-                  + "event written.");
+        lines.add("#### " + heading(DROPPED) + " (" + drops.size() + ")");
+        lines.add("");
+        lines.add("Their records are left untranslated, no event written.");
         lines.add("");
         for (final EventType type : drops) {
             final List<String> parts = new ArrayList<>();

@@ -111,6 +111,13 @@ public interface UserQuestions {
         return Optional.empty();
     }
 
+    /// @param markdown Content shown above a form: a table, a confirmation's details.
+    /// @return It starting with a Markdown heading ([ShownHeadings#headed]): its own, or the form's title where this
+    /// asks forms under one ([TitledUserQuestions]).
+    default String headed(final String markdown) {
+        return ShownHeadings.headed(null, markdown);
+    }
+
     /// Keeps the result stopping the call to show a form's detail first ([NeedsShowing]), for the call to return it
     /// even if the tool that threw it gave a result of its own instead, e.g. from a catch-all that took it for a
     /// failure. Only a client over /mcp keeps it: Stroom AI's chat shows the detail itself, in the same call.

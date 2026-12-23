@@ -1356,8 +1356,9 @@ final class DocumentedTypes {
     // The differing texts as the table shown before their form: a row a section's text, then the suggested one.
     private static String conflictsTable(final List<String> typeIds, final Map<String, Object> conflicts) {
         final List<String> lines = new ArrayList<>();
-        lines.add("**Event types the manual's sections describe differently** (" + typeIds.size() + "). One text "
-                  + "is kept for each.");
+        lines.add("### Event types the manual's sections describe differently (" + typeIds.size() + ")");
+        lines.add("");
+        lines.add("One text is kept for each.");
         lines.add("");
         lines.add("| Event type | Section | Text |");
         lines.add("| --- | --- | --- |");
@@ -1518,8 +1519,9 @@ final class DocumentedTypes {
     // The differing descriptions as the table shown before their form.
     private static String descriptionsTable(final List<String> typeIds, final Map<String, Object> descriptions) {
         final List<String> lines = new ArrayList<>();
-        lines.add("**Descriptions that differ from the vendor's** (" + typeIds.size() + "). A logged message replaced "
-                  + "by another text is written as fixed text, the message kept as Data.");
+        lines.add("### Descriptions that differ from the vendor's (" + typeIds.size() + ")");
+        lines.add("");
+        lines.add("A logged message replaced by another text is written as fixed text, the message kept as Data.");
         lines.add("");
         lines.add("| Event type | Current | Vendor's | Suggested |");
         lines.add("| --- | --- | --- | --- |");

@@ -88,6 +88,8 @@ final class EventSourceForm {
     private static final String PER_TYPE = "System/Name for ";
     /// The optional values' form's title.
     static final String OPTIONAL_FORM_TITLE = "EventSource optional values";
+    /// The heading of the table of what the sample shows of the required values, shown before their forms.
+    static final String REQUIRED_TABLE_TITLE = "EventSource required values";
     /// The optional values' form's message, in words of its own.
     static final String OPTIONAL_INTRO = "Should the events also carry the EventSource values in the table above?";
     /// Its option keeping them all to be changed, typed.
@@ -2354,7 +2356,8 @@ final class EventSourceForm {
         cells.forEach((key, values) -> lines.add("| " + CatalogueTables.cell(key.element()) + " | "
                                                  + CatalogueTables.cell(key.source()) + " | "
                                                  + CatalogueTables.cell(values) + " |"));
-        return Optional.of("What the sample shows of the required EventSource values:\n\n| EventSource element | "
+        return Optional.of("### " + REQUIRED_TABLE_TITLE
+                           + "\n\nWhat the sample shows of the required EventSource values:\n\n| EventSource element | "
                            + "Source | Sample values |\n|---|---|---|\n" + String.join("\n", lines));
     }
 
@@ -2400,9 +2403,10 @@ final class EventSourceForm {
         if (sources == null) {
             return optional;
         }
+        // Each table under its own heading, as in the chat.
         return optional == null
                 ? sources
-                : sources + "\n\n" + optional;
+                : sources + "\n\n### " + OPTIONAL_FORM_TITLE + "\n\n" + optional;
     }
 
     private static String lowerFirst(final String text) {

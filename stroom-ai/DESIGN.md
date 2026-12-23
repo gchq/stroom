@@ -318,8 +318,8 @@ flowchart TD
     same call (over /mcp a `needs_showing` stop once; without forms, `needs_review` and then `reviewed=`). The agreement is kept in the indexing
     pipeline's description, with the index, cluster and a digest of the indexing XSLT. A user's own correction goes
     through `check_index_template`. The cluster administrator commits the template; the user's `user_actions` carry
-    the request for them to copy, and the agent asks with an `ask_user` form ("Committed, check it" / "Not yet"):
-    "Committed" leads to `check_index_template`, which reads the cluster.
+    the request for them to copy (no button), and the tool asks in its own form whether it is committed ("Committed,
+    check it" / "Not yet"): on "Committed, check it" it reads the cluster again itself.
 16. **Indexing the sample.** `create_processor_filter` refuses an Elasticsearch pipeline without an agreed template
     for its current index and code; it and `reprocess_streams` refuse while no matching template is on the cluster
     (decision 13). The approval form asks the user to confirm the template is committed. Stroom
@@ -359,10 +359,10 @@ sequenceDiagram
     Tools-->>User: form: use this template? (short summary)
     Tools->>Stroom: agreement kept in the pipeline's description
     Tools-->>User: the request, shown for the admin to copy
-    Agent->>User: ask_user: Committed, check it / Not yet
     User->>Admin: commit it
     Admin->>ES: PUT _index_template
-    Agent->>Tools: check_index_template reviewed=<review_id> (reads the cluster)
+    Tools-->>User: form: committed? Committed, check it / Not yet
+    Tools->>ES: on "Committed, check it": reads the cluster again
     Agent->>Tools: create_processor_filter
     Tools-->>User: form: process the sample? (template committed)
     Tools->>Stroom: filter, enabled
@@ -4487,8 +4487,10 @@ folder, Edit to tag, Delete to remove) and the guard's come on top.
   editing a filter by hand). It asks the server (`AskStroomAiResource.dismissUserActions`,
   `UserActionService.dismissUserActions`, the same checks) to mark the card's pending steps DISMISSED, "Left to
   you.": the card is drawn again with no buttons, each step with its outcome, and no longer as needing the user
-  (only pending steps do). Nothing is done in Stroom. The dismissal is audited, and the model told with a steer
-  message, "I dismissed the steps card: I'll do the rest myself in Stroom (…)."; a dismissed step's button, clicked
+  (only pending steps do). Nothing is done in Stroom. The dismissal is audited. Dismissing only hides the card: a
+  card of links only tells the model nothing; otherwise a steer message says "I hid the steps card without using its
+  buttons (…). This doesn't change the task." (the earlier "I'll do the rest myself in Stroom" made an agent stop its
+  build); a dismissed step's button, clicked
   from an older page, is refused. The chat's own "needs you" state (`AiChatStatus.isNeedsYou`, the badge,
   `AiChatNotices`) is the run's waiting for a form or approval, which a steps card never set, so it is unchanged.
 
@@ -8315,8 +8317,10 @@ its time field, and each field's name, type and source in the Event.
   admin, given as user actions.
 * Once agreed, the reply reads which template applies to the index on the cluster (`ClusterTemplates`, through the
   Elastic Index docs naming the index on the pipeline's cluster, as the user). Not yet on it, the commit request is
-  shown and the agent ends its turn with an `ask_user` form ("Committed, check it" / "Not yet"); on the first it calls
-  `check_index_template` again, which reads the cluster (decided by the user 2026-12-01).
+  shown for the admin to copy (no Done button) and the tool asks in its own form ("Committed, check it" / "Not yet");
+  on the first it reads the cluster again itself, as `check_index_template` would, rather than leaving the check to an
+  agent's `ask_user` (one skipped it). On "Not yet", the agent waits for the user, then calls `check_index_template`.
+  Without forms the agent asks in the chat, as before.
 * `create_processor_filter` refuses an Elasticsearch indexing run while no index template matching the index is on
   the cluster, naming the template to commit (decision 13, 2026-12-01; seen: an approval "only once the template is
   committed" accepted early, and documents indexed with a dynamic mapping). Where the templates can't be read, the
@@ -9476,6 +9480,11 @@ behaviour; the settled ones are listed here with the section that records them.
 | Date | Decision | Section |
 | --- | --- | --- |
 | 2026-12-23 | The chat path is tested by replaying passing `/mcp` evaluation runs through the real chat with a scripted model (asked for by the user; real-model chat evals wait for a model endpoint). The replay follows the chat where it differs by design (forms as cards, shown-and-asked in one call, side calls answered from the run's stand-in answers, tool groups turned on first, large results read back from the workspace) and fails on any other difference at the call it shows in, unless the same script replayed over `/mcp` on the same code (no model) differs there too: then the tools have changed since the run and the script is reported for recording again (decided by the user). | Testing: Chat replay |
+| 2026-12-23 | Every table or message shown in the chat ahead of a form starts with a real `###` Markdown heading naming what it is for, set once in shared code (`ShownHeadings.headed`, used by `TitledUserQuestions`, `ShownAgain` and `McpElicitations.showTable`): the form's title where the content has no heading, a first line wholly bold made a heading, the content's own headings shifted below it; bold pseudo-headings in chat-facing tables (unknown-records and confirmed-types tables, the catalogue's sections, doubted placements, manual conflicts) and in generated field-mapping documentation are real headings now (decided by the user). | Forms |
+| 2026-12-23 | `promote_build` asks each role's location in its form wherever forms can be shown, unless the user chose it in a form in this build (`BuildRecords.chosenPromotionRoots`), the agent's destination, a recorded folder or the proposal offered first as the default: an agent's role-keyed destinations no longer settle where production documents go unasked. The approval shows the layout, then only the details it doesn't show, each under its own heading, not a flat list repeating it (decided by the user). | promote_build |
+| 2026-12-23 | A promotion's result has a `table` to show as it is, ending in "### Starting processing": the existing pipelines and the new ones (each new filter by id, with its state as made) as plain links, the indexes and documentation, and the steps before and after enabling; the card keeps only steps, no button only opening a document, and the agent is told to say nothing more of any filter's state (an agent had said a disabled filter was enabled) (decided by the user). | promote_build |
+| 2026-12-23 | An agreed index template's commit request is only to copy (`copy_only`: shown done, no Done button), and `propose_index_template` (or `check_index_template`) asks in its own form whether it is committed; on "Committed, check it" the tool reads the cluster again itself, instead of leaving the check to an agent's `ask_user` (an agent skipped it) (decided by the user). | Indexing |
+| 2026-12-23 | Dismissing a steps card only hides it: a card of links only tells the model nothing, otherwise the steer says the card was hidden without its buttons and that this doesn't change the task (the earlier "I'll do the rest myself in Stroom" made an agent stop its build) (decided by the user). | User actions |
 | 2026-12-23 | The tools that work differently in the chat (forms, side calls, workspace, links, chat place, time zone, read from their own classes' sources) are each reached by a chat test, or listed in `TestChatPathCoverage`'s `UNCOVERED` until they are; the list fails when a listed tool becomes reached, so it only shrinks (asked for by the user: chat-path testing was manual) | Testing: Chat-path coverage |
 | 2026-12-23 | A chat tool call is kept as failed (its record, audit and card) by the tool's own error flag, as /mcp reports it, or by text starting `Error` where a result has no flag: a refusal's own words (e.g. '... Nothing was written.') had been kept as a successful call (fix; found by the chat replay). TestMcpAgentChat | Agent chat |
 | 2026-12-23 | Promotion's legacy-filter warning still leaves out filters with a Pipeline condition (the change naming them reverted): a Pipeline condition names a pipeline by UUID and takes only the streams it wrote, and every pipeline a build promotes is a new document (a new feed's, or a new version beside the old), so no filter from before the build can name one, and one naming another pipeline never takes the build's output; naming them gave only false warnings. TestLegacyFilters, TestCreateProcessorFilterTool | Promotion |

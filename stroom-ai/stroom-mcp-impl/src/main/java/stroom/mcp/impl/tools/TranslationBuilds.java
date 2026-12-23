@@ -601,14 +601,14 @@ class TranslationBuilds {
     /// @return The markdown.
     static String unknownMarkdown(final List<EventRule> kept, final Map<String, Map<String, Object>> sampled,
                                   final Object total, final List<ConfirmedEventTypes.Lost> lost) {
-        final List<String> lines = new ArrayList<>(List.of("**Records to translate as Unknown events**", "",
+        final List<String> lines = new ArrayList<>(List.of("### Records to translate as Unknown events", "",
                 "An Unknown event says what happened isn't known: it has no Authenticate, Create or other action.",
                 ""));
         for (final EventRule rule : kept) {
             final Map<String, Object> held = sampled.get(rule.name());
             lines.add(rule.when().isEmpty()
-                    ? "**Records no other rule matches** (rule `" + rule.name() + "`)"
-                    : "**Records rule `" + rule.name() + "` matches**");
+                    ? "#### Records no other rule matches (rule `" + rule.name() + "`)"
+                    : "#### Records rule `" + rule.name() + "` matches");
             lines.add("");
             lines.add("- " + held.get("records") + " of the " + total + " sample records");
             lines.add("- What they hold:");

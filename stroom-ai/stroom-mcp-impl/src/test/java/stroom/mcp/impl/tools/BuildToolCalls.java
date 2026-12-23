@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// Calls of the build tools for their tests, as an MCP client makes them.
@@ -115,6 +116,8 @@ final class BuildToolCalls {
 
         // A label whose first word is a plain word FormText capitalised: a capital, then lower case letters only.
         private static final Pattern FIRST_WORD_CAPITALISED = Pattern.compile("[A-Z][a-z]*(?=[ :'\"’]|$)");
+        // A detail's section heading, under the layout or table it is shown with.
+        private static final Pattern SECTION = Pattern.compile("^#### (.+)$");
 
         private final ElicitResult answer;
         private final List<String> shown = new ArrayList<>();
@@ -128,6 +131,8 @@ final class BuildToolCalls {
         private final List<String> chat = new ArrayList<>();
         // Whether tables can be shown in the chat, as in Stroom AI's chat while the user watches it.
         private boolean showsTables;
+        // The answer to whether an agreed index template is committed, where this user's own is none of its options.
+        private String commitAnswer = TemplateReviews.NOT_YET;
 
         private FormUser(final ElicitResult answer) {
             this.answer = answer;
@@ -255,6 +260,7 @@ final class BuildToolCalls {
             final Map<String, Object> details = new LinkedHashMap<>();
             boolean inFence = false;
             String listing = null;
+            boolean sectioned = false;
             final List<String> listed = new ArrayList<>();
             for (final String line : NullSafe.string(detail).lines().toList()) {
                 if (line.strip().startsWith("```")) {
@@ -264,6 +270,28 @@ final class BuildToolCalls {
                 if (inFence) {
                     continue;
                 }
+                // A section of its own (`#### Label`), its values listed under it (`- value`).
+                final Matcher section = SECTION.matcher(line);
+                if (section.matches()) {
+                    if (listing != null) {
+                        details.put(listing, String.join(", ", listed));
+                        listed.clear();
+                    }
+                    listing = Character.toLowerCase(section.group(1).charAt(0)) + section.group(1).substring(1);
+                    sectioned = true;
+                    continue;
+                }
+                if (sectioned && line.isBlank()) {
+                    continue;
+                }
+                if (sectioned && line.startsWith("- ")) {
+                    final String item = line.substring(2).replaceFirst("^\\*\\*([^*]+):\\*\\*", "$1:");
+                    listed.add(FIRST_WORD_CAPITALISED.matcher(item).lookingAt()
+                            ? asGiven(item)
+                            : item);
+                    continue;
+                }
+                sectioned = false;
                 if (listing != null && line.startsWith("  - ")) {
                     final String item = line.substring(4).replaceFirst("^\\*\\*([^*]+):\\*\\*", "$1:");
                     listed.add(FIRST_WORD_CAPITALISED.matcher(item).lookingAt()
@@ -308,8 +336,9 @@ final class BuildToolCalls {
             shown.substring(fenced < 0
                             ? 0
                             : fenced + 3).lines()
-                    .takeWhile(line -> !line.startsWith("- "))
-                    .filter(line -> !line.isBlank())
+                    .takeWhile(line -> !line.startsWith("- ") && !SECTION.matcher(line).matches())
+                    // The heading naming what the detail is for is no part of the summary.
+                    .filter(line -> !line.isBlank() && !line.startsWith("#"))
                     .forEach(lines::add);
             // A heading cut short in the form is given whole first in the detail.
             final String heading = lines.getFirst();
@@ -358,7 +387,33 @@ final class BuildToolCalls {
             chat.add("form: " + intro);
             callIds.add(callId);
             schemas.add(form);
-            return answer;
+            return commitQuestion(form) && !choosesFrom(form)
+                    ? new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("choice", commitAnswer))
+                    : answer;
+        }
+
+        /// Answers the question whether an agreed index template is committed ([TemplateReviews#COMMITTED] or
+        /// [TemplateReviews#NOT_YET]) with the answer given, where this user's own answer is none of its options
+        /// (by default [TemplateReviews#NOT_YET]).
+        ///
+        /// @param commitAnswer The answer.
+        /// @return This user.
+        FormUser committing(final String commitAnswer) {
+            this.commitAnswer = commitAnswer;
+            return this;
+        }
+
+        // Whether a form asks whether an agreed index template is committed.
+        private static boolean commitQuestion(final Map<String, Object> form) {
+            return String.valueOf(form.get("properties")).contains(TemplateReviews.COMMITTED);
+        }
+
+        // Whether this user's answer chooses one of the form's options.
+        private boolean choosesFrom(final Map<String, Object> form) {
+            final Object chosen = answer.content() == null
+                    ? null
+                    : answer.content().get("choice");
+            return chosen != null && String.valueOf(form.get("properties")).contains(String.valueOf(chosen));
         }
     }
 }

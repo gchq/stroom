@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /// What [PromoteBuildTool] shows the user before promoting: the layout to review in the chat, bound to its review id,
@@ -31,6 +32,14 @@ class PromotionReview {
     /// The key of each new filter's feeds' streams in the review: how many, how large, from when to when. Left out
     /// of what the review is known by, as a live feed's change from one call to the next.
     static final String FEED_STREAMS = "feed_streams";
+
+    // The approval's details the layout itself shows: the build, its folders, where each role goes, the tidy-up.
+    private static final Set<String> IN_THE_LAYOUT = Set.of("build", "layout", "folders", "role locations",
+            "tidy-up after promotion");
+    // The approval's detail of what each promoted pipeline goes on processing.
+    private static final String PROCESSING = "processing after promotion";
+    // The approval's detail of how every new filter reads, said under processing already where it is there.
+    private static final String NEW_FILTERS = "new filters";
 
     private PromotionReview() {
         // Static methods only.
@@ -44,6 +53,37 @@ class PromotionReview {
     /// @return The layout, as Markdown.
     static String layoutShown(final String build, final String tree) {
         return "Where build '" + build + "''s documents go:\n\n```\n" + tree.strip() + "\n```";
+    }
+
+    /// The layout as the user sees it right above the approval form, then the approval's other details, each under
+    /// a heading of its own, once: what the layout already shows (the build, its folders, where each role goes, the
+    /// tidy-up) isn't listed again under it.
+    ///
+    /// @param build   The build.
+    /// @param tree    The layout, as a tree of folders, with its notes.
+    /// @param details The approval's details, by label, e.g. `processing after promotion`: a list or a line each.
+    /// @return The layout and the sections, as Markdown.
+    static String layoutShown(final String build, final String tree, final Map<String, Object> details) {
+        final StringBuilder sb = new StringBuilder(layoutShown(build, tree));
+        final List<String> processing = details.get(PROCESSING) instanceof final List<?> list
+                ? list.stream().map(String::valueOf).toList()
+                : List.of();
+        details.forEach((label, value) -> {
+            if (IN_THE_LAYOUT.contains(label)
+                || (NEW_FILTERS.equals(label) && processing.contains(String.valueOf(value)))) {
+                return;
+            }
+            final List<String> lines = value instanceof final List<?> list
+                    ? list.stream().map(String::valueOf).toList()
+                    : List.of(String.valueOf(value));
+            if (lines.isEmpty()) {
+                return;
+            }
+            sb.append("\n\n#### ").append(Character.toUpperCase(label.charAt(0))).append(label.substring(1))
+                    .append("\n\n");
+            sb.append(String.join("\n", lines.stream().map(line -> "- " + line).toList()));
+        });
+        return sb.toString();
     }
 
     /// The digest of everything a review shows but its hint (which says what to do next).

@@ -617,7 +617,28 @@ class TestPromoteBuildTool {
                 "/Feeds and Translations/ABC/abc-feed")).get("layout")))
                 .startsWith(expected)
                 .doesNotContain("ABC-FEED/ABC-FEED")
-                .contains("- Events: " + own + "/Events/V1.0 (as given)");
+                .contains("- Events: " + own + "/Events/V1.0 (as the user chose)");
+    }
+
+    @Test
+    void roleLocationsTheAgentGivesAreStillAskedInTheFormTheirsFirstAndOnceChosenNotAskedAgain() {
+        // The agent passed each role's folder and the user was never asked: the form asks each role all the same,
+        // the agent's folder offered first, as the default.
+        final String own = abcFeed();
+        final Map<String, Object> given = Map.of("Events", own, "Indexing", own);
+        final SequencedUser user = new SequencedUser(List.of((schema, intro) -> answerAll(schema, null, null)));
+
+        final Map<String, Object> shown = chosen(asking(user), given);
+
+        assertThat(user.schemas()).hasSize(2);
+        assertThat(String.valueOf(user.schemas().getFirst())).contains("Where Events goes", "Where Indexing goes",
+                "default=" + own + "/Events/V1.0");
+        assertThat(String.valueOf(shown.get("layout")))
+                .contains("- Events: " + own + "/Events/V1.0 (as the user chose)");
+        // Given again once the user chose them: only the approval is asked.
+        final SequencedUser again = new SequencedUser(List.of((schema, intro) -> answerAll(schema, null, null)));
+        chosen(asking(again), given);
+        assertThat(again.schemas()).hasSize(1);
     }
 
     @Test
@@ -632,7 +653,7 @@ class TestPromoteBuildTool {
 
         final Map<String, Object> given = review(Map.of("Events", own, "Indexing", own));
 
-        assertThat(String.valueOf(given.get("layout"))).contains("(as given)");
+        assertThat(String.valueOf(given.get("layout"))).contains("(as the user chose)").doesNotContain("(as given)");
         assertThat(given.get("review_id")).isEqualTo(chosen.get("review_id"));
         // Another location is another layout.
         assertThat(review(Map.of("Indexing", "/Elastic Indices")).get("review_id"))
@@ -712,10 +733,10 @@ class TestPromoteBuildTool {
 
         final Map<String, Object> shown = chosen(asking(user), Map.of());
 
-        // The roles' form, then the approval.
+        // The roles' form, then the approval: the recorded folder for Indexing offered first, to confirm.
         assertThat(user.schemas()).hasSize(2);
-        assertThat(String.valueOf(user.schemas().getFirst())).contains("Where Events goes")
-                .doesNotContain("Where Indexing goes");
+        assertThat(String.valueOf(user.schemas().getFirst())).contains("Where Events goes", "Where Indexing goes",
+                "default=System/Elastic Indices/New/Endpoint/V1.0");
         assertThat(user.intros().getFirst()).contains("The location recorded for Events, 'System/feed's location', "
                                                       + "is no folder path");
         assertThat(String.valueOf(shown.get("layout"))).doesNotContain("feed's location")
@@ -1009,9 +1030,9 @@ class TestPromoteBuildTool {
         final Map<String, Object> promoted = promote(BuildToolCalls.user(Map.of("value", true)), destinations);
         assertThat(promoted.get("promoted_with_warnings")).asList().anySatisfy(warning ->
                 assertThat(String.valueOf(warning)).startsWith(warned));
-        assertThat(String.valueOf(promoted.get("user_actions"))).contains("its filter 12 has no Pipeline "
-                                                                          + "condition and takes the Events streams "
-                                                                          + "this build writes to ACME");
+        assertThat(String.valueOf(promoted.get("table"))).contains("its filter 12 has no Pipeline "
+                                                                   + "condition and takes the Events streams "
+                                                                   + "this build writes to ACME");
         // Nothing is changed.
         assertThat(legacy.isEnabled()).isTrue();
         Mockito.verify(processing, Mockito.never()).createFollowOnFilters(any(), any());
@@ -1367,11 +1388,10 @@ class TestPromoteBuildTool {
                 shown.get("review_id"));
 
         assertThat(gate).containsEntry("status", "needs_approval");
-        // Bound to the layout shown, its details shown first too.
+        // Bound to the layout shown, which shows its folders: nothing listed again under it, nor the review id, which
+        // meant nothing to the user (the approval is bound to it unseen).
         final Map<?, ?> asked = (Map<?, ?>) gate.get("details");
-        assertThat(asked.get("folders")).isEqualTo("System/Feeds/Acme");
-        // Without the review id, which meant nothing to the user: the approval is bound to it unseen.
-        assertThat(String.valueOf(asked.get("layout"))).isEqualTo("1 document(s)");
+        assertThat(asked).isEmpty();
     }
 
     @Test
@@ -1594,7 +1614,7 @@ class TestPromoteBuildTool {
         final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.answering(Map.of("value", true)),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
 
-        assertThat(promoted).containsEntry("layout", shown.get("layout"));
+        assertThat(String.valueOf(promoted.get("table"))).contains("```\n" + shown.get("layout") + "\n```");
         assertThat(promoted.get("promoted")).asList().contains(
                 "recorded the build's changes as version 1 of documentation 'ACME-Events'",
                 "wrote Documentation 'ACME notes' back over 'ACME notes' (backup kept)",
@@ -1615,11 +1635,9 @@ class TestPromoteBuildTool {
             assertThat(world.documentAccess.path(node.docRef())).isEqualTo("/MCP Workspace/backups");
         });
         assertThat(world.guard().buildFolder(BUILD, false)).isEmpty();
-        assertThat(((List<?>) promoted.get("updated_in_place")).stream().map(entry -> String.valueOf(((Map<?, ?>) entry)
-                .get("document")))).containsExactly("ACME notes (Documentation)");
-        assertThat(((List<?>) promoted.get("folders")).stream()
-                .map(entry -> String.valueOf(((Map<?, ?>) entry).get("folder"))))
-                .containsExactly("System/Feeds/Acme");
+        // Each folder and each document updated in place a plain link, under the layout.
+        assertThat(String.valueOf(promoted.get("table"))).contains("#### Folders\n\n- [System/Feeds/Acme](")
+                .contains("#### Updated in place\n\n- [ACME notes (Documentation)](");
         // Over /mcp, whose sessions are no evidence, no standing instructions are offered.
         assertThat(promoted).doesNotContainKey("standing_instructions");
     }
@@ -1797,11 +1815,11 @@ class TestPromoteBuildTool {
                 .doesNotContain("stays in the build's workspace");
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the tidy_up too");
 
-        // Bound to the layout shown, its tree and details shown first, each item of the tidy-up listed.
-        assertThat(user.forms().getLast().get("details")).isEqualTo(Map.of("build", BUILD, "layout",
-                "2 document(s)", "folders", "System/Feeds/Acme",
-                "tidy-up after promotion", String.join(", ", JsonValues.strings(shown.get("tidy_up")))));
+        // Bound to the layout shown, its tree shown first with each item of the tidy-up listed in it: the build, its
+        // folders and the tidy-up not listed again under it.
+        assertThat(user.forms().getLast().get("details")).isEqualTo(Map.of());
         assertThat(user.seen().getLast()).contains("```\nSystem/Feeds/Acme/")
+                .contains(String.join("\n- ", JsonValues.strings(shown.get("tidy_up"))))
                 .doesNotContain("as listed in the chat", "as shown in the chat");
         final Map<String, Object> fields = asMap(user.schemas().getLast().get("properties"));
         assertThat(asMap(fields.get(PromotionTidyUp.TIDY_UP))).containsEntry("type", "boolean")
@@ -1824,15 +1842,16 @@ class TestPromoteBuildTool {
                 Map.of("document", "Dashboard 'ACME-INDEX-MCP-TEST-VERIFY'", "deleted", true)));
         assertThat(String.valueOf(promoted.get("hint"))).contains("Say what the tidy-up did (tidied_up)");
         // What the tidy-up deleted isn't said to be left in the workspace, in the layout nor the steps.
-        assertThat(String.valueOf(promoted.get("layout"))).contains("Left in the workspace: ACME - Survey "
-                                                                    + "(Documentation)")
+        assertThat(String.valueOf(promoted.get("table"))).contains("Left in the workspace: ACME - Survey "
+                                                                   + "(Documentation)")
                 .doesNotContain("Left in the workspace: ACME-MCP-TEST");
         assertThat(asList(promoted.get("promoted")))
                 .noneMatch(step -> String.valueOf(step).contains("ACME-MCP-TEST"))
                 .contains("left Documentation 'ACME - Survey' in the workspace");
-        // Each folder's link after the layout's code block, never in it.
-        assertThat(String.valueOf(promoted.get("hint"))).contains("in a code block, with no links in it")
-                .contains("after the code block, each folder's link (folders)");
+        // Shown as the tool gives it: each folder's link after the layout's code block, never in it.
+        assertThat(String.valueOf(promoted.get("hint"))).contains("Show the user the table exactly as it is");
+        assertThat(String.valueOf(promoted.get("table"))).containsSubsequence("```\nSystem/Feeds/Acme/", "```",
+                "#### Folders\n\n- [System/Feeds/Acme](");
         // Its layout and tidy-up are for the user to see as they are: content to show, which Stroom AI's chat gives
         // its model whole, not in a stub (stubbed, without layout or tidied_up, the agent reads the saved result
         // again).
@@ -2102,25 +2121,21 @@ class TestPromoteBuildTool {
     }
 
     @Test
-    void theCardLinksTheNewAndOldVersionsPipelinesAndHasNoFilterButtons() {
-        // Managing the transition is the user's, in Stroom: no button enables, disables or ends a filter; the card
-        // opens the new version's pipeline (its new filter), the earlier version's beside it (its filters), and the
-        // follow-on pipeline.
+    void startingProcessingLinksTheNewAndOldVersionsPipelinesWithNoButtons() {
+        // Managing the transition is the user's, in Stroom: no button enables, disables or ends a filter, nor only
+        // opens a document. The chat's table says how to start processing: the earlier version's pipeline (its
+        // filters), then the new version's (its new filter, by id, disabled) and the follow-on pipeline, each a link.
         final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
                 ProcessorFilterWrites.term("Feed", "ACME"), ProcessorFilterWrites.term("Type", "Raw Events"))));
 
-        final List<Map<String, Object>> actions = asList(promoted.get("user_actions")).stream()
-                .map(TestPromoteBuildTool::asMap)
-                .toList();
-        assertThat(actions).extracting(action -> action.get("id")).containsExactly("link-ev2", "link-ev1",
-                "link-cef");
-        assertThat(actions).extracting(action -> action.get("action")).containsOnly("open_document");
-        assertThat(actions).extracting(action -> asMap(action.get("doc")).get("name"))
-                .containsExactly("ACME-V1.1-Events", "ACME-V1.0-Events", "ACME-CEF");
-        assertThat(String.valueOf(actions.getFirst().get("summary"))).contains("its new processor filter 40, "
-                                                                               + "disabled");
-        assertThat(String.valueOf(promoted.get("user_actions"))).doesNotContain("enable_processor_filter",
-                "disable_processor_filter", "switch-");
+        assertThat(promoted).doesNotContainKey("user_actions");
+        final String table = String.valueOf(promoted.get("table"));
+        assertThat(table).containsSubsequence(PromotionLinks.STARTING_PROCESSING, "#### Existing pipelines",
+                        "- [ACME-V1.0-Events](", "#### New pipelines", "- [ACME-V1.1-Events](", "filter 40, disabled",
+                        "[ACME-CEF](")
+                .doesNotContain("enable_processor_filter", "disable_processor_filter", "**");
+        assertThat(String.valueOf(promoted.get("hint"))).contains("Say nothing more of any filter's state than it "
+                                                                  + "says");
     }
 
     @Test
@@ -2132,7 +2147,7 @@ class TestPromoteBuildTool {
         assertThat(String.valueOf(promoted.get("next"))).contains("created disabled: once enabled it reads every "
                                                                   + "stream of its selection, existing streams "
                                                                   + "included",
-                        "Enabling, ending or splitting filters is theirs, in Stroom", "the card's buttons open the "
+                        "Enabling, ending or splitting filters is theirs, in Stroom", "the table links the "
                                                                                       + "pipelines")
                 .doesNotContain("from promotion on", "reads_from");
     }
@@ -2574,10 +2589,12 @@ class TestPromoteBuildTool {
                 .doesNotContain("as shown in the chat", "as listed in the chat");
         // The tree in a code block, then the details, every tidy-up item listed, right above the form.
         assertThat(user.chat()).hasSize(2);
-        assertThat(user.chat().getFirst()).startsWith("table: Where build '" + BUILD + "''s documents go:\n\n```\n"
-                                                      + "System/Feeds/Acme/")
-                .contains("Test feed 'ACME-MCP-TEST':", "Test index 'ACME-INDEX-MCP-TEST':",
-                        "Verification dashboard 'ACME-INDEX-MCP-TEST-VERIFY': deleted")
+        assertThat(user.chat().getFirst()).startsWith("table: ### Promote the build\n\nWhere build '" + BUILD
+                                                      + "''s documents go:\n\n```\nSystem/Feeds/Acme/")
+                .contains("- test feed 'ACME-MCP-TEST':", "- test index 'ACME-INDEX-MCP-TEST':",
+                        "- verification dashboard 'ACME-INDEX-MCP-TEST-VERIFY': deleted")
+                // Each once: in the layout, not listed again under it.
+                .doesNotContain("Test feed 'ACME-MCP-TEST':", "#### Tidy-up")
                 .doesNotContain("as shown in the chat", "as listed in the chat");
         assertThat(user.chat()).last().asString().startsWith("form: Promote build '" + BUILD + "'");
     }
@@ -2620,8 +2637,9 @@ class TestPromoteBuildTool {
                 DocumentationWorld.args(args(destinations, null))), user.context());
 
         assertThat(stopped).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
-        assertThat(String.valueOf(stopped.get("table"))).contains("```\nSystem/Feeds/Acme/",
-                "Test feed 'ACME-MCP-TEST':");
+        assertThat(String.valueOf(stopped.get("table"))).startsWith("### Promote the build\n\n")
+                .contains("```\nSystem/Feeds/Acme/", "- test feed 'ACME-MCP-TEST':")
+                .doesNotContain("Test feed 'ACME-MCP-TEST':");
         assertThat(user.shown()).isEmpty();
         Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
 

@@ -468,7 +468,7 @@ class TestRecordSourceTypesTool {
                 .containsEntry("group", "Messaging")
                 .containsEntry("scope", List.of("Bravo"));
         assertThat(user.chat()).hasSize(2);
-        assertThat(user.chat().getFirst()).startsWith("table: ## Source types of 'PEGA'");
+        assertThat(user.chat().getFirst()).startsWith("table: ### Source types of 'PEGA'");
         assertThat(user.chat().getLast()).startsWith("form: Which of feed 'PEGA''s source types go in this build's "
                                                      + "source type group?");
     }
@@ -484,7 +484,7 @@ class TestRecordSourceTypesTool {
                 ToolName.RECORD_SOURCE_TYPES.id(), JsonUtil.writeValueAsString(args, false)), user.context());
 
         assertThat(stopped).containsEntry("status", "needs_showing").doesNotContainKey("review_id");
-        assertThat(String.valueOf(stopped.get("table"))).startsWith("## Source types of 'PEGA'");
+        assertThat(String.valueOf(stopped.get("table"))).startsWith("### Source types of 'PEGA'");
         assertThat(user.intros()).isEmpty();
         final Map<String, Object> result = ShownFirst.once(tool, BuildToolCalls.call(
                 ToolName.RECORD_SOURCE_TYPES.id(), JsonUtil.writeValueAsString(args, false)), user.context());

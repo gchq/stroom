@@ -40,8 +40,8 @@ class TestCatalogueSummary {
     private static final String DOC = "'acme source notes'";
     private static final String WHERE = "Each event type, row by row, is in the source notes 'acme source notes'; "
                                         + "ask about any of them in the chat.";
-    private static final String HIGH_HEADER = "**High-confidence event types**";
-    private static final String DOUBTED_HEADER = "**Event types the agent isn't sure of**";
+    private static final String HIGH_HEADER = "#### High-confidence event types";
+    private static final String DOUBTED_HEADER = "#### Event types the agent isn't sure of";
 
     @Test
     void eventTypesAreGroupedByTheirActionElementWithTheirRecords() {
@@ -100,8 +100,8 @@ class TestCatalogueSummary {
 
         // The confidence header still, but no table by action: every one is in the table worth a look (otherwise the
         // set's confidence goes unsaid).
-        assertThat(summary).startsWith(WHERE + "\n\n" + HIGH_HEADER + "\n\n**Worth a look** (2 high-confidence "
-                                       + "event types):")
+        assertThat(summary).startsWith(WHERE + "\n\n" + HIGH_HEADER + "\n\n#### Worth a look (2 high-confidence "
+                                       + "event types)")
                 .doesNotContain(CatalogueSummary.BY_ACTION_HEADER + "\n");
         assertThat(worthALookRows(summary)).hasSize(2);
         assertThat(summary.lines()).noneMatch(line -> line.startsWith("- "));
@@ -159,7 +159,7 @@ class TestCatalogueSummary {
                 "no action element: its records are written as Unknown");
 
         final String summary = CatalogueSummary.summary(set, check(set, counts), DOC);
-        assertThat(summary).contains("**Worth a look** (5 high-confidence event types):",
+        assertThat(summary).contains("#### Worth a look (5 high-confidence event types)",
                 CatalogueSummary.UNUSUAL_HEADER,
                 "| Delete | `Delete-Records` Delete Records | 0 (not in the sample) | every record | no record of it "
                 + "in the sample; the only one under Delete |");
@@ -255,7 +255,7 @@ class TestCatalogueSummary {
         assertThat(summary)
                 .startsWith(WHERE + "\n\n" + HIGH_HEADER)
                 .contains("| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 1 | every record |")
-                .contains("**Drop rules (not translated)** (1): their records are left untranslated, no event "
+                .contains("#### Drop rules (not translated) (1)\n\nTheir records are left untranslated, no event "
                           + "written.")
                 .contains("- `Operational logging` Operational logging: recognised by every record; 4380 records")
                 .contains("Worth a look: none.");
@@ -263,7 +263,7 @@ class TestCatalogueSummary {
         assertThat(actionRows(summary)).hasSize(2).noneMatch(line -> line.contains("Operational logging"));
         // A set of drop rules alone: no table of event types.
         assertThat(CatalogueSummary.summary(List.of(set.getLast()), check, DOC))
-                .startsWith(WHERE + "\n\n**Drop rules (not translated)** (1)")
+                .startsWith(WHERE + "\n\n#### Drop rules (not translated) (1)")
                 .doesNotContain("Worth a look", HIGH_HEADER);
         assertThat(CatalogueSummary.counted(set)).isEqualTo("2 event types and 1 drop rule");
         assertThat(CatalogueSummary.counted(1, 2)).isEqualTo("1 event type and 2 drop rules");
@@ -333,7 +333,7 @@ class TestCatalogueSummary {
                 .doesNotContain(HIGH_HEADER, "Medium-confidence")
                 // The ten in the table aren't in the table by action too: the other six are.
                 .contains("| Process | `Process-Code08` Process Code08 | 3 |")
-                .contains("**Worth a look** (16 medium-confidence event types):")
+                .contains("#### Worth a look (16 medium-confidence event types)")
                 .doesNotContain(CatalogueTables.SET_HEADER + "\n")
                 .endsWith("And 6 more worth a look, in the source notes 'acme source notes'.");
         assertThat(worthALookRows(summary)).hasSize(CatalogueSummary.MOST_LISTED);
@@ -369,8 +369,8 @@ class TestCatalogueSummary {
                 CatalogueSummary.Amendments.NONE);
 
         // Both worth a look, so no table by action, but the agent's doubt heads the set.
-        assertThat(summary).startsWith(WHERE + "\n\n" + DOUBTED_HEADER + "\n\n**Worth a look** (2 medium-confidence "
-                                       + "event types):")
+        assertThat(summary).startsWith(WHERE + "\n\n" + DOUBTED_HEADER + "\n\n#### Worth a look (2 medium-confidence "
+                                       + "event types)")
                 .doesNotContain(CatalogueSummary.BY_ACTION_HEADER + "\n")
                 .contains(" | the vendor's docs don't say whether it covers sync |")
                 .doesNotContain("medium confidence", "doubtful");
@@ -394,7 +394,7 @@ class TestCatalogueSummary {
                 "Authenticate-Logoff", 2)), DOC, amendments);
 
         assertThat(summary).contains("Removed since shown: Authenticate-Timeout.",
-                "**Worth a look** (1 high-confidence event type):",
+                "#### Worth a look (1 high-confidence event type)",
                 "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 2 | every record | changed since "
                 + "shown: title, recognised by |");
         // Kept in the confirmation's marks between calls.
@@ -434,7 +434,7 @@ class TestCatalogueSummary {
                                                                    + "accept, or type 'Add-TeamMember as "
                                                                    + "Authorise'");
         assertThat(CatalogueSummary.summary(set, check, DOC, CatalogueSummary.Amendments.NONE, List.of(),
-                questions)).contains("**Worth a look** (1 high-confidence event type):",
+                questions)).contains("#### Worth a look (1 high-confidence event type)",
                 "| Update | `Add-TeamMember` Add TeamMember | 3 | every record | the review asks whether Authorise");
         // Kept in the confirmation's marks between calls.
         assertThat(CatalogueSummary.ReviewQuestion.allFromJson(Map.of("Add-TeamMember",

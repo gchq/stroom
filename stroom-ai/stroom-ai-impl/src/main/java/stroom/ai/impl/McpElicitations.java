@@ -17,6 +17,7 @@
 package stroom.ai.impl;
 
 import stroom.ai.impl.ElicitationRecord.Status;
+import stroom.ai.impl.tools.ShownHeadings;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.shared.AiChatMessage;
@@ -273,8 +274,9 @@ public class McpElicitations {
                 .anyMatch(message -> readShownTable(message).map(record -> id.equals(record.id())).orElse(false))) {
             return false;
         }
+        // Headed as every table shown above a form is, whoever showed it.
         aiDao.storeMessage(chatId, AiMessageType.SHOWN_TABLE, JsonUtil.writeValueAsString(
-                new ShownTableRecord(ShownTableRecord.KIND, tool, id, table), false));
+                new ShownTableRecord(ShownTableRecord.KIND, tool, id, ShownHeadings.headed(null, table)), false));
         return true;
     }
 
