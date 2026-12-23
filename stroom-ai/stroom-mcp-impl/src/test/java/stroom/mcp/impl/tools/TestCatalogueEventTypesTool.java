@@ -2954,7 +2954,8 @@ class TestCatalogueEventTypesTool {
         now.set(System.currentTimeMillis());
         final Map<String, Object> showing = call(cutSourceTypeProposal(), user.context());
         assertThat(showing).containsEntry("status", "needs_showing");
-        assertThat(String.valueOf(showing.get("table"))).startsWith("### Values longer than Stroom's JSON parser keeps");
+        assertThat(String.valueOf(showing.get("table")))
+                .startsWith("### Values longer than Stroom's JSON parser keeps");
         assertThat(user.shown()).isEmpty();
         final Map<String, Object> checked = call(cutSourceTypeProposal(), user.context());
 
