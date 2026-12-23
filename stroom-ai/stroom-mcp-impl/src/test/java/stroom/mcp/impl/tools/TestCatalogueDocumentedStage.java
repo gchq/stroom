@@ -221,6 +221,37 @@ class TestCatalogueDocumentedStage {
     }
 
     @Test
+    void aLabelsFieldGivenAsAPathStaysAsGivenUnlessItIsTheSamePathButForNamespacePrefixes() {
+        sampleIs(xml("4672", "alice") + xml("4672", "bob") + xml("4688", "carol"));
+        propose(List.of(proposal("Assign-Privileges", "Authorise", EventType.AGENT_KNOWLEDGE, "System/EventID",
+                        "4672", "EventData/Data[@Name='SubjectUserName']"),
+                proposal("Delete-Process", "Delete", EventType.AGENT_KNOWLEDGE, "System/EventID", "4688",
+                        "EventData/Data[@Name='SubjectUserName']"),
+                proposal("Clear-AuditLog", "Delete", EventType.DOCUMENTATION, "System/EventID", "1102",
+                        "EventData/Data[@Name='SubjectUserName']")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        final Map<String, Object> alignment = Map.of("labels", List.of(
+                Map.of("label", "Account Name", "field", "UserData/LogFileCleared/SubjectUserName"),
+                Map.of("label", "Logon Domain", "field", "UserData/LogonInfo/SubjectDomainName")));
+
+        confirmAll(user, alignment);
+
+        final Map<String, Object> state = map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY));
+        assertThat(list(state.get(DocumentedTypes.LABELS)))
+                .extracting(label -> label.get("field"), label -> label.get("in"))
+                .containsExactly(
+                        // The records' path, its namespace prefixes left out.
+                        org.assertj.core.groups.Tuple.tuple("UserData/*:LogFileCleared/*:SubjectUserName", "records"),
+                        // A path no field has, though one ends in its last name: as given.
+                        org.assertj.core.groups.Tuple.tuple("UserData/LogonInfo/SubjectDomainName", "neither"));
+        assertThat(merged.toString())
+                .contains("'Account Name' -> UserData/LogFileCleared/SubjectUserName taken as "
+                          + "UserData/*:LogFileCleared/*:SubjectUserName, the same path as named")
+                .contains("'Logon Domain' -> UserData/LogonInfo/SubjectDomainName is in neither the records nor a "
+                          + "pristine example; likely one of EventData/Data[@Name='SubjectDomainName']");
+    }
+
+    @Test
     void anExampleOfAConfirmedSampledTypeIsRefusedAsTheSamePairsAre() {
         propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
                 kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive")));
@@ -528,6 +559,16 @@ class TestCatalogueDocumentedStage {
 
     private static String kv(final String action, final String user) {
         return "time=2026-12-01T10:00:00Z action=" + action + " user=" + user + "\n";
+    }
+
+    // A Windows event on one line: its subject in EventData, and for 4688 in a UserData element of its own namespace.
+    private static String xml(final String eventId, final String user) {
+        return "<Event xmlns=\"urn:win\"><System><EventID>" + eventId + "</EventID></System><EventData>"
+               + "<Data Name=\"SubjectUserName\">" + user + "</Data><Data Name=\"SubjectDomainName\">CORP</Data>"
+               + "</EventData>" + ("4688".equals(eventId)
+                ? "<UserData><LogFileCleared xmlns=\"urn:log\"><SubjectUserName>" + user
+                  + "</SubjectUserName></LogFileCleared></UserData>"
+                : "") + "</Event>\n";
     }
 
     // A JSON line naming who acted and on whom, by a nested name each.

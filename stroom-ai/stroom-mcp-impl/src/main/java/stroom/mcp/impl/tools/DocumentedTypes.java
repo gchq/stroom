@@ -642,12 +642,27 @@ final class DocumentedTypes {
         if (recordFields.contains(given) || exampleFields.contains(given)) {
             return given;
         }
+        // The same path but for its elements' namespace prefixes: the field as the records or the example name it.
+        final List<String> same = new ArrayList<>(recordFields.stream()
+                .filter(field -> DocumentedFields.plain(field).equals(DocumentedFields.plain(given)))
+                .toList());
+        if (same.isEmpty()) {
+            same.addAll(exampleFields.stream()
+                    .filter(field -> DocumentedFields.plain(field).equals(DocumentedFields.plain(given)))
+                    .toList());
+        }
+        if (same.size() == 1) {
+            said.add("'" + label + "' -> " + given + " taken as " + same.getFirst() + ", the same path as named");
+            return same.getFirst();
+        }
         final String name = DocumentedReconcile.normalised(DocumentedFields.lastPart(given));
+        // Only a bare name (no path) is taken up by the one field ending in it: a path given stays as given.
+        final boolean bare = !given.contains("/") && !given.contains(".");
         final List<String> ending = new ArrayList<>(endingIn(recordFields, name));
         if (ending.isEmpty()) {
             ending.addAll(endingIn(exampleFields, name));
         }
-        if (ending.size() == 1 && !name.isEmpty()) {
+        if (bare && ending.size() == 1 && !name.isEmpty()) {
             said.add("'" + label + "' -> " + given + " taken as " + ending.getFirst() + ", the one field ending in "
                      + "that name");
             return ending.getFirst();

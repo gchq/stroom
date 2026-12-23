@@ -163,9 +163,10 @@ public final class DocumentedFields {
                 : null;
     }
 
-    // A path with its element steps by their local names: an element in another namespace than the record's is
-    // named `*:LogFileCleared` among the records' fields, and may be named without it.
-    static String plain(final String path) {
+    /// @param path A field's path.
+    /// @return It with its element steps by their local names: an element in another namespace than the record's is
+    /// named `*:LogFileCleared` among the records' fields, and may be named without it.
+    public static String plain(final String path) {
         return PREFIX.matcher(path).replaceAll("");
     }
 
