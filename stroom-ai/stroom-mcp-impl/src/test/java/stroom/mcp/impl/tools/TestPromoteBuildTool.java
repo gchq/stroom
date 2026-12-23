@@ -204,8 +204,11 @@ class TestPromoteBuildTool {
         // Made once, by the second call alone (the first stopped before any filter was made), and forgotten once
         // made: never a second filter for the same pipeline.
         final ArgumentCaptor<Set<String>> moved = ArgumentCaptor.forClass(Set.class);
-        Mockito.verify(processing).createPromotionFilters(any(), any(), moved.capture());
+        final ArgumentCaptor<Set<String>> samplesGone = ArgumentCaptor.forClass(Set.class);
+        Mockito.verify(processing).createPromotionFilters(any(), any(), moved.capture(), samplesGone.capture());
         assertThat(moved.getValue()).contains("p", "x");
+        // No new feed's samples tidied up: what the build processed is still there to process again.
+        assertThat(samplesGone.getValue()).isEmpty();
         assertThat(world.records().movedWithoutFilters(BUILD)).isEmpty();
     }
 
@@ -2323,8 +2326,8 @@ class TestPromoteBuildTool {
         Mockito.when(processing.followOns(any(), any())).thenReturn(List.of(followOn));
         Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
                 new PromotionProcessing.Entry(version, List.of("ACME"), "Raw Events", List.of())));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any())).thenAnswer(inv -> new ArrayList<>(List.of(
-                new LinkedHashMap<>(Map.of("filter_id", 40, "pipeline", "ACME-V1.1-Events", "feed", "ACME",
+        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any())).thenAnswer(inv -> new ArrayList<>(
+                List.of(new LinkedHashMap<>(Map.of("filter_id", 40, "pipeline", "ACME-V1.1-Events", "feed", "ACME",
                         "enabled", false, "pipeline_link", StroomLinks.CHAT.documentTarget(version))))));
         Mockito.when(processing.createFollowOnFilters(any(), any())).thenReturn(List.of(
                 new LinkedHashMap<>(Map.of("filter_id", 41, "pipeline", "ACME-CEF", "reads", "ACME-V1.1-Events",
@@ -2381,7 +2384,7 @@ class TestPromoteBuildTool {
 
         assertThat(user.forms()).hasSize(1);
         assertThat(user.shown()).noneSatisfy(form -> assertThat(form).contains("Which streams"));
-        Mockito.verify(processing).createPromotionFilters(any(), any(), any());
+        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), any());
         assertThat(promoted).doesNotContainKey("new_version_reads");
     }
 
@@ -2405,7 +2408,7 @@ class TestPromoteBuildTool {
                             + "of 'ACME-V1.1-Events' into the same index";
         Mockito.when(processing.withoutDoubleIndexing(any(), any(), any())).thenReturn(
                 new PromotionProcessing.Followed(List.of(), List.of(said)));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any())).thenReturn(List.of());
+        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any())).thenReturn(List.of());
         final Map<String, Object> destinations = Map.of();
 
         final Map<String, Object> shown = call(destinations, null);

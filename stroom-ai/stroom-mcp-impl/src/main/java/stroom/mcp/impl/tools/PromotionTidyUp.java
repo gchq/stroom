@@ -65,6 +65,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /// The tidy-up at promotion (on by default, the user can untick it in the approval or pass `tidy_up=false`): what the
 /// build made only to test with goes once the build is promoted. Each of the build's test feeds has its streams marked
@@ -388,7 +389,7 @@ class PromotionTidyUp {
         final Set<String> failed = new HashSet<>();
         for (final Item item : plan.items()) {
             final Map<String, Object> result = new LinkedHashMap<>();
-            result.put("document", item.doc().getType() + " '" + item.doc().getName() + "'");
+            result.put("document", document(item));
             results.put(item.doc().getUuid(), result);
         }
         // 0. What uses each item, now the build is promoted: a promoted document using it keeps it.
@@ -755,6 +756,28 @@ class PromotionTidyUp {
 
     private static String reason(final RuntimeException e) {
         return NullSafe.nonBlankStringElse(e.getMessage(), e.getClass().getSimpleName());
+    }
+
+    /// The new feeds whose uploaded sample streams a tidy-up marked deleted ([Kind#SAMPLE_STREAMS]): nothing of
+    /// the build's is left in them for a promoted filter to process again.
+    ///
+    /// @param plan    The tidy-up planned.
+    /// @param tidied  What [#apply] did with it; empty where it wasn't done.
+    /// @return The names of those feeds; empty for none.
+    static Set<String> samplesTidied(final Plan plan, final List<Map<String, Object>> tidied) {
+        final Set<String> marked = tidied.stream()
+                .filter(result -> result.get("streams_marked_deleted") != null && result.get("failed") == null)
+                .map(result -> String.valueOf(result.get("document")))
+                .collect(Collectors.toSet());
+        return plan.items().stream()
+                .filter(item -> item.kind() == Kind.SAMPLE_STREAMS && marked.contains(document(item)))
+                .map(item -> item.doc().getName())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    // An item's document, as its tidy-up result names it.
+    private static String document(final Item item) {
+        return item.doc().getType() + " '" + item.doc().getName() + "'";
     }
 
     private static DocRef ref(final Map<String, Object> doc) {

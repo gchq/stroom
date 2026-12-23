@@ -644,6 +644,23 @@ class PromotionProcessing {
     List<Map<String, Object>> createPromotionFilters(final StroomLinks links,
                                                      final List<Entry> plan,
                                                      final Set<String> promoted) {
+        return createPromotionFilters(links, plan, promoted, Set.of());
+    }
+
+    /// As [#createPromotionFilters(StroomLinks, List, Set)], with the new feeds whose uploaded sample streams the
+    /// tidy-up marked deleted, and what the build made from them: an indexing filter reading an events pipeline that
+    /// works from those feeds alone isn't told to wait for it to process the build's streams again, there being none.
+    ///
+    /// @param links        How the caller links to Stroom.
+    /// @param plan         What [#promotionProcessing] planned.
+    /// @param promoted     The UUIDs of the documents the promotion moved out of the build.
+    /// @param samplesGone  The names of the new feeds whose samples were tidied up
+    ///                     ([PromotionTidyUp#samplesTidied]).
+    /// @return What was made for each entry, in order.
+    List<Map<String, Object>> createPromotionFilters(final StroomLinks links,
+                                                     final List<Entry> plan,
+                                                     final Set<String> promoted,
+                                                     final Set<String> samplesGone) {
         final List<Map<String, Object>> made = new ArrayList<>();
         for (final Entry entry : plan) {
             final String link = links.documentTarget(entry.pipeline());
@@ -684,25 +701,31 @@ class PromotionProcessing {
             }
             made.add(result);
         }
-        eventsPipelinesFirst(plan, made);
+        eventsPipelinesFirst(plan, made, samplesGone);
         return made;
     }
 
     // An index reading the Events of a pipeline promoted with it: its before_enabling says the events pipeline's new
     // filter goes first. Were both enabled together, the indexing filter would take the build's Events while they were
-    // still current, then their re-translation too, and the index would hold the sample twice.
-    private static void eventsPipelinesFirst(final List<Entry> plan, final List<Map<String, Object>> made) {
-        final Map<String, Map<String, Object>> fresh = new LinkedHashMap<>();
+    // still current, then their re-translation too, and the index would hold the sample twice. Not said where the
+    // events pipeline works only from new feeds whose samples, and what the build made from them, were tidied up:
+    // nothing of the build's is left to process again.
+    private static void eventsPipelinesFirst(final List<Entry> plan,
+                                             final List<Map<String, Object>> made,
+                                             final Set<String> samplesGone) {
+        final Map<String, Integer> fresh = new LinkedHashMap<>();
         for (int i = 0; i < plan.size(); i++) {
-            if (!Boolean.TRUE.equals(made.get(i).get("existing"))) {
-                fresh.put(plan.get(i).pipeline().getUuid(), made.get(i));
+            final List<String> feeds = plan.get(i).feeds();
+            final boolean nothingLeft = !feeds.isEmpty() && samplesGone.containsAll(feeds);
+            if (!Boolean.TRUE.equals(made.get(i).get("existing")) && !nothingLeft) {
+                fresh.put(plan.get(i).pipeline().getUuid(), i);
             }
         }
         for (int i = 0; i < plan.size(); i++) {
             final Map<String, Object> result = made.get(i);
             final Map<String, Object> first = ProcessorFilterWrites.pipelineUuids(plan.get(i).extraTerms()).stream()
                     .filter(fresh::containsKey)
-                    .map(fresh::get)
+                    .map(uuid -> made.get(fresh.get(uuid)))
                     .findFirst()
                     .orElse(null);
             if (result.get("before_enabling") != null && first != null) {

@@ -378,6 +378,12 @@ class TestPromotionTidyUp {
         assertThat(tidied).singleElement().satisfies(result -> assertThat(result)
                 .containsEntry("streams_marked_deleted", 4L).doesNotContainKey("deleted"));
         assertThat(world.nodes.get("nf")).isNotNull();
+        // Nothing of the build's left in the feed for a promoted filter to process again.
+        assertThat(PromotionTidyUp.samplesTidied(plan, tidied)).containsExactly("ACME");
+        // Not done, or failed: the samples are still there.
+        assertThat(PromotionTidyUp.samplesTidied(plan, List.of())).isEmpty();
+        assertThat(PromotionTidyUp.samplesTidied(plan, List.of(Map.of("document", "Feed 'ACME'", "deleted", false,
+                "failed", "marking its sample streams deleted: no")))).isEmpty();
     }
 
     @Test

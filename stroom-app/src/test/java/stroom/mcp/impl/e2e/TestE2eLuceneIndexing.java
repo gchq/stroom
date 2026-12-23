@@ -458,6 +458,12 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
                 "destinations", destinations));
         dump("promote_build", result);
         assertThat((List<?>) result.get("promoted")).as("promoted documents").hasSizeGreaterThanOrEqualTo(12);
+        // The new feed's uploaded samples, and the Events made from them, are tidied up: the indexing filter's
+        // before_enabling says to empty the index first, and nothing of waiting for the build's streams to be
+        // processed again, there being none.
+        final String said = jsonOf(result);
+        assertThat(said).contains("streams_marked_deleted", "delete the shards of index")
+                .doesNotContain("has processed what the build processed again");
     }
 
     private static Map<String, Object> verification(final String build,

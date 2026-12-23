@@ -667,6 +667,50 @@ class TestPromotionProcessing {
     }
 
     @Test
+    void anIndexReadingAnEventsPipelineWhoseNewFeedsSamplesWereTidiedUpIsNotToldToWaitForThemToBeProcessedAgain() {
+        // The events pipeline works from a new feed whose uploaded samples, and the Events made from them, the tidy-up
+        // marked deleted: nothing of the build's is left to process again, so the indexing filter's before_enabling
+        // says only the drop.
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.pipeline(ProcessingWorld.EV, true, null);
+        w.translation("ev");
+        w.pipeline(IP, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}")));
+        w.elastic("ip");
+        w.nextFilterId = 31;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME"), "Raw Events", List.of()),
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))),
+                Set.of(), Set.of("ACME"));
+
+        assertThat(String.valueOf(made.get(1).get("before_enabling")))
+                .contains("drops 'ecs-acme-v2' first")
+                .doesNotContain("only once filter 31", "processed again");
+    }
+
+    @Test
+    void anIndexReadingAnEventsPipelineWithAFeedWhoseStreamsWereKeptIsStillToldToWaitForItsFilter() {
+        // Of the events pipeline's two feeds, only the new one's samples were tidied up: the other's streams the
+        // build processed are still there, and the new filter processes them again.
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.feedAt("System/Feeds", "OTHER", "other", "Raw Events");
+        w.pipeline(ProcessingWorld.EV, true, null);
+        w.translation("ev");
+        w.pipeline(IP, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}")));
+        w.elastic("ip");
+        w.nextFilterId = 31;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME", "OTHER"), "Raw Events", List.of()),
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))),
+                Set.of(), Set.of("ACME"));
+
+        assertThat(String.valueOf(made.get(1).get("before_enabling")))
+                .contains("only once filter 31 (pipeline '" + ProcessingWorld.EV.getName() + "') has processed what "
+                          + "the build processed again");
+    }
+
+    @Test
     void aLuceneIndexReadingAPipelinePromotedWithItIsUnboundedAndOpensItsShardsFirst() {
         w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
         w.pipeline(ProcessingWorld.EV, true, null);
