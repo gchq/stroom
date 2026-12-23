@@ -186,6 +186,9 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                         ? passedOver(chat, sideDoc, downWhy)
                         : new Target(null, sideDoc, "the side-call model (" + sideDoc.getName() + ")"));
         final String effort = config.getReasoningEffort();
+        // Why the run's side calls are refused for an API usage limit, once one is: the rest fail at once, rather
+        // than each asking again (refused again until access is back).
+        final AtomicReference<String> limited = new AtomicReference<>();
         return new ModelSideCalls() {
             @Override
             public boolean available() {
@@ -199,6 +202,21 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
 
             @Override
             public Answer ask(final Question question) {
+                final String limitedWhy = limited.get();
+                if (limitedWhy != null) {
+                    throw new ModelSideCalls.SideCallException(limitedWhy);
+                }
+                try {
+                    return askNow(question);
+                } catch (final ModelSideCalls.SideCallException e) {
+                    if (UsageLimits.reached(e)) {
+                        limited.compareAndSet(null, e.getMessage());
+                    }
+                    throw e;
+                }
+            }
+
+            private Answer askNow(final Question question) {
                 final Target now = target.get();
                 if (sideDoc == null || now.modelDoc() != sideDoc) {
                     return asUser(securityContext, user,
@@ -304,6 +322,9 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
     ///         no answer in time), rather than refusing or misreading this question.
     static boolean unavailable(final Throwable e) {
         Throwable cause = e;
+        if (UsageLimits.reached(e)) {
+            return true;
+        }
         for (int depth = 0; cause != null && depth < 10; depth++) {
             if (cause instanceof ModelNotFoundException || cause instanceof InternalServerException
                 || cause instanceof TimeoutException || cause instanceof RateLimitException
@@ -547,6 +568,10 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
     // True if the failure is the model refusing the request as asked (an HTTP 4xx other than auth, not found, a
     // timeout or a rate limit; or a feature the client won't send), anywhere in its causes.
     private static boolean refused(final Throwable e) {
+        if (UsageLimits.reached(e)) {
+            // Asked again, without the temperature or the schema, it is refused again until access is back.
+            return false;
+        }
         Throwable cause = e;
         for (int depth = 0; cause != null && depth < 10; depth++) {
             if (cause instanceof InvalidRequestException || cause instanceof UnsupportedFeatureException) {

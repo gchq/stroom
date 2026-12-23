@@ -1197,7 +1197,7 @@ public class AskStroomAIService {
                   + "context, or reasoning models. You can increase the timeout "
                   + "in the OpenAI Model document's HTTP Client Configuration "
                   + "settings (timeout field)."
-                : e.getMessage();
+                : usageLimitSaid(chatId, e);
         final int errorId = aiService.storeMessage(chatId, AiMessageType.ERROR, errorText).getId();
         if (answeredUpTo > 0) {
             // The answer was stored before the failure: the turn is answered, so the run isn't failed, and late
@@ -1214,6 +1214,29 @@ public class AskStroomAIService {
                             : AiChatRunStopReason.ANSWER_FAILED);
         }
         return 0;
+    }
+
+    // The failure's message; for an API usage limit reached, said first in plain words with the checks the turn's tools
+    // skipped because of it (otherwise only the agent's own prose said them, if it got to say anything).
+    private String usageLimitSaid(final int chatId, final RuntimeException e) {
+        if (!UsageLimits.reached(e)) {
+            return e.getMessage();
+        }
+        List<String> skipped = List.of();
+        try {
+            final List<AiChatMessage> all = NullSafe.list(aiDao.getLatestQuestionOnwards(chatId));
+            int question = all.size() - 1;
+            while (question >= 0 && all.get(question).getMessageType() != AiMessageType.USER_MESSAGE) {
+                question--;
+            }
+            skipped = UsageLimits.skippedChecks(all.subList(question + 1, all.size()).stream()
+                    .filter(message -> message.getMessageType() == AiMessageType.TOOL_RESULT)
+                    .map(AiChatMessage::getMessage)
+                    .toList());
+        } catch (final RuntimeException readFailure) {
+            LOGGER.debug(() -> "The turn's skipped checks couldn't be read: " + readFailure.getMessage(), readFailure);
+        }
+        return UsageLimits.said(e.getMessage(), skipped);
     }
 
     /**

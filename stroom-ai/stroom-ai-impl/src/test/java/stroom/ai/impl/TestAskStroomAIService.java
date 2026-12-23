@@ -1062,6 +1062,28 @@ class TestAskStroomAIService {
     }
 
     @Test
+    void aUsageLimitSaysOnceInPlainWordsWhichChecksTheTurnSkipped() {
+        // The turn ended on the limit, the review skipped earlier in it said only in the agent's own prose.
+        final String limited = "You have reached your specified API usage limits.";
+        Mockito.when(aiDao.getLatestQuestionOnwards(1)).thenReturn(List.of(
+                message(3, AiMessageType.TOOL_RESULT, "The review couldn't be had for 9 event type(s): old"),
+                message(4, AiMessageType.USER_MESSAGE, "Build me a feed."),
+                message(5, AiMessageType.TOOL_RESULT, "{\"side_calls_unanswered\": [\"The review couldn't be had "
+                                                      + "for 1 event type(s): Send-Message (" + limited + ")\"]}")));
+        Mockito.when(aiService.storeMessage(Mockito.eq(1), Mockito.eq(AiMessageType.ERROR), Mockito.any()))
+                .thenReturn(message(8, AiMessageType.ERROR, "limited"));
+        Mockito.when(aiService.getMessagesSince(1, 8)).thenReturn(List.of());
+        final AskStroomAIService service = service();
+
+        assertThatThrownBy(() -> service.answerFailure(1,
+                new AskStroomAiRequest(chat, null, null, "Build me a feed."), 0, new RuntimeException(limited)))
+                .isInstanceOf(AiChatRunManager.ModelFailedException.class);
+        Mockito.verify(aiService).storeMessage(1, AiMessageType.ERROR, "The AI model's API usage limit has been "
+                + "reached, so this answer stopped here, and these checks were skipped: the review (1 event type(s)). "
+                + "Once access is back, ask me to retry them.\n\n" + limited);
+    }
+
+    @Test
     void aFailureBeforeAnyAnswerFailsTheRun() {
         Mockito.when(aiService.storeMessage(Mockito.eq(1), Mockito.eq(AiMessageType.ERROR), Mockito.any()))
                 .thenReturn(message(8, AiMessageType.ERROR, "boom"));

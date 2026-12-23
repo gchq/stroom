@@ -339,6 +339,27 @@ class TestChatModelSideCalls {
     }
 
     @Test
+    void aUsageLimitIsAskedOnceAndTheRunsOtherSideCallsFailAtOnce() {
+        // An API usage limit is an invalid request too: asked again without the temperature, then plainly, then for
+        // every review and vetting of the call, each was refused again until access is back.
+        sideCallsConfig(null, null);
+        final String limited = "You have reached your specified API usage limits. You will regain access on "
+                               + "2027-01-01 at 00:00 UTC.";
+        Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
+                        Mockito.any()))
+                .thenThrow(new RuntimeException(new InvalidRequestException(limited)));
+        final ModelSideCalls calls = sideCalls.forRun(7, new ToolRunContext(chatModel, model("limited", null),
+                () -> false));
+
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> calls.ask(new ModelSideCalls.Question("s", "u", 10, "{}")))
+                    .isInstanceOf(ModelSideCalls.SideCallException.class)
+                    .hasMessageContaining("usage limits");
+        }
+        requests(1);
+    }
+
+    @Test
     void aRefusedSchemaIsAskedPlainlyAndPlainlyFromThenOnForThatModel() {
         sideCallsConfig(null, null);
         Mockito.when(modelStreamer.callUnseen(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(),
