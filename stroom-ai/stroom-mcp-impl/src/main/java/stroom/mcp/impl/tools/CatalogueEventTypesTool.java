@@ -75,6 +75,7 @@ import jakarta.inject.Provider;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1458,6 +1459,23 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
+    // Every value of the sample's records, as the draft reads them, held values' fields among them.
+    private static Set<String> sampleValues(final CatalogueReading.Records read) {
+        final Set<String> out = new HashSet<>();
+        NullSafe.list(read.evidenceRecords()).forEach(record -> addValues(record, out));
+        return out;
+    }
+
+    private static void addValues(final Object value, final Set<String> out) {
+        if (value instanceof final Map<?, ?> map) {
+            map.values().forEach(each -> addValues(each, out));
+        } else if (value instanceof final Collection<?> list) {
+            list.forEach(each -> addValues(each, out));
+        } else if (value != null) {
+            out.add(String.valueOf(value));
+        }
+    }
+
     // ofTypes: a long manual's section's TypeIds, whose check alone the result gives (with the catalogue's size, not
     // the catalogue: some 30,000 characters a section otherwise, every section of the manual); null for the whole.
     private Map<String, Object> proposed(final Calling calling,
@@ -1477,6 +1495,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return asked.showing();
         }
         final CatalogueReading.Records read = asked.read();
+        if (ofTypes == null) {
+            // A long manual read by section gives its documented types through its sections: one proposed without a
+            // section waits until its sections are read, or the user's pick leaves them out.
+            manualSections.unsectionedDocumented(calling.build(), proposals, sampleValues(read)).ifPresent(why -> {
+                throw new ToolRefusal(why);
+            });
+        }
         // Problems the proposals bring are refused, not those the catalogue had already.
         final Set<String> before = new LinkedHashSet<>();
         if (!calling.catalogue().eventTypes().isEmpty()) {

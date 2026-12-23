@@ -480,6 +480,86 @@ final class ManualSections implements ManualLookup {
                               + "without them.");
     }
 
+    /// The documented event types proposed without a section whose values a manual read by section gives in event
+    /// sections not read yet (in the user's pick, or before it is made): a manual read by section gives its
+    /// documented event types through its sections, so they aren't kept until those sections are done or the pick
+    /// leaves them out. A type the sample's records have a value of, or whose values no event section gives, is
+    /// unaffected, as is a build whose manuals are read whole.
+    ///
+    /// @param build        The build.
+    /// @param proposals    The proposals given, without a section.
+    /// @param sampleValues Every value of the sample's records.
+    /// @return Why they aren't kept, naming the next section to read, for the refusal; empty where none waits on a
+    /// section.
+    Optional<String> unsectionedDocumented(final String build,
+                                           final List<Map<?, ?>> proposals,
+                                           final Set<String> sampleValues) {
+        final List<Held> held = held(build, notes.notesOf(build));
+        if (held.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, Integer> testedBy = new HashMap<>();
+        proposals.forEach(proposal -> new LinkedHashSet<>(values(proposal)).forEach(value -> testedBy.merge(value, 1,
+                Integer::sum)));
+        NullSafe.list(NullSafe.get(SourceNotes.catalogue(notes.notesOf(build)), Catalogue::eventTypes))
+                .forEach(type -> new LinkedHashSet<>(values(type)).forEach(value -> testedBy.merge(value, 1,
+                        Integer::sum)));
+        final List<String> waiting = new ArrayList<>();
+        Held first = null;
+        for (final Map<?, ?> proposal : proposals) {
+            final String op = JsonValues.text(proposal.get(CatalogueProposals.OP));
+            if (!(CatalogueProposals.ADD.equals(op) || CatalogueAcrossGroups.ADOPT.equals(op))
+                || !EventType.DOCUMENTATION.equals(JsonValues.text(proposal.get(EventType.BASIS)))) {
+                continue;
+            }
+            final List<String> values = own(values(proposal), testedBy);
+            if (values.stream().anyMatch(sampleValues::contains)) {
+                continue;
+            }
+            for (final Held manual : held) {
+                final Outlined outlined = outlined(manual.outline());
+                final Set<Integer> where = new LinkedHashSet<>();
+                values.forEach(value -> where.addAll(outlined.sectionsGiving(value)));
+                final List<String> unread = where.stream()
+                        .map(index -> manual.outline().sections().get(index))
+                        .filter(section -> toRead(manual, section))
+                        .map(ManualSection::id)
+                        .toList();
+                if (!unread.isEmpty()) {
+                    waiting.add(JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID)) + " ("
+                                + unread.stream().limit(3).toList() + ")");
+                    if (first == null) {
+                        first = manual;
+                    }
+                    break;
+                }
+            }
+        }
+        if (waiting.isEmpty()) {
+            return Optional.empty();
+        }
+        final Held manual = first;
+        final String next = manual.outline().sections().stream()
+                .filter(section -> toRead(manual, section))
+                .findFirst()
+                .map(ManualSection::id)
+                .orElseThrow();
+        return Optional.of("Nothing recorded: " + String.join(", ", waiting) + " are documented in sections of '"
+                           + manual.name() + "' not read yet: a manual read by section gives its documented event "
+                           + "types through its sections. Read the next, " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                           + " section=" + next + (manual.cache().containsKey(PICKED)
+                ? ""
+                : " (the user's pick of chapters is asked with it)") + ", and send each section's proposals with "
+                           + "section=; the sample's event types go as they are.");
+    }
+
+    // True if an event section is still to read: in the user's pick (or the pick not made yet) and not done.
+    private static boolean toRead(final Held manual, final ManualSection section) {
+        return section.kind() == SectionKind.EVENT_REFERENCE
+               && (!manual.cache().containsKey(PICKED) || picked(manual, section))
+               && doneOf(manual, section).isEmpty();
+    }
+
     /// @param build    The build.
     /// @param notesNow Its source notes.
     /// @return How far the agent is through its first manual read by section, where it has one not yet done.

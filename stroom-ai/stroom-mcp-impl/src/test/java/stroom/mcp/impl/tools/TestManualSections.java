@@ -45,6 +45,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -471,6 +472,70 @@ class TestManualSections {
     }
 
     @Test
+    void aDocumentedTypeProposedWithoutASectionWaitsUntilItsSectionIsReadAndTheSamplesTypesGoAsTheyAre() {
+        // Otherwise an agent catalogues a long manual from its own selective reads (a grep of its headings), the
+        // pick never asked and most of the manual's event types missed.
+        onlySessionsInTheSample();
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon(),
+                purge())))).isEqualTo("Nothing recorded: Delete-Records ([" + id("3. Records") + "]) are "
+                                      + "documented in sections of 'ACME - Reference - Guide' not read yet: a manual "
+                                      + "read by section gives its documented event types through its sections. "
+                                      + "Read the next, catalogue_event_types section=" + id("2. Sessions")
+                                      + " (the user's pick of chapters is asked with it), and send each section's "
+                                      + "proposals with section=; the sample's event types go as they are.");
+        assertThat(call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon())),
+                BuildToolCalls.context())).containsEntry("recorded", true);
+    }
+
+    @Test
+    void aDocumentedTypeProposedWithoutASectionIsTakenOnceItsSectionIsDone() {
+        onlySessionsInTheSample();
+        pickAll();
+        call(Map.of("build", BUILD, "section", id("2. Sessions"), "proposals", List.of()), BuildToolCalls.context());
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(purge()))))
+                .contains("Read the next, catalogue_event_types section=" + id("3. Records") + ", and send");
+        call(Map.of("build", BUILD, "section", id("3. Records"), "proposals", List.of()), BuildToolCalls.context());
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(purge()))))
+                .doesNotContain("not read yet");
+    }
+
+    @Test
+    void aDocumentedTypeOfAChapterThePickLeavesOutIsRefusedAsLeftOutNotAsWaiting() {
+        onlySessionsInTheSample();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("picked", List.of(id("2. Sessions")
+                                                                                          + " 2. Sessions"), "text",
+                ""));
+        call(Map.of("build", BUILD, "section", id("2. Sessions")), user.context());
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(purge()))))
+                .startsWith("Nothing recorded: Delete-Records ([" + id("3. Records") + "]) are documented only in "
+                            + "parts of the manual the user left out");
+    }
+
+    @Test
+    void aDocumentedTypeNoEventSectionGivesIsNotHeldBack() {
+        onlySessionsInTheSample();
+        final Map<String, Object> rotate = new LinkedHashMap<>(purge());
+        rotate.put("type_id", "Update-Key");
+        rotate.put("event_detail", "Update");
+        rotate.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals",
+                "key_rotate")), "names", List.of())));
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(rotate))))
+                .doesNotContain("not read yet");
+    }
+
+    @Test
+    void aBuildWithNoManualReadBySectionHoldsNothingBack() {
+        // A manual read whole (or none) leaves documented proposals as they were.
+        final ManualSections sections = new ManualSections(notesTool, consent);
+
+        assertThat(sections.unsectionedDocumented("another-build", List.of(purge()), Set.of())).isEmpty();
+    }
+
+    @Test
     void aPromotedManualsCacheBesideItIsCarriedIntoTheBuildAsAWorkingCopy() {
         final BuildWorld.Node feedFolder = world.folder("System/Feeds/Acme");
         final String name = "ACME - Reference - Old guide";
@@ -564,6 +629,24 @@ class TestManualSections {
         out.put("placements", List.of(Map.of("path", "Action", "value", "Logon"), Map.of("path", "User/Id",
                 "field", "user")));
         out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", "login")),
+                "names", List.of())));
+        return out;
+    }
+
+    // The sample with the sessions' records only: the manual's purge is documented, with no record.
+    private void onlySessionsInTheSample() {
+        Mockito.when(sampleStreamTexts.read(List.of(SAMPLE_STREAM))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", kv("login", "u1") + kv("logout", "u1")), List.of()));
+    }
+
+    private static Map<String, Object> purge() {
+        final Map<String, Object> out = new LinkedHashMap<>(logon());
+        out.put("type_id", "Delete-Records");
+        out.put("title", "Purge");
+        out.put("description", "Records were purged.");
+        out.put("event_detail", "Delete");
+        out.put("placements", List.of(Map.of("path", "Object/Id", "field", "user")));
+        out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", "purge")),
                 "names", List.of())));
         return out;
     }

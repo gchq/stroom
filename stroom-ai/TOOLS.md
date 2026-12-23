@@ -6911,7 +6911,11 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   clears sections done (a weaker model's extraction, as the user asks), with the same effect. A documented type
   proposed without `section` (`op` add or adopt, `basis` documentation) is refused once a pick is made where its
   values (equals, one_of) appear only in event sections the pick leaves out, found by word (a phrase by its text);
-  one whose values no event section gives is kept, its section unknown. The documented step pages by the sections
+  one whose values no event section gives is kept, its section unknown. Until then, one whose values appear in
+  event sections not read yet (in the pick, or before it is made) and in none of the sample's records is refused too,
+  nothing recorded, naming the next section to read (`ManualSections.unsectionedDocumented`; the pick is asked with
+  it): a manual read by section gives its documented types through its sections. Sampled types, and manuals read
+  whole, are unaffected. The documented step pages by the sections
   (`ManualLookup`): each documented type's section is the one whose TypeIds test for its values, with its examples
   as pointers (`ExtractionEntry.examples`).   **In the chat**, where a side call can be made (`ModelSideCalls`; never over /mcp without sampling), an event
   section of at most 60,000 characters is read by a side call (`SectionExtraction`) instead: the result gives
