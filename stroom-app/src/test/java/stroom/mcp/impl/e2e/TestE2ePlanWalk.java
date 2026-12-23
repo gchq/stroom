@@ -317,7 +317,7 @@ class TestE2ePlanWalk extends AbstractE2eTest {
                 case "verify_index" -> {
                     assertThat(String.valueOf(map(call, "arguments").get("fields")))
                             .as("the plan suggests the dashboard's columns")
-                            .startsWith("<the columns the user chose; suggest ");
+                            .startsWith("<the columns you suggest, e.g. ");
                     result = run("verify_index", with(fill(call, "expected_documents", 3,
                                     "fields", List.of("EventTime", "UserId", "HostName")),
                             "exact", List.of(Map.of("field", "UserId", "value", "bob"))));
