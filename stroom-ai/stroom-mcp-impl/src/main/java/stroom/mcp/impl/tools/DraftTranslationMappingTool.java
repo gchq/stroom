@@ -485,7 +485,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         // (and so their templates' and documentation's); only rules new to the build are named afresh. The records the
         // draft's own drop rules drop are counted as processing cuts them, as the catalogue's check counts them (its
         // catch-all form).
-        final Map<String, Object> sourceNotes = SourceNotes.catalogue(notesInBuild) == null
+        final Map<String, Object> documentedNotes = SourceNotes.catalogue(notesInBuild) == null
                 ? notesInBuild
                 : SourceNotes.withFixedDescriptions(SourceNotes.withDocumented(SourceNotes.withDocumentTexts(
                         SourceNotes.withStringCut(SourceNotes.withExistingRules(notesInBuild, builds.latestMapping(
@@ -493,6 +493,12 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                         builds.referenceTexts(build)), DocumentedTypes.labelFields(notesInBuild),
                         DocumentedTypes.pristineExamples(notesInBuild)),
                         DocumentedTypes.fixedDescriptions(notesInBuild));
+        // Once the documentation was aligned, a field an event type kept from it reads is checked against the records
+        // and the pristine examples (SourceNotes.DOCUMENTED_EXAMPLE_FIELDS).
+        final Map<String, Object> sourceNotes = SourceNotes.withDocumentedExampleFields(documentedNotes,
+                SourceNotes.catalogue(notesInBuild) == null
+                        ? null
+                        : DocumentedTypes.pristineFields(notesInBuild));
         final SystemGiven system = system(call, context, build, groupScope);
         final Map<String, String> bySourceType = SourceTypeSystemNames.of(system.systemName(), groupScope);
         // The spec given, else the build's saved Data Splitter, as catalogue_event_types and the sample check read the

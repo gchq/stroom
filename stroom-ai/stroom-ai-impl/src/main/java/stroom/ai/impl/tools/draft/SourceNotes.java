@@ -126,6 +126,10 @@ public final class SourceNotes {
     /// The notes' key for the texts of the documentation's pristine examples (each read as a record of the feed in
     /// the catalogue's documented step). Put there by the draft's tool ([#withDocumented]).
     public static final String DOCUMENTED_EXAMPLES = "documented_examples";
+    /// The notes' key for the fields the documentation's pristine examples name, as the feed's records are read; there
+    /// once the documentation was aligned, when a field an event type kept from it reads must be one the records or
+    /// these name. Put there by the draft's tool ([#withDocumentedExampleFields]).
+    public static final String DOCUMENTED_EXAMPLE_FIELDS = "documented_example_fields";
     /// The notes' key for the event types whose Description is their description as fixed text in place of their
     /// records' message: the user chose the vendor's description, or one drawing on both, over the message logged
     /// (the catalogue's documented step). Put there by the draft's tool ([#withFixedDescriptions]).
@@ -589,6 +593,20 @@ public final class SourceNotes {
         final Map<String, Object> out = new LinkedHashMap<>(notes);
         out.put(DOCUMENTED_LABEL_FIELDS, List.copyOf(labelFields));
         out.put(DOCUMENTED_EXAMPLES, List.copyOf(examples));
+        return out;
+    }
+
+    /// @param notes  The source notes, or null.
+    /// @param fields The fields the documentation's pristine examples name, as the feed's records are read; null
+    ///               where the documentation wasn't aligned.
+    /// @return A copy of the notes with them ([#DOCUMENTED_EXAMPLE_FIELDS]), or the notes as they are for null.
+    public static Map<String, Object> withDocumentedExampleFields(final Map<String, Object> notes,
+                                                                  final Collection<String> fields) {
+        if (notes == null || fields == null) {
+            return notes;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(notes);
+        out.put(DOCUMENTED_EXAMPLE_FIELDS, List.copyOf(fields));
         return out;
     }
 

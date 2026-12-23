@@ -65,6 +65,24 @@ class TestDocumentedFields {
     }
 
     @Test
+    void aFieldGivenWithoutItsWrappersKeyIsLikelyTheOneEndingInItElseThoseEndingInItsLastPart() {
+        final DocumentedFields documented = DocumentedFields.of(Map.of(SourceNotes.DOCUMENTED_EXAMPLE_FIELDS,
+                List.of("json.event", "json.detail.revoked_by.name", "json.detail.revoked_by.ip")));
+        final List<String> records = List.of("json.event", "json.actor.name", "kv_usr");
+
+        assertThat(documented.checks()).isTrue();
+        assertThat(documented.exampleNames("json.detail.revoked_by.name")).isTrue();
+        assertThat(documented.exampleNames("detail.revoked_by.name")).isFalse();
+        assertThat(documented.likely("detail.revoked_by.name", records))
+                .containsExactly("json.detail.revoked_by.name");
+        assertThat(documented.likely("Name", records)).containsExactly("json.actor.name",
+                "json.detail.revoked_by.name");
+        assertThat(documented.likely("nothing_like_it", records)).isEmpty();
+        // Not aligned: nothing checked.
+        assertThat(DocumentedFields.of(Map.of()).checks()).isFalse();
+    }
+
+    @Test
     void aNameEndingMoreThanOnePathIsNotGuessed() {
         final DocumentedFields documented = DocumentedFields.of(Map.of("documented_label_fields", List.of(
                 "subject.name", "object.name")));

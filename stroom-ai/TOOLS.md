@@ -6670,7 +6670,9 @@ step**:
   record (its type's conditions and placements checked against it, never stepped or stored); one that isn't
   (annotated, reformatted, cut) is kept as text and its type stays unverified (`examples`). The draft reads a
   kept type's fields from the lookup and the pristine examples (`SourceNotes.DOCUMENTED_LABEL_FIELDS`,
-  `DOCUMENTED_EXAMPLES`).
+  `DOCUMENTED_EXAMPLES`); a field such a type's actor or placements read that neither the records nor a pristine
+  example name (as the feed reads it: `DOCUMENTED_EXAMPLE_FIELDS`) refuses draft_translation_mapping, each with the
+  fields it likely is, to be fixed in the catalogue.
 * Then, for the types still unmatched, the call asks as below; `documented_reconciled` when nothing is left to ask.
   The Events documentation says each type kept so "from the vendor documentation, not seen in the data (unverified)"
   or "(checked against the documentation's example)" (`DocumentedTypes.keptUnseenSaid`).

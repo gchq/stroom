@@ -176,6 +176,8 @@ class TestCatalogueDocumentedStage {
                 "from the vendor documentation, not seen in the data (checked against the documentation's example)");
         assertThat(DocumentedTypes.labelFields(notes())).containsExactly("user");
         assertThat(DocumentedTypes.pristineExamples(notes())).containsExactly(kv("archive", "u9"));
+        // The pristine example's fields as the feed's records are read: what an unseen type's mapping may read.
+        assertThat(DocumentedTypes.pristineFields(notes())).contains("action", "user");
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).extracting(EventType::typeId)
                 .containsExactly("Authenticate-Logon", "Delete-Records", "Create-Archive");
     }
@@ -211,6 +213,11 @@ class TestCatalogueDocumentedStage {
                 .contains("'Workstation' -> WorkstationName is in neither the records nor a pristine example: give "
                           + "the field as record_fields names it")
                 .doesNotContain("'Operation'");
+    }
+
+    @Test
+    void withoutTheDocumentedStepNoPristineFieldsAreGivenSoTheDraftChecksNothing() {
+        assertThat(DocumentedTypes.pristineFields(notes())).isNull();
     }
 
     @Test

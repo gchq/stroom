@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheck;
@@ -43,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// The translation drafted from the catalogue of event types: a rule per (event type, way of recognising it), in the
 /// catalogue's order, then the catch-all; the vendor's code as Data, TypeId fixed, Description in the design's order.
@@ -213,6 +215,44 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(fields(rules(draft).get("authenticate_logon")).get("EventSource/User/Id").get("field"))
                 .isEqualTo("UserId");
         assertThat(generate(mappingOf(draft)).problems()).as("generates").isEmpty();
+    }
+
+    @Test
+    void aFieldATypeKeptFromTheDocumentationReadsThatNeitherTheRecordsNorAPristineExampleNameRefusesTheDraft() {
+        final String sample = """
+                {"CreationTime": "2026-11-01T10:00:00Z", "Operation": "UserLoggedIn", "UserId": "jo@acme.example"}
+                {"CreationTime": "2026-11-01T10:01:00Z", "Operation": "UserLoggedIn", "UserId": "al@acme.example"}
+                """;
+        final Map<String, Object> logon = type("Authenticate-Logon", "Logon", "Authenticate", "Logon", "true",
+                way(eq("Operation", "UserLoggedIn")));
+        logon.put("actor", "UserId");
+        final Map<String, Object> revoked = type("Delete-Share", "Share revoked", "Delete", null, null,
+                way(eq("Operation", "ShareRevoked")));
+        // The share's path a pristine example names as the feed reads it; who revoked it without its parent key.
+        revoked.put("actor", "RevokedBy.Name");
+        revoked.put("placements", List.of(
+                Map.of("path", "Object/Type", "value", "Share"),
+                Map.of("path", "Object/Id", "field", "Detail.Share.Id"),
+                Map.of("path", "Object/Name", "field", "ShareTitle")));
+        final Map<String, Object> notes = notes(List.of(logon, revoked), true);
+        notes.put("documented_example_fields", List.of("CreationTime", "Operation",
+                "Detail.RevokedBy.Name", "Detail.Share.Id"));
+
+        assertThatThrownBy(() -> draft(sample, notes)).isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("Delete-Share: actor reads 'RevokedBy.Name' (likely Detail.RevokedBy.Name)")
+                .hasMessageContaining("Delete-Share: placement 'Object/Name' reads 'ShareTitle'.")
+                .hasMessageNotContaining("Detail.Share.Id'");
+
+        // Each given as the example names it: drafted, read as given.
+        revoked.put("actor", "Detail.RevokedBy.Name");
+        revoked.put("placements", List.of(
+                Map.of("path", "Object/Type", "value", "Share"),
+                Map.of("path", "Object/Id", "field", "Detail.Share.Id")));
+        final Map<String, Object> fixed = notes(List.of(logon, revoked), true);
+        fixed.put("documented_example_fields", notes.get("documented_example_fields"));
+        final Map<String, Map<String, Object>> shares = fields(rules(draft(sample, fixed)).get("delete_share"));
+        assertThat(shares.get("EventSource/User/Id")).containsEntry("field", "Detail.RevokedBy.Name");
+        assertThat(shares.get("EventDetail/Delete/Object/Id")).containsEntry("field", "Detail.Share.Id");
     }
 
     @Test

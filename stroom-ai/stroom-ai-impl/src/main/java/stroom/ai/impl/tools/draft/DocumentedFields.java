@@ -17,12 +17,14 @@
 package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.catalogue.DocumentedReconcile;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.sample.XmlTree;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +41,7 @@ import java.util.regex.Pattern;
 public final class DocumentedFields {
 
     /// None: no documentation.
-    static final DocumentedFields NONE = new DocumentedFields(List.of(), List.of());
+    static final DocumentedFields NONE = new DocumentedFields(List.of(), List.of(), null);
 
     private static final Pattern START_TAG = Pattern.compile("<([A-Za-z_][\\w.-]*)[\\s>]");
     // A path's last part named by its attribute (`EventData/Data[@Name='SubjectUserName']`).
@@ -52,10 +54,18 @@ public final class DocumentedFields {
     // The example events' paths first: a name the dictionary gives bare is read at its path there.
     private final List<String> examplePaths;
     private final List<String> dictionaryPaths;
+    // The fields the pristine examples name as the feed's records are read (the catalogue's documented step); null
+    // where the build's documentation wasn't aligned, so nothing is checked against them.
+    private final Set<String> exampleFields;
 
-    private DocumentedFields(final List<String> examplePaths, final List<String> dictionaryPaths) {
+    private DocumentedFields(final List<String> examplePaths,
+                             final List<String> dictionaryPaths,
+                             final Set<String> exampleFields) {
         this.examplePaths = List.copyOf(examplePaths);
         this.dictionaryPaths = List.copyOf(dictionaryPaths);
+        this.exampleFields = exampleFields == null
+                ? null
+                : Set.copyOf(exampleFields);
     }
 
     /// @param notes The source notes, or null.
@@ -77,8 +87,48 @@ public final class DocumentedFields {
                 text)));
         JsonValues.strings(notes.get(SourceNotes.DOCUMENTED_EXAMPLES)).forEach(text -> examples.addAll(exampleFields(
                 text)));
-        return new DocumentedFields(List.copyOf(examples), List.copyOf(dictionary));
+        final Set<String> named = notes.containsKey(SourceNotes.DOCUMENTED_EXAMPLE_FIELDS)
+                ? new LinkedHashSet<>(JsonValues.strings(notes.get(SourceNotes.DOCUMENTED_EXAMPLE_FIELDS)))
+                : null;
+        return new DocumentedFields(List.copyOf(examples), List.copyOf(dictionary), named);
     }
+
+    /// @return True where the build's documentation was aligned: a field an event type kept from it reads must be
+    /// one the records or a pristine example name.
+    boolean checks() {
+        return exampleFields != null;
+    }
+
+    /// @param field A field an event type names.
+    /// @return True when a pristine example names it, as the feed's records are read.
+    boolean exampleNames(final String field) {
+        return exampleFields != null && field != null && exampleFields.contains(field.strip());
+    }
+
+    /// @param field       A field neither the records nor a pristine example name.
+    /// @param recordNames The records' fields.
+    /// @return The fields it likely is, at most three: those ending in it as a path (`json.detail.revoked_by.name`
+    /// for `detail.revoked_by.name`), else those whose last part is its last part (any case or punctuation).
+    List<String> likely(final String field, final Collection<String> recordNames) {
+        final Set<String> known = new LinkedHashSet<>(recordNames);
+        if (exampleFields != null) {
+            known.addAll(exampleFields);
+        }
+        final String given = field.strip();
+        List<String> found = known.stream()
+                .filter(name -> name.endsWith("." + given) || name.endsWith("/" + given))
+                .toList();
+        if (found.isEmpty()) {
+            final String last = DocumentedReconcile.normalised(lastPart(given));
+            found = last.isEmpty()
+                    ? List.of()
+                    : known.stream()
+                            .filter(name -> DocumentedReconcile.normalised(lastPart(name)).equals(last))
+                            .toList();
+        }
+        return found.stream().limit(3).toList();
+    }
+
 
     /// @param name A field an event type names (its actor, or a placement's).
     /// @return Its path in the documentation: an example event's path that is the name (its elements' namespace

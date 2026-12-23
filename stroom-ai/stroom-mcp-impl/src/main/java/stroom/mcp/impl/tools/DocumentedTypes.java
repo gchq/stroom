@@ -421,6 +421,21 @@ final class DocumentedTypes {
         return out;
     }
 
+    /// @param notes The build's source notes, or null.
+    /// @return The fields the documentation's pristine examples name, as the feed's records are read; null where the
+    /// documentation wasn't aligned (no documented step), so the draft checks nothing against them.
+    static List<String> pristineFields(final Map<String, Object> notes) {
+        if (JsonValues.strings(state(notes).get(ALIGNED)).isEmpty()) {
+            return null;
+        }
+        final Set<String> out = new LinkedHashSet<>();
+        JsonValues.mapOrEmpty(state(notes).get(EXAMPLES)).values().forEach(examples -> JsonValues.maps(examples)
+                .stream()
+                .filter(example -> Boolean.TRUE.equals(example.get("pristine")))
+                .forEach(example -> out.addAll(JsonValues.strings(example.get("fields")))));
+        return new ArrayList<>(out);
+    }
+
     /// @param notes  The build's source notes, or null.
     /// @param typeId An event type's TypeId.
     /// @return True when the documentation has a pristine example of it that its conditions recognise.
@@ -577,6 +592,7 @@ final class DocumentedTypes {
             kept.put("pristine", checked.pristine());
             kept.put("recognised", checked.recognised());
             kept.put("missing_fields", checked.missingFields());
+            kept.put("fields", checked.fields());
             final List<Map<String, Object>> ofType = new ArrayList<>(JsonValues.maps(examples.get(type.typeId())));
             ofType.add(kept);
             examples.put(type.typeId(), ofType);

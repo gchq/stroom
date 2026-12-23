@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.IpAddresses;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueOrder;
@@ -136,6 +137,9 @@ final class CatalogueTranslation {
     // What an event type no sampled record has reads that the sample can't check: the documented fields and xpaths
     // kept for its rule.
     private final List<String> unchecked = new ArrayList<>();
+    // The fields an event type kept from the documentation reads that neither the records nor a pristine example
+    // name: the draft is refused, each said with the fields it likely is.
+    private final List<String> unnamed = new ArrayList<>();
     // True for XML input: a documented field is read by an xpath of local names, as the documented event may hold
     // it in another namespace than the records' own.
     private final boolean xmlInput;
@@ -562,6 +566,13 @@ final class CatalogueTranslation {
         if (!sole) {
             rules.add(catchAll(common, catchAllReason));
         }
+        if (!unnamed.isEmpty()) {
+            throw new ToolRefusal("An event type kept from the vendor documentation, with no sampled record, reads a "
+                                  + "field neither the records nor a pristine example of the documentation name: "
+                                  + String.join("; ", unnamed) + ". Give each as record_fields names it (or as the "
+                                  + "pristine example read as a record of the feed names it) in the event type's "
+                                  + "placements or actor (catalogue_event_types), then draft again.");
+        }
         mapping.put("events", rules);
         if (drops.isEmpty()) {
             mapping.remove("drop_when");
@@ -778,6 +789,9 @@ final class CatalogueTranslation {
         Map<String, Object> actorReading = actor == null
                 ? null
                 : entry(FIELD, actor);
+        if (actor == null && NullSafe.isNonBlankString(type.actor()) && unsampled) {
+            checkNamed(type, "actor", type.actor());
+        }
         if (actor == null && NullSafe.isNonBlankString(type.actor())) {
             actorReading = field(type.actor()) == null && unsampled
                     ? documentedReading(type.actor())
@@ -952,6 +966,9 @@ final class CatalogueTranslation {
         for (final Placement given : type.allPlacements()) {
             if (!given.inEventSource() && given.pathBelow(detail) == null) {
                 continue;
+            }
+            if (unsampled && given.field() != null) {
+                checkNamed(type, "placement '" + given.path() + "'", given.field());
             }
             final Placement placement = unsampled
                     ? documentedPlacement(typeId, given)
@@ -1649,6 +1666,19 @@ final class CatalogueTranslation {
                 : known;
     }
 
+    // A field an event type kept from the documentation (no sampled record) reads, once the documentation was aligned:
+    // one neither the records nor a pristine example name is kept to refuse the draft, with the fields it likely is.
+    private void checkNamed(final EventType type, final String what, final String name) {
+        if (!documented.checks() || !EventType.DOCUMENTATION.equals(type.basis()) || field(name) != null
+            || documented.exampleNames(name)) {
+            return;
+        }
+        final List<String> likely = documented.likely(name, names);
+        unnamed.add(type.typeId() + ": " + what + " reads '" + name + "'" + (likely.isEmpty()
+                ? ""
+                : " (likely " + String.join(" or ", likely) + ")"));
+    }
+
     // A placement of an event type no sampled record has, as its rule reads it: one reading a field the records
     // haven't but the vendor documentation has, read at its path there; else as given. Each read so, and each xpath,
     // said as unchecked by the sample.
@@ -1675,7 +1705,10 @@ final class CatalogueTranslation {
     // (the documented event may hold it in another namespace, as Windows' UserData does); null where the
     // documentation hasn't it.
     private Map<String, Object> documentedReading(final String name) {
-        final String path = documented.pathOf(name);
+        // As a pristine example names it, read as a record of the feed.
+        final String path = documented.exampleNames(name)
+                ? name.strip()
+                : documented.pathOf(name);
         if (path == null) {
             return null;
         }
