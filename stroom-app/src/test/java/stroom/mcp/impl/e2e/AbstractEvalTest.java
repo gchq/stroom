@@ -4135,6 +4135,103 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         score.scoreNewVersion(evalCase, setup.built().pipeline(), promotedMs, latest);
     }
 
+    /// Production at work once the case's build is scored, as the user would have it: every processor filter the
+    /// case's own promotions made ([#enablePromotedFilters]) enabled, Stroom's processing run, and each of the
+    /// translating filters' streams (of its feeds and stream type) checked for Events its pipeline made. Done last, as
+    /// nothing scored after it reads streams: processing replaces streams (Error streams among them) a check reads.
+    ///
+    /// A stream the build's processing had already made Events of and the filter's pipeline made none of once
+    /// promoted is a problem,
+    /// as is a filter whose pipeline made no Events of any stream; a stream no pipeline made Events of (all its records
+    /// held back or in error) is counted in a note.
+    ///
+    /// @param score The case's score.
+    /// @param calls The case's own calls (not its setup's), in the order made.
+    void scoreProduction(final EvalScore score, final List<McpTestClient.Called> calls) {
+        final List<McpTestClient.Called> promotions = calls.stream()
+                .filter(call -> "promote_build".equals(call.tool()) && call.result() != null
+                                && !Boolean.TRUE.equals(call.result().isError())
+                                && callJson(call).get("promoted") != null)
+                .toList();
+        if (promotions.isEmpty()) {
+            return;
+        }
+        final List<Integer> enabled = new ArrayList<>();
+        for (final McpTestClient.Called promotion : promotions) {
+            enabled.addAll(enablePromotedFilters(callJson(promotion)));
+        }
+        if (enabled.isEmpty()) {
+            score.note("production: the promotion made no processor filter to enable");
+            return;
+        }
+        processAll();
+        flushIndexShards();
+        int checked = 0;
+        int withoutEvents = 0;
+        for (final McpTestClient.Called promotion : promotions) {
+            // The build's own Events are its pipeline's too (promotion moves the pipeline): production's are those
+            // made once it was promoted.
+            final long promotedMs = promotion.doneMs();
+            for (final Map<String, Object> filter : list(callJson(promotion), "processing_filters")) {
+                final String streamType = String.valueOf(filter.getOrDefault("stream_type",
+                        StreamTypeNames.RAW_EVENTS));
+                if (filter.get("filter_id") == null || StreamTypeNames.EVENTS.equals(streamType)) {
+                    continue;
+                }
+                final int filterId = (int) number(filter.get("filter_id"));
+                final String pipeline = filterPipeline(filterId);
+                final List<String> feeds = filter.get("feeds") != null
+                        ? strings(filter, "feeds")
+                        : filter.get("feed") != null
+                                ? List.of(String.valueOf(filter.get("feed")))
+                                : List.of();
+                int made = 0;
+                final List<Long> missed = new ArrayList<>();
+                for (final String feed : feeds) {
+                    for (final Meta stream : streamsOf(feed)) {
+                        if (!streamType.equals(stream.getTypeName())) {
+                            continue;
+                        }
+                        checked++;
+                        final List<Meta> events = childrenOf(stream.getId()).stream()
+                                .filter(child -> StreamTypeNames.EVENTS.equals(child.getTypeName()))
+                                .toList();
+                        if (events.stream().anyMatch(child -> Objects.equals(pipeline, child.getPipelineUuid())
+                                                              && child.getCreateMs() >= promotedMs)) {
+                            made++;
+                        } else if (!events.isEmpty()) {
+                            missed.add(stream.getId());
+                        } else {
+                            withoutEvents++;
+                        }
+                    }
+                }
+                if (!missed.isEmpty()) {
+                    score.problem("production: filter " + filterId + " ('" + filter.get("pipeline") + "'), enabled, "
+                                  + "made no Events of stream(s) " + missed + " that the build's processing made "
+                                  + "Events of");
+                } else if (made == 0) {
+                    score.problem("production: filter " + filterId + " ('" + filter.get("pipeline") + "'), enabled, "
+                                  + "made no Events of the " + streamType + " streams of " + feeds);
+                }
+            }
+        }
+        score.note("production: filter(s) " + enabled + " enabled, " + checked + " stream(s) checked"
+                   + (withoutEvents == 0
+                ? ""
+                : ", " + withoutEvents + " with no Events from any pipeline"));
+    }
+
+    // The pipeline a processor filter processes with: its UUID.
+    private String filterPipeline(final int filterId) {
+        final ProcessorFilter filter = asUser(admin, () -> processorFilterService.fetch(filterId).orElseThrow(() ->
+                new AssertionError("No processor filter " + filterId)));
+        final DocRef pipeline = filter.getPipeline();
+        return pipeline != null
+                ? pipeline.getUuid()
+                : filter.getPipelineUuid();
+    }
+
     /// Scores the vendor documentation the user gave as kept ([EvalScore#scoreDocsKept]): the text of every
     /// Documentation doc under the eval feeds' folder (where promotion puts the source's documents) and in the
     /// build's folder.

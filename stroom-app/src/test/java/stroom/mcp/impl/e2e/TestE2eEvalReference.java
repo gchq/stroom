@@ -65,6 +65,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// (`setup: {forwarding: ...}`, case 110) has its Events feed and forwarding template made first, then its reference
 /// route sends the Events as CEF through the template ([AbstractEvalTest#runForwardingReference]).
 ///
+/// A case whose build is promoted then has production at work, as the user would have it: the promotion's new
+/// processor filters (made disabled) enabled, Stroom's processing run, and the Events the promoted pipelines made of
+/// the feed's streams checked ([AbstractEvalTest#scoreProduction]), once everything else is scored.
+///
 /// `create_index_doc` adds the fields of the plan drafted for the index in the session, so nothing else sets them;
 /// the processor filters aren't deleted after each case, as each case starts from an empty Stroom.
 class TestE2eEvalReference extends AbstractEvalTest {
@@ -84,6 +88,8 @@ class TestE2eEvalReference extends AbstractEvalTest {
         if (!EvalCases.strings(evalCase.get("measure")).isEmpty()) {
             client.measureSaved();
         }
+        // The case's own calls start here, or after its setup.
+        int firstCall = client.called().size();
         try {
             if (EvalCases.isQuestion(evalCase)) {
                 runQuestionReference(evalCase, score);
@@ -97,8 +103,11 @@ class TestE2eEvalReference extends AbstractEvalTest {
                 runHandWrittenReference(evalCase, score, "eval-" + tag);
             } else {
                 final Setup setup = setUp(evalCase, tag, feed);
+                firstCall = client.called().size();
                 runReference(evalCase, score, "eval-" + tag, feed, setup);
             }
+            // Its promotion's filters enabled and production processing checked, once all else is scored.
+            scoreProduction(score, client.called().subList(firstCall, client.called().size()));
         } catch (final TestAbortedException e) {
             // No Elasticsearch node for a question's index: skipped, not failed.
             throw e;
