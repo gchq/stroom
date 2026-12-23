@@ -11506,8 +11506,11 @@ agent doesn't ask with an `ask_user` of its own; a different cluster picked is t
 in the form is the next free version (`IndexVersions`): the name's trailing `-vN` set to one past the highest in
 use among the cluster's indices, data streams, aliases and index templates (their names and patterns, read with
 `ElasticIndexPresence.templates`) and Stroom's Elastic Index docs outside the build, `v1` where none is; only the
-trailing `-vN` varies, so a name built from values (`{_suffix}`) works. The form's `index version` line and the
-reply's `index_version` say why; a cluster that couldn't be read is said too. A plan drafted under the agent's name
+trailing `-vN` varies, so a name built from values (`{_suffix}`) works, and a name without one is left as it is. The
+form's `index version` line and the reply's `index_version` say why; a cluster that couldn't be read is said too.
+The version is worked out for the cluster pre-selected (the form says so where there are several): a different
+cluster picked is checked again before anything is made, and a name below its next free version is refused with
+that version (`IndexVersions.taken`), for the call to be made again with its `cluster_uuid`. A plan drafted under the agent's name
 is carried to the name made (`plan_carried`). Named again with another
 `cluster_uuid`, the build's own Elastic Index doc moves to that cluster once the user confirms ("Change the cluster
 of Elastic Index doc ..."), with the build's pipelines writing to it that name a cluster (`BuildIndexes.setCluster`);

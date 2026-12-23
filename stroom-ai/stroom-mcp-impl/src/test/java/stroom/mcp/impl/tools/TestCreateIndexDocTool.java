@@ -100,6 +100,39 @@ class TestCreateIndexDocTool {
     }
 
     @Test
+    void aClusterPickedInTheFormIsCheckedAgainForTheVersionOffered() {
+        // v1 was offered as free on the cluster pre-selected; the cluster the user picks already has it.
+        world.cluster("prod", "ES_PROD");
+        final CreateIndexDocTool tool = world.createTool();
+        tool.setIndexVersions(() -> new IndexVersions(world.processing.productionIndexes,
+                () -> (clusterRef, indexName) -> "prod".equals(clusterRef.getUuid())
+                        ? new ElasticIndexPresence.Presence(ElasticIndexPresence.State.PRESENT, List.of(),
+                        List.of("acme-v1"), List.of(), 1L, null)
+                        : ElasticIndexPresence.Presence.absent()));
+
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_INDEX_DOC.id(),
+                ToolJson.dumps(elastic("acme-v1"))), world.forms(question -> Map.of("cluster", "ES_PROD")));
+
+        assertThat(world.shownFirst).singleElement().asString().contains("(on ES_DEV; another cluster picked is "
+                                                                         + "checked again)");
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("Nothing was made: 'acme-v1' was offered as the next free version on "
+                                              + "ES_DEV, but on ES_PROD, picked in the form, v2, the next free "
+                                              + "version: v1 is in use")
+                .endsWith("Call again with cluster_uuid=prod, and the form offers 'acme-v2'.");
+        assertThat(world.world.created).isEmpty();
+
+        // Free there too: made, with the version worked out for the cluster picked.
+        final Map<String, Object> other = elastic("other-v1");
+        other.put("name", "OTHER-ES");
+        final ToolResult made = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_INDEX_DOC.id(),
+                ToolJson.dumps(other)), world.forms(question -> Map.of("cluster", "ES_PROD")));
+        assertThat(made.isError()).as(made.text()).isFalse();
+        assertThat(String.valueOf(BuildToolCalls.json(made.text()).get("index_version")))
+                .startsWith("v1: nothing on cluster ES_PROD");
+    }
+
+    @Test
     void theUserPicksTheClusterInTheFormWhereThereAreSeveral() {
         // The agent asked the cluster with an ask_user of its own: the tool's form puts the real clusters, the
         // agent's preferred one pre-selected, and the user's pick is the doc's.

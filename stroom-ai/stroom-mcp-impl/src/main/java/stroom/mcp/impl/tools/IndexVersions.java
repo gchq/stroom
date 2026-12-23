@@ -21,7 +21,6 @@ import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.api.ElasticIndexPresence.Template;
 import stroom.ai.api.ElasticIndexPresence.Templates;
-import stroom.ai.impl.tools.indexing.IndexNamePatterns;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.util.logging.LambdaLogger;
@@ -52,8 +51,6 @@ class IndexVersions {
 
     // A name's trailing version: -v and up to 9 digits (more is a timestamp, no version).
     private static final Pattern TRAILING = Pattern.compile("(?i)^(.+)-v([0-9]{1,9})$");
-    // A version token anywhere in a name (twitter-v1.1-events): such a name is left as it is.
-    private static final Pattern ANY_VERSION = Pattern.compile("(?i)(^|[-_.])v[0-9]");
     private static final Pattern VARIABLE = Pattern.compile("\\{[^}]*}");
     // The most names said for the highest version.
     private static final int MAX_SAID = 3;
@@ -135,22 +132,31 @@ class IndexVersions {
     }
 
     /// @param indexName A name planned.
-    /// @return What its versions follow, ending in `-` (`acme-events-` for `acme-events-v1` and for
-    /// `acme-events`); null for a name left as it is: a version token not at its end (`twitter-v1.1`), or
-    /// variables and no trailing version.
+    /// @return What its versions follow, ending in `-` (`acme-events-` for `acme-events-v1`); null for a name
+    /// left as it is: one with no trailing version (`acme-events`, the agent's or the user's choice), or a version
+    /// token not at its end (`twitter-v1.1`).
     static String base(final String indexName) {
         if (indexName == null || indexName.isBlank()) {
             return null;
         }
         final String name = indexName.strip();
         final Matcher trailing = TRAILING.matcher(name);
-        if (trailing.matches()) {
-            return trailing.group(1) + "-";
+        return trailing.matches()
+                ? trailing.group(1) + "-"
+                : null;
+    }
+
+    /// @param name The index name chosen.
+    /// @param free The next free version of it, as [#next] proposed it.
+    /// @return True if the name's version is below the next free one, so in use (a later one, the user's, isn't).
+    static boolean taken(final String name, final String free) {
+        final String base = base(name);
+        if (base == null) {
+            return false;
         }
-        if (ANY_VERSION.matcher(name).find() || !IndexNamePatterns.variables(name).isEmpty()) {
-            return null;
-        }
-        return name + "-";
+        final Optional<Integer> chosen = version(base, name);
+        final Optional<Integer> next = version(base, free);
+        return chosen.isPresent() && next.isPresent() && chosen.get() < next.get();
     }
 
     /// @param base A name's base ([#base]), perhaps with variables (each any value).

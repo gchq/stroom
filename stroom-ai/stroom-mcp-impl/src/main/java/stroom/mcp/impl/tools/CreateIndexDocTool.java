@@ -310,7 +310,10 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             version = nextVersion(build, cluster, indexName).orElse(null);
             if (version != null) {
                 target.put("index name", version.name());
-                target.put("index version", version.why());
+                target.put("index version", clusterChoice == null
+                        ? version.why()
+                        : version.why() + " (on " + cluster.getName() + "; another cluster picked is checked "
+                          + "again)");
             }
         } else {
             target.put("volume group", volumeGroup);
@@ -347,11 +350,14 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                     clusterChoice.labels()));
         }
         consent.require(call, context.formTitled("Create the index doc"), request);
+        // The cluster pre-selected in the form, where the user picked another.
+        String preselected = null;
         if (clusterChoice != null) {
             // The user's pick in the form (the agent's preferred one where they changed nothing), tested before a doc
             // is made on it.
             final DocRef picked = clusterChoice.picked(consent.chosen(context, CLUSTER_ARG).orElse(null));
             if (!picked.getUuid().equals(cluster.getUuid())) {
+                preselected = cluster.getName();
                 cluster = cluster(picked.getUuid());
                 refuseUntested(cluster);
             }
@@ -362,6 +368,18 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         final String proposed = indexName;
         if (elastic) {
             indexName = consent.edited(context, INDEX_NAME_ARG, offered);
+        }
+        if (preselected != null) {
+            // The version offered was worked out for the cluster pre-selected: the one picked is checked again
+            // before anything is made, as its names may be further on.
+            final Optional<IndexVersions.Proposal> there = nextVersion(build, cluster, indexName);
+            if (there.isPresent() && IndexVersions.taken(indexName, there.get().name())) {
+                throw new ToolRefusal("Nothing was made: '" + indexName + "' was offered as the next free version "
+                                      + "on " + preselected + ", but on " + cluster.getName() + ", picked in the "
+                                      + "form, " + there.get().why() + ". Call again with cluster_uuid="
+                                      + cluster.getUuid() + ", and the form offers '" + there.get().name() + "'.");
+            }
+            version = there.orElse(version);
         }
         // The user gave another name in the form: the build's indexing pipelines writing to the one proposed take
         // it too (a name the user changes is changed everywhere it is used).

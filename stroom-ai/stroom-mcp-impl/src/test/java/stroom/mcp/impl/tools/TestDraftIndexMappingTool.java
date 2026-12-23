@@ -686,6 +686,27 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void aStandInLeftOutInTheFieldItWasAskedAboutIsKeptInTheOthers() {
+        // 'Unknown' was asked about for the host name only: a catch-all event writing 'Unknown' as its code, not in
+        // the sample, must still have it indexed.
+        world.populated(POPULATED, Map.of(), Map.of("EventSource/Device/HostName",
+                List.of("web1", "Unknown", "web2", "Unknown", "web3"), "EventDetail/TypeId",
+                List.of("4624", "4625", "4634")));
+
+        final Map<String, Object> result = draft(Map.of("example_template", EXAMPLE), world.forms(question ->
+                PlaceholderChoices.EVENTS_INTRO.equals(question)
+                        ? Map.of("q1", PlaceholderChoices.LEAVE_OUT)
+                        : Map.of("value", true)));
+
+        final String xslt = FieldPlan.fromJson((Map<String, Object>) result.get("plan")).xslt();
+        assertThat(xslt.lines().filter(line -> line.contains("EventDetail/TypeId")).toList())
+                .isNotEmpty()
+                .noneMatch(line -> line.contains("Unknown") || line.contains("stand-ins-left-out"));
+        assertThat(xslt.lines().filter(line -> line.contains("EventSource/Device/HostName")).toList())
+                .anyMatch(line -> line.contains("Unknown") || line.contains("stand-ins-left-out"));
+    }
+
+    @Test
     void jsonRecordsValuesAreReadByFieldForStandIns() {
         assertThat(DraftIndexMappingTool.jsonValues("{\"a\": \"-\", \"b\": {\"c\": \"x\"}, \"n\": 1}\n"
                                                     + "{\"a\": \"y\"}\n{\"a\": \"cut o"))

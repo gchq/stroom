@@ -41,7 +41,8 @@ class TestIndexVersions {
     @Test
     void aNameIsVersionedByItsTrailingVersionOnly() {
         assertThat(IndexVersions.base("stroom-ecs-azure-messaging-v1")).isEqualTo("stroom-ecs-azure-messaging-");
-        assertThat(IndexVersions.base("acme")).isEqualTo("acme-");
+        // A name with no version is left as it is: an index named without one isn't given one.
+        assertThat(IndexVersions.base("acme")).isNull();
         assertThat(IndexVersions.base("stroom-{feed}-events-v3")).isEqualTo("stroom-{feed}-events-");
         // A version not at the end, or variables with none, is left as it is.
         assertThat(IndexVersions.base("stroom-ecs-twitter-v1.1")).isNull();
@@ -106,5 +107,14 @@ class TestIndexVersions {
                 return templates;
             }
         };
+    }
+
+    @Test
+    void aNameBelowTheNextFreeVersionIsTaken() {
+        assertThat(IndexVersions.taken("acme-v1", "acme-v2")).isTrue();
+        assertThat(IndexVersions.taken("acme-v2", "acme-v2")).isFalse();
+        // The user's own later version, or a name without one, isn't.
+        assertThat(IndexVersions.taken("acme-v5", "acme-v2")).isFalse();
+        assertThat(IndexVersions.taken("acme", "acme-v2")).isFalse();
     }
 }
