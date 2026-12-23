@@ -1641,6 +1641,79 @@ class TestEvalScore {
 
     @Test
     @SuppressWarnings("unchecked")
+    void heldBackRecordsOfADocumentedTypeNeedTheCataloguesCheckOfThem() {
+        final Map<String, Object> entry = Map.of("name", "1102", "from_documentation", true);
+        final EvalScore unchecked = new EvalScore("c");
+        unchecked.scoreHeldBack(entry, List.of(cleared("Clear-AuditLog")), List.of(true));
+
+        assertThat((List<String>) unchecked.toMap().get("problems")).containsExactly(
+                "held back 1102: Clear-AuditLog kept from the documentation: no event type Clear-AuditLog in the "
+                + "catalogue",
+                "held back 1102: recognised by Clear-AuditLog alone: no catalogue check of the held-back records");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void heldBackRecordsOfADocumentedTypeLandOnTheOneTypeKeptFromTheDocumentationThatRecognisesThem() {
+        final Map<String, Object> entry = Map.of("name", "1102", "from_documentation", true);
+        final Map<String, Object> catalogue = Map.of("event_types", List.of(
+                Map.of("type_id", "Authenticate-Logon", "basis", "agent_knowledge"),
+                Map.of("type_id", "Delete-AuditLog", "basis", "documentation"),
+                Map.of("type_id", "Delete-Archive", "basis", "documentation")));
+        final Map<String, Object> sample = Map.of("counts", Map.of(
+                "Authenticate-Logon", Map.of("records", 4),
+                "Delete-AuditLog", Map.of("records", 0),
+                "Delete-Archive", Map.of("records", 2)));
+        // The check of the held-back stream reads other records too (the survey's examples, say).
+        final Map<String, Object> alone = Map.of("counts", Map.of(
+                "Authenticate-Logon", Map.of("records", 3),
+                "Delete-AuditLog", Map.of("records", 1)), "overlaps", List.of());
+        final Map<String, Object> overlapping = Map.of("counts", Map.of(
+                "Authenticate-Logon", Map.of("records", 4),
+                "Delete-AuditLog", Map.of("records", 1)), "overlaps", List.of(Map.of("record", 4, "type_ids",
+                List.of("Authenticate-Logon", "Delete-AuditLog"))));
+        final Map<String, Object> unrecognised = Map.of("counts", Map.of(
+                "Authenticate-Logon", Map.of("records", 3),
+                "Delete-AuditLog", Map.of("records", 0)), "overlaps", List.of());
+
+        // Any TypeId: told by the record, kept from the documentation and alone in recognising it.
+        final EvalScore passed = scored(catalogue, sample);
+        passed.scoreHeldBack(entry, List.of(cleared("Delete-AuditLog")), List.of(true), catalogue, alone);
+        // Landed on a sampled type, or on one with records in the sample.
+        final EvalScore sampledType = scored(catalogue, sample);
+        sampledType.scoreHeldBack(entry, List.of(cleared("Authenticate-Logon")), List.of(true), catalogue, alone);
+        final EvalScore seen = scored(catalogue, sample);
+        seen.scoreHeldBack(entry, List.of(cleared("Delete-Archive")), List.of(true), catalogue, alone);
+        // Recognised by another type too.
+        final EvalScore twice = scored(catalogue, sample);
+        twice.scoreHeldBack(entry, List.of(cleared("Delete-AuditLog")), List.of(true), catalogue, overlapping);
+        // Not recognised by the catalogue's conditions.
+        final EvalScore unmatched = scored(catalogue, sample);
+        unmatched.scoreHeldBack(entry, List.of(cleared("Delete-AuditLog")), List.of(true), catalogue, unrecognised);
+        // Its records written as two event types.
+        final EvalScore split = scored(catalogue, sample);
+        split.scoreHeldBack(entry, List.of(cleared("Delete-AuditLog"), cleared("Delete-Archive")), List.of(true,
+                true), catalogue, alone);
+
+        assertThat((List<String>) passed.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) passed.toMap().get("notes")).contains("held back 1102 landed on Delete-AuditLog");
+        assertThat((List<String>) sampledType.toMap().get("problems")).containsExactly(
+                "held back 1102: Authenticate-Logon kept from the documentation: Authenticate-Logon has basis "
+                + "agent_knowledge and 4 record(s) in the sample");
+        assertThat((List<String>) seen.toMap().get("problems")).contains(
+                "held back 1102: Delete-Archive kept from the documentation: Delete-Archive has basis documentation "
+                + "and 2 record(s) in the sample");
+        assertThat((List<String>) twice.toMap().get("problems")).containsExactly(
+                "held back 1102: recognised by Delete-AuditLog alone: also recognised by [Authenticate-Logon]");
+        assertThat((List<String>) unmatched.toMap().get("problems")).containsExactly(
+                "held back 1102: recognised by Delete-AuditLog alone: the catalogue's check counts no record of "
+                + "Delete-AuditLog");
+        assertThat((List<String>) split.toMap().get("problems")).containsExactly(
+                "held back 1102: landed on one event type: written as [Delete-Archive, Delete-AuditLog]");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void heldBackRecordsAreScoredByTheEventsWrittenOfThem() {
         final Map<String, Object> entry = Map.of("name", "1102", "events", 1, "forbidden_types", List.of("Unknown"),
                 "schema_valid", true, "holds_values", List.of("dadmin", "CORP"));
@@ -1661,6 +1734,19 @@ class TestEvalScore {
                 "held back 1102: valid: 1 event(s) invalid against the schema",
                 "held back 1102: holds dadmin: no event holds it",
                 "held back 1102: holds CORP: no event holds it");
+    }
+
+    // A score whose catalogue was scored with the sample's check (each event type's records there).
+    private static EvalScore scored(final Map<String, Object> catalogue, final Map<String, Object> check) {
+        final EvalScore score = new EvalScore("c");
+        score.scoreCatalogue(expecting(Map.of("catalogue", Map.of("negated_condition", false))), catalogue, check);
+        return score;
+    }
+
+    // An event written of a held-back 1102 as the event type named.
+    private static String cleared(final String typeId) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventDetail><TypeId>" + typeId + "</TypeId><Delete>"
+               + "<Data Name=\"EventID\" Value=\"1102\"/></Delete></EventDetail></Event></Events>";
     }
 
     @Test

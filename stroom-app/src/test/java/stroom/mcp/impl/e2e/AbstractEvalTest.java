@@ -2744,7 +2744,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 client.called().size())));
         score.scoreSurveyKinds(evalCase, replies(client.called().subList(firstCall, client.called().size()),
                 "survey_feed"));
-        scoreHeldBack(evalCase, score, feed, pipeline);
+        scoreHeldBack(evalCase, score, build, feed, pipeline);
         return built;
     }
 
@@ -2806,6 +2806,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // events written of them scored ([EvalScore#scoreHeldBack]).
     private void scoreHeldBack(final Map<String, Object> evalCase,
                                final EvalScore score,
+                               final String build,
                                final String feed,
                                final String pipeline) {
         final Object given = EvalCases.map(evalCase.get("expected")).get("held_back");
@@ -2829,7 +2830,14 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     }
                 }
             }
-            score.scoreHeldBack(entry, records, validity);
+            // An event type kept from the documentation: the catalogue's check of the held-back stream says which
+            // event types recognise its records.
+            final boolean documented = Boolean.TRUE.equals(entry.get("from_documentation"));
+            score.scoreHeldBack(entry, records, validity, documented
+                    ? catalogueOf(build)
+                    : null, documented
+                    ? map(json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", List.of(stream))), "check")
+                    : null);
         }
     }
 

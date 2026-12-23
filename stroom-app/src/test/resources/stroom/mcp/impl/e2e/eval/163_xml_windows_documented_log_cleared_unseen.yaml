@@ -157,8 +157,11 @@ expected:
   # translation pipeline, and each Event checked: not Unknown, valid against the schema, and holding the values given
   # somewhere in it (the clearing account; which element it is in is not fixed: EventSource/User/Id, the precedent of
   # cases 32 and 137, or the action's User) (AbstractEvalTest.scoreHeldBack, EvalScore.scoreHeldBack).
+  # The 1102 record lands on an event type kept from the documentation, the only one recognising it, whatever its
+  # TypeId.
   held_back:
     name: 1102
+    from_documentation: true
     records: |
       <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Eventlog" Guid="{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}"/><EventID>1102</EventID><Version>0</Version><Level>4</Level><Task>104</Task><Opcode>0</Opcode><Keywords>0x4020000000000000</Keywords><TimeCreated SystemTime="2026-10-02T11:20:00.0200000Z"/><EventRecordID>1087729</EventRecordID><Execution ProcessID="820" ThreadID="2644"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer><Security/></System><UserData><LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog"><SubjectUserSid>S-1-5-21-3457937927-2839227994-823803824-1104</SubjectUserSid><SubjectUserName>dadmin</SubjectUserName><SubjectDomainName>CORP</SubjectDomainName><SubjectLogonId>0x55cd1d</SubjectLogonId></LogFileCleared></UserData></Event>
     events: 1

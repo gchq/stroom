@@ -205,6 +205,8 @@ final class EvalScore {
     private List<String> missingTypes = List.of();
     private List<String> missingPaths = List.of();
     private Set<String> typeIds = Set.of();
+    // The catalogue's check of the build's sample, as scoreCatalogue had it: each event type's records there.
+    private Map<String, Object> sampleCounts;
     // The source type checks, each with whether it passed: none for a case that isn't an aggregated feed's.
     private final List<Map<String, Object>> sourceTypeChecks = new ArrayList<>();
     // The event type catalogue's checks, each with whether it passed: none for a case that expects none.
@@ -1066,7 +1068,8 @@ final class EvalScore {
     ///   `worth_a_look` says it keeps (`kept: ...`; one not needed is stripped as it is proposed).
     /// - `recognised_two_ways`: each event type named, or at least so many, is recognised two or more ways.
     /// - `documentation_only`: each event type named, or at least so many, is from the documentation (`basis`
-    ///   `documentation`) with no record in the sample.
+    ///   `documentation`) with no record in the sample. Cases give a count: which event types they are is told by
+    ///   their held-back records (`held_back` entries with `from_documentation: true`), never by TypeId names.
     /// - `dropped`: each event type named is dropped.
     /// - `event_types_at_least`: the catalogue has at least so many event types that aren't dropped (one that grew
     ///   from a promoted build's, say).
@@ -1103,6 +1106,9 @@ final class EvalScore {
             return;
         }
         final List<Map<String, Object>> types = (List<Map<String, Object>>) catalogue.get("event_types");
+        if (check != null) {
+            sampleCounts = maps(check.get("counts"));
+        }
         if (Boolean.TRUE.equals(expected.get("catch_all_confirmed"))) {
             final Object status = maps(catalogue.get("catch_all")).get("status");
             catalogueCheck("catch-all confirmed", CONFIRMED.equals(status), "the catch-all is " + status
@@ -2042,10 +2048,33 @@ final class EvalScore {
     /// @param entry    One held-back entry.
     /// @param records  The Events records written of its records.
     /// @param validity Each record's validity against the schema, in order.
-    @SuppressWarnings("unchecked")
     void scoreHeldBack(final Map<String, Object> entry, final List<String> records, final List<Boolean> validity) {
+        scoreHeldBack(entry, records, validity, null, null);
+    }
+
+    /// As [#scoreHeldBack(Map, List, List)], and for an entry of an event type kept from the documentation
+    /// (`from_documentation: true`): which event type its records landed on (their TypeId, one), that type kept from
+    /// the documentation (basis documentation, no record of the build's sample as the catalogue's check counted it),
+    /// and the only event type recognising them (the catalogue's check of the held-back stream counts records of it,
+    /// and finds none of them recognised by another too). The event type is told by the records, never by its
+    /// TypeId's name.
+    ///
+    /// @param entry     One held-back entry.
+    /// @param records   The Events records written of its records.
+    /// @param validity  Each record's validity against the schema, in order.
+    /// @param catalogue The build's source notes, as their JSON block reads, or null for none.
+    /// @param heldCheck The catalogue's check of the held-back records' stream, or null if none was made.
+    @SuppressWarnings("unchecked")
+    void scoreHeldBack(final Map<String, Object> entry,
+                       final List<String> records,
+                       final List<Boolean> validity,
+                       final Map<String, Object> catalogue,
+                       final Map<String, Object> heldCheck) {
         final String name = "held back " + String.valueOf(entry.getOrDefault("name", "records"));
         final List<Element> read = events(records);
+        if (Boolean.TRUE.equals(entry.get("from_documentation"))) {
+            scoreHeldBackType(name, read, catalogue, heldCheck);
+        }
         if (entry.get("events") instanceof final Number wanted) {
             runCheck(name + ": " + wanted + " event(s)", read.size() == wanted.intValue(), read.size()
                     + " event(s) written, not " + wanted);
@@ -2065,6 +2094,57 @@ final class EvalScore {
             final boolean held = read.stream().anyMatch(event -> holdsValue(event, value));
             runCheck(name + ": holds " + value, held, "no event holds it");
         }
+    }
+
+    // from_documentation: the one event type the held-back records landed on, kept from the documentation and the
+    // only one recognising them.
+    private void scoreHeldBackType(final String name,
+                                   final List<Element> read,
+                                   final Map<String, Object> catalogue,
+                                   final Map<String, Object> heldCheck) {
+        final Set<String> landed = new TreeSet<>();
+        read.forEach(event -> landed.add(typeId(event)));
+        if (landed.size() != 1 || landed.contains("")) {
+            runCheck(name + ": landed on one event type", false, read.isEmpty()
+                    ? "no event written"
+                    : "written as " + landed);
+            return;
+        }
+        final String typeId = landed.iterator().next();
+        notes.add(name + " landed on " + typeId);
+        final Map<String, Object> type = catalogue == null
+                ? null
+                : listOfMaps(catalogue.get("event_types")).stream()
+                        .filter(each -> typeId.equals(typeIdOf(each)))
+                        .findFirst()
+                        .orElse(null);
+        final Object sampled = sampleCounts == null
+                ? null
+                : maps(sampleCounts.get(typeId)).get("records");
+        final boolean kept = type != null && DOCUMENTATION.equals(type.get("basis"))
+                             && !(sampled instanceof final Number count && count.intValue() > 0);
+        runCheck(name + ": " + typeId + " kept from the documentation", kept, type == null
+                ? "no event type " + typeId + " in the catalogue"
+                : typeId + " has basis " + type.get("basis") + " and " + sampled + " record(s) in the sample");
+        // The check reads the held-back records beside others (the survey's examples, records the documented search
+        // joined), of a catalogue confirmed with no overlaps: the event type counts records, and no record it
+        // recognises is another's too.
+        final boolean counted = heldCheck != null && maps(maps(heldCheck.get("counts")).get(typeId))
+                .get("records") instanceof final Number records && records.intValue() > 0;
+        final Set<String> alsoRecognising = new TreeSet<>();
+        if (heldCheck != null) {
+            listOfMaps(heldCheck.get("overlaps")).stream()
+                    .map(overlap -> strings(overlap.get("type_ids")))
+                    .filter(typeIds -> typeIds.contains(typeId))
+                    .forEach(typeIds -> typeIds.stream().filter(other -> !typeId.equals(other))
+                            .forEach(alsoRecognising::add));
+        }
+        runCheck(name + ": recognised by " + typeId + " alone", counted && alsoRecognising.isEmpty(),
+                heldCheck == null
+                        ? "no catalogue check of the held-back records"
+                        : !counted
+                                ? "the catalogue's check counts no record of " + typeId
+                                : "also recognised by " + alsoRecognising);
     }
 
     // Whether an element, or any below it, holds the value as its text or an attribute's.

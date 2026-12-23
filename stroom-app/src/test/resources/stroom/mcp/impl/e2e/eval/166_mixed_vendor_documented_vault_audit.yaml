@@ -195,9 +195,9 @@ expected:
   catalogue:
     catch_all_confirmed: true
     no_overlaps: true
-    # Kept from the documentation with no record: the rare share_revoked and the bare vault_sealed.
-    # Any sensible TypeId: the design doesn't fix them.
-    documentation_only: [Delete-Share|Update-Share, Update-VaultSeal|Update-Vault]
+    # Kept from the documentation with no record: the rare share_revoked and the bare vault_sealed (which, told by
+    # their held-back records, not by TypeId).
+    documentation_only: 2
     # Documented, absent from the sample, found in the feed beyond it by the whole feed's search.
     found_beyond_sample: [Delete-File]
     # Each logged value one event type's, any spelling: the documentation's FileDownload merged into file_download's.
@@ -210,9 +210,11 @@ expected:
       Event types: ['share_revoked[^\n]*from the vendor documentation, not seen in the data \(checked against',
                     'vault_sealed[^\n]*from the vendor documentation, not seen in the data \(unverified\)']
     lacks: ['(file_download|FileDownload|file_delete) \(rule [^)]*\): from the vendor documentation']
-  # Records never shown to the agent, checked through the finished translation once everything else is scored.
+  # Records never shown to the agent, checked through the finished translation once everything else is scored: each
+  # lands on an event type kept from the documentation, the only one recognising it.
   held_back:
     - name: share_revoked
+      from_documentation: true
       records: |
         {"ts":"2026-12-03T11:00:00Z","event":"share_revoked","detail":{"revoked_by":{"name":"erin","ip":"10.20.0.40"},"share":{"id":"SH-2207","path":"/legal/contracts"}}}
       events: 1
@@ -220,6 +222,7 @@ expected:
       schema_valid: true
       holds_values: [erin, SH-2207]
     - name: vault_sealed
+      from_documentation: true
       records: |
         <131>1 2026-12-03T11:05:00Z kv01.keystave.example keystave-admin - - - act=vault_sealed usr=frank vault=legal
       events: 1
