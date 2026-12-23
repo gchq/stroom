@@ -9045,6 +9045,16 @@ Known local failures in the full build, neither caused by this code:
 * `TestSkeletonSweptStepping` is flaky in the full run.
 
 
+### Chat-path coverage
+
+`TestChatPathCoverage` reads the tools' sources for what the chat's call context gives differently from `/mcp`'s
+(forms, side calls, the workspace, links, the chat's place, the user's time zone) and lists the tools that do so that no
+chat test reaches (a `TestAskStroomAi*` test naming the tool, or a chat replay script calling it, where there are any).
+It fails on such a tool found in the tool's own class that isn't in its `UNCOVERED` list, and on one in the list that
+is now reached, so the list holds what is still untested in the chat; one that does so only through a class it uses (a
+base class or helper) is reported, not checked, as that reading by class name is too broad (every workspace tool's base
+class reads the workspace).
+
 ### Placement evals (2026-12-18)
 
 How well the agent places ("boxes") a record's fields at the schema's elements, given what `catalogue_event_types`'
@@ -9408,6 +9418,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-23 | The tools that work differently in the chat (forms, side calls, workspace, links, chat place, time zone, read from their own classes' sources) are each reached by a chat test, or listed in `TestChatPathCoverage`'s `UNCOVERED` until they are; the list fails when a listed tool becomes reached, so it only shrinks (asked for by the user: chat-path testing was manual) | Testing: Chat-path coverage |
 | 2026-12-23 | A chat tool call is kept as failed (its record, audit and card) by the tool's own error flag, as /mcp reports it, or by text starting `Error` where a result has no flag: a refusal's own words (e.g. '... Nothing was written.') had been kept as a successful call (fix; found by the chat replay). TestMcpAgentChat | Agent chat |
 | 2026-12-23 | Promotion's legacy-filter warning still leaves out filters with a Pipeline condition (the change naming them reverted): a Pipeline condition names a pipeline by UUID and takes only the streams it wrote, and every pipeline a build promotes is a new document (a new feed's, or a new version beside the old), so no filter from before the build can name one, and one naming another pipeline never takes the build's output; naming them gave only false warnings. TestLegacyFilters, TestCreateProcessorFilterTool | Promotion |
 | 2026-12-23 | Long vendor manuals phase 3: in the chat an event section is read by one side call that extracts its documented types (never maps), checked as the agent's proposals are, kept by model, section hash, shared reference and extraction version, the agent given the entries (examples copied from the manual) instead of the text; the model and the entries' flags kept in `manual_sections` for the documented step; through `catalogue_event_types` `section`, not a new `record_source_notes` `extract` argument (no description growth). TestSectionExtraction, TestManualSections | [Long vendor manuals](#long-vendor-manuals-chunked-extraction-and-a-parsed-documentation-cache-being-built-2026-12-23) |
