@@ -289,6 +289,9 @@ public class AskStroomAiPresenter
     private static final String ERROR_CONTINUE_CLASS = "ai-message-error-continue";
     private static final String CONTINUE_TURN_ATTRIBUTE = "data-continue-turn-id";
     private static final String RETRY_FROM_SCRATCH_ATTRIBUTE = "data-retry-from-scratch-turn-id";
+    // A card's title, read by screen readers as a heading of the chat, under its answers' own headings.
+    private static final Attribute HEADING_ROLE = new Attribute("role", "heading");
+    private static final Attribute HEADING_LEVEL = new Attribute("aria-level", "3");
     private static final String APPROVAL_ID_ATTRIBUTE = "data-approval-id";
     private static final String APPROVAL_ANSWER_ATTRIBUTE = "data-approval-answer";
     private static final String APPROVAL_SCOPE_ATTRIBUTE = "data-approval-scope";
@@ -2411,13 +2414,20 @@ public class AskStroomAiPresenter
         // answers (buttons, with a box for the user's own words), rather than a form of fields.
         final boolean questions = ASK_USER_TOOL.equals(AiToolMessages.getString(json, "tool"))
                                   || AiElicitationCard.asQuestions(fields);
+        // An approval answered by one of two buttons it words (e.g. Promote and Don't promote), any ticks beside them
+        // set on the same page first.
+        final AiElicitationForm.Answers answers = pending && !questions
+                ? AiElicitationForm.answers(json)
+                : null;
         // Yes and No buttons are only for a server's form: the agent's questions have answers to choose from.
-        final AiElicitationForm.Field yesNo = questions
+        final AiElicitationForm.Field yesNo = questions || answers != null
                 ? null
                 : AiElicitationCard.yesNoQuestion(fields);
         // A question to a page, with tabs and a Review page holding Submit, for two questions or more; a form of
         // boxes for text only (e.g. an approval's details) stays one page, as does a single question.
-        final boolean paged = AiFormPages.asPages(fields) || (questions && AiFormPages.questions(fields).size() > 1);
+        final boolean paged = answers == null
+                              && (AiFormPages.asPages(fields)
+                                  || (questions && AiFormPages.questions(fields).size() > 1));
         final boolean onePage = !paged && AiFormPages.questions(fields).size() == 1;
         // A single question asking a choice of one: its options are buttons sending the answer, with no Submit.
         final boolean optionButtons = onePage && AiFormPages.asOptionButtons(AiFormPages.questions(fields));
@@ -2432,21 +2442,26 @@ public class AskStroomAiPresenter
         hb.div(card -> {
             if (pending && questions && formTitle == null) {
                 final String title = AiElicitationCard.firstLine(message, "Some questions for you");
-                card.div(title, Attribute.className("ai-approval-title"));
+                card.div(title, Attribute.className("ai-approval-title"), HEADING_ROLE, HEADING_LEVEL);
                 AiElicitationCard.appendPages(card, fields, formId, true, title, submitButton);
             } else if (pending && questions) {
-                card.div(formTitle, Attribute.className("ai-approval-title"));
+                card.div(formTitle, Attribute.className("ai-approval-title"), HEADING_ROLE, HEADING_LEVEL);
                 card.div(content -> content.append(markdownConverter.convertUntrustedMarkdownToHtml(
                                 AiElicitationCard.messageMarkdown(message))),
                         Attribute.className("ai-elicitation-message"));
                 AiElicitationCard.appendPages(card, fields, formId, true, message, submitButton);
             } else if (pending) {
-                card.div(AiElicitationCard.heading(formTitle, server), Attribute.className("ai-approval-title"));
+                card.div(AiElicitationCard.heading(formTitle, server), Attribute.className("ai-approval-title"),
+                        HEADING_ROLE, HEADING_LEVEL);
                 // As Markdown, sanitised as the chat's answers are.
                 card.div(content -> content.append(markdownConverter.convertUntrustedMarkdownToHtml(
                                 AiElicitationCard.messageMarkdown(message))),
                         Attribute.className("ai-elicitation-message"));
-                if (yesNo != null) {
+                if (answers != null) {
+                    AiElicitationCard.appendFields(card, fields.stream()
+                            .filter(field -> !field.getName().equals(answers.field()))
+                            .toList(), formId);
+                } else if (yesNo != null) {
                     AiElicitationCard.appendYesNoQuestion(card, yesNo, message);
                 } else if (paged || onePage) {
                     AiElicitationCard.appendPages(card, fields, formId, false, message, submitButton);
@@ -2455,7 +2470,7 @@ public class AskStroomAiPresenter
                 }
             } else {
                 card.div(AiElicitationCard.firstLine(message, "A form from " + server),
-                        Attribute.className("ai-approval-title"),
+                        Attribute.className("ai-approval-title"), HEADING_ROLE, HEADING_LEVEL,
                         Attribute.title(message));
             }
             final boolean answerShown = "ACCEPTED".equals(status)
@@ -2468,6 +2483,20 @@ public class AskStroomAiPresenter
                         new Attribute(ELICITATION_ACTION_ATTRIBUTE, "DECLINE"));
                 if (pending && questions) {
                     AiElicitationCard.appendDeclineButton(footer, "Skip these questions", declining);
+                } else if (pending && answers != null) {
+                    // Each button sends the tick to agree, true or false, with the ticks beside it.
+                    footer.elem(answers.agree(), BUTTON,
+                            Attribute.className("allow-focus ai-approval-button ai-approval-button--approve"),
+                            new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
+                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT"),
+                            new Attribute(ELICITATION_FIELD_ATTRIBUTE, answers.field()),
+                            new Attribute(ELICITATION_VALUE_ATTRIBUTE, "true"));
+                    footer.elem(answers.decline(), BUTTON,
+                            Attribute.className("allow-focus ai-approval-button ai-approval-button--deny"),
+                            new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
+                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT"),
+                            new Attribute(ELICITATION_FIELD_ATTRIBUTE, answers.field()),
+                            new Attribute(ELICITATION_VALUE_ATTRIBUTE, "false"));
                 } else if (pending && yesNo != null) {
                     // A single yes or no question is answered with a button for each.
                     footer.elem("Yes", BUTTON,
@@ -2514,9 +2543,12 @@ public class AskStroomAiPresenter
         if (!accept) {
             values = null;
         } else if (button.hasAttribute(ELICITATION_VALUE_ATTRIBUTE)) {
-            // The Yes or No of a yes or no question.
-            values = Map.of(button.getAttribute(ELICITATION_FIELD_ATTRIBUTE),
+            // The Yes or No of a yes or no question, or the agree or decline of a form worded so, with any ticks set
+            // beside it.
+            final Map<String, String> answered = new HashMap<>(AiElicitationCard.values(card));
+            answered.put(button.getAttribute(ELICITATION_FIELD_ATTRIBUTE),
                     button.getAttribute(ELICITATION_VALUE_ATTRIBUTE));
+            values = answered;
         } else if (!AiFormPager.canSubmit(card, AiFormPages.questions(AiElicitationForm.fields(msg.getMessage())))) {
             // A required box left empty is marked, its page shown: nothing sent.
             return;
@@ -2858,7 +2890,7 @@ public class AskStroomAiPresenter
             card.div(header -> {
                 header.div(title -> title.append(needsYou
                         ? "Steps for you to take"
-                        : "Steps for you"), Attribute.className("ai-approval-title"));
+                        : "Steps for you"), Attribute.className("ai-approval-title"), HEADING_ROLE, HEADING_LEVEL);
                 if (needsYou) {
                     // The user may do the rest themselves in Stroom (e.g. after editing a filter by hand).
                     UserActionsUi.appendDismissButton(header, msg.getId());
@@ -3031,7 +3063,8 @@ public class AskStroomAiPresenter
                     line.elem(UserActionsUi.buttonText(action, request), BUTTON,
                             attributes.toArray(new Attribute[0]));
                     if (NullSafe.isNonBlankString(alert)) {
-                        line.span(alert, Attribute.className("ai-user-action-alert"));
+                        // Announced by screen readers as it appears.
+                        line.span(alert, Attribute.className("ai-user-action-alert"), new Attribute("role", "alert"));
                     }
                 }, Attribute.className("ai-user-action-buttons"));
             } else {
@@ -6335,10 +6368,11 @@ public class AskStroomAiPresenter
                     : "Tool calls the agent asked to use";
             // Why it asks is in the title's tooltip, rather than a line of its own.
             if (pending && reason != null) {
-                card.div(title -> title.append(titleText), Attribute.className("ai-approval-title"),
-                        Attribute.title(reason));
+                card.div(title -> title.append(titleText), Attribute.className("ai-approval-title"), HEADING_ROLE,
+                        HEADING_LEVEL, Attribute.title(reason));
             } else {
-                card.div(title -> title.append(titleText), Attribute.className("ai-approval-title"));
+                card.div(title -> title.append(titleText), Attribute.className("ai-approval-title"), HEADING_ROLE,
+                        HEADING_LEVEL);
             }
             for (final AiToolMessages.ApprovalCall call : calls) {
                 card.div(callDiv -> appendApprovalCall(callDiv, msg, json, call, pending),

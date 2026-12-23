@@ -943,7 +943,7 @@ class TestPromoteBuildTool {
                 .doesNotContain("ACME-V1.0-Indexing  (Pipeline)", "ACME-V1.0-Indexing  (XSLT)",
                         "ACME-V1.0-INDEX  (Index)");
         assertThat(shown.get("skipped_stage")).asList().singleElement().asString()
-                .isEqualTo("Not promoted, left in the build's workspace as the user skipped the indexing stage: "
+                .isEqualTo("Not promoted, left in the build's workspace as its indexing stage was skipped: "
                            + "ACME-V1.0-Indexing (Pipeline), ACME-V1.0-Indexing (XSLT), ACME-V1.0-INDEX (Index), "
                            + "ACME-V1.0-Indexing (Documentation)");
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the skipped_stage too");
@@ -981,7 +981,7 @@ class TestPromoteBuildTool {
         final Map<String, Object> destinations = Map.of("Feed", "/Feeds/Acme");
 
         assertThat(review(destinations).get("skipped_stage")).asList().containsExactly(
-                "Not promoted, left in the build's workspace as the user skipped the indexing stage: "
+                "Not promoted, left in the build's workspace as its indexing stage was skipped: "
                 + "ACME-V1.0-Indexing (Pipeline)",
                 "'ecs-acme' on cluster ES_DEV holds the build's sample");
         final Map<String, Object> promoted = promote(BuildToolCalls.user(Map.of("value", true)), destinations);
@@ -1635,7 +1635,7 @@ class TestPromoteBuildTool {
         assertThat(approvalForm(destinations, shown.get("review_id"))).containsEntry("status", "needs_approval");
         // Nothing changed until the user approves, which they can't without a form.
         assertThat(docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(args(destinations,
-                shown.get("review_id"))))).startsWith("Not done: Promote build '" + BUILD + "'.");
+                shown.get("review_id"))))).startsWith("Not done: Promote build '" + BUILD + "': move its documents");
         assertThat(world.guard().buildOf(pipeline)).contains(BUILD);
 
         final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.answering(Map.of("value", true)),
@@ -1723,7 +1723,8 @@ class TestPromoteBuildTool {
         assertThat(shown.get("changed_in_production")).isEqualTo(List.of(said));
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the changed_in_production too");
         // The approval is the only form, its details shown first in full.
-        assertThat(user.shown()).singleElement().isEqualTo("Promote build '" + BUILD + "'\n" + Consent.DETAILS_ABOVE);
+        assertThat(user.shown()).singleElement().isEqualTo("Promote build '" + BUILD + "': move its documents into the "
+                + "folders shown above and create its processing filters (turned off)\n" + Consent.DETAILS_ABOVE);
         assertThat(user.seen()).singleElement().asString().contains(said);
         // Declined: nothing promoted, production as it was.
         assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).isEqualTo(NOTES_BY_HAND);
@@ -2571,7 +2572,7 @@ class TestPromoteBuildTool {
         // The survey doc is tidied up, and the record, then keeping nothing, with it.
         assertThat(left).containsExactlyInAnyOrder("Indexing", "Reference", "Scratch");
         assertThat(world.nodes).containsKeys("secret", scratch);
-        assertThat(asList(promoted.get("promoted"))).contains("removed the build's empty role folder(s): Events");
+        assertThat(asList(promoted.get("promoted"))).contains("removed the build's empty folder: Events");
     }
 
     // A build with test data, and the destinations to promote it with: its test feed (2 streams, 3 KiB), its Lucene
@@ -2632,7 +2633,7 @@ class TestPromoteBuildTool {
         assertThat(promoted).doesNotContainKey("review_id").containsKey("promoted").containsKey("tidied_up");
         assertThat(user.shown()).singleElement().asString().startsWith("Promote build '" + BUILD + "'")
                 .doesNotContain("as shown in the chat", "as listed in the chat");
-        // The tree in a code block, then the details, every tidy-up item listed, right above the form.
+        // The layout as a list, then the details, every tidy-up item listed, right above the form.
         assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().getFirst()).startsWith("table: ### Promote the build\n\nPromoting build '" + BUILD
                                                       + "' moves its documents")

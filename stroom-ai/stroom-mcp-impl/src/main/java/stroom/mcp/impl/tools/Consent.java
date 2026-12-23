@@ -139,6 +139,10 @@ public class Consent {
     private static final int CHAT_DETAIL_LIMIT = 600;
     /// The title of an approval's yes or no field.
     public static final String APPROVE = "Approve";
+    /// On a form's field to agree: the words of the button that agrees, in Stroom AI's chat.
+    static final String AGREE_KEY = "x-stroom-agree";
+    /// On a form's field to agree: the words of the button that declines, in Stroom AI's chat.
+    static final String DECLINE_KEY = "x-stroom-decline";
     /// The title of a confirmation's yes or no field.
     public static final String CONFIRM = "Confirm";
     /// The description of a field prefilled with a proposed value, e.g. a name.
@@ -1745,7 +1749,8 @@ public class Consent {
         details.put("values proposed", new Listed(values));
         final Request confirming = new Request(request.kind(), request.action(), request.summary(), details,
                 Map.of(), request.documents(), NullSafe.string(request.binding()) + "\nshown " + shownId,
-                request.options(), request.questions(), request.shownByTable());
+                request.options(), request.questions(), request.shownByTable(),
+                request.answers());
         final Map<String, Object> schema = schema(confirming);
         final String problem = ElicitationSchema.check(message(confirming), schema);
         if (problem != null) {
@@ -1930,6 +1935,11 @@ public class Consent {
             field.put("title", request.kind() == Kind.APPROVAL
                     ? APPROVE
                     : CONFIRM);
+            if (request.answers() != null) {
+                // Read by Stroom AI's chat, which shows the two answers as buttons; other clients ignore them.
+                field.put(AGREE_KEY, request.answers().agree());
+                field.put(DECLINE_KEY, request.answers().decline());
+            }
             properties.put("value", field);
             required.add("value");
             request.options().forEach((name, option) -> properties.put(name, optionField(option)));
@@ -2563,6 +2573,7 @@ public class Consent {
     /// @param shownByTable The keys of the details that only point at what the tool's own table shows (the rows
     ///                  "in the chat", the document the table links): left out where the details are joined under
     ///                  that table ([Consent#withDetails]), kept where they are shown on their own.
+    /// @param answers   The words of the form's two answers ([#withAnswers]), or null for its usual tick to agree.
     public record Request(Kind kind,
                           String action,
                           String summary,
@@ -2572,7 +2583,8 @@ public class Consent {
                           String binding,
                           Map<String, Option> options,
                           Map<String, Question> questions,
-                          Set<String> shownByTable) {
+                          Set<String> shownByTable,
+                          Answers answers) {
 
         /// @param kind      A confirmation or an approval.
         /// @param action    The tool.
@@ -2584,6 +2596,7 @@ public class Consent {
         /// @param options   The choices made in the form beside agreeing, by key.
         /// @param questions The questions asked in the form beside agreeing, by key.
         /// @param shownByTable The keys of the details only pointing at what the tool's own table shows.
+        /// @param answers   The words of the form's two answers, or null.
         public Request {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(action, "action");
@@ -2616,7 +2629,33 @@ public class Consent {
                        final String binding,
                        final Map<String, Option> options,
                        final Map<String, Question> questions) {
-            this(kind, action, summary, details, editable, documents, binding, options, questions, Set.of());
+            this(kind, action, summary, details, editable, documents, binding, options, questions, Set.of(), null);
+        }
+
+        /// A request whose form has its usual tick to agree.
+        ///
+        /// @param kind         A confirmation or an approval.
+        /// @param action       The tool.
+        /// @param summary      What the user agrees to.
+        /// @param details      Its details.
+        /// @param editable     The values the user may correct in the form.
+        /// @param documents    The documents it names, which its form links.
+        /// @param binding      What the answer is bound to beyond the details, not shown, or null.
+        /// @param options      The choices made in the form beside agreeing, by key.
+        /// @param questions    The questions asked in the form beside agreeing, by key.
+        /// @param shownByTable The keys of the details only pointing at what the tool's own table shows.
+        public Request(final Kind kind,
+                       final String action,
+                       final String summary,
+                       final Map<String, Object> details,
+                       final Map<String, Editable> editable,
+                       final List<DocRef> documents,
+                       final String binding,
+                       final Map<String, Option> options,
+                       final Map<String, Question> questions,
+                       final Set<String> shownByTable) {
+            this(kind, action, summary, details, editable, documents, binding, options, questions, shownByTable,
+                    null);
         }
 
         /// @param keys The keys of the details that only point at what the tool's own table shows, e.g. the set
@@ -2628,7 +2667,7 @@ public class Consent {
             final Set<String> more = new HashSet<>(shownByTable);
             more.addAll(Arrays.asList(keys));
             return new Request(kind, action, summary, details, editable, documents, binding, options, questions,
-                    more);
+                    more, answers);
         }
 
         /// @param action  The tool.
@@ -2661,7 +2700,7 @@ public class Consent {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, proposed));
             return new Request(kind, action, summary, details, more, documents, binding, options, questions,
-                    shownByTable);
+                    shownByTable, answers);
         }
 
         /// @param key      The value's key, e.g. `amendments`.
@@ -2673,7 +2712,7 @@ public class Consent {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, proposed, List.of(proposed)));
             return new Request(kind, action, summary, details, more, documents, binding, options, questions,
-                    shownByTable);
+                    shownByTable, answers);
         }
 
         /// @param key       The value's key, e.g. `timeline_roles`.
@@ -2686,7 +2725,7 @@ public class Consent {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, "", suggested));
             return new Request(kind, action, summary, details, more, documents, binding, options, questions,
-                    shownByTable);
+                    shownByTable, answers);
         }
 
         /// @param key       The value's key, e.g. `suggested_placements`.
@@ -2705,7 +2744,7 @@ public class Consent {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, "", suggested, null, another));
             return new Request(kind, action, summary, details, more, documents, binding, options, questions,
-                    shownByTable);
+                    shownByTable, answers);
         }
 
         /// @param key         The value's key, as given to [#withEditable] or [#withSuggested].
@@ -2720,7 +2759,7 @@ public class Consent {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(was.title(), was.proposed(), was.suggested(), placeholder, was.another()));
             return new Request(kind, action, summary, details, more, documents, binding, options, questions,
-                    shownByTable);
+                    shownByTable, answers);
         }
 
         /// @param named The documents the request names, by their names in it.
@@ -2734,7 +2773,7 @@ public class Consent {
                 }
             }
             return new Request(kind, action, summary, details, editable, more, binding, options, questions,
-                    shownByTable);
+                    shownByTable, answers);
         }
 
         /// @param shown What the chat showed the user, which the answer is to agree to (a layout, a template, a
@@ -2743,7 +2782,17 @@ public class Consent {
         /// form doesn't show ("as shown in the chat: e998d10dadc5" would mean nothing to the user).
         public Request boundTo(final String shown) {
             return new Request(kind, action, summary, details, editable, documents, reviewId(shown), options,
-                    questions, shownByTable);
+                    questions, shownByTable, answers);
+        }
+
+        /// @param agree   What agreeing does, as its button says it, e.g. `Promote`.
+        /// @param decline What declining does, e.g. `Don't promote`.
+        /// @return This request, its form (with no value to edit or question) answered by one of two buttons so
+        /// worded in Stroom AI's chat, any choices beside agreeing ticked on the same page; other clients show the
+        /// usual tick to agree, its title unchanged.
+        public Request withAnswers(final String agree, final String decline) {
+            return new Request(kind, action, summary, details, editable, documents, binding, options, questions,
+                    shownByTable, new Answers(agree, decline));
         }
 
         /// @param key    The choice's key, as [Consent#option] reads its answer.
@@ -2754,7 +2803,7 @@ public class Consent {
             final Map<String, Option> more = new LinkedHashMap<>(options);
             more.put(key, new Option(title, ticked));
             return new Request(kind, action, summary, details, editable, documents, binding, more, questions,
-                    shownByTable);
+                    shownByTable, answers);
         }
 
         /// @param key     The tick list's key, as [Consent#ticked] reads its answer.
@@ -2773,7 +2822,7 @@ public class Consent {
             final Map<String, Option> more = new LinkedHashMap<>(options);
             more.put(key, new Option(title, !starting.isEmpty(), choices, starting));
             return new Request(kind, action, summary, details, editable, documents, binding, more, questions,
-                    shownByTable);
+                    shownByTable, answers);
         }
 
         /// @param key      The question's key, as [Consent#chosen] reads its answer.
@@ -2786,8 +2835,15 @@ public class Consent {
             final Map<String, Question> more = new LinkedHashMap<>(questions);
             more.put(key, question);
             return new Request(kind, action, summary, details, editable, documents, binding, options, more,
-                    shownByTable);
+                    shownByTable, answers);
         }
+    }
+
+    /// The words of an approval form's two answers, as Stroom AI's chat shows them as buttons.
+    ///
+    /// @param agree   What agreeing does, e.g. `Promote`.
+    /// @param decline What declining does, e.g. `Don't promote`.
+    public record Answers(String agree, String decline) {
     }
 
     /// What the user answered in a [Consent#pick] form.

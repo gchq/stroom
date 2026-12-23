@@ -40,6 +40,10 @@ final class AiElicitationForm {
     /// On a text field: what it shows while empty, an example then what it is for, e.g. `Microsoft 365 (the system's
     /// name)`.
     static final String PLACEHOLDER_KEY = "x-stroom-placeholder";
+    /// On a form's required tick to agree: the words of the button that agrees, e.g. `Promote`.
+    static final String AGREE_KEY = "x-stroom-agree";
+    /// On a form's required tick to agree: the words of the button that declines, e.g. `Don't promote`.
+    static final String DECLINE_KEY = "x-stroom-decline";
 
     private AiElicitationForm() {
         // Static only.
@@ -89,6 +93,61 @@ final class AiElicitationForm {
             fields.clear();
         }
         return fields;
+    }
+
+    /// A form answered by one of two buttons, rather than a required tick to agree and Submit: one whose tick to
+    /// agree names the words of both buttons ([#AGREE_KEY], [#DECLINE_KEY]), and whose other fields, if any, are
+    /// ticks the user sets on the same page before pressing one.
+    ///
+    /// @param json An ELICITATION message.
+    /// @return The form's two answers, or null if it isn't such a form.
+    static Answers answers(final String json) {
+        try {
+            final JSONObject message = JSONParser.parseStrict(json).isObject();
+            final JSONObject schema = object(message.get("schema"));
+            final JSONObject properties = schema != null
+                    ? object(schema.get("properties"))
+                    : null;
+            if (properties == null) {
+                return null;
+            }
+            final List<String> required = strings(schema.get("required"));
+            final List<Tick> ticks = new ArrayList<>();
+            for (final String name : properties.keySet()) {
+                final JSONObject definition = object(properties.get(name));
+                if (definition == null) {
+                    return null;
+                }
+                ticks.add(new Tick(name,
+                        "boolean".equals(text(definition, "type")),
+                        required.contains(name),
+                        blankToNull(text(definition, AGREE_KEY)),
+                        blankToNull(text(definition, DECLINE_KEY))));
+            }
+            return answers(ticks);
+        } catch (final RuntimeException e) {
+            // Not a form that can be shown.
+            return null;
+        }
+    }
+
+    /// @param fields A form's fields, as [#answers(String)] reads them.
+    /// @return The form's two answers: when one required tick names the words of both buttons and every other field
+    /// is a tick the user needn't set; otherwise null.
+    static Answers answers(final List<Tick> fields) {
+        Answers answers = null;
+        for (final Tick field : fields) {
+            if (!field.flag()) {
+                return null;
+            }
+            if (field.required() && field.agree() != null && field.decline() != null && answers == null) {
+                answers = new Answers(field.name(), field.agree(), field.decline());
+            } else if (field.required()) {
+                // A second tick the user must set: not a choice made beside agreeing.
+                return null;
+            }
+        }
+        return answers;
     }
 
     private static Field field(final String name, final JSONObject definition, final boolean required) {
@@ -546,5 +605,33 @@ final class AiElicitationForm {
         boolean requiresText(final String value) {
             return options.contains(value) && (requiredFor == null || requiredFor.contains(value));
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A form's two answers, each a button ([AiElicitationForm#answers(String)]).
+    ///
+    /// @param field   The name of the tick to agree, which the buttons answer `true` or `false`.
+    /// @param agree   The words of the button that agrees, e.g. `Promote`.
+    /// @param decline The words of the button that declines, e.g. `Don't promote`.
+    record Answers(String field, String agree, String decline) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A form's field, as [AiElicitationForm#answers(List)] reads it.
+    ///
+    /// @param name     Its name.
+    /// @param flag     True for a tick (a boolean).
+    /// @param required True if the user must answer it.
+    /// @param agree    The words of its button that agrees, or null.
+    /// @param decline  The words of its button that declines, or null.
+    record Tick(String name, boolean flag, boolean required, String agree, String decline) {
+
     }
 }

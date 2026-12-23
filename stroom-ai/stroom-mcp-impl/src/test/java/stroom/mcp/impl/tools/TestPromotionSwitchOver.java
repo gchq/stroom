@@ -228,7 +228,7 @@ class TestPromotionSwitchOver {
                 "ACME-A (Raw Events) is selected twice, by filters of 2 pipelines: filter 12 ('ACME-V1.0-Events'), "
                 + "filter 40 ('ACME-V1.1-Events', disabled). Once both are enabled, each of its streams is processed "
                 + "by each: enabling, ending or splitting them is the user's, in Stroom",
-                "filter 12 ('ACME-V1.0-Events') still has 3 task(s) open for ACME-A");
+                "filter 12 ('ACME-V1.0-Events') still has 3 tasks open for ACME-A");
 
         // ACME-A removed from filter 12, the new filter not yet enabled: selected by none enabled.
         filters.set(0, filter(12, V10, true, all(feed("ACME-B"), type(RAW))));

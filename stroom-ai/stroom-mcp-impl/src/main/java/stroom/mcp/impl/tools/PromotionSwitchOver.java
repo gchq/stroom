@@ -280,7 +280,9 @@ class PromotionSwitchOver {
                     out.add("filter " + filter.getId() + " ('" + NullSafe.nonBlankStringElse(filter.getPipelineName(),
                             filter.getPipelineUuid()) + "') still has " + open + (open >= StreamProcessing.MAX_TASKS
                             ? " or more"
-                            : "") + " task(s) open for " + feed);
+                            : "") + (open == 1
+                            ? " task"
+                            : " tasks") + " open for " + feed);
                 }
             }
         }

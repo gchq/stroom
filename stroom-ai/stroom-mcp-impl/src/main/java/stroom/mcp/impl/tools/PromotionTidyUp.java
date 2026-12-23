@@ -102,7 +102,7 @@ class PromotionTidyUp {
     /// The tool argument, and the approval form's choice, that turns the tidy-up off (true unless given false).
     static final String TIDY_UP = "tidy_up";
     /// The approval form's choice, as the form titles it.
-    static final String CHOICE_TITLE = "Tidy up the build's test data after promotion";
+    static final String CHOICE_TITLE = "Delete the build's test data afterwards (as listed above)";
     /// What a verification dashboard's name ends with ([VerifyIndexTool#dashboardName]).
     static final String VERIFY = VerifyIndexTool.dashboardName("");
 

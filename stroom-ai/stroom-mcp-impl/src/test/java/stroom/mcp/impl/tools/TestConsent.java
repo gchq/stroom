@@ -249,6 +249,38 @@ class TestConsent {
         assertThat(confirmation.containsKey("description")).isFalse();
     }
 
+    // An approval worded with two answers: its tick to agree names both (Stroom AI's chat shows them as buttons), its
+    // choices beside it kept; declining with the second answer is not agreeing.
+    @Test
+    void anApprovalWithTwoAnswersNamesThemOnItsTickToAgree() {
+        final Consent.Request request = Consent.Request.approval("promote_build", "Promote build 'bb'", Map.of())
+                .withOption("tidy_up", "Delete the build's test data afterwards", true)
+                .withAnswers("Promote", "Don't promote");
+        final Questions promote = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                Map.of("value", true, "tidy_up", false)));
+        final ToolCallContext promoteCall = promote.context();
+        required(CALL, promoteCall, request);
+        final Map<String, Object> properties = asMap(promote.forms.getFirst().get("properties"));
+        final Map<String, Object> agree = asMap(properties.get("value"));
+        assertThat(agree.get("title")).isEqualTo(Consent.APPROVE);
+        assertThat(agree.get(Consent.AGREE_KEY)).isEqualTo("Promote");
+        assertThat(agree.get(Consent.DECLINE_KEY)).isEqualTo("Don't promote");
+        assertThat(properties.keySet()).containsExactly("value", "tidy_up");
+        assertThat(promote.forms.getFirst().get("required")).isEqualTo(List.of("value"));
+        assertThat(consent.option(promoteCall, "tidy_up", true)).isFalse();
+
+        final Questions dontPromote = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                Map.of("value", false, "tidy_up", true)));
+        assertThatThrownBy(() -> consent.require(CALL, dontPromote.context(), request))
+                .hasMessageContaining("did not agree");
+
+        // Without answers, no words for buttons.
+        final Questions plain = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        required(CALL, plain.context(), Consent.Request.approval("promote_build", "Promote build 'cc'", Map.of()));
+        assertThat(asMap(asMap(plain.forms.getFirst().get("properties")).get("value")))
+                .doesNotContainKeys(Consent.AGREE_KEY, Consent.DECLINE_KEY);
+    }
+
     // A question of a several-question form with a detail: its heading the question, the detail under it.
     @Test
     void aQuestionsDetailIsSaidUnderIt() {

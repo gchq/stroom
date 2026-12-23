@@ -113,6 +113,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     private static final String TEST_INDEX_DROPS = "test_index_drops";
     // The review's and the result's lines on what the stages the user skipped made.
     private static final String SKIPPED_STAGE = "skipped_stage";
+    // The approval form's two answers.
+    private static final String PROMOTE = "Promote";
+    private static final String DONT_PROMOTE = "Don't promote";
     private static final String SKIPPED_STAGE_KEPT = "left in the workspace: made by a stage the user skipped";
     private static final String TEST_DASHBOARD_KEPT = "left in the workspace: it searches the build's test index";
     private static final List<String> INDEX_TYPES = List.of(ElasticIndexDoc.TYPE, LuceneIndexDoc.TYPE);
@@ -836,9 +839,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             shortForm.put("new filters", PromotionProcessing.READS_EVERY_STREAM);
         }
         // The tidy-up, a choice in the form, ticked to start: the user unticks it to keep the test data.
+        // Answered on one page in Stroom AI's chat: Promote or Don't promote, the tidy-up tick beside them.
         final Consent.Request approval = tidy.offeredIn(Consent.Request.approval(ToolName.PROMOTE_BUILD.id(),
-                "Promote build '" + build + "'", tidy.inForm(shortForm)).boundTo(bound))
-                .withShownByTable(shortForm.keySet().toArray(new String[0]));
+                        "Promote build '" + build + "': move its documents into the folders shown above and create "
+                        + "its processing filters (turned off)", tidy.inForm(shortForm)).boundTo(bound))
+                .withShownByTable(shortForm.keySet().toArray(new String[0]))
+                .withAnswers(PROMOTE, DONT_PROMOTE);
         final ToolCallContext titled = context.formTitled("Promote the build");
         // The layout and everything the approval covers, shown first (one stop a call over /mcp), then the approval:
         // its details in sections under the layout, none of them listed again (the form's details are all shown by
@@ -943,7 +949,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             // What keeps the build folder (its survey doc and record) keeps no role folder emptied by the moves.
             final List<String> emptied = guard.removeEmptyRoleFolders(build);
             if (!emptied.isEmpty()) {
-                done.add("removed the build's empty role folder(s): " + String.join(", ", emptied));
+                done.add("removed the build's empty " + (emptied.size() == 1
+                        ? "folder: "
+                        : "folders: ") + String.join(", ", emptied));
             }
         }
         // What was moved: a production index is never put up for dropping.
@@ -1127,8 +1135,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 continue;
             }
             out.addAll(made);
-            said.add("Not promoted, left in the build's workspace as the user skipped the "
-                     + BuildPlan.skippableName(stage) + " stage: " + String.join(", ", docs.stream()
+            said.add("Not promoted, left in the build's workspace as its "
+                     + BuildPlan.skippableName(stage) + " stage was skipped: " + String.join(", ", docs.stream()
                     .filter(doc -> made.contains(String.valueOf(doc.get("uuid"))))
                     .map(doc -> doc.get("name") + " (" + doc.get("type") + ")")
                     .toList()));
