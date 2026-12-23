@@ -487,12 +487,13 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         // catch-all form).
         final Map<String, Object> documentedNotes = SourceNotes.catalogue(notesInBuild) == null
                 ? notesInBuild
-                : SourceNotes.withFixedDescriptions(SourceNotes.withDocumented(SourceNotes.withDocumentTexts(
+                : SourceNotes.withSharedValues(SourceNotes.withFixedDescriptions(SourceNotes.withDocumented(
+                        SourceNotes.withDocumentTexts(
                         SourceNotes.withStringCut(SourceNotes.withExistingRules(notesInBuild, builds.latestMapping(
                                 context, build).orElse(null)), LongValues.cutLengthOrDefault(buildRecords, build)),
                         builds.referenceTexts(build)), DocumentedTypes.labelFields(notesInBuild),
                         DocumentedTypes.pristineExamples(notesInBuild)),
-                        DocumentedTypes.fixedDescriptions(notesInBuild));
+                        DocumentedTypes.fixedDescriptions(notesInBuild)), DocumentedTypes.sharedValues(notesInBuild));
         // Once the documentation was aligned, a field an event type kept from it reads is checked against the records
         // and the pristine examples (SourceNotes.DOCUMENTED_EXAMPLE_FIELDS).
         final Map<String, Object> sourceNotes = SourceNotes.withDocumentedExampleFields(documentedNotes,

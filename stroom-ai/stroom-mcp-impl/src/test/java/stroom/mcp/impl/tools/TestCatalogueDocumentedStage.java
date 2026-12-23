@@ -453,6 +453,117 @@ class TestCatalogueDocumentedStage {
     }
 
     @Test
+    void aDescriptionsAnswerInTheChatIsNotTakenForTheDocumentedTypesQuestionThatFollows() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                described(kvType("Authenticate-LogIn", "Authenticate", EventType.DOCUMENTATION, "Log In"),
+                        "A user logged in (vendor)"),
+                kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive")));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 20 && !"documented_step".equals(step.get("status")); round++) {
+            final Map<String, Object> args = new LinkedHashMap<>(confirm());
+            args.put("catch_all", Map.of("allow_unknown", "Kept as Unknown"));
+            step = call(args, user.context());
+        }
+        assertThat(step).containsEntry("status", "documented_step");
+        final Map<String, Object> aligned = new LinkedHashMap<>(confirm());
+        aligned.put(DocumentedTypes.ALIGNMENT_ARG, Map.of("descriptions", List.of(Map.of("type_id",
+                "Authenticate-Logon", "suggested", "A user logged on"))));
+        final Map<String, Object> asked = call(aligned, BuildToolCalls.context());
+        assertThat(asked).containsEntry("question", "Which description for each merged event type?");
+
+        // The answer is the descriptions' only: the documented types' question is asked next, not answered by it.
+        final Map<String, Object> answered = call(withArg(DocumentedTypes.ARG, "Authenticate-Logon=vendor"),
+                BuildToolCalls.context());
+
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").description())
+                .isEqualTo("A user logged in (vendor)");
+        assertThat(answered.get("status")).isNotEqualTo("needs_documented_choice");
+        final Map<String, Object> next = call(confirm(), BuildToolCalls.context());
+        assertThat(next).containsEntry("status", "needs_documented_choice");
+        assertThat(String.valueOf(next.get("question"))).startsWith("Search the feed for the documented event types");
+    }
+
+    @Test
+    void theSearchsResultListsTheTypesFoundAndOnlyTheFirstPageOfThoseNotFound() {
+        tool.setFeedParts(() -> new TestDocumentedSearch.Parts(Map.of(5L, kv("code007", "u1"))));
+        final List<Map<String, Object>> proposals = new ArrayList<>(List.of(
+                kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge")));
+        for (int n = 0; n < 120; n++) {
+            proposals.add(kvType("Delete-Code%03d".formatted(n), "Delete", EventType.DOCUMENTATION,
+                    "code%03d".formatted(n)));
+        }
+        propose(proposals);
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 30 && !"documented_searched".equals(step.get("status")); round++) {
+            final Map<String, Object> args = new LinkedHashMap<>(confirm());
+            args.put("catch_all", Map.of("allow_unknown", "Kept as Unknown"));
+            if ("documented_step".equals(step.get("status"))) {
+                args.put(DocumentedTypes.ALIGNMENT_ARG, Map.of());
+            }
+            step = call(args, user.context());
+        }
+
+        assertThat(step).containsEntry("status", "documented_searched");
+        // The one found, then the 50 of the first page not found; the other 69 counted.
+        assertThat(list(step.get("documented"))).hasSize(51)
+                .anySatisfy(entry -> assertThat(entry).containsEntry("type_id", "Delete-Code007")
+                        .containsEntry("found", "in the build's source types"));
+        assertThat(String.valueOf(step.get("not_found_yet"))).startsWith("119 not found yet; only the 50 of the "
+                                                                          + "first page (page 1 of 3)");
+        assertThat(String.valueOf(step.get("hint"))).contains("Not found yet: 119, the first page's Delete-Code000")
+                .doesNotContain("Delete-Code119");
+    }
+
+    @Test
+    void documentedTypesSharingAValueAreKeptUnverifiedAndNeverTranslatedByItAlone() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive"),
+                kvType("Create-ArchiveCopy", "Create", EventType.DOCUMENTATION, "Archive"),
+                kvType("Delete-Backup", "Delete", EventType.DOCUMENTATION, "wipe")));
+        // Kept as documented, not searched for.
+        final Answering user = new Answering((intro, options) -> options.get(1));
+
+        confirmAll(user, Map.of());
+
+        final Map<String, String> kept = DocumentedTypes.keptUnseenSaid(notes());
+        assertThat(kept.get("Create-Archive")).contains("unverified: its value is shared with Create-ArchiveCopy and "
+                                                        + "nothing given tells them apart");
+        assertThat(kept.get("Create-ArchiveCopy")).contains("shared with Create-Archive");
+        assertThat(kept.get("Delete-Backup")).isEqualTo("from the vendor documentation, not seen in the data "
+                                                        + "(unverified)");
+        assertThat(DocumentedTypes.sharedValues(notes())).containsExactly("Create-Archive", "Create-ArchiveCopy");
+        // The user saw why before keeping them.
+        assertThat(user.shown).anySatisfy(detail -> assertThat(detail).contains(
+                "Create-ArchiveCopy (Create ArchiveCopy) (unverified: its value is shared with Create-Archive"));
+    }
+
+    @Test
+    void theManualsExtractionFlagsAValueSharedElsewhereAndADocumentationErrorWithItsNote() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive"),
+                kvType("Delete-Backup", "Delete", EventType.DOCUMENTATION, "wipe")));
+        tool.setManuals((build, notes) -> new DocumentedManual(chapters(), List.of(
+                new ExtractionEntry("s1", "archive", "Archive created", "", null, null, null, true, null),
+                new ExtractionEntry("s2", "wipe", "Backup wiped", "", null, null, null, false,
+                        "two operations run together in one cell"))));
+        final Answering user = new Answering((intro, options) -> options.get(1));
+
+        confirmAll(user, Map.of());
+
+        final Map<String, String> kept = DocumentedTypes.keptUnseenSaid(notes());
+        assertThat(kept.get("Create-Archive")).contains("unverified: the manual documents its value for other event "
+                                                        + "types too");
+        assertThat(kept.get("Delete-Backup")).contains("unverified: two operations run together in one cell");
+        assertThat(DocumentedTypes.sharedValues(notes())).containsExactly("Create-Archive");
+    }
+
+    @Test
     void hundredsOfDocumentedTypesAreAskedOfInAFewFormsNeverOneAType() {
         final List<Map<String, Object>> proposals = new ArrayList<>(List.of(
                 kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),

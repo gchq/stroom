@@ -6723,7 +6723,11 @@ step**:
   `documented_decided` with `page` after each page but the last); `documented_reconciled` when nothing is left to
   ask.
   The Events documentation says each type kept so "from the vendor documentation, not seen in the data (unverified)"
-  or "(checked against the documentation's example)" (`DocumentedTypes.keptUnseenSaid`).
+  or "(checked against the documentation's example)" (`DocumentedTypes.keptUnseenSaid`), or "(unverified: <why>)"
+  where its value is shared with other documented types and nothing given tells them apart (never translated by
+  that value alone: the draft leaves those ways out, `shared_values_left_out`), or looks like a documentation error
+  (punctuation at an end, spaces its siblings haven't, or the manual's extraction's note); the keep-or-leave list
+  says the same beside each.
 
 The question asked (a form): "Search the
 whole feed for them, keep them as documented but not seen yet, or leave them out of the catalogue?" (the first few
@@ -6746,7 +6750,8 @@ where no form could ask, `Consent.takesChatAnswer`; anything else refused).
   streams holding them (the first 20) and up to 5 located (`[stream, part, record]`, found by halving the batch).
   The result (`status: documented_searched`): `documented` (each type: `found` — in the build's source types, only
   under another source type, moved there, or not yet — with `in_scope`, `elsewhere`, `moved`, and `near_misses` for one
-  not found), `search` (`streams_read_now`, `records_read_now`, `streams_read`, `records_read`, `streams_left` (at most
+  not found; where the not-found are more than a page, only the first page's, `not_found_yet` counting the rest),
+  `search` (`streams_read_now`, `records_read_now`, `streams_read`, `records_read`, `streams_left` (at most
   5,000 counted), `finished`, `stopped_by`), `hint` (what to tell the user: where each was found) and `next`
   (`confirm=true`).
 * **Found in the build's source types**: its decision is `found` and its located records **join the build's

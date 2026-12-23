@@ -21,6 +21,9 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueFromMapping;
 import stroom.ai.impl.tools.catalogue.CatalogueKept;
+import stroom.ai.impl.tools.catalogue.DocumentedFlags;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.PositionalColumns;
@@ -134,6 +137,13 @@ public final class SourceNotes {
     /// records' message: the user chose the vendor's description, or one drawing on both, over the message logged
     /// (the catalogue's documented step). Put there by the draft's tool ([#withFixedDescriptions]).
     public static final String FIXED_DESCRIPTIONS = "fixed_descriptions";
+    /// The documented event types kept with a value other documented types share and no field given that tells them
+    /// apart ([DocumentedFlags#sharedValues]): never translated by the shared value alone, their ways of it left out
+    /// of the draft's rules (said in the result's [#SHARED_VALUES_LEFT_OUT]). Put there by the draft's tool
+    /// ([#withSharedValues]).
+    public static final String SHARED_VALUES = "shared_values";
+    /// The documented event types whose ways by a shared value alone the draft left out.
+    public static final String SHARED_VALUES_LEFT_OUT = "shared_values_left_out";
     /// The key of a field dictionary entry giving the field's column, from 1, where the columns are read by position
     /// (a positional Data Splitter): the draft names that column by the entry's field.
     public static final String COLUMN = "column";
@@ -539,7 +549,10 @@ public final class SourceNotes {
             appliedFields.add(name + " -> " + path + " (as another source type group placed it)");
         });
 
-        final Catalogue catalogue = catalogue(notes);
+        final Catalogue catalogue = withoutSharedValues(catalogue(notes), JsonValues.strings(notes == null
+                ? null
+                : notes.get(SHARED_VALUES)),
+                applied);
         if (catalogue == null) {
             // No catalogue yet: the draft keeps its own rules, to be catalogued before building.
             return applied;
@@ -608,6 +621,63 @@ public final class SourceNotes {
         final Map<String, Object> out = new LinkedHashMap<>(notes);
         out.put(DOCUMENTED_EXAMPLE_FIELDS, List.copyOf(fields));
         return out;
+    }
+
+    /// @param notes   The source notes, or null.
+    /// @param typeIds The documented event types sharing a value with no field given that tells them apart
+    ///                ([DocumentedFlags#sharedValues]).
+    /// @return A copy of the notes with them ([#SHARED_VALUES]), or the notes as they are where there are none or no
+    /// notes.
+    public static Map<String, Object> withSharedValues(final Map<String, Object> notes,
+                                                       final Collection<String> typeIds) {
+        if (notes == null || typeIds.isEmpty()) {
+            return notes;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(notes);
+        out.put(SHARED_VALUES, List.copyOf(typeIds));
+        return out;
+    }
+
+    /// The catalogue with the shared-value types' ways by the shared value alone taken out, so no rule recognises
+    /// their records by it: said in the applied result ([#SHARED_VALUES_LEFT_OUT]). A type left with no way is left
+    /// out of the draft whole (a type with no way would take every record); its records fall to the other rules.
+    ///
+    /// @param catalogue The catalogue, or null.
+    /// @param typeIds   The shared-value types ([#SHARED_VALUES]).
+    /// @param applied   The draft's applied result, told which types lost a way.
+    /// @return The catalogue so, or as it is where nothing is taken out.
+    static Catalogue withoutSharedValues(final Catalogue catalogue,
+                                                 final List<String> typeIds,
+                                                 final Map<String, Object> applied) {
+        if (catalogue == null || typeIds.isEmpty()) {
+            return catalogue;
+        }
+        final List<String> leftOut = new ArrayList<>();
+        final List<EventType> types = new ArrayList<>();
+        for (final EventType type : catalogue.eventTypes()) {
+            if (!typeIds.contains(type.typeId())
+                || type.recognisedBy().stream().noneMatch(DocumentedFlags::valueAlone)) {
+                types.add(type);
+                continue;
+            }
+            leftOut.add(type.typeId());
+            final List<Way> told = type.recognisedBy().stream()
+                    .filter(way -> !DocumentedFlags.valueAlone(way))
+                    .toList();
+            // A type with no way left is left out whole: a type with no way would take every record.
+            if (!told.isEmpty()) {
+                types.add(type.withRecognisedBy(told));
+            }
+        }
+        if (leftOut.isEmpty()) {
+            return catalogue;
+        }
+        applied.put(SHARED_VALUES_LEFT_OUT, leftOut.stream()
+                .map(typeId -> typeId + ": its value is shared with other documented event types and nothing "
+                               + "given tells them apart, so no rule recognises its records by that value alone "
+                               + "(kept, unverified: give the field that tells them apart)")
+                .toList());
+        return catalogue.withEventTypes(types);
     }
 
     /// @param notes   The source notes, or null.

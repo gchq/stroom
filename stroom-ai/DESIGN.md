@@ -7140,6 +7140,13 @@ Proposal, in the existing tools (no new tool):
      apart only by the record's `Workload`, which the activity tables never give. Such a type is kept but flagged
      unverified, not given a condition on the shared value alone: the user, or later data, supplies the distinguishing
      field.
+     *Built (phase 6):* `DocumentedFlags.sharedValues` finds documented (or user-named) types recognised by one field's
+     value alone (one condition, equals or one of) that another such type is recognised by alone, any spelling; the
+     manual's extraction can say so too (`ExtractionEntry.sharedValue`, kept in the confirmation's `unverified`).
+     Read from the catalogue whenever asked, so a field given later (`Workload`) clears it. Such a type is kept,
+     said in the keep-or-leave list and in the documentation's `kept_unseen` as "unverified: its value is shared
+     with ..."; the draft leaves its ways by the value alone out of the rules (`SourceNotes.SHARED_VALUES`, said in
+     `shared_values_left_out`), a type left with no way left out whole, so no rule writes it from the shared value.
    * **(ii) Sections that never apply.** Eight sections need a licence or setting the organisation lacks; the user's
      pick of the outline's event sections (5 above) leaves them out.
    * **(iii) Labels in another document.** The label lookup reads one Reference doc only: where the fields are on a
@@ -7149,6 +7156,11 @@ Proposal, in the existing tools (no new tool):
      misspelling the records log too; two rows with swapped descriptions; two operations run together in one cell)
      can't be caught without data. Such types are kept, unverified, with a note; normalisation covers full stops,
      spaces and case; they are checked once data arrives (`review_coverage`'s `kept_unseen`).
+     *Built (phase 6):* `DocumentedFlags.documentationErrors` notes a value starting or ending in punctuation
+     (`NewGroup.`; brackets, quotes and `%`, `$`, `&` aside) and spaces inside a value where at least four of the
+     field's other documented values, 80% of them, have none; the extraction's `documentationError` note is added.
+     Such types are kept, their notes said as for (i); nothing is refused. Normalisation (`DocumentedReconcile`)
+     already matches `NewGroup.` and `Add Member` to the logged `NewGroup` and `AddMember`.
 
    Reference run (no model): passes, 62 checks, held-back records included (the shared operation's other service, the
    full-stopped name, the spaced name, a swapped description, the second of the run-together pair), 353 s. Sizes:
@@ -9370,6 +9382,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-23 | Long vendor manuals phase 6: a documented type whose value other documented types share with no field given that tells them apart, or whose value looks like a documentation error (punctuation at an end, spaces its siblings haven't) or that the manual's extraction flags, is kept unverified with its note (keep-or-leave list, `kept_unseen`); the draft never recognises a shared-value type by the shared value alone (its ways by it left out, said in `shared_values_left_out`), the flag read from the catalogue each time so a distinguishing field clears it. The documented search's result lists the types found and only the first page of those not found (`not_found_yet` counts the rest: 133,602 chars on case 169 before); a descriptions answer in the chat ends the call (`documented_descriptions_chosen`) so the next question doesn't take it (fix). TestDocumentedFlags, TestCatalogueDocumentedStage, TestSourceNotes | [Long vendor manuals](#long-vendor-manuals-chunked-extraction-and-a-parsed-documentation-cache-being-built-2026-12-23) |
 | 2026-12-23 | A promoted indexing filter whose index the build wrote from Events the tidy-up then deleted (its events pipeline works only from new feeds whose samples were tidied up) says before enabling that emptying the index removes the build's documents, their Events being gone, and that it then starts fresh with what the pipeline indexes; elsewhere it still says the index starts fresh with the Events indexed in the build among them (fix) | Promotion |
 | 2026-12-23 | Long vendor manuals (decided by the user): Stroom holds every manual whatever its size, the model never sending its text back (an attachment by path in the chat, numbered parts kept by Stroom over /mcp); a manual past 4% of the model's budget (about 20,000 characters on a 131k model; a 131k window over /mcp unless the agent says otherwise) is read by section, below it whole; section pick by one form of the chapters with event content plus "all", finer picks in the chat; tool descriptions grow by about 600 characters at most, long-manual guidance in results only. | [Long vendor manuals](#long-vendor-manuals-chunked-extraction-and-a-parsed-documentation-cache-being-built-2026-12-23) |
 | 2026-12-23 | Evals check documentation-only event types by their held-back records, not by TypeId names (decided by the user): a held-back entry with `from_documentation: true` says which event type its records landed on (their TypeId) and requires that type kept from the documentation (basis documentation, no record in the build's sample as the catalogue's check counted it) and the only one recognising them (the catalogue's check of the held-back stream counts records of it, and, the catalogue having been confirmed with no overlaps, finds no overlap with another type: that check also reads the survey's examples and joined records, so other types' counts there aren't the held-back records'); `documentation_only` is a count in cases 163 and 166. Likewise the event type found beyond the sample (decided by the user): `found_beyond_sample` is a count (documented types with records in the sample's check), and `expected.found_beyond` picks the case's `beyond_sample` lines of that type (`lines_with`), translated through the finished pipeline once everything else is scored and checked by the catalogue's check of their stream: they land on one event type, with records from the feed in the sample (not kept from the documentation alone), and the only one recognising them (case 166's file_delete; the scorer takes the lines from the case, needing nothing the agent harness stores). Recognised once, the documentation's marking and Verb-Object naming are still checked; no check that a condition names the value. TestEvalScore (`heldBackRecordsOfADocumentedTypeLandOnTheOneTypeKeptFromTheDocumentationThatRecognisesThem`) | Testing (eval cases) |

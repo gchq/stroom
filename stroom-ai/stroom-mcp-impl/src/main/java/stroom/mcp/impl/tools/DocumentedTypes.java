@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueOrder;
 import stroom.ai.impl.tools.catalogue.CatalogueSample;
+import stroom.ai.impl.tools.catalogue.DocumentedFlags;
 import stroom.ai.impl.tools.catalogue.DocumentedMatches;
 import stroom.ai.impl.tools.catalogue.DocumentedReconcile;
 import stroom.ai.impl.tools.catalogue.EventType;
@@ -156,6 +157,9 @@ final class DocumentedTypes {
     private static final String SECTION = "section";
     private static final String HEADING = "heading";
     private static final String CONFLICTS_ARG = "conflicts";
+    // An unverified type's keys: whether the manual documents its value for others too, and its notes.
+    private static final String SHARED = "shared";
+    private static final String NOTES = "notes";
     private static final String FIRST = "first";
     // The longest a section's heading is said in an option.
     private static final int HEADING_SAID = 40;
@@ -190,6 +194,10 @@ final class DocumentedTypes {
     /// (each `section`, `heading`, `title`, `description` and `labels`), the agent's `suggested`, whether the
     /// agent was `asked` for one, and the user's `chosen` (`suggested` or a section's id).
     static final String CONFLICTS = "section_conflicts";
+    /// Why documented event types are kept unverified, from the manual's extraction, by TypeId: each `shared` (true
+    /// where the manual documents its value for other event types too) and its `notes` (likely documentation
+    /// errors). The catalogue's own flags ([DocumentedFlags]) are read from it whenever asked, not kept.
+    static final String UNVERIFIED = "unverified";
     /// The question putting the sections' differing texts to the user.
     static final String CONFLICTS_QUESTION = "Which text for each event type the manual describes differently?";
     static final String ALL_FIRST = "First section's for all";
@@ -336,6 +344,10 @@ final class DocumentedTypes {
             unseen = heldTypes(now.catalogue(), heldIds);
         }
         final DocumentedManual manual = manuals.manual(now.build(), now.notesNow());
+        if (flagged(state, now.catalogue(), manual)) {
+            record(now, now.catalogue(), state);
+            now = now.with(notes.notesOf(now.build()), now.catalogue());
+        }
         final Optional<ManualPages.Page> page = unaligned(unseen, state, manual);
         if (page.isPresent()) {
             // A page at a time: each page aligned before the next is laid out.
@@ -441,16 +453,131 @@ final class DocumentedTypes {
             return Map.of();
         }
         final Map<String, Object> decisions = JsonValues.mapOrEmpty(state(notes).get(DECISIONS));
+        final Map<String, String> flags = unverifiedSaid(notes);
         final Map<String, String> out = new LinkedHashMap<>();
         catalogue.eventTypes().stream()
                 .filter(type -> EventType.searchedFor(type.basis()) && KEEP.equals(decisions.get(type.typeId())))
                 .forEach(type -> out.put(type.typeId(), (EventType.USER_NAMED.equals(type.basis())
                         ? "named by the user"
-                        : "from the vendor documentation") + ", not seen in the data (" + (checkedByExample(notes,
+                        : "from the vendor documentation") + ", not seen in the data (" + (flags.containsKey(
                         type.typeId())
-                        ? "checked against the documentation's example"
-                        : "unverified") + ")"));
+                        ? "unverified: " + flags.get(type.typeId())
+                        : checkedByExample(notes, type.typeId())
+                                ? "checked against the documentation's example"
+                                : "unverified") + ")"));
         return out;
+    }
+
+    /// Why documented event types are kept unverified: a value other documented types share with no field given that
+    /// tells them apart ([DocumentedFlags#sharedValues], or the manual's extraction says so), the documentation's
+    /// likely errors in their values ([DocumentedFlags#documentationErrors]) and those the extraction noted
+    /// ([#UNVERIFIED]).
+    ///
+    /// @param notes The build's source notes, or null.
+    /// @return The notes of each documented event type of the catalogue that has any, joined, by TypeId, in the
+    /// catalogue's order.
+    static Map<String, String> unverifiedSaid(final Map<String, Object> notes) {
+        final Catalogue catalogue = notes == null
+                ? null
+                : SourceNotes.catalogue(notes);
+        if (catalogue == null) {
+            return Map.of();
+        }
+        final List<EventType> documented = documentedOf(catalogue);
+        final Map<String, List<String>> shared = DocumentedFlags.sharedValues(documented);
+        final Map<String, Object> kept = JsonValues.mapOrEmpty(state(notes).get(UNVERIFIED));
+        final Map<String, String> out = new LinkedHashMap<>();
+        for (final EventType type : documented) {
+            final List<String> said = new ArrayList<>();
+            if (shared.containsKey(type.typeId())) {
+                said.add("its value is shared with " + String.join(", ", shared.get(type.typeId())) + " and nothing "
+                         + "given tells them apart: never translated by that value alone");
+            }
+            final Map<String, Object> flagged = JsonValues.mapOrEmpty(kept.get(type.typeId()));
+            if (Boolean.TRUE.equals(flagged.get(SHARED)) && !shared.containsKey(type.typeId())
+                && type.recognisedBy().stream().anyMatch(DocumentedFlags::valueAlone)) {
+                said.add("the manual documents its value for other event types too and nothing given tells them "
+                         + "apart: never translated by that value alone");
+            }
+            DocumentedFlags.documentationErrors(type, documented).forEach(said::add);
+            JsonValues.strings(flagged.get(NOTES)).stream().filter(note -> !said.contains(note)).forEach(said::add);
+            if (!said.isEmpty()) {
+                out.put(type.typeId(), String.join("; ", said));
+            }
+        }
+        return out;
+    }
+
+    /// The documented event types never translated by their value alone: those sharing it with other documented types
+    /// ([DocumentedFlags#sharedValues]), and those the manual's extraction says share it, while they are still
+    /// recognised by it alone (no field given that tells them apart).
+    ///
+    /// @param notes The build's source notes, or null.
+    /// @return Their TypeIds, in the catalogue's order.
+    static List<String> sharedValues(final Map<String, Object> notes) {
+        final Catalogue catalogue = notes == null
+                ? null
+                : SourceNotes.catalogue(notes);
+        if (catalogue == null) {
+            return List.of();
+        }
+        final List<EventType> documented = documentedOf(catalogue);
+        final Map<String, List<String>> shared = DocumentedFlags.sharedValues(documented);
+        final Map<String, Object> kept = JsonValues.mapOrEmpty(state(notes).get(UNVERIFIED));
+        return documented.stream()
+                .filter(type -> shared.containsKey(type.typeId())
+                                || Boolean.TRUE.equals(JsonValues.mapOrEmpty(kept.get(type.typeId())).get(SHARED))
+                                   && type.recognisedBy().stream().anyMatch(DocumentedFlags::valueAlone))
+                .map(EventType::typeId)
+                .toList();
+    }
+
+    // The catalogue's documented (or user-named) event types, not drop rules.
+    private static List<EventType> documentedOf(final Catalogue catalogue) {
+        return catalogue.eventTypes().stream()
+                .filter(type -> EventType.searchedFor(type.basis()) && !type.drop())
+                .toList();
+    }
+
+    // The manual's extraction's flags of the documented types (a shared value, a likely documentation error) kept in
+    // the state; true if they changed.
+    private static boolean flagged(final Map<String, Object> state,
+                                   final Catalogue catalogue,
+                                   final DocumentedManual manual) {
+        final Map<String, Object> kept = JsonValues.mapOrEmpty(state.get(UNVERIFIED));
+        final Map<String, Object> now = new LinkedHashMap<>();
+        final List<EventType> documented = documentedOf(catalogue);
+        for (final ExtractionEntry entry : manual.entries()) {
+            if (!entry.unverified()) {
+                continue;
+            }
+            documented.stream()
+                    .filter(type -> DocumentedManual.testsFor(type, entry.value()))
+                    .forEach(type -> {
+                        final Map<String, Object> flags = new LinkedHashMap<>(JsonValues.mapOrEmpty(now.get(
+                                type.typeId())));
+                        if (entry.sharedValue()) {
+                            flags.put(SHARED, true);
+                        }
+                        if (!entry.documentationError().isBlank()) {
+                            final List<String> said = new ArrayList<>(JsonValues.strings(flags.get(NOTES)));
+                            if (!said.contains(entry.documentationError())) {
+                                said.add(entry.documentationError());
+                            }
+                            flags.put(NOTES, said);
+                        }
+                        now.put(type.typeId(), flags);
+                    });
+        }
+        if (now.equals(kept) || now.isEmpty() && !manual.hasOutline()) {
+            return false;
+        }
+        if (now.isEmpty()) {
+            state.remove(UNVERIFIED);
+        } else {
+            state.put(UNVERIFIED, now);
+        }
+        return true;
     }
 
     /// @param notes The build's source notes, or null.
@@ -956,6 +1083,9 @@ final class DocumentedTypes {
             }
             return new Aligned(calling, showing);
         }
+        final boolean answeredInChat = AbstractBuiltInTool.argsMap(calling.call()).get(ARG) != null
+                                       && consent.takesChatAnswer(calling.context(),
+                ToolName.CATALOGUE_EVENT_TYPES.id(), DESCRIPTIONS_QUESTION);
         final Optional<Map<String, String>> chosen = descriptionChoices(calling, asking.message(), open, descriptions);
         if (chosen.isEmpty()) {
             record(calling, calling.catalogue(), state);
@@ -1004,7 +1134,25 @@ final class DocumentedTypes {
         state.put(DESCRIPTIONS, descriptions);
         state.put(FIXED_DESCRIPTIONS, new ArrayList<>(fixed));
         record(calling, catalogue, state);
+        if (answeredInChat) {
+            return new Aligned(calling, chosenInChat(calling, merged, "descriptions"));
+        }
         return new Aligned(calling.with(notes.notesOf(calling.build()), catalogue), null);
+    }
+
+    // The call's result once the user's answer in the chat is taken: the call stops there, so the answer
+    // (`documented=`) isn't taken for the question that follows too.
+    private static Map<String, Object> chosenInChat(final CatalogueEventTypesTool.Calling calling,
+                                                    final List<String> merged,
+                                                    final String chosen) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_" + chosen + "_chosen");
+        result.put(MERGED, merged);
+        result.put(HINT, "The user chose the " + chosen + ". Next: " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                         + " confirm=true goes on with the documented event types.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(
+                CatalogueEventTypesTool.CONFIRM_ARG, true), "goes on with the documented event types"));
+        return result;
     }
 
     // --------------------------------------------------------------------------------
@@ -1120,15 +1268,7 @@ final class DocumentedTypes {
         state.put(CONFLICTS, conflicts);
         record(calling, catalogue, state);
         if (answeredInChat) {
-            // Answered in the chat: the call stops here, so the answer isn't taken for the next question too.
-            final Map<String, Object> result = new LinkedHashMap<>();
-            result.put(STATUS, "documented_texts_chosen");
-            result.put(MERGED, merged);
-            result.put(HINT, "The user chose the texts. Next: " + ToolName.CATALOGUE_EVENT_TYPES.id()
-                             + " confirm=true goes on with the documented event types.");
-            result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(
-                    CatalogueEventTypesTool.CONFIRM_ARG, true), "goes on with the documented event types"));
-            return new Aligned(calling, result);
+            return new Aligned(calling, chosenInChat(calling, merged, "texts"));
         }
         return new Aligned(calling.with(notes.notesOf(calling.build()), catalogue), null);
     }
@@ -1677,7 +1817,13 @@ final class DocumentedTypes {
                 calling.notesNow())).getFirst(), state, DECIDING);
         final List<EventType> pending = page.types();
         final String paged = pageSaid(page);
-        final List<String> lines = pending.stream().map(DocumentedTypes::line).toList();
+        // Each with why it would be kept unverified, where there is more to say than its not being seen.
+        final Map<String, String> flags = unverifiedSaid(calling.notesNow());
+        final List<String> lines = pending.stream()
+                .map(type -> line(type) + (flags.containsKey(type.typeId())
+                        ? " (unverified: " + flags.get(type.typeId()) + ")"
+                        : ""))
+                .toList();
         final String message = listedBy(pending) + " " + pending.size() + " event type(s) the build's sample "
                                + "has no record of" + paged + ":\n" + Consent.firstLines(lines, "the list in the chat")
                                + "\n"
@@ -1822,7 +1968,9 @@ final class DocumentedTypes {
         record(calling, calling.catalogue(), next);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, "documented_stopped");
-        result.put("documented", report(searching, stopped, Map.of()));
+        // The first page's near misses, as the form that settles them pages them.
+        result.put("documented", report(ManualPages.pages(searching, manuals.manual(calling.build(),
+                calling.notesNow())).getFirst().types(), stopped, Map.of()));
         result.put(HINT, "The user stopped the search. Show them each type's near misses (documented: the values of "
                          + "its conditions' fields closest to those expected, as the conditions were written from "
                          + "the documentation and may be wrong); then " + ToolName.CATALOGUE_EVENT_TYPES.id()
@@ -2151,10 +2299,26 @@ final class DocumentedTypes {
             next.put(MOVED, moved);
         }
         record(calling, catalogue.withEventTypes(kept), next);
+        // Every type found or moved said; of those not found yet, the first page only (as the form that settles them
+        // pages them), the rest counted.
+        // In the catalogue's order, as the form that settles them pages them.
+        final List<EventType> notYet = catalogue.eventTypes().stream()
+                .filter(types::contains)
+                .filter(type -> !FOUND.equals(decisions.get(type.typeId()))
+                                && !MOVED_TO.equals(decisions.get(type.typeId())))
+                .toList();
+        final Optional<ManualPages.Page> firstNotYet = ManualPages.pages(notYet, manuals.manual(calling.build(),
+                calling.notesNow())).stream().findFirst();
+        final List<EventType> said = types.stream()
+                .filter(type -> !notYet.contains(type) || firstNotYet.map(page -> page.holds(type)).orElse(false))
+                .toList();
         result.put(STATUS, "documented_searched");
-        result.put("documented", report(types, search, movedNow));
+        result.put("documented", report(said, search, movedNow));
+        firstNotYet.filter(ManualPages.Page::paged).ifPresent(page -> result.put("not_found_yet",
+                notYet.size() + " not found yet; only the " + page.types().size() + " of the first page ("
+                + page.said() + ") listed in documented, the rest put to the user a page at a time"));
         result.put("search", searchSaid(step, search));
-        result.put(HINT, searchedHint(types, search, decisions, movedNow, step));
+        result.put(HINT, searchedHint(types, search, decisions, movedNow, step, firstNotYet.orElse(null)));
         result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
                 true), DocumentedSearch.finished(search)
                 ? "asks the user whether to keep or leave out the types not found, then puts the sets to them"
@@ -2319,7 +2483,8 @@ final class DocumentedTypes {
                                        final Map<String, Object> search,
                                        final Map<String, Object> decisions,
                                        final Map<String, Object> movedNow,
-                                       final DocumentedSearch.Step step) {
+                                       final DocumentedSearch.Step step,
+                                       final ManualPages.Page firstNotYet) {
         final List<String> found = new ArrayList<>();
         final List<String> moved = new ArrayList<>();
         final List<String> notYet = new ArrayList<>();
@@ -2347,8 +2512,11 @@ final class DocumentedTypes {
                     moved)).append(". ");
         }
         if (!notYet.isEmpty()) {
-            sb.append("Not found yet: ").append(String.join(", ", notYet)).append(" (").append(progressSaid(search))
-                    .append("). ");
+            final boolean paged = firstNotYet != null && firstNotYet.paged();
+            sb.append("Not found yet: ").append(paged
+                    ? notYet.size() + ", the first page's " + String.join(", ", firstNotYet.types().stream()
+                    .map(EventType::typeId).toList()) + " and the rest a page at a time"
+                    : String.join(", ", notYet)).append(" (").append(progressSaid(search)).append("). ");
             sb.append(DocumentedSearch.finished(search)
                     ? "Every stream is read: show the user their near misses; " + ToolName.CATALOGUE_EVENT_TYPES.id()
                     + " confirm=true then asks "

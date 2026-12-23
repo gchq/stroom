@@ -208,6 +208,31 @@ class TestSourceNotes {
         assertThat(SourceNotes.checkMapping(contradicting, catalogue, List.of())).isEmpty();
     }
 
+    @Test
+    void aSharedValueTypesWaysByThatValueAloneAreLeftOutOfTheDraftAndSaid() {
+        final EventType mail = documented("View-MailFile", "5000");
+        final EventType sites = documented("View-SiteFile", "5000");
+        final EventType told = mail.withTypeId("View-Told").withRecognisedBy(List.of(new Way(List.of(
+                Condition.fromJson(Map.of("field", "evt", "equals", "5000")),
+                Condition.fromJson(Map.of("field", "Workload", "equals", "Mail"))), List.of())));
+        final Catalogue catalogue = new Catalogue(List.of(mail, sites, told, documented("Other", "6000")), null,
+                null);
+        final Map<String, Object> applied = new java.util.LinkedHashMap<>();
+
+        final Catalogue drafted = SourceNotes.withoutSharedValues(catalogue, List.of("View-MailFile",
+                "View-SiteFile", "View-Told"), applied);
+
+        // Left with no way, left out whole: a type with no way would take every record.
+        assertThat(drafted.eventType("View-MailFile")).isNull();
+        assertThat(drafted.eventType("View-SiteFile")).isNull();
+        // A way with a field that tells them apart stays, as do the others' ways.
+        assertThat(drafted.eventType("View-Told").recognisedBy()).hasSize(1);
+        assertThat(drafted.eventType("Other").recognisedBy()).hasSize(1);
+        assertThat(String.valueOf(applied.get(SourceNotes.SHARED_VALUES_LEFT_OUT)))
+                .contains("View-MailFile: its value is shared", "View-SiteFile").doesNotContain("View-Told");
+        assertThat(SourceNotes.withoutSharedValues(catalogue, List.of(), applied)).isSameAs(catalogue);
+    }
+
     private static EventType documented(final String typeId, final String code) {
         return EventType.builder()
                 .typeId(typeId)

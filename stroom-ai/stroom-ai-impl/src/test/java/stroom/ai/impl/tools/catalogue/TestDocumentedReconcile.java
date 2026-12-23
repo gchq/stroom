@@ -75,6 +75,22 @@ class TestDocumentedReconcile {
     }
 
     @Test
+    void aDocumentedValueWithATrailingFullStopOrSpacesIsTheConfirmedTypeLoggedWithout() {
+        final CatalogueSample sample = sample("{\"Operation\":\"NewGroup\"}", "{\"Operation\":\"AddMember\"}");
+        final EventType group = type("Create-Group", EventType.USER_CONFIRMED, equalsTo("Operation", "NewGroup"));
+        final EventType member = type("Update-Member", EventType.USER_CONFIRMED, equalsTo("Operation", "AddMember"));
+
+        final List<DocumentedReconcile.Match> matches = DocumentedReconcile.exactMatches(List.of(
+                type("Create-NewGroup", EventType.DOCUMENTATION, equalsTo("Operation", "NewGroup.")),
+                type("Add-Member", EventType.DOCUMENTATION, equalsTo("Operation", "add member"))), List.of(group,
+                member), sample);
+
+        assertThat(matches).extracting(DocumentedReconcile.Match::documented, DocumentedReconcile.Match::sampled)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Create-NewGroup", "Create-Group"),
+                        org.assertj.core.groups.Tuple.tuple("Add-Member", "Update-Member"));
+    }
+
+    @Test
     void aValueTheSampleHoldsAsDocumentedOrNoConfirmedTypeTakesIsNoMatch() {
         final CatalogueSample sample = sample("{\"Operation\":\"OpenDocument\"}", "{\"Operation\":\"Open_Document\"}");
         final EventType documented = type("Open-Document", EventType.DOCUMENTATION,
