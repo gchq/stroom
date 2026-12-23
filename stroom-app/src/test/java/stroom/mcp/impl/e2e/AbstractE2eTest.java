@@ -2190,17 +2190,37 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         return shown.getLast().replace("**", "");
     }
 
-    /// @return The code block of the details last shown above a form ([#lastShown]): promote_build's layout tree,
-    /// or an index template's Dev Tools request; empty when they have none.
+    /// @return The code block of the latest details shown above a form that have one: an index template's Dev Tools
+    /// request (where the request to commit it, shown after, only points to it); empty when none has.
     String lastShownCode() {
+        final List<String> shown = tablesShown();
+        for (int i = shown.size() - 1; i >= 0; i--) {
+            final String table = shown.get(i);
+            final int start = table.indexOf("```");
+            final int end = start < 0
+                    ? -1
+                    : table.indexOf("```", start + 3);
+            if (end >= 0) {
+                return table.substring(start + 3, end);
+            }
+        }
+        return "";
+    }
+
+    /// @return promote_build's layout last shown above a form ([#lastShown]): the nested list under "Where the
+    /// build's documents will go", each document as `name (kind)`, without the details after it; empty when none is
+    /// shown.
+    String lastShownLayout() {
         final String shown = lastShown();
-        final int start = shown.indexOf("```");
-        final int end = start < 0
-                ? -1
-                : shown.indexOf("```", start + 3);
-        return end < 0
-                ? ""
-                : shown.substring(start + 3, end);
+        final String heading = "#### Where the build's documents will go";
+        final int start = shown.indexOf(heading);
+        if (start < 0) {
+            return "";
+        }
+        final int next = shown.indexOf("\n#### ", start + heading.length());
+        return shown.substring(start + heading.length(), next < 0
+                ? shown.length()
+                : next);
     }
 
     /// @return The messages of the forms the user has been shown, in order.

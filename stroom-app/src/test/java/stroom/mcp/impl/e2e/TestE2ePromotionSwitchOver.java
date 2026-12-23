@@ -87,7 +87,7 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
 
         final Promoted promoted = promoteForA(shared, "sharedvpn-v1-1");
 
-        final String steps = String.valueOf(promoted.result().get("next_steps"));
+        final String steps = whatToDoNext(promoted);
         assertThat(steps).contains("filter " + old.getId() + " of pipeline '" + shared.original() + "' selects "
                                    + shared.feedA().getName() + " too; it also selects " + shared.feedB().getName());
         assertSwitchOver(promoted, old, shared);
@@ -113,7 +113,7 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
 
         final Promoted promoted = promoteForA(shared, "dictvpn-v1-1");
 
-        final String steps = String.valueOf(promoted.result().get("next_steps"));
+        final String steps = whatToDoNext(promoted);
         assertThat(steps).contains("filter " + old.getId() + " of pipeline '" + shared.original() + "' selects "
                                    + shared.feedA().getName() + " (" + shared.feedA().getName()
                                    + " through dictionary 'DICTVPN feeds') too; it also selects "
@@ -138,7 +138,7 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
                 shared.feedB().getName()));
 
         assertThat(promoted.review()).as("shown above the approval form")
-                .contains("once enabled, each reads every stream of its selection, existing streams included")
+                .contains("once on, a filter processes all matching streams, existing ones included")
                 .doesNotContain("from promotion on");
         final List<Map<String, Object>> made = list(promoted.result(), "processing_filters");
         assertThat(made).singleElement().satisfies(filter -> assertThat(filter).containsEntry("enabled", false)
@@ -175,8 +175,8 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
         assertThat(promoted.review()).as("shown above the approval form").contains(warned);
         assertThat(String.valueOf(promoted.result().get("promoted_with_warnings"))).contains(warned);
         // Linked in how to start processing, as an existing pipeline, with what to do about its filter.
-        assertThat(String.valueOf(promoted.result().get("table"))).contains("#### Existing pipelines")
-                .containsPattern("- \\[LEGACYVPN-Indexing\\]\\([^)]*" + legacyPipeline.getUuid()
+        assertThat(String.valueOf(promoted.result().get("table"))).contains("#### Earlier and related pipelines")
+                .containsPattern("- \\[pipeline LEGACYVPN-Indexing\\]\\([^)]*" + legacyPipeline.getUuid()
                                  + "[^)]*\\): [^\\n]*its filter " + legacy.getId()
                                  + " has no Pipeline condition and takes the Events streams this build writes to "
                                  + shared.feedA().getName());
@@ -208,19 +208,16 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
         assertThat(termsOf(created)).containsExactly("Feed IS_DOC_REF "
                                                                             + shared.feedA().getName(),
                 "Type EQUALS " + RAW);
-        final String steps = String.valueOf(promoted.result().get("next_steps"));
-        assertThat(steps).contains("If both are enabled, both process the same streams: enabling, ending or "
-                                   + "splitting filters is the user's, in Stroom",
-                "Enable the new filters in Stroom when ready", "filter " + created.getId(),
-                "'" + shared.original() + "' stays for the feeds this build doesn't move: filter " + old.getId()
+        final String steps = whatToDoNext(promoted);
+        assertThat(steps).contains("If both are enabled, both process the same streams.",
+                "Enable filter " + created.getId() + " on the [", shared.pipeline() + "](",
+                "Keep '" + shared.original() + "' for the feeds this build doesn't move: filter " + old.getId()
                 + " (" + shared.feedB().getName() + ")")
-                .doesNotContain("disables or removes", "in-flight tasks");
-        // No filter button, nor one only opening a document: how to start processing links the new version's
-        // pipeline, its new filter by id, disabled, and V1.0's beside it.
+                .doesNotContain("disables or removes", "in-flight tasks", "the user");
+        // No filter button, nor one only opening a document: what to do next links the new version's pipeline, its
+        // new filter by id, and V1.0's beside it, in plain text.
         assertThat(list(promoted.result(), "user_actions")).isEmpty();
-        assertThat(String.valueOf(promoted.result().get("table"))).contains("### Starting processing",
-                        "#### New pipelines", "filter " + created.getId() + ", disabled", shared.pipeline(),
-                        "#### Existing pipelines", "[" + shared.original() + "](")
+        assertThat(steps).contains("#### Earlier and related pipelines", shared.original() + "](")
                 .doesNotContain("**");
         assertThat(String.valueOf(promoted.result().get("feed_selection"))).contains(shared.feedA().getName()
                                                                                     + " (" + RAW + ") is selected "
@@ -230,6 +227,13 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
         assertThat(status).containsEntry("status", "promoted");
         assertThat(String.valueOf(status.get("feed_selection"))).contains(shared.feedA().getName() + " (" + RAW
                                                                           + ") is selected twice");
+    }
+
+    // The result table's numbered list of what to do next, and what follows it.
+    private static String whatToDoNext(final Promoted promoted) {
+        final String table = String.valueOf(promoted.result().get("table"));
+        assertThat(table).contains("### What to do next");
+        return table.substring(table.indexOf("### What to do next"));
     }
 
     // Once the old selection no longer has A: selected by no enabled filter until the new one is enabled; then once.

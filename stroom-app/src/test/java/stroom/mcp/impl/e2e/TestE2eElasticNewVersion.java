@@ -270,11 +270,11 @@ class TestE2eElasticNewVersion extends AbstractE2eTest {
             assertThat(before.isEnabled()).isEqualTo(reading.getId() == firstReading.getId());
             assertThat(jsonOf(before.getQueryData())).isEqualTo(jsonOf(reading.getQueryData()));
         }
-        final String nextSteps = String.join("\n", strings(promoted, "next_steps"));
-        // Each filter said with its pipeline linked; the Events it reads by name.
-        assertThat(nextSteps).contains("[" + source.feed() + "-V1.0-Indexing](", "[" + source.feed()
-                                                                               + "-V1.1-Indexing](",
-                "'" + source.pipelineName() + "'");
+        final String table = String.valueOf(promoted.get("table"));
+        final String nextSteps = table.substring(Math.max(0, table.indexOf("### What to do next")));
+        // Each filter said with its pipeline linked, its kind in the link; the Events it reads by name.
+        assertThat(nextSteps).contains("### What to do next", " " + source.feed() + "-V1.0-Indexing](",
+                " " + source.feed() + "-V1.1-Indexing](", "'" + source.pipelineName() + "'");
         assertUnchanged(production, mapping);
     }
 

@@ -643,8 +643,9 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         dump("promote_build " + later, promoted);
         // Shown right above the approval: no follow-on filter, the one passed over said.
         final String review = lastShown();
-        assertThat(review.toLowerCase(Locale.ROOT)).doesNotContain("#### follow-on filters\n")
-                .contains("#### follow-on filters not made");
+        assertThat(review.toLowerCase(Locale.ROOT))
+                .doesNotContain("#### filters added for pipelines reading the earlier version\n")
+                .contains("#### filters not added for pipelines reading the earlier version");
         assertThat(review).contains("'" + pipelineName(group.indexing()) + "': no new filter", "into the same index");
         assertThat(promoted).containsKey("promoted").doesNotContainKey("follow_on_filters");
         assertThat(strings(promoted, "follow_on_filters_passed_over")).hasSize(1);
@@ -709,14 +710,15 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         dump("promote_build " + later, promoted);
         // Shown right above the approval, in the one call.
         final String review = lastShown();
-        final String layout = lastShownCode();
+        final String layout = lastShownLayout();
         // The test feed is the build's alone: tidied up.
         softly.assertThat(layout).doesNotContain("used outside the build");
         softly.assertThat(review).containsIgnoringCase("test feed '" + group.feed() + "-MCP-TEST'");
-        // The agent's test index and its dashboard are test documents: never promoted, tidied up.
-        softly.assertThat(review).containsIgnoringCase("test index '" + group.index() + "-TEST'");
-        softly.assertThat(layout.substring(Math.max(0, layout.indexOf("Left in the workspace:"))))
-                .contains(group.index() + "-TEST ", group.index() + "-TEST-VERIFY");
+        // The agent's test index and its dashboard are test documents: never promoted, tidied up, so listed in the
+        // tidy-up and not as left in the workspace.
+        softly.assertThat(review).containsIgnoringCase("test index '" + group.index() + "-TEST'")
+                .containsIgnoringCase("dashboard '" + group.index() + "-TEST-VERIFY'");
+        softly.assertThat(layout).doesNotContain(group.index() + "-TEST ", group.index() + "-TEST-VERIFY");
         softly.assertAll();
         assertThat(promoted).containsKey("promoted");
         assertThat(exists(ownTest)).as("the agent's test index is tidied up").isFalse();
