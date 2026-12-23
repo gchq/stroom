@@ -90,7 +90,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
 
     private static final String KEEP = "keep";
     // The status of the result once promoted: content for the user to see as it is.
-    private static final String NEEDS_SHOWING = "needs_showing";
+    // The status of a finished promotion: its table shown to the user as it is (by Stroom AI's chat itself).
+    private static final String PROMOTED = "promoted";
     // The status of a repeat call on a build promoted with nothing new in it since.
     static final String ALREADY_PROMOTED = "already_promoted";
     // What the chat remembers of the latest layout shown for a build: its review id.
@@ -2253,15 +2254,20 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // Stroom AI's chat gives its model such a result whole up to a higher limit than other results (otherwise a
         // result of 9,856 characters is stubbed without its layout or tidied_up, and read from the saved result).
         // The layout as promoted, its folders' links, and how to start processing: shown to the user as they are (in
-        // Stroom AI's chat, by the chat itself), so no agent guesses a filter's state in its own words.
-        result.put("status", NEEDS_SHOWING);
+        // Stroom AI's chat, by the chat itself), so no agent guesses a filter's state in its own words. Its status says
+        // the promotion is done: needs_showing was read as an approval still open.
+        result.put("status", PROMOTED);
         result.put("build", build);
         result.put("table", promotedShown(context.links(), build, tree, links, updated, filters, followOnFilters,
                 artefacts, moved, nextSteps(filters, followOnFilters, keeps, newVersion, false)));
         result.put("promoted", done);
-        result.put("hint", "Show the user the table exactly as it is: the layout as promoted, each folder's link, and "
-                           + "how to start processing (the existing and new pipelines, each new filter and its "
-                           + "state). Say nothing more of any filter's state than it says.");
+        result.put("hint", context.session().isChat()
+                ? "The promotion is done. Its table (the layout as promoted, each folder's link, and how to start "
+                  + "processing) is shown to the user in the chat already: don't repeat or restyle it, and say "
+                  + "nothing more of any filter's state than it says."
+                : "The promotion is done. Show the user the table exactly as it is: the layout as promoted, each "
+                  + "folder's link, and how to start processing (the existing and new pipelines, each new filter "
+                  + "and its state). Say nothing more of any filter's state than it says.");
         if (!warnings.isEmpty()) {
             result.put("promoted_with_warnings", warnings);
         }

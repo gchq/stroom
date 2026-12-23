@@ -352,7 +352,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
 
     /// Whether a `needs_showing` answer of the call asks nothing more: content the user is to see as it is, with no
     /// form to follow. Only draft_index_mapping's plan as drafted or amended (not its confirm=true, whose
-    /// needs_showing shows the plan again before its form) and promote_build's layout as promoted are such.
+    /// needs_showing shows the plan again before its form) is such (promote_build's layout as promoted is `promoted`).
     /// catalogue_event_types, propose_annotation, propose_context_lookup and set_shape_handling show a table before
     /// the form of a call with confirm=true.
     ///
@@ -363,7 +363,6 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         return switch (tool) {
             case "draft_index_mapping" -> !Boolean.TRUE.equals(arguments.get("confirm"))
                                           || arguments.get("changes") != null;
-            case "promote_build" -> true;
             default -> false;
         };
     }

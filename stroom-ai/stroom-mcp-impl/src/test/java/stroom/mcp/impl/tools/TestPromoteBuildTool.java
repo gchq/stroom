@@ -323,6 +323,27 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void inStroomsChatAFinishedPromotionSaysItIsDoneAndItsTableShownAlready() {
+        // Given as needs_showing, the agent read the result as an approval still open, and retyped the filters' states
+        // from the table the chat had shown in its own list.
+        exists("System/Feeds/Acme");
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Events", "p");
+        listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
+        final SessionWorkspace workspace = memoryWorkspace();
+        final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
+        final Map<String, Object> shown = docs.call(tool, inStroomChat(UserQuestions.NONE, workspace),
+                DocumentationWorld.args(args(destinations, null)));
+        final Map<String, Object> promoted = docs.call(tool, inStroomChat(BuildToolCalls.user(Map.of("value", true)),
+                workspace), DocumentationWorld.args(args(destinations, shown.get("review_id"))));
+
+        assertThat(promoted).containsEntry("status", "promoted");
+        assertThat(String.valueOf(promoted.get("table"))).startsWith("### Promoted: build '" + BUILD + "'");
+        assertThat(String.valueOf(promoted.get("hint"))).startsWith("The promotion is done.")
+                .contains("shown to the user in the chat already").doesNotContain("Show the user the table");
+        assertThat(ToolOutputs.SHOWN_WHEN_DONE_STATUSES).contains(String.valueOf(promoted.get("status")));
+    }
+
+    @Test
     void aRepeatCallOnABuildPromotedInThisChatSaysWhatWasPromotedAndWhen() {
         // An agent unsure the approval was given calls again: told the build is promoted, not refused for a catalogue
         // its moved copy no longer shows (which sent it rebuilding the pipeline).
@@ -335,7 +356,9 @@ class TestPromoteBuildTool {
                 DocumentationWorld.args(args(destinations, null)));
         final Map<String, Object> promoted = docs.call(tool, inChat(BuildToolCalls.user(Map.of("value", true)),
                 workspace), DocumentationWorld.args(args(destinations, shown.get("review_id"))));
-        assertThat(promoted).containsEntry("status", "needs_showing");
+        // Done: its status says so (needs_showing read as an approval still open); over /mcp the agent shows its table.
+        assertThat(promoted).containsEntry("status", "promoted");
+        assertThat(String.valueOf(promoted.get("hint"))).startsWith("The promotion is done. Show the user the table");
         // What the promotion left: the survey, kept on purpose, in a build started from an existing pipeline.
         docs.facts.docs.clear();
         listed(doc(DocumentationDoc.TYPE, "s", "ACME - Survey", null));
@@ -1856,7 +1879,7 @@ class TestPromoteBuildTool {
         // Its layout and tidy-up are for the user to see as they are: content to show, which Stroom AI's chat gives
         // its model whole, not in a stub (stubbed, without layout or tidied_up, the agent reads the saved result
         // again).
-        assertThat(promoted).containsEntry("status", "needs_showing");
+        assertThat(promoted).containsEntry("status", "promoted");
         assertThat(ToolOutputs.SHOWN_TO_USER_STATUSES).contains(String.valueOf(promoted.get("status")));
         // Streams, then shards, then the documents (a dashboard before the index it searches).
         final InOrder order = Mockito.inOrder(metaService, indexResource, world.explorerService);
@@ -2685,6 +2708,13 @@ class TestPromoteBuildTool {
 
     // A call from a client without forms: the layout to review, or the refusal to promote without a form.
     // A call's context in one chat, its workspace the one given (what the chat remembers between calls).
+    private static ToolCallContext inStroomChat(final UserQuestions questions, final SessionWorkspace workspace) {
+        return ToolCallContext.builder(ToolSession.chat(1))
+                .userQuestions(questions)
+                .workspace(workspace)
+                .build();
+    }
+
     private static ToolCallContext inChat(final UserQuestions questions, final SessionWorkspace workspace) {
         return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
                         new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))

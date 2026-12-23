@@ -378,9 +378,9 @@ out of the outline below it, a part within a part too (`schema_check.problems` f
 outlines a copy for the chat against 10,000 characters (`LargeResults.CHAT_OUTLINE_CHARS`), saving its own copy to
 `/outputs/<tool>/<key>.json` as for a client outside Stroom, and the stub gives that outline (less what it says above
 it) in place of the preview of the result's first 30 lines. A result the user must be shown as it is (`needs_review`,
-`needs_confirmation`, `needs_approval`, `needs_showing`, promote_build's final result among them) is given whole up
-to 64,000 characters and stubbed past that as before, with neither. Stroom AI's chat itself shows a `needs_showing`
-result's `table` and a `needs_review` result's `dev_tools`, else `table`, else `show_user`, and the model's copy says
+`needs_confirmation`, `needs_approval`, `needs_showing`, and promote_build's final result, `promoted`) is given whole up
+to 64,000 characters and stubbed past that as before, with neither. Stroom AI's chat itself shows a `needs_showing` or
+`promoted` result's `table` and a `needs_review` result's `dev_tools`, else `table`, else `show_user`, and the model's copy says
 it was shown in its place (`ToolOutputs.forModel`).
 
 A tool that shows a table and then asks a form (catalogue_event_types' sets and roles, draft_translation_mapping's
@@ -5050,7 +5050,7 @@ streams.
   default true; false keeps the test data).
 * **Returns**: without forms, first call `{status: needs_review, build, layout, review_id, warnings?, processing_after_promotion?,
   role_locations?, follow_on_filters?, follow_on_filters_passed_over?, pipeline_changes?, index_changes?, changed_in_production?, not_promoted?, skipped_stage?, test_index_drops?,
-  tidy_up?, hint}`. After approval: `status: needs_showing` (its layout and tidy-up are for the user
+  tidy_up?, hint}`. After approval: `status: promoted` (the promotion done; its layout and tidy-up are for the user
   to see as they are, so Stroom AI's chat gives the result whole up to 64,000 characters, not
   stubbed without `layout` or `tidied_up` and read from the saved file), `build`,
   `tidied_up` (per item: `document`, `streams_marked_deleted` or `shards_deleted`, `deleted`, and `failed` or
@@ -5059,7 +5059,8 @@ streams.
   links, then `### Starting processing` (`PromotionLinks.startingProcessing`): `#### Existing pipelines` (each a
   link, with what to do about its filters), `#### New pipelines` (each a link, with its new filter's id and state as
   made, what it reads and what comes before enabling), `#### Indexes and documentation` and `#### Before and after
-  enabling`; the hint tells the agent to say nothing more of any filter's state), `promoted` (what was done),
+  enabling`; the hint says the promotion is done (in Stroom AI's chat, that the table is shown already, not to be
+  repeated) and tells the agent to say nothing more of any filter's state), `promoted` (what was done),
   `promoted_with_warnings`,
   `tidied_up` (per item: `document`, `streams_marked_deleted`, `shards_deleted` or `filters_deleted`, `deleted`, and `failed` or
   `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it), `layout`,

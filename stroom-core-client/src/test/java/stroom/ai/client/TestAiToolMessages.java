@@ -81,4 +81,11 @@ class TestAiToolMessages {
         assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_REVIEW, " ", " ", " ")).isNull();
         assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_SHOWING, null, " ", null)).isNull();
     }
+
+    @Test
+    void aFinishedPromotionsTableIsShownByTheChat() {
+        // Its status says the promotion is done, and the chat still shows its table, as it showed a needs_showing one.
+        assertThat(AiToolMessages.shown(AiToolMessages.PROMOTED, null, "### Promoted: build 'b'", "records"))
+                .isEqualTo("### Promoted: build 'b'");
+    }
 }

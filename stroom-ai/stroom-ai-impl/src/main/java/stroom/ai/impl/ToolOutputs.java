@@ -72,9 +72,13 @@ public final class ToolOutputs {
     /// in `dev_tools`, records in `show_user`, a layout in `layout`), or a confirmation or approval (its `summary` and
     /// `details`), before the agent calls the tool again with the result's id; or content to show with no id to send
     /// back (`needs_showing`, e.g. catalogue_event_types' `table`; otherwise a table of ten proposals saved to the
-    /// workspace is retyped by the agent, shortened and restyled).
+    /// workspace is retyped by the agent, shortened and restyled), or of a finished call ([#SHOWN_WHEN_DONE_STATUSES]).
     public static final Set<String> SHOWN_TO_USER_STATUSES = Set.of("needs_review", "needs_confirmation",
-            "needs_approval", "needs_showing");
+            "needs_approval", "needs_showing", "promoted");
+    /// The statuses of a finished result whose `table` Stroom AI's chat shows the user itself, as it shows a
+    /// `needs_showing` result's: promote_build's once the promotion is done (its status saying so, rather than
+    /// `needs_showing`, which an agent reads as an approval still open).
+    public static final Set<String> SHOWN_WHEN_DONE_STATUSES = Set.of("promoted");
     /// The fields of such a result that are for the agent, not to be shown to the user, in the order looked for.
     static final List<String> ID_FIELDS = List.of("review_id", "confirmation_id", "approval_id");
     static final String HINT_FIELD = "hint";
@@ -575,7 +579,8 @@ public final class ToolOutputs {
 
     // The output read as a JSON object or array, or null if it is something else.
     /// A result as the model is given it in Stroom AI's chat: what the chat shows the user itself replaced by
-    /// [#SHOWN_TABLE], the `table` of a `needs_showing` result, and of a `needs_review` one its index template
+    /// [#SHOWN_TABLE], the `table` of a `needs_showing` result or a finished one ([#SHOWN_WHEN_DONE_STATUSES]), and
+    /// of a `needs_review` one its index template
     /// (`dev_tools`), `table` or `show_user`. Otherwise the agent retypes the table the chat has just shown, and says
     /// it showed "all 33 kinds" when it showed ten; and, told to print an index template (or a review's table and
     /// show_user) and call again without waiting, it calls again, and the form asks the user to confirm a template
@@ -584,7 +589,9 @@ public final class ToolOutputs {
     /// @param output A tool's output, as stored.
     /// @return It for the model.
     static String forModel(final String output) {
-        if (output == null || !(output.contains("\"needs_showing\"") || output.contains("\"needs_review\""))) {
+        if (output == null || !(output.contains("\"needs_showing\"") || output.contains("\"needs_review\"")
+                                 || SHOWN_WHEN_DONE_STATUSES.stream().anyMatch(done -> output.contains("\"" + done
+                                                                                                       + "\"")))) {
             return output;
         }
         final JsonNode json = readJson(output);
@@ -592,7 +599,7 @@ public final class ToolOutputs {
             return output;
         }
         final String status = json.path(STATUS_FIELD).asText();
-        final List<String> shown = "needs_showing".equals(status)
+        final List<String> shown = "needs_showing".equals(status) || SHOWN_WHEN_DONE_STATUSES.contains(status)
                 ? List.of("table")
                 : "needs_review".equals(status)
                         ? SHOWN_FOR_REVIEW

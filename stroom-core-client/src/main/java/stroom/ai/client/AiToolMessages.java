@@ -35,6 +35,8 @@ final class AiToolMessages {
 
     // The status of a tool result whose content the user is to see as it is, shown by the chat itself.
     static final String NEEDS_SHOWING = "needs_showing";
+    // The status of a finished promotion, whose table the chat shows itself, as a needs_showing result's.
+    static final String PROMOTED = "promoted";
     // The status of a tool result the user reviews before the agent goes on; what it gives for review (an index
     // template in dev_tools, a table, or Markdown in show_user) is shown by the chat itself.
     static final String NEEDS_REVIEW = "needs_review";
@@ -354,7 +356,8 @@ final class AiToolMessages {
     /// @return The Markdown its tool gave for the user to see as it is, or null: see [#shown].
     static String shownTable(final String resultJson) {
         final String text = getString(resultJson, "text");
-        if (text == null || !(text.contains(NEEDS_SHOWING) || text.contains(NEEDS_REVIEW))) {
+        if (text == null || !(text.contains(NEEDS_SHOWING) || text.contains(NEEDS_REVIEW)
+                              || text.contains(PROMOTED))) {
             return null;
         }
         try {
@@ -381,11 +384,12 @@ final class AiToolMessages {
     /// @param devTools Its index template under review, as Markdown ([#devToolsMarkdown]), or null.
     /// @param table    Its `table`, or null.
     /// @param showUser Its `show_user`, or null.
-    /// @return The Markdown to show, or null: a `needs_showing` result's table (e.g. classify_kinds' proposals); a
-    /// `needs_review` result's index template, else its table (e.g. record_source_types' source types), else its
-    /// show_user (e.g. build_translation_xslt's event types it translates otherwise than the user confirmed).
+    /// @return The Markdown to show, or null: a `needs_showing` or `promoted` result's table (e.g. classify_kinds'
+    /// proposals, promote_build's layout as promoted); a `needs_review` result's index template, else its table
+    /// (e.g. record_source_types' source types), else its show_user (e.g. build_translation_xslt's event types it
+    /// translates otherwise than the user confirmed).
     static String shown(final String status, final String devTools, final String table, final String showUser) {
-        if (NEEDS_SHOWING.equals(status)) {
+        if (NEEDS_SHOWING.equals(status) || PROMOTED.equals(status)) {
             return nonBlank(table);
         }
         if (!NEEDS_REVIEW.equals(status)) {

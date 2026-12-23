@@ -501,6 +501,18 @@ class TestToolOutputs {
     }
 
     @Test
+    void aFinishedPromotionsTableIsTheChatsToShowAndItsResultGivenWhole() {
+        // Given as needs_showing, the agent read the promotion's result as an approval still open, and retyped the
+        // filters' states from the table in its own words.
+        final String promoted = "{\"status\": \"promoted\", \"table\": \"### Promoted: build 'b'\", "
+                                + "\"hint\": \"The promotion is done.\"}";
+
+        assertThat(ToolOutputs.forModel(promoted)).doesNotContain("### Promoted").contains(ToolOutputs.SHOWN_TABLE)
+                .contains("\"status\":\"promoted\"").contains("The promotion is done.");
+        assertThat(ToolOutputs.mustShowInFull(promoted)).isTrue();
+    }
+
+    @Test
     void aTableUnderReviewIsTheChatsToShow() {
         // Left for the agent to show, record_source_types' table may not be shown, and its form speaks of "the table
         // shown in the chat" with none shown. The chat shows it itself.
