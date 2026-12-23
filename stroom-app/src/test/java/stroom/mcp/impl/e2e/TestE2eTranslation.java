@@ -129,7 +129,8 @@ class TestE2eTranslation extends AbstractE2eTest {
         assertThat(rows.getFirst().how()).isEqualTo("agent");
         assertThat(text).contains("| 1 |");
         assertThat(readXslt(csv.xsltUuid()).getData()).doesNotContain("version history");
-        assertThat(promoted).contains("removed the build's workspace folder, now empty");
+        assertThat(promoted).contains("removed the build's workspace folder and its build record, nothing else being "
+                                      + "left in it");
         assertThat(findFolder("System/MCP Workspace/" + csv.build())).isEmpty();
         final List<Map<String, Object>> made = list(result, "processing_filters");
         assertThat(made).singleElement().satisfies(filter -> assertThat(filter)
@@ -214,9 +215,8 @@ class TestE2eTranslation extends AbstractE2eTest {
                 .anySatisfy(warning -> assertThat(warning).contains("'" + versionName + "'", "no documentation"));
         final Map<String, Object> fixed = promote(fixBuild, Map.of());
         dump("promote_build fix", fixed);
-        // Only the survey the read-back's catalogue needed is left in the workspace, as promotion leaves surveys.
-        assertThat(strings(fixed, "promoted")).filteredOn(line -> line.startsWith("left "))
-                .containsExactly("left Documentation '" + csv.feed() + " - Survey' in the workspace");
+        // Nothing is left in the workspace: the survey the read-back's catalogue needed goes in the tidy-up.
+        assertThat(strings(fixed, "promoted")).filteredOn(line -> line.startsWith("left ")).isEmpty();
         assertThat(list(fixed, "promoted_with_warnings")).isEqualTo(before);
         // Beside the original, which is left as it was: nothing written back, nothing backed up.
         assertThat(readXslt((String) xsltCopy.get("uuid")).getData()).contains("Interactive user logon");

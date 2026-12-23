@@ -4842,8 +4842,11 @@ flowchart LR
   (a flattener, Events in and CEF to Kafka, is the forwarding stage, filed CEF); a reference loader under
   `Reference`. Shared documents a pipeline references but doesn't own (a KafkaConfig) are never copied, versioned or
   moved. Outside version folders, under `<feed-root>/<feed>/`: the feed, its source type registry and source notes.
-  The survey doc and the build record stay in the build; test feeds and test indexes are never promoted (tidied up
-  after, below). The role subfolders the moves leave holding nothing are removed (the build folder itself goes only
+  The survey doc and the build record are never promoted (the tidy-up deletes the survey doc, and the record goes
+  with the build folder once nothing else is left in it); test feeds, test indexes and `-VERIFY` dashboards are
+  never promoted (tidied up after, below). A Documentation doc goes beside what it documents by name, a pipeline's
+  first (decided by the user, 2026-12-23: an index doc named as the events pipeline took the pipeline's
+  documentation into the index's folder). The role subfolders the moves leave holding nothing are removed (the build folder itself goes only
   once nothing at all is left in it). Replaced the
   role subfolders added only when more than one role moved, and the version subfolder of the predecessor's folder.
 * **Each role's root** (the folder holding the feed's folders of that role) is chosen per role: (1) proposed and
@@ -4968,9 +4971,16 @@ flowchart LR
   them marked deleted the same way, the feed itself kept and any other uploaded stream on it kept and said (decided
   by the user, 2026-12-23), (2)
   each Lucene test index's shards are deleted through `IndexResource.reset`, as the Index Shards screen deletes them,
-  on every node, then (3) the documents: the `-VERIFY` dashboards searching only test indexes, the test index docs
+  on every node, then (3) the documents: the `-VERIFY` dashboards, the test index docs
   (an Elastic Index doc recorded as a test index is deleted as a doc only, its index on the cluster never touched),
-  then the test feeds. Strictly in that order; a failure is said in its item and its later steps skipped (a
+  then the test feeds, then the build's survey doc. Before (2), for each of the build's pipelines, every stream its
+  own processor filters made (any type, on any feed but a test feed tidied up in (1)), told by the `Processor Filter
+  Id` Stroom records on each stream, never by the pipeline, and what was made from those at any depth, is marked
+  deleted the same way, then those filters deleted logically (decided by the user, 2026-12-23: a build's sample
+  filter wrote Error streams to the real feed, left live, and the build's filters stayed on the promoted pipelines;
+  every type of stream, not Error alone). A build filter still enabled with no end time goes on processing what
+  arrives: kept with what it made, and said; a stream the pipeline made with no filter recorded is listed, not
+  deleted. Strictly in that order; a failure is said in its item and its later steps skipped (a
   dashboard stays while the index it searches does), the others carry on, and the promotion, already done, never
   fails or rolls back. Only what the build provably made: a test feed (named `-MCP-TEST`, or recorded `output_for`
   the feeds it works from, not a group's own output feed) or test index (`test_index_for`) in the build's own
@@ -4984,8 +4994,9 @@ flowchart LR
   Feed term reads only those streams: once they are all deleted or gone it reads nothing, and no longer keeps a test
   feed (2026-11-18, eval case 61: an earlier build's sample filter, left on its promoted indexing pipeline, picked a
   stream of that build's test feed, deleted by its tidy-up; the later build's test feed, of the same name, was said
-  to be read by the production pipeline and never tidied up). A `-VERIFY` dashboard searching only test indexes is itself a
-  test document, left in the workspace by the plan, rather than promoted searching an index that is then deleted.
+  to be read by the production pipeline and never tidied up). A `-VERIFY` dashboard is itself a test document,
+  whatever index it searches, left in the workspace by the plan and deleted (decided by the user, 2026-12-23: one on
+  the index the build verified into was promoted still querying the build's deleted test streams from a fixed date).
   An index the agent made itself to test with (its name holding a word `TEST`) that nothing promoted writes to and
   no plan or registry of the build names (`PromotionUses`) is a test index too, kept and tidied up with its
   dashboards (2026-11-18, eval case 61: `copy_pipeline` of the production indexing pipeline gave no test index, the
@@ -4997,9 +5008,11 @@ flowchart LR
   leaves out (2026-11-18: a test feed still written to changed the review id on every call); the form only refers to
   it ("as listed in the chat (stream counts and sizes as of the review)"). What the tools pass
   over is listed with why. The result's `tidied_up` says per item the streams marked deleted, the shards deleted,
-  whether the document was deleted, and any failure; the build record forgets what was deleted. Never touched: the
-  promoted documents, production feeds and their streams, the survey doc, the build record. A build left with only
-  its record afterwards has its workspace folder removed, as before. A test feed holding the user's own sample files
+  whether the document was deleted, the filters deleted, and any failure; the build record forgets what was deleted.
+  Never touched: the promoted documents, production feeds and their streams (but those the build's own filters made),
+  the pipelines' production filters and their streams. A build left with only its record afterwards has its
+  workspace folder removed, the record with it: nothing reads an earlier build's survey or record (a later build
+  surveys afresh, and `refuseOpenBuild` reads a build's record only to tell whether it is open). A test feed holding the user's own sample files
   (`user_samples`) is not proven a test feed, so it stays.
 
 ### Pipelines (built)
@@ -6046,7 +6059,10 @@ Built in rework R3 (where the design was silent):
 * A promoted group's pipeline is processed in a later build through a working copy (`copy_pipeline
   working_copy=true`), as the tools refuse processing with a production pipeline in a build.
 
-#### The survey doc stays in its build (decided, 2026-11-13)
+#### The survey doc stays in its build (decided, 2026-11-13; changed 2026-12-23)
+
+Changed by the user, 2026-12-23: the survey doc is still never promoted, and the tidy-up now deletes it, so the build
+folder and its record go once nothing else is left (they stayed in the workspace for ever).
 
 Replaces "surveying a feed prompts the user to promote the survey doc beside it": nobody is asked. The survey doc
 (`<feed> - Survey`, the feed's example records among it) always stays in its build at promotion; the registry always
@@ -9485,6 +9501,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | 2026-12-23 | A promotion's result has a `table` to show as it is, ending in "### Starting processing": the existing pipelines and the new ones (each new filter by id, with its state as made) as plain links, the indexes and documentation, and the steps before and after enabling; the card keeps only steps, no button only opening a document, and the agent is told to say nothing more of any filter's state (an agent had said a disabled filter was enabled) (decided by the user). | promote_build |
 | 2026-12-23 | An agreed index template's commit request is only to copy (`copy_only`: shown done, no Done button), and `propose_index_template` (or `check_index_template`) asks in its own form whether it is committed; on "Committed, check it" the tool reads the cluster again itself, instead of leaving the check to an agent's `ask_user` (an agent skipped it) (decided by the user). | Indexing |
 | 2026-12-23 | Dismissing a steps card only hides it: a card of links only tells the model nothing, otherwise the steer says the card was hidden without its buttons and that this doesn't change the task (the earlier "I'll do the rest myself in Stroom" made an agent stop its build) (decided by the user). | User actions |
+| 2026-12-23 | Promotion tidy-up widened (the user, from the chat 260 artefact review). (1) The tidy-up deletes the build's survey doc, so the build folder goes with its record once nothing else is left; nothing reads an earlier build's survey or record. The record's text says so. (2) Every stream the build's own processor filters made, of any type and on any feed (Error streams on the real feed were left live), and what was made from them at any depth, is marked deleted, told by the `Processor Filter Id` on each stream, never by the pipeline; then those filters are deleted (the sample filters stayed on the promoted pipelines). A build filter still processing what arrives is kept and said; a stream with no filter recorded is listed, not deleted. (3) Every `-VERIFY` dashboard is a test document, tidied up whatever index it searches (one on the index the build verified into was promoted querying deleted test streams). (4) A Documentation doc pairs with a pipeline before an index doc of the same name (the translation pipeline's documentation was filed with the index). (5) The source types registry counts an index's fields as its template maps them (a field of objects a field per item: it said 41 of 46) and says "it indexes the Events in feed(s)" (read as a group named Events). TestPromotionTidyUp, TestPromoteBuildTool, TestFeedIndexes, TestBuildRecords. | [Promotion](#promotion-built); TOOLS.md (promote_build) |
 | 2026-12-23 | The tools that work differently in the chat (forms, side calls, workspace, links, chat place, time zone, read from their own classes' sources) are each reached by a chat test, or listed in `TestChatPathCoverage`'s `UNCOVERED` until they are; the list fails when a listed tool becomes reached, so it only shrinks (asked for by the user: chat-path testing was manual) | Testing: Chat-path coverage |
 | 2026-12-23 | A chat tool call is kept as failed (its record, audit and card) by the tool's own error flag, as /mcp reports it, or by text starting `Error` where a result has no flag: a refusal's own words (e.g. '... Nothing was written.') had been kept as a successful call (fix; found by the chat replay). TestMcpAgentChat | Agent chat |
 | 2026-12-23 | Promotion's legacy-filter warning still leaves out filters with a Pipeline condition (the change naming them reverted): a Pipeline condition names a pipeline by UUID and takes only the streams it wrote, and every pipeline a build promotes is a new document (a new feed's, or a new version beside the old), so no filter from before the build can name one, and one naming another pipeline never takes the build's output; naming them gave only false warnings. TestLegacyFilters, TestCreateProcessorFilterTool | Promotion |

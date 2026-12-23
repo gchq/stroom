@@ -297,7 +297,8 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         // streams were marked deleted (as Stroom's Data screen does: retention purges them), then the test feed
         // deleted. The promoted pipeline, the source feed's streams and another build's test feed are untouched.
         assertThat(lastShown()).containsIgnoringCase("test feed '" + TEST_FEED + "'");
-        assertThat(list(promoted, "tidied_up")).singleElement().satisfies(item -> {
+        assertThat(list(promoted, "tidied_up")).filteredOn(item -> String.valueOf(item.get("document"))
+                .startsWith("Feed ")).singleElement().satisfies(item -> {
             assertThat(item).containsEntry("document", "Feed '" + TEST_FEED + "'");
             assertThat(number(item.get("streams_marked_deleted"))).isEqualTo(events.size());
             assertThat(item).containsEntry("deleted", true);
@@ -310,7 +311,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(streamIdsOf(SOURCE)).as("the source feed's streams are untouched").isEqualTo(ids);
         assertThat(exists((String) othersTestFeed.get("uuid"))).as("another build's test feed is untouched")
                 .isTrue();
-        assertThat(exists(surveyUuid)).as("the survey doc stays in the build").isTrue();
+        assertThat(exists(surveyUuid)).as("the survey doc is tidied up with the build").isFalse();
     }
 
     /// The user's stalled session as a test: an existing feed of XML fragments, onboarded by following each result's

@@ -178,6 +178,21 @@ class ProcessorFilterWrites {
         }
     }
 
+    /// Deletes a processor filter logically, as the Processors tab's delete does: it takes no more tasks, and the
+    /// streams it made keep its id.
+    ///
+    /// @param filterId The filter's id.
+    /// @return True if Stroom deleted it.
+    /// @throws ToolRefusal if Stroom refuses, saying why.
+    boolean delete(final int filterId) {
+        try {
+            return processorFilterServiceProvider.get().delete(filterId);
+        } catch (final RuntimeException e) {
+            throw new ToolRefusal("Stroom refused to delete processor filter " + filterId + ": "
+                                  + PipelineShapes.reason(e));
+        }
+    }
+
     /// @param doc A pipeline.
     /// @return Its reference.
     static DocRef ref(final PipelineDoc doc) {

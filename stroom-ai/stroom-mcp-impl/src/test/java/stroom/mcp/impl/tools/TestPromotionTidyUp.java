@@ -23,6 +23,7 @@ import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.QueryComponentSettings;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocDependencyService;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.feed.shared.FeedDoc;
 import stroom.importexport.shared.Dependency;
 import stroom.importexport.shared.DependencyCriteria;
@@ -97,10 +98,12 @@ class TestPromotionTidyUp {
         dashboard("on-both", "BOTH-VERIFY", "ti", "own-index");
         dashboard("not-verify", "ACME overview", "ti");
 
+        // Every verification dashboard is a test document, whatever index it searches: its query names the build's
+        // test streams.
         assertThat(tidyUp.testDocs(BUILD, docs, Map.of("ti", "prod-ix")))
-                .containsExactlyInAnyOrder("named", "recorded", "ti", "on-test");
-        // No test index: no dashboard is a test document.
-        assertThat(tidyUp.testDocs(BUILD, docs, Map.of())).containsExactlyInAnyOrder("named", "recorded");
+                .containsExactlyInAnyOrder("named", "recorded", "ti", "on-test", "on-own", "on-both");
+        assertThat(tidyUp.testDocs(BUILD, docs, Map.of()))
+                .containsExactlyInAnyOrder("named", "recorded", "on-test", "on-own", "on-both");
     }
 
     @Test
@@ -113,12 +116,15 @@ class TestPromotionTidyUp {
         dashboard("on-own", "ACME-INDEX-VERIFY", "own-index");
 
         assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of("own-test", "on-own-test")))
-                .containsExactlyInAnyOrder("own-test", "on-own-test");
+                .containsExactlyInAnyOrder("own-test", "on-own-test", "on-own");
         // An Elastic Index doc the agent made to test with, the same way.
         inBuild(ElasticIndexDoc.TYPE, "ACME-ES-TEST", "own-es-test");
-        assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of("own-es-test"))).containsExactly("own-es-test");
-        // Unused alone doesn't make an index a test index: PromotionUses leaves out only one its name marks so.
-        assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of())).isEmpty();
+        assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of("own-es-test"))).containsExactlyInAnyOrder(
+                "own-es-test", "on-own-test", "on-own");
+        // Unused alone doesn't make an index a test index: PromotionUses leaves out only one its name marks so (the
+        // verification dashboards are test documents whatever they search).
+        assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of())).containsExactlyInAnyOrder("on-own-test",
+                "on-own");
     }
 
     @Test
@@ -306,6 +312,123 @@ class TestPromotionTidyUp {
     }
 
     @Test
+    void aVerificationDashboardOnAPromotedIndexIsTidiedWithTheTestData() {
+        // The build verified into the index it promotes: the dashboard's query is pinned to the build's test streams,
+        // deleted by the tidy-up, so it is no production document.
+        inBuild(ElasticIndexDoc.TYPE, "ACME Index V1.0", "ix");
+        dashboard("vd", "ACME Index V1.0-VERIFY", "ix");
+        final List<PromotionLayout.Step> steps = docs.stream()
+                .map(doc -> new PromotionLayout.Step(doc, "ix".equals(doc.get("uuid"))
+                        ? PromotionLayout.MOVE
+                        : PromotionLayout.KEEP, "left", null))
+                .toList();
+
+        final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, steps, tidyUp.testDocs(BUILD, docs, Map.of()),
+                List.of());
+
+        assertThat(plan.said()).containsExactly("verification dashboard 'ACME Index V1.0-VERIFY': deleted");
+        world.move("ix", world.folder("System/Elastic Indices/ACME").uuid);
+        assertThat(tidyUp.apply(BUILD, plan)).containsExactly(Map.of("document", "Dashboard 'ACME Index V1.0-VERIFY'",
+                "deleted", true));
+        assertThat(world.nodes).containsKey("ix").doesNotContainKey("vd");
+    }
+
+    @Test
+    void theBuildsSurveyDocIsTidiedSoNothingKeepsTheBuildFolder() {
+        // Left in the workspace, the survey kept the build folder and its record there for ever; a later build of the
+        // feed surveys it afresh.
+        inBuild(DocumentationDoc.TYPE, "ACME - Survey", "sv");
+        // A document named like one, but not a survey doc's: not tidied.
+        inBuild(DocumentationDoc.TYPE, "Notes on the survey", "other");
+
+        final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, kept(), Set.of(), List.of());
+
+        assertThat(plan.said()).containsExactly("survey doc 'ACME - Survey': deleted (a later build of the feed "
+                                                + "surveys it afresh)");
+        assertThat(tidyUp.apply(BUILD, plan)).containsExactly(Map.of("document", "Documentation 'ACME - Survey'",
+                "deleted", true));
+        assertThat(world.nodes).doesNotContainKey("sv").containsKey("other");
+    }
+
+    @Test
+    void everyStreamTheBuildsOwnFiltersMadeGoesWithThoseFiltersOnAnyFeed() {
+        // The build's sample filter 184 wrote Error streams to the source feed (its Events went to the test feed),
+        // 185 a Reference stream, and something read that Error stream further. All of it is the build's test data,
+        // told by the filter recorded on each stream (the promoted pipeline keeps its UUID, so never by the
+        // pipeline). A build filter still processing what arrives is kept with what it made, and a stream with no
+        // filter recorded can't be told apart: listed, not deleted.
+        inBuild(FeedDoc.TYPE, "ACME-MCP-TEST", "tf");
+        inBuild(PipelineDoc.TYPE, "ACME-Events", "pp");
+        final ProcessorFilterWrites filterWrites = Mockito.mock(ProcessorFilterWrites.class);
+        tidyUp.setFilterWrites(() -> filterWrites);
+        tidyUp.setClock(() -> 2_000L);
+        Mockito.when(filterWrites.filters(any())).thenReturn(List.of(
+                processorFilter(184, false, null, ProcessorFilterWrites.term("Id", 1)),
+                processorFilter(185, true, 1_000L, ProcessorFilterWrites.term("Feed", "ACME")),
+                processorFilter(190, true, null, ProcessorFilterWrites.term("Feed", "ACME"))));
+        Mockito.when(filterWrites.delete(Mockito.anyInt())).thenReturn(true);
+        final Map<Long, Meta> metas = new LinkedHashMap<>();
+        metas.put(34L, made(34L, "ACME", "Error", 184, null));
+        metas.put(35L, made(35L, "ACME", "Reference", 185, null));
+        metas.put(36L, made(36L, "ACME-MCP-TEST", "Events", 184, null));
+        metas.put(50L, made(50L, "OTHER", "Events", 999, 34L));
+        metas.put(60L, made(60L, "ACME", "Events", null, null));
+        Mockito.when(metaService.find(any(FindMetaCriteria.class))).thenAnswer(inv -> {
+            final Map<String, String> terms = terms(inv.getArgument(0, FindMetaCriteria.class).getExpression());
+            final List<Meta> found;
+            if (terms.containsKey("Processor Filter Id")) {
+                found = metas.values().stream()
+                        .filter(meta -> meta.getProcessorFilterId() != null
+                                        && List.of(184, 185).contains(meta.getProcessorFilterId()))
+                        .toList();
+            } else if (terms.containsKey("Parent Id")) {
+                found = metas.values().stream()
+                        .filter(meta -> String.valueOf(meta.getParentMetaId()).equals(terms.get("Parent Id")))
+                        .toList();
+            } else if (terms.containsKey("Pipeline")) {
+                found = List.of(metas.get(34L), metas.get(60L));
+            } else {
+                found = List.of();
+            }
+            return new ResultPage<>(found);
+        });
+        Mockito.when(metaService.updateStatus(any(FindMetaCriteria.class), Mockito.<Status>isNull(),
+                eq(Status.DELETED))).thenReturn(3);
+
+        final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, kept(), Set.of("tf"), List.of());
+
+        final PromotionTidyUp.Item processing = plan.items().stream()
+                .filter(item -> item.kind() == PromotionTidyUp.Kind.TEST_PROCESSING)
+                .findFirst()
+                .orElseThrow();
+        assertThat(processing.processing().filters()).containsExactly(184, 185);
+        // Not the test feed's stream: its own item marks it deleted.
+        assertThat(processing.processing().streams()).containsExactly(34L, 35L, 50L);
+        assertThat(processing.said()).startsWith("the build's test processing of pipeline 'ACME-Events': the 3 "
+                                                 + "stream(s) its processor filter(s) 184, 185 made");
+        assertThat(plan.passedOver()).containsExactly(
+                "the build's test processing of 'ACME-Events': filter 190 is enabled with no end time, so it goes on "
+                + "processing what arrives: kept, with what it made (disable it in Stroom first)",
+                "the build's test processing of 'ACME-Events': stream(s) 60 made by it with no processor filter "
+                + "recorded, so not told apart from production's: kept, to delete in Stroom's Data screen if they "
+                + "are the build's");
+
+        final List<Map<String, Object>> done = tidyUp.apply(BUILD, plan);
+
+        assertThat(done).contains(Map.of("document", "processor filter(s) 184, 185 of Pipeline 'ACME-Events'",
+                "streams_marked_deleted", 3L, "filters_deleted", 2L));
+        final ArgumentCaptor<FindMetaCriteria> deleted = ArgumentCaptor.forClass(FindMetaCriteria.class);
+        Mockito.verify(metaService, Mockito.times(2)).updateStatus(deleted.capture(), Mockito.isNull(),
+                eq(Status.DELETED));
+        assertThat(deleted.getAllValues()).filteredOn(criteria -> terms(criteria.getExpression()).containsKey("Id"))
+                .singleElement().satisfies(criteria -> assertThat(terms(criteria.getExpression()).get("Id")
+                        .split(",")).containsExactlyInAnyOrder("34", "35", "50"));
+        Mockito.verify(filterWrites).delete(184);
+        Mockito.verify(filterWrites).delete(185);
+        Mockito.verify(filterWrites, Mockito.never()).delete(190);
+    }
+
+    @Test
     void aDocumentStroomDoesntDeleteIsSaidAsAFailure() {
         final DocRef feed = inBuild(FeedDoc.TYPE, "A-MCP-TEST", "a");
         final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, kept(), Set.of("a"), List.of());
@@ -453,6 +576,27 @@ class TestPromotionTidyUp {
     private static Meta meta(final long id, final Long parent, final String pipeline) {
         return Meta.builder().id(id).feedName("ACME").parentDataId(parent).pipelineUuid(pipeline)
                 .status(Status.UNLOCKED).build();
+    }
+
+    // A stream of the feed and type given, made by the processor filter given (none for one with no filter
+    // recorded) from the parent given.
+    private static Meta made(final long id,
+                             final String feed,
+                             final String type,
+                             final Integer filter,
+                             final Long parent) {
+        return Meta.builder().id(id).feedName(feed).typeName(type).processorFilterId(filter).parentDataId(parent)
+                .pipelineUuid("pp").status(Status.UNLOCKED).build();
+    }
+
+    // A processor filter of the build's pipeline.
+    private static ProcessorFilter processorFilter(final int id,
+                                                   final boolean enabled,
+                                                   final Long end,
+                                                   final ExpressionItem... items) {
+        return ProcessorFilter.builder().id(id).pipelineUuid("pp").enabled(enabled).maxMetaCreateTimeMs(end)
+                .queryData(QueryData.builder().expression(ProcessorFilterWrites.allOf(List.of(items))).build())
+                .build();
     }
 
     // The document named depends on the one given (only).

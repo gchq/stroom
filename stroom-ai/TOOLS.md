@@ -4591,7 +4591,7 @@ given. It has two paths:
 `samples`): the survey reads the feed itself. The build records the feed as what it works from, and its plan is the survey (`survey_feed`, which finds
 and confirms a source type field), `source_types` (`record_source_types`, which writes the registry at once, every
 source type `parked`) and promotion, the registry going beside the feed (its lasting output, where later builds
-find it; the survey doc stays in the build). The user may then onboard its source types, one source type group (any
+find it; the survey doc isn't promoted, and the tidy-up deletes it). The user may then onboard its source types, one source type group (any
 number of source types) a build.
 
 **An aggregated feed's census, then its group's survey** (`SourceTypeCensus.holdsSurveyBack`): while a feed's survey holds a source type census not yet complete, the
@@ -4769,8 +4769,8 @@ pipeline only, whatever feed): one naming a working copy of a pipeline (deleted 
 names the original instead (`PromotionProcessing.toOriginals`), so a group's index goes on reading only its group's
 Events.
 
-A feed's survey doc (`besideFeeds`) always stays in the build (`keep`: nobody is asked, and the
-review doesn't offer to move it); its source type registry always goes beside the feed (`keep` for it is refused).
+A feed's survey doc (`besideFeeds`) is never promoted (`keep`: nobody is asked, and the review doesn't offer to
+move it), and the tidy-up deletes it (a later build of the feed surveys it afresh); its source type registry always goes beside the feed (`keep` for it is refused).
 Each document left in the workspace is marked `kept_at_promotion` in the build's record, with its version then
 (`kept_version`), so it doesn't hold the build open on its feed until it is changed.
 An aggregated feed's modules (`modulesBeside`: helpers, common module and source type groups, by their `mcp:module`
@@ -4843,14 +4843,16 @@ Where each document goes (`plan`):
 * `keep` for a document UUID leaves it in the workspace (e.g. a test feed made while fixing, which has nowhere to go but
   production, so the agent can still promote the fix). A build on existing feeds keeps its feeds there unless given a
   folder. The build's test feed (named `-MCP-TEST`, or recorded `output_for` the feeds it works from), its test
-  indexes (`test_index_for`) and the `-VERIFY` dashboards searching only them are never promoted, whatever the
+  indexes (`test_index_for`) and its `-VERIFY` dashboards (whatever index they search: each query is pinned to the
+  build's test streams) are never promoted, whatever the
   destinations say (`PromotionTidyUp.testDocs`), so the agent doesn't list the test feed under Events and
   ask the user whether to promote it. The layout ends with the tidy-up (below), or, for a test feed not tidied up,
   saying it stays in the workspace.
 * Otherwise a destination by document UUID (exactly that folder), else by type. Source notes (with the catalogue of
   event types) and reference docs go beside the build's only feed; a pipeline's (or index's) documentation, unless
-  given a destination by its own UUID, goes wherever that document's step goes (`besideWhatItDocuments`); a
-  verification dashboard goes where the index it searches goes (`withWhatItSearches`), or with the build's indexing
+  given a destination by its own UUID, goes wherever that document's step goes (`besideWhatItDocuments`, by name: a
+  pipeline's first, so the Documentation named as both a pipeline and an index doc goes with the pipeline); any other
+  dashboard of the build goes where the index it searches goes (`withWhatItSearches`), or with the build's indexing
   pipeline when the index is from outside the build (so promotion doesn't stop for want of the dashboard's
   destination); the documentation of a production pipeline or existing index goes beside it.
 * **Role first, then version** (`layOut`, `PromotionLayout.rolePath`): a document of
@@ -4971,8 +4973,9 @@ missing folders are created (one made since the review is used, never twinned; t
 `mcp-managed`); each promoted pipeline has its StreamAppender `feed` property removed where it named a build feed
 other than a group's output feed of its own (`OutputFeeds.restoreOutputFeed`: in production its Events go into the
 input's feed); then write-backs, moves (untagged `mcp-managed`, so the agent may no longer change them directly),
-discards and keeps. The build's record entries go, the tidy-up is carried out (below), the build folder is removed
-if empty (else, as its survey doc and record keep it, each role subfolder the moves left holding nothing is removed,
+discards and keeps. The build's record entries go, the tidy-up is carried out (below), the build folder is removed,
+with its record, once nothing else is left in it (else, as what is left keeps it, each role subfolder the moves left
+holding nothing is removed,
 `WriteGuard.removeEmptyRoleFolders`, said in `promoted`; a folder holding anything, a document the user can't view
 among it, is kept), and `PromotionProcessing.createPromotionFilters` makes a feed-wide filter per promoted pipeline,
 **disabled**, with no minimum creation time: once enabled, each reads every stream of its selection, the existing
@@ -5009,10 +5012,20 @@ last stepped clean (`stepped_streams`), never one received from a source or uplo
 `N other uploaded stream(s) kept`), and the streams the
 build's pipelines made from them at any depth (by `Parent Id` and the pipeline that made each, read again once
 promoted), marked deleted the same way; the feed itself is promoted, and a feed of more than 200 streams is passed
-over, said (`new feed's sample streams`, `streams_marked_deleted`, no `deleted`), (2) each Lucene test index's shards deleted on every node (`IndexResource.reset`, as the Index Shards
-screen deletes them; the review gives their count), (3) the documents deleted as the user: dashboards, then index
+over, said (`new feed's sample streams`, `streams_marked_deleted`, no `deleted`), (1c) for each of the build's
+pipelines, its own processor filters (the sample and reprocessing filters the build made; not one still enabled
+with no end time, which goes on processing what arrives: kept with what it made, and said): every unlocked stream
+they made, of any type and on any feed but a test feed tidied up in (1), told by the `Processor Filter Id` Stroom
+records on each stream (never by the pipeline: a promoted pipeline keeps its UUID, and its production filters'
+streams are never touched), and what was made from those at any depth (by `Parent Id`), marked deleted the same
+way, then those filters deleted logically, as the Processors tab deletes them (`the build's test processing`,
+`streams_marked_deleted`, `filters_deleted`); a stream the pipeline made with no filter recorded can't be told
+apart and is listed, not deleted, (2) each Lucene test index's shards deleted on every node (`IndexResource.reset`, as the Index Shards
+screen deletes them; the review gives their count), (3) the documents deleted as the user: dashboards (every
+`-VERIFY` dashboard, whatever index it searches: its query is pinned to the build's test streams), then index
 docs (an Elastic Index doc recorded as a test index is deleted as a doc only, never its index on the cluster), then
-feeds. A failure is kept to its item: its later steps are skipped and it stays (a dashboard stays while an index it
+feeds, then the build's survey doc (a later build of the feed surveys it afresh; nothing reads an earlier build's
+survey or record). A failure is kept to its item: its later steps are skipped and it stays (a dashboard stays while an index it
 searches does); the others carry on, and the promotion, already done, never fails. Only what the build provably
 made is tidied: in the build's own workspace folder, tagged `mcp-managed`, left there by the plan, not a feed the build
 works from, used by nothing outside the build (Stroom's dependencies: a pipeline or dashboard naming it; for a feed,
@@ -5028,8 +5041,9 @@ say) keeps it, `skipped: left in the workspace: used outside the build since it 
 steps not run; a promoted pipeline's own processor filters, made in the build, don't keep a test feed (checked
 only before promotion, what the build promoted would still be the build's, and production would then
 use what was deleted). Each test document passed over is listed with why (`Not tidied up, left in the workspace:`). The
-build record forgets what was deleted. Never touched: the promoted documents, production feeds and their streams, a
-feed the build works from, the survey doc and the build record.
+build record forgets what was deleted. Never touched: the promoted documents, production feeds and their streams (but
+those the build's own filters made), a feed the build works from, and the pipelines' production filters and their
+streams.
 
 * **Arguments**: `build` (required), `destinations` (object, or JSON text: type, role or document UUID → explorer
   path, in any form `WriteGuard.folderParts` takes, or `keep`), `reviewed` (a `review_id`), `tidy_up` (boolean,
@@ -5047,6 +5061,9 @@ feed the build works from, the survey doc and the build record.
   made, what it reads and what comes before enabling), `#### Indexes and documentation` and `#### Before and after
   enabling`; the hint tells the agent to say nothing more of any filter's state), `promoted` (what was done),
   `promoted_with_warnings`,
+  `tidied_up` (per item: `document`, `streams_marked_deleted`, `shards_deleted` or `filters_deleted`, `deleted`, and `failed` or
+  `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it), `layout`,
+  `folders` (each with a link to open it), `updated_in_place`, `promoted` (what was done), `promoted_with_warnings`,
   `processing_filters` (each with `pipeline_link`, and `before_enabling` for an index that must start fresh, or for a production index what the user decides instead) with a
   `next` telling the user to review and enable them in Stroom, `follow_on_filters`, `follow_on_filters_passed_over`,
   `next_steps` and `user_actions` (`PromotionLinks.card`: only the steps before enabling, an index's drop request
@@ -5780,8 +5797,8 @@ comes first; once it is complete, the same call reads every record of the sample
 the census, and processing filters nothing by source type (values never seen go to the catch-all and are logged).
 The plan's `source_types` step is then not needed, and `surveyed` is done once the whole sample is read.
 
-**The survey doc stays in its build.** Promotion leaves a build's survey doc in the workspace (nothing
-asks where it goes), so a later build or survey of the feed starts its survey afresh; a later build still
+**The survey doc isn't promoted.** Promotion leaves a build's survey doc in the workspace (nothing
+asks where it goes) and its tidy-up deletes it, so a later build or survey of the feed starts its survey afresh; a later build still
 finds the source type registry beside the feed. A survey doc an earlier version promoted beside a feed is ignored.
 
 **Many feeds and pre-processors.** A single line holding one JSON object is JSON lines

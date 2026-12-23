@@ -1177,8 +1177,8 @@ class TestPromoteBuildTool {
         world.inBuild(BUILD, FeedDoc.TYPE, feed + OutputFeeds.TEST_FEED, "t");
         final DocRef output = world.inBuild(BUILD, FeedDoc.TYPE, "AZURE-M365-MESSAGING-EVENTS", "of");
         world.records().update(BUILD, output, entry -> entry.put(BuildFeeds.GROUP_OUTPUT, "M365 Messaging"));
-        world.inBuild(BUILD, DashboardDoc.TYPE, "Azure M365 Messaging-VERIFY", "dash");
-        world.docs.put("dash", DashboardDoc.builder().uuid("dash").name("Azure M365 Messaging-VERIFY").version("v0")
+        world.inBuild(BUILD, DashboardDoc.TYPE, "Azure M365 Messaging overview", "dash");
+        world.docs.put("dash", DashboardDoc.builder().uuid("dash").name("Azure M365 Messaging overview").version("v0")
                 .dashboardConfig(DashboardConfig.builder().components(List.of(ComponentConfig.builder()
                         .type("query").id("query").name("Query")
                         .settings(QueryComponentSettings.builder()
@@ -1197,7 +1197,7 @@ class TestPromoteBuildTool {
                 doc(PipelineDoc.TYPE, "ix", "Azure M365 Messaging Indexing", "Indexing"),
                 doc(XsltDoc.TYPE, "ixx", "Azure M365 Messaging Indexing", "Indexing"),
                 doc(DocumentationDoc.TYPE, "ixd", "Azure M365 Messaging Indexing", "Indexing"),
-                doc(DashboardDoc.TYPE, "dash", "Azure M365 Messaging-VERIFY", "Indexing"),
+                doc(DashboardDoc.TYPE, "dash", "Azure M365 Messaging overview", "Indexing"),
                 doc(DocumentationDoc.TYPE, "r", feed + " - Source types", null),
                 doc(DocumentationDoc.TYPE, "sn", feed + " - Source notes", null));
         final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds", "XSLT", "/Feeds", "ElasticIndex",
@@ -1219,7 +1219,7 @@ class TestPromoteBuildTool {
                 + "│           ├── Azure M365 Messaging Indexing  (Documentation)\n"
                 + "│           ├── Azure M365 Messaging Indexing  (Pipeline)\n"
                 + "│           ├── Azure M365 Messaging Indexing  (XSLT)\n"
-                + "│           └── Azure M365 Messaging-VERIFY  (Dashboard)\n"
+                + "│           └── Azure M365 Messaging overview  (Dashboard)\n"
                 + "├── Common/  (new)\n"
                 + "│   └── V1.0/  (new)\n"
                 + "│       └── Azure-Audit-V1.0-EVENTS - Common  (XSLT)\n"
@@ -1279,14 +1279,15 @@ class TestPromoteBuildTool {
 
     @Test
     void aDashboardOnAnIndexFromElsewhereGoesWithTheBuildsIndexingPipeline() {
-        // A new indexing version is verified through the existing index doc; its dashboard needs a place.
+        // A new indexing version searched through the existing index doc; a dashboard of its own (not its verification
+        // dashboard, which is tidied up with the test data) needs a place.
         world.add(PipelineDoc.TYPE, "ACME-V1-Indexing", world.folder("System/Indices/Acme").uuid, "v1");
         exists("System/Indices/Acme/V2");
         final Map<String, Object> indexing = doc(PipelineDoc.TYPE, "ix", "ACME-V2-Indexing", "Indexing");
         indexing.put("version_of", "v1");
-        listed(doc(DashboardDoc.TYPE, "dash", "ACME-VERIFY", "Indexing"), indexing);
-        final DocRef dashboard = world.inBuild(BUILD, DashboardDoc.TYPE, "ACME-VERIFY", "dash");
-        world.docs.put(dashboard.getUuid(), DashboardDoc.builder().uuid("dash").name("ACME-VERIFY").version("v0")
+        listed(doc(DashboardDoc.TYPE, "dash", "ACME overview", "Indexing"), indexing);
+        final DocRef dashboard = world.inBuild(BUILD, DashboardDoc.TYPE, "ACME overview", "dash");
+        world.docs.put(dashboard.getUuid(), DashboardDoc.builder().uuid("dash").name("ACME overview").version("v0")
                 .dashboardConfig(DashboardConfig.builder().components(List.of(ComponentConfig.builder()
                         .type("query").id("query").name("Query")
                         .settings(QueryComponentSettings.builder()
@@ -1297,8 +1298,8 @@ class TestPromoteBuildTool {
 
         // The predecessor alone in its feed's folder: the new version in a role folder there.
         assertThat(review(Map.of()).get("layout")).isEqualTo("System/Indices/Acme/Indexing/V2/  (new)\n"
-                                                             + "├── ACME-V2-Indexing  (Pipeline)\n"
-                                                             + "└── ACME-VERIFY  (Dashboard)");
+                                                             + "├── ACME overview  (Dashboard)\n"
+                                                             + "└── ACME-V2-Indexing  (Pipeline)");
     }
 
     @Test
@@ -1442,13 +1443,13 @@ class TestPromoteBuildTool {
     @Test
     void everyDocumentWithoutADestinationIsNamedAtOnce() {
         // Otherwise the Dashboard's, then the TextConverter's, a failed call each.
-        listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null), doc(DashboardDoc.TYPE, "d", "ACME-VERIFY", null),
+        listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null), doc(DashboardDoc.TYPE, "d", "ACME overview", null),
                 doc(TextConverterDoc.TYPE, "t", "ACME wrapper", null));
 
         final String said = docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(Map.of("build",
                 BUILD, "destinations", Map.of("XSLT", "Feeds/Acme"))));
 
-        assertThat(said).contains("Pipeline 'ACME-Events' (p); Dashboard 'ACME-VERIFY' (d); TextConverter 'ACME "
+        assertThat(said).contains("Pipeline 'ACME-Events' (p); Dashboard 'ACME overview' (d); TextConverter 'ACME "
                                   + "wrapper' (t)")
                 .contains("by type (Dashboard, Pipeline, TextConverter")
                 .contains("'keep'")
@@ -1620,7 +1621,7 @@ class TestPromoteBuildTool {
                 "wrote Documentation 'ACME notes' back over 'ACME notes' (backup kept)",
                 "moved Pipeline 'ACME-Events' to System/Feeds/Acme",
                 "moved Documentation 'ACME-Events' to System/Feeds/Acme",
-                "removed the build's workspace folder, now empty");
+                "removed the build's workspace folder and its build record, nothing else being left in it");
         // Moved into production: no longer the agent's to change, still known as the tools' own.
         assertThat(world.documentAccess.path(pipeline)).isEqualTo("/Feeds/Acme");
         assertThat(world.tags("p")).containsExactly(WriteGuard.GENERATED);
@@ -1806,7 +1807,8 @@ class TestPromoteBuildTool {
                 "test feed 'ACME-MCP-TEST': its 2 stream(s) (3K) marked deleted, as Stroom's Data screen deletes "
                 + "them (data retention purges them later), then the feed deleted",
                 "test index 'ACME-INDEX-MCP-TEST': its 3 shard(s) deleted, then the index doc deleted",
-                "verification dashboard 'ACME-INDEX-MCP-TEST-VERIFY': deleted"));
+                "verification dashboard 'ACME-INDEX-MCP-TEST-VERIFY': deleted",
+                "survey doc 'ACME - Survey': deleted (a later build of the feed surveys it afresh)"));
         assertThat(String.valueOf(shown.get("layout")))
                 .contains("Left in the workspace: ACME-MCP-TEST (Feed), ACME-INDEX-MCP-TEST (Index), "
                           + "ACME-INDEX-MCP-TEST-VERIFY (Dashboard), ACME - Survey (Documentation)")
@@ -1839,15 +1841,14 @@ class TestPromoteBuildTool {
         assertThat(promoted.get("tidied_up")).isEqualTo(List.of(
                 Map.of("document", "Feed 'ACME-MCP-TEST'", "streams_marked_deleted", 2, "deleted", true),
                 Map.of("document", "Index 'ACME-INDEX-MCP-TEST'", "shards_deleted", 3, "deleted", true),
-                Map.of("document", "Dashboard 'ACME-INDEX-MCP-TEST-VERIFY'", "deleted", true)));
+                Map.of("document", "Dashboard 'ACME-INDEX-MCP-TEST-VERIFY'", "deleted", true),
+                Map.of("document", "Documentation 'ACME - Survey'", "deleted", true)));
         assertThat(String.valueOf(promoted.get("hint"))).contains("Say what the tidy-up did (tidied_up)");
         // What the tidy-up deleted isn't said to be left in the workspace, in the layout nor the steps.
-        assertThat(String.valueOf(promoted.get("table"))).contains("Left in the workspace: ACME - Survey "
-                                                                   + "(Documentation)")
-                .doesNotContain("Left in the workspace: ACME-MCP-TEST");
+        assertThat(String.valueOf(promoted.get("table"))).doesNotContain("Left in the workspace");
         assertThat(asList(promoted.get("promoted")))
                 .noneMatch(step -> String.valueOf(step).contains("ACME-MCP-TEST"))
-                .contains("left Documentation 'ACME - Survey' in the workspace");
+                .noneMatch(step -> String.valueOf(step).contains("left Documentation 'ACME - Survey'"));
         // Shown as the tool gives it: each folder's link after the layout's code block, never in it.
         assertThat(String.valueOf(promoted.get("hint"))).contains("Show the user the table exactly as it is");
         assertThat(String.valueOf(promoted.get("table"))).containsSubsequence("```\nSystem/Feeds/Acme/", "```",
@@ -1876,12 +1877,12 @@ class TestPromoteBuildTool {
                 new DocRef(FeedDoc.TYPE, "t", "ACME-MCP-TEST")));
         Mockito.verify(metaService, Mockito.never()).delete(Mockito.anyLong());
         Mockito.verify(indexResource, Mockito.times(1)).reset(any());
-        assertThat(world.nodes).doesNotContainKeys("t", "ti", "vd");
-        // The promoted documents, production and the survey doc and the build's record stay.
+        assertThat(world.nodes).doesNotContainKeys("t", "ti", "vd", "s");
+        // The promoted documents and production stay; with nothing else left, the build folder goes with its
+        // record.
         assertThat(world.documentAccess.path(new DocRef(PipelineDoc.TYPE, "p"))).isEqualTo("/Feeds/Acme");
-        assertThat(world.nodes).containsKeys("p", "d", "prod-feed", "prod-p", "s");
-        assertThat(world.guard().folderContents(BUILD, true)).extracting(WriteGuard.BuildDoc::uuid)
-                .contains("s").anyMatch(uuid -> !"s".equals(uuid));
+        assertThat(world.nodes).containsKeys("p", "d", "prod-feed", "prod-p");
+        assertThat(world.guard().folderContents(BUILD, true)).isEmpty();
         // The record keeps nothing of what was tidied.
         assertThat(world.records().entry(BUILD, "ti")).doesNotContainKey(BuildTestIndexes.TEST_INDEX_FOR);
     }
@@ -2000,13 +2001,13 @@ class TestPromoteBuildTool {
                 + "- test feed 'OTHER-MCP-TEST': it isn't in the build's workspace")
                 .endsWith("The build's test feed ACME-MCP-TEST, OTHER-MCP-TEST stays in the build's workspace: it "
                           + "holds only the sample's Events and is never promoted.");
-        assertThat(shown.get("tidy_up")).asList().hasSize(2).noneMatch(line -> String.valueOf(line)
+        assertThat(shown.get("tidy_up")).asList().hasSize(3).noneMatch(line -> String.valueOf(line)
                 .contains("test feed"));
 
         final Map<String, Object> promoted = promote(user, destinations);
 
         Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
-        assertThat(promoted.get("tidied_up")).asList().hasSize(2);
+        assertThat(promoted.get("tidied_up")).asList().hasSize(3);
         assertThat(world.nodes).containsKeys("t", "o", "prod-feed", "prod-p").doesNotContainKeys("ti", "vd");
     }
 
@@ -2503,8 +2504,8 @@ class TestPromoteBuildTool {
 
     @Test
     void roleFoldersPromotionLeavesEmptyAreRemovedButNotOnesStillHoldingAnything() {
-        // The survey doc keeps the build folder alive, so it isn't removed whole: promotion left an empty Events
-        // folder behind (as in TestE2eProductionHandEdits).
+        // A folder that isn't a role's keeps the build folder alive, so it isn't removed whole: promotion left an
+        // empty Events folder behind (as in TestE2eProductionHandEdits).
         final Map<String, Object> destinations = buildWithTestData();
         final String buildPath = "System/" + BuildWorld.WORKSPACE + "/" + BUILD;
         world.move("p", world.folder(buildPath + "/Events").uuid);
@@ -2523,8 +2524,8 @@ class TestPromoteBuildTool {
                 .toList();
         // Events, emptied by the move, goes; a role folder holding a folder or a doc the user can't see stays, and
         // so does a folder that isn't a role's.
-        assertThat(left).containsExactlyInAnyOrder("ACME - Survey", BuildRecords.NAME, "Indexing", "Reference",
-                "Scratch");
+        // The survey doc is tidied up, and the record, then keeping nothing, with it.
+        assertThat(left).containsExactlyInAnyOrder("Indexing", "Reference", "Scratch");
         assertThat(world.nodes).containsKeys("secret", scratch);
         assertThat(asList(promoted.get("promoted"))).contains("removed the build's empty role folder(s): Events");
     }
@@ -2929,6 +2930,34 @@ class TestPromoteBuildTool {
                         "notes-beside", "name", "ACME - Source notes")));
     }
 
+
+    @Test
+    void aPipelinesDocumentationGoesWithThePipelineWhenAnIndexSharesItsName() {
+        // The index doc named as the events pipeline is: the pipeline's documentation, of that name too, goes beside
+        // the pipeline, not into the index's folder.
+        final Map<String, Object> index = FakeBuildFacts.doc(ElasticIndexDoc.TYPE, "ix", "ACME Group V1.0");
+        final Map<String, Object> pipeline = FakeBuildFacts.doc(PipelineDoc.TYPE, "pp", "ACME Group V1.0");
+        final Map<String, Object> doc = FakeBuildFacts.doc(DocumentationDoc.TYPE, "dd", "ACME Group V1.0");
+        final Map<String, Object> evaluation = FakeBuildFacts.doc(DocumentationDoc.TYPE, "ee",
+                "ACME Group V1.0" + WriteDocumentationTool.EVALUATION);
+        final List<PromotionLayout.Step> plan = new ArrayList<>(List.of(
+                new PromotionLayout.Step(index, PromotionLayout.MOVE, "System/Elastic Indices/ACME/V1.0", "Indexing"),
+                new PromotionLayout.Step(pipeline, PromotionLayout.MOVE, "System/Feeds/ACME/Events/V1.0", "Events"),
+                new PromotionLayout.Step(doc, PromotionLayout.MOVE, "System/Feeds/ACME", null),
+                new PromotionLayout.Step(evaluation, PromotionLayout.MOVE, "System/Feeds/ACME", null)));
+
+        PromoteBuildTool.besideWhatItDocuments(plan, Map.of());
+
+        assertThat(plan.get(2).target()).isEqualTo("System/Feeds/ACME/Events/V1.0");
+        assertThat(plan.get(2).role()).isEqualTo("Events");
+        assertThat(plan.get(3).target()).isEqualTo("System/Feeds/ACME/Events/V1.0");
+        // An index's own documentation, with no pipeline of its name, still goes beside the index.
+        final List<PromotionLayout.Step> alone = new ArrayList<>(List.of(
+                new PromotionLayout.Step(index, PromotionLayout.MOVE, "System/Elastic Indices/ACME/V1.0", "Indexing"),
+                new PromotionLayout.Step(doc, PromotionLayout.MOVE, "System/Feeds/ACME", null)));
+        PromoteBuildTool.besideWhatItDocuments(alone, Map.of());
+        assertThat(alone.get(1).target()).isEqualTo("System/Elastic Indices/ACME/V1.0");
+    }
 
     // --------------------------------------------------------------------------------
 

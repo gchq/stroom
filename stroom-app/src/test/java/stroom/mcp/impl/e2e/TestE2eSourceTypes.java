@@ -260,10 +260,10 @@ class TestE2eSourceTypes extends AbstractE2eTest {
     }
 
     @Test
-    void theRegistryGoesBesideTheFeedTheSurveyDocStaysInTheBuildAndALaterBuildSurveysAfresh() {
-        // The survey doc always stays in the build at promotion, nobody asked; the registry always goes beside the
-        // feed (kept in the build, it would leave the promoted build open on the feed for ever, and no later build
-        // would find it).
+    void theRegistryGoesBesideTheFeedTheSurveyDocIsTidiedAndALaterBuildSurveysAfresh() {
+        // The survey doc is never promoted (the tidy-up deletes it), nobody asked; the registry always goes beside
+        // the feed (kept in the build, it would leave the promoted build open on the feed for ever, and no later
+        // build would find it).
         final String feed = "E2E-PEGA-PROMO";
         final String folder = "E2E Feeds/PegaPromo";
         createFeed("pega-promo-src", feed);
@@ -272,7 +272,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         promote("pega-promo-src", Map.of("Feed", folder));
         assertThat(documentsIn("System/" + folder, "Feed", feed)).as("the feed, outside any build").hasSize(1);
 
-        // An assessment: its registry goes beside the feed when it is promoted; its survey doc stays in the build.
+        // An assessment: its registry goes beside the feed when it is promoted; its survey doc isn't promoted.
         json("start_onboarding", args("source_name", "PEGA", "build", "pega-assess", "kind", "assessment",
                 "feed", feed));
         final Map<String, Object> assessed = json("survey_feed", args("feed", feed, "build", "pega-assess"));
@@ -285,8 +285,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(documentsIn("System/" + folder, "Documentation", feed + " - Survey")).isEmpty();
 
         // A later build surveys the feed afresh (the streams read again), and its registry is a working copy of
-        // the one beside the feed. The assessment build holds only the survey doc its promotion kept: it is not
-        // open on the feed.
+        // the one beside the feed. The assessment build is gone: it is not open on the feed.
         final String build = "pega-later";
         json("start_build", args("build", build, "feeds", List.of(feed)));
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of("PegaSecurityEvent"), null));
@@ -311,7 +310,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(ids(surveyed, "streams_read")).containsExactly(later);
 
         // Promoted, the registry's working copy is written back over the one beside the feed; the survey doc
-        // stays in the build again.
+        // isn't promoted again.
         promote(build, Map.of());
         assertThat(besideTheFeed(folder, feed + " - Source types")).isEqualTo(registryUuid);
         assertThat(documentsIn("System/" + folder, "Documentation", feed + " - Survey")).isEmpty();

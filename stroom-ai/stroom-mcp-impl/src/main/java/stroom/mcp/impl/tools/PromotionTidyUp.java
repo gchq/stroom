@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -24,6 +25,7 @@ import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.QueryComponentSettings;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocDependencyService;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.feed.shared.FeedDoc;
 import stroom.importexport.shared.Dependency;
 import stroom.importexport.shared.DependencyCriteria;
@@ -40,6 +42,8 @@ import stroom.meta.shared.MetaRow;
 import stroom.meta.shared.Status;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -65,6 +69,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 /// The tidy-up at promotion (on by default, the user can untick it in the approval or pass `tidy_up=false`): what the
@@ -72,7 +77,11 @@ import java.util.stream.Collectors;
 /// deleted, as Stroom's Data screen deletes them (logically: data retention purges them later; nothing is deleted
 /// physically), each of its Lucene test indexes has its shards deleted, as the Index Shards screen deletes them, and
 /// then the test documents themselves are deleted: the test feeds, the test index docs (an Elastic Index doc's index on
-/// the cluster is never touched) and the verification dashboards made on them. A new feed promoted with the build has
+/// the cluster is never touched), the verification dashboards (whatever index they search: their queries are pinned to
+/// the build's test streams) and the build's survey doc. Every stream the build's own processor filters made (any type,
+/// on any feed), with what was made from it, is marked deleted and those filters deleted; a pipeline's production
+/// filters, and what they make, are never touched (told by the filter recorded on each stream, never by the pipeline).
+/// Once nothing else is left in the build, its folder goes with its record. A new feed promoted with the build has
 /// the sample streams uploaded to it, and what the build's pipelines made from them, marked deleted the same way; the
 /// feed itself stays promoted. Strictly in that order, each step only
 /// after the one before it succeeded for that item; a failure is said and that item's later steps skipped, the others
@@ -81,12 +90,12 @@ import java.util.stream.Collectors;
 /// Only what the build's record or workspace proves the build made is tidied: a feed or index in the build's own
 /// workspace folder, made by the tools, that the record (or the tools' own name for a test feed, `-MCP-TEST`) says is a
 /// test feed or test index, and that nothing outside the build reads or uses (a pipeline's processor filter, a pipeline
-/// or dashboard naming it). Never a promoted document, a production feed or its streams, a feed the build works from,
-/// the survey doc or the build's record. What uses it is checked twice: before the promotion, where a document the
-/// promotion moves to production (a dashboard, say) is said to use it up front, and again once the build is promoted,
-/// before anything is tidied (a promoted dashboard querying the test index, or a promoted document naming the test feed
-/// in a property the promotion doesn't rewrite, can be in the build at the first check, and production would then use
-/// what was deleted).
+/// or dashboard naming it). Never a promoted document, a production feed or its streams (but those the build's own
+/// filters made), or a feed the build works from. What uses it is checked twice: before the promotion, where a document
+/// the promotion moves to production (a dashboard, say) is said to use it up front, and again once the build is
+/// promoted, before anything is tidied (a promoted dashboard querying the test index, or a promoted document naming the
+/// test feed in a property the promotion doesn't rewrite, can be in the build at the first check, and production would
+/// then use what was deleted).
 class PromotionTidyUp {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PromotionTidyUp.class);
@@ -121,6 +130,10 @@ class PromotionTidyUp {
     // Reads a stream's receipt headers, telling the build's uploaded samples in its new feed; none in tests that make
     // this themselves.
     private Provider<StreamReader> streamReaderProvider;
+    // Lists and deletes the build's own processor filters; none in tests that make this themselves.
+    private Provider<ProcessorFilterWrites> filterWritesProvider;
+    // The time now, for telling a build filter still processing what arrives.
+    private LongSupplier clockMs = System::currentTimeMillis;
 
     /// @param guard                    Says which build a document is in, and deletes the test documents as the
     ///                                 user.
@@ -156,11 +169,24 @@ class PromotionTidyUp {
         this.streamReaderProvider = streamReader;
     }
 
+    /// Lists and deletes the build's own processor filters (set by injection; none in tests that make this
+    /// themselves): what the build's test processing made is told by the filter that made it.
+    ///
+    /// @param filterWrites Lists and deletes a pipeline's processor filters, as the user.
+    @Inject
+    void setFilterWrites(final Provider<ProcessorFilterWrites> filterWrites) {
+        this.filterWritesProvider = filterWrites;
+    }
+
+    /// @param clock The time now, in milliseconds (tests set it).
+    void setClock(final LongSupplier clock) {
+        this.clockMs = clock;
+    }
+
     /// The build's test documents, never promoted: its test feeds (named as the tools name one,
     /// [OutputFeeds#TEST_FEED], or recorded as the Events output of the feeds the build works from, not a source
-    /// type group's own output feed), its test indexes ([BuildTestIndexes]), and its verification dashboards that
-    /// search only test indexes (a dashboard promoted searching a test index would search nothing once it is tidied
-    /// up).
+    /// type group's own output feed), its test indexes ([BuildTestIndexes]), and its verification dashboards, whatever
+    /// index they search (their queries are pinned to the build's test streams, which the tidy-up deletes).
     ///
     /// @param build       The build.
     /// @param docs        Its documents, as the plan lists them.
@@ -200,16 +226,11 @@ class PromotionTidyUp {
                 .map(doc -> String.valueOf(doc.get("uuid")))
                 .forEach(indexes::add);
         out.addAll(indexes);
-        if (!indexes.isEmpty()) {
-            docs.stream()
-                    .filter(doc -> DashboardDoc.TYPE.equals(doc.get("type"))
-                                   && String.valueOf(doc.get("name")).endsWith(VERIFY))
-                    .filter(doc -> {
-                        final Set<String> searched = searched(ref(doc));
-                        return !searched.isEmpty() && indexes.containsAll(searched);
-                    })
-                    .forEach(doc -> out.add(String.valueOf(doc.get("uuid"))));
-        }
+        // A verification dashboard, whatever index it searches: its query is pinned to the build's test streams.
+        docs.stream()
+                .filter(doc -> DashboardDoc.TYPE.equals(doc.get("type"))
+                               && String.valueOf(doc.get("name")).endsWith(VERIFY))
+                .forEach(doc -> out.add(String.valueOf(doc.get("uuid"))));
         return out;
     }
 
@@ -285,8 +306,10 @@ class PromotionTidyUp {
             final DocRef ref = ref(doc);
             final Set<String> searched = searched(ref);
             String unproven = unproven(build, ref, Kind.DASHBOARD, sourceNames, moving);
-            if (unproven == null && (searched.isEmpty() || !tidiedIndexes.containsAll(searched))) {
-                unproven = "it searches an index that isn't tidied up";
+            // A test index it searches stays when it isn't tidied up, and the dashboard with it; a production index it
+            // searches (one the build verified into) keeps nothing.
+            if (unproven == null && !tidiedIndexes.containsAll(searched.stream().filter(testDocs::contains).toList())) {
+                unproven = "it searches a test index that isn't tidied up";
             }
             if (unproven != null) {
                 passedOver.add(Kind.DASHBOARD.said() + " '" + ref.getName() + "': " + unproven);
@@ -324,7 +347,149 @@ class PromotionTidyUp {
                                + reason(e) + ")");
             }
         }
+        // The build's survey doc, left in the workspace: a later build of the feed surveys it afresh.
+        for (final Map<String, Object> doc : docs) {
+            final String uuid = String.valueOf(doc.get("uuid"));
+            if (!kept.contains(uuid) || !DocumentationDoc.TYPE.equals(doc.get("type"))
+                || !FeedDocNames.isNamed(String.valueOf(doc.get("name")), FeedDocNames.SURVEY)) {
+                continue;
+            }
+            final DocRef ref = ref(doc);
+            if (!build.equals(guard.buildOf(ref).orElse(null))) {
+                // Not the build's own survey doc: nothing to say.
+                continue;
+            }
+            final String unproven = unproven(build, ref, Kind.SURVEY, sourceNames, Map.of());
+            if (unproven == null) {
+                items.add(new Item(Kind.SURVEY, ref, 0, null, 0, Set.of()));
+            } else {
+                passedOver.add(Kind.SURVEY.said() + " '" + ref.getName() + "': " + unproven);
+            }
+        }
+        // What the build's own processor filters made, wherever it landed, and the filters themselves.
+        final Set<String> testFeedNames = new HashSet<>();
+        items.stream()
+                .filter(item -> item.kind() == Kind.FEED)
+                .forEach(item -> testFeedNames.add(item.doc().getName()));
+        for (final Map<String, Object> doc : docs) {
+            if (!PipelineDoc.TYPE.equals(doc.get("type"))) {
+                continue;
+            }
+            final DocRef ref = ref(doc);
+            try {
+                processingItem(build, ref, testFeedNames, passedOver).ifPresent(items::add);
+            } catch (final RuntimeException e) {
+                passedOver.add(Kind.TEST_PROCESSING.said() + " of '" + ref.getName() + "': its processor filters "
+                               + "couldn't be read (" + reason(e) + ")");
+            }
+        }
         return new Plan(true, List.copyOf(items), List.copyOf(passedOver), Set.copyOf(movedPipelines));
+    }
+
+    // The build's own processor filters on one of its pipelines (those made in the build for its samples and
+    // reprocessing), with every stream they made, of any type and on any feed, and what was made from those at any
+    // depth: empty for none. Told by the filter recorded on each stream, never by the pipeline (a promoted pipeline
+    // keeps its UUID, and its production filters' streams are never touched). A filter still enabled with no end
+    // time goes on processing what arrives: kept, with its streams, and said. Streams the pipeline made with no filter
+    // recorded can't be told apart: listed for the user, not deleted. A test feed's streams are left to its own item.
+    private Optional<Item> processingItem(final String build,
+                                          final DocRef pipeline,
+                                          final Set<String> testFeedNames,
+                                          final List<String> passedOver) {
+        if (filterWritesProvider == null || !build.equals(guard.buildOf(pipeline).orElse(null))) {
+            return Optional.empty();
+        }
+        final List<Integer> ids = new ArrayList<>();
+        for (final ProcessorFilter filter : filterWritesProvider.get().filters(pipeline)) {
+            if (stillProcessing(filter)) {
+                passedOver.add(Kind.TEST_PROCESSING.said() + " of '" + pipeline.getName() + "': filter "
+                               + filter.getId() + " is enabled with no end time, so it goes on processing what "
+                               + "arrives: kept, with what it made (disable it in Stroom first)");
+            } else {
+                ids.add(filter.getId());
+            }
+        }
+        final List<Long> unrecorded = unrecordedOutputs(pipeline, testFeedNames);
+        if (!unrecorded.isEmpty()) {
+            passedOver.add(Kind.TEST_PROCESSING.said() + " of '" + pipeline.getName() + "': stream(s) "
+                           + String.join(", ", unrecorded.stream().map(String::valueOf).toList()) + " made by it with "
+                           + "no processor filter recorded, so not told apart from production's: kept, to delete in "
+                           + "Stroom's Data screen if they are the build's");
+        }
+        if (ids.isEmpty()) {
+            return Optional.empty();
+        }
+        final List<Long> streams = filterOutputs(ids, testFeedNames);
+        return Optional.of(new Item(Kind.TEST_PROCESSING, pipeline, streams.size(), null, 0, Set.of(), null,
+                new Processing(List.copyOf(ids), List.copyOf(streams), Set.copyOf(testFeedNames))));
+    }
+
+    // Whether a build filter goes on processing what arrives: enabled, selecting no stream ids, with no end time or
+    // one still to come.
+    private boolean stillProcessing(final ProcessorFilter filter) {
+        if (!filter.isEnabled()
+            || !ProcessorFilterWrites.selectedIds(ProcessorFilterWrites.expressionOf(filter)).isEmpty()) {
+            return false;
+        }
+        final Long end = filter.getMaxMetaCreateTimeMs();
+        return end == null || end == 0 || end > clockMs.getAsLong();
+    }
+
+    // The unlocked streams the filters made, and those made from them at any depth, but those on the test feeds
+    // given (their own items mark them deleted): by id.
+    private List<Long> filterOutputs(final List<Integer> filterIds, final Set<String> testFeedNames) {
+        final ExpressionOperator.Builder any = ExpressionOperator.builder().op(ExpressionOperator.Op.OR);
+        filterIds.forEach(id -> any.addIdTerm(MetaFields.META_PROCESSOR_FILTER_ID, Condition.EQUALS, id));
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addOperator(any.build())
+                .addTextTerm(MetaFields.STATUS, Condition.EQUALS, Status.UNLOCKED.getDisplayValue())
+                .build();
+        final FindMetaCriteria criteria = new FindMetaCriteria(expression);
+        criteria.setPageRequest(new PageRequest(0, MAX_SAMPLE_OUTPUTS));
+        final List<Long> made = new ArrayList<>();
+        for (final Meta meta : NullSafe.list(NullSafe.get(metaServiceProvider.get().find(criteria),
+                ResultPage::getValues))) {
+            if (!testFeedNames.contains(meta.getFeedName())) {
+                made.add(meta.getId());
+            }
+        }
+        final List<Long> out = new ArrayList<>(made);
+        descendantsOf(made).stream()
+                .filter(id -> !out.contains(id))
+                .forEach(out::add);
+        return out;
+    }
+
+    // The unlocked streams made from the given ones, at any depth, by any pipeline: made from test data, they are
+    // test data too.
+    private List<Long> descendantsOf(final List<Long> parents) {
+        final MetaService metaService = metaServiceProvider.get();
+        final List<Long> out = new ArrayList<>();
+        final Set<Long> seen = new HashSet<>(parents);
+        final Deque<Long> pending = new ArrayDeque<>(parents);
+        while (!pending.isEmpty() && out.size() < MAX_SAMPLE_OUTPUTS) {
+            final long parent = pending.poll();
+            final FindMetaCriteria criteria = new FindMetaCriteria(MetaExpressionUtil.createParentIdExpression(
+                    parent, Status.UNLOCKED));
+            criteria.setPageRequest(new PageRequest(0, MAX_SAMPLE_OUTPUTS));
+            for (final Meta child : NullSafe.list(NullSafe.get(metaService.find(criteria), ResultPage::getValues))) {
+                if (seen.add(child.getId())) {
+                    out.add(child.getId());
+                    pending.add(child.getId());
+                }
+            }
+        }
+        return out;
+    }
+
+    // The unlocked streams the pipeline made with no processor filter recorded, but those on the test feeds given.
+    private List<Long> unrecordedOutputs(final DocRef pipeline, final Set<String> testFeedNames) {
+        final FindMetaCriteria criteria = new FindMetaCriteria(MetaExpressionUtil.createPipelineExpression(pipeline));
+        criteria.setPageRequest(new PageRequest(0, MAX_SAMPLE_OUTPUTS));
+        return NullSafe.list(NullSafe.get(metaServiceProvider.get().find(criteria), ResultPage::getValues)).stream()
+                .filter(meta -> meta.getProcessorFilterId() == null && !testFeedNames.contains(meta.getFeedName()))
+                .map(Meta::getId)
+                .toList();
     }
 
     /// What the layout says of the tidy-up and of the test feeds left in the workspace: the approval is bound to the
@@ -394,8 +559,9 @@ class PromotionTidyUp {
         }
         // 0. What uses each item, now the build is promoted: a promoted document using it keeps it.
         for (final Item item : plan.items()) {
-            if (item.kind() == Kind.SAMPLE_STREAMS) {
-                // The feed is promoted: what uses it now is production's, and only the build's samples go.
+            if (item.kind() == Kind.SAMPLE_STREAMS || item.kind() == Kind.TEST_PROCESSING) {
+                // The feed or pipeline is promoted: what uses it now is production's, and only the build's own
+                // samples, or test processing, go.
                 continue;
             }
             final String outside = usedOutsideNow(build, item, plan.movedPipelines());
@@ -426,6 +592,31 @@ class PromotionTidyUp {
                 });
             }
         }
+        // 1c. What the build's own processor filters made (made since the review too), wherever it landed, with what
+        // was made from it, marked deleted the same way; then those filters deleted.
+        for (final Item item : plan.items()) {
+            if (item.kind() == Kind.TEST_PROCESSING && item.processing() != null) {
+                final Processing processing = item.processing();
+                step(item, results, failed, "marking the streams its test processing made deleted",
+                        "streams_marked_deleted", () -> {
+                            final Set<Long> ids = new LinkedHashSet<>(processing.streams());
+                            ids.addAll(filterOutputs(processing.filters(), processing.testFeeds()));
+                            return ids.isEmpty()
+                                    ? 0L
+                                    : (long) metaServiceProvider.get().updateStatus(new FindMetaCriteria(
+                                            MetaExpressionUtil.createDataIdSetExpression(ids)), null, Status.DELETED);
+                        });
+                step(item, results, failed, "deleting its test processor filters", "filters_deleted", () -> {
+                    long deleted = 0;
+                    for (final Integer id : processing.filters()) {
+                        if (filterWritesProvider.get().delete(id)) {
+                            deleted++;
+                        }
+                    }
+                    return deleted;
+                });
+            }
+        }
         // 2. Each Lucene test index's shards, deleted as the Index Shards screen deletes them, on every node.
         for (final Item item : plan.items()) {
             if (item.kind() == Kind.LUCENE_INDEX) {
@@ -436,7 +627,7 @@ class PromotionTidyUp {
         }
         // 3. The documents: a dashboard before the index it searches, the indexes, then the feeds.
         final List<String> deleted = new ArrayList<>();
-        for (final Kind kind : List.of(Kind.DASHBOARD, Kind.LUCENE_INDEX, Kind.ELASTIC_INDEX, Kind.FEED)) {
+        for (final Kind kind : List.of(Kind.DASHBOARD, Kind.LUCENE_INDEX, Kind.ELASTIC_INDEX, Kind.FEED, Kind.SURVEY)) {
             for (final Item item : plan.items()) {
                 final String uuid = item.doc().getUuid();
                 if (item.kind() != kind || failed.contains(uuid)) {
@@ -792,6 +983,10 @@ class PromotionTidyUp {
 
     // An item's document, as its tidy-up result names it.
     private static String document(final Item item) {
+        if (item.kind() == Kind.TEST_PROCESSING && item.processing() != null) {
+            return "processor filter(s) " + Processing.ids(item.processing().filters()) + " of "
+                   + item.doc().getType() + " '" + item.doc().getName() + "'";
+        }
         return item.doc().getType() + " '" + item.doc().getName() + "'";
     }
 
@@ -816,7 +1011,12 @@ class PromotionTidyUp {
         DASHBOARD("verification dashboard"),
         /// A new feed the build promotes: the sample streams the build uploaded to it or stepped, and what the
         /// build's pipelines made from them, marked deleted; the feed itself is promoted.
-        SAMPLE_STREAMS("new feed's sample streams");
+        SAMPLE_STREAMS("new feed's sample streams"),
+        /// The build's survey doc, left in the workspace: deleted (a later build of the feed surveys it afresh).
+        SURVEY("survey doc"),
+        /// What the build's own processor filters on one of its pipelines made, wherever it landed, and what was made
+        /// from it: marked deleted, then those filters deleted.
+        TEST_PROCESSING("the build's test processing");
 
         private final String said;
 
@@ -838,8 +1038,16 @@ class PromotionTidyUp {
     /// @param bytes    Their total size, or null when it isn't known.
     /// @param shards   A Lucene test index's shards.
     /// @param searched The indexes a dashboard searches.
-    /// @param samples  A new feed's uploaded sample streams, or null for another kind.
-    record Item(Kind kind, DocRef doc, long streams, Long bytes, int shards, Set<String> searched, Samples samples) {
+    /// @param samples    A new feed's uploaded sample streams, or null for another kind.
+    /// @param processing The build's test processing on a pipeline, or null for another kind.
+    record Item(Kind kind,
+                DocRef doc,
+                long streams,
+                Long bytes,
+                int shards,
+                Set<String> searched,
+                Samples samples,
+                Processing processing) {
 
         /// One thing tidied up, other than a new feed's sample streams.
         ///
@@ -851,7 +1059,21 @@ class PromotionTidyUp {
         /// @param searched The indexes a dashboard searches.
         Item(final Kind kind, final DocRef doc, final long streams, final Long bytes, final int shards,
              final Set<String> searched) {
-            this(kind, doc, streams, bytes, shards, searched, null);
+            this(kind, doc, streams, bytes, shards, searched, null, null);
+        }
+
+        /// One thing tidied up, a new feed's sample streams among them.
+        ///
+        /// @param kind     What it is.
+        /// @param doc      Its document.
+        /// @param streams  A test feed's unlocked streams, or a new feed's samples and what was made from them.
+        /// @param bytes    Their total size, or null when it isn't known.
+        /// @param shards   A Lucene test index's shards.
+        /// @param searched The indexes a dashboard searches.
+        /// @param samples  A new feed's uploaded sample streams, or null for another kind.
+        Item(final Kind kind, final DocRef doc, final long streams, final Long bytes, final int shards,
+             final Set<String> searched, final Samples samples) {
+            this(kind, doc, streams, bytes, shards, searched, samples, null);
         }
 
         /// @return What it is and what will be done to it, without the counts that change as processing goes on: what
@@ -865,6 +1087,11 @@ class PromotionTidyUp {
                 case DASHBOARD -> named + ": deleted";
                 case SAMPLE_STREAMS -> named + ": the streams the build uploaded to it or stepped, and what the "
                                        + "build's pipelines made from them, marked deleted (the feed is promoted)";
+                case SURVEY -> named + ": deleted";
+                case TEST_PROCESSING -> kind.said() + " of pipeline '" + doc.getName() + "' (" + doc.getUuid()
+                                        + "): what its processor filter(s) " + Processing.ids(processing.filters())
+                                        + " made, on any feed, and what was made from that, marked deleted, then "
+                                        + "those filters deleted";
             };
         }
 
@@ -886,6 +1113,13 @@ class PromotionTidyUp {
                                        + "in it is left" + (samples.othersKept() > 0
                         ? ": " + Samples.kept(samples.othersKept()) + ", not uploaded or stepped by the build"
                         : "");
+                case SURVEY -> named + ": deleted (a later build of the feed surveys it afresh)";
+                case TEST_PROCESSING -> kind.said() + " of pipeline '" + doc.getName() + "': the " + streams
+                                        + " stream(s) its processor filter(s) " + Processing.ids(processing.filters())
+                                        + " made (any type, on any feed but a test feed tidied up above) and what was "
+                                        + "made from them marked deleted, as Stroom's Data screen deletes them (data "
+                                        + "retention purges them later), then those filters deleted (the pipeline's "
+                                        + "production filters and what they make are never touched)";
             };
         }
     }
@@ -903,6 +1137,20 @@ class PromotionTidyUp {
             return others + " other uploaded stream(s) kept";
         }
 
+    }
+
+    /// The build's test processing on one of its pipelines ([Kind#TEST_PROCESSING]).
+    ///
+    /// @param filters   The build's own processor filters on it, by id.
+    /// @param streams   The unlocked streams they made, and those made from them, as of the review, by id.
+    /// @param testFeeds The test feeds tidied up as items of their own, whose streams are left to them.
+    record Processing(List<Integer> filters, List<Long> streams, Set<String> testFeeds) {
+
+        /// @param ids Filter ids.
+        /// @return They, as the review says them, e.g. `184, 185`.
+        static String ids(final List<Integer> ids) {
+            return String.join(", ", ids.stream().map(String::valueOf).toList());
+        }
     }
 
     // More streams in a new feed than are read to tell its uploaded samples.

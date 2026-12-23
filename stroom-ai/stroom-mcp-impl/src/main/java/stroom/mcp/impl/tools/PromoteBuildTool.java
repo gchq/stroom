@@ -917,7 +917,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 ? tidyUp.apply(build, tidy)
                 : List.of();
         if (guard.removeBuildFolderIfEmpty(build)) {
-            done.add("removed the build's workspace folder, now empty");
+            done.add("removed the build's workspace folder and its build record, nothing else being left in it");
         } else {
             // What keeps the build folder (its survey doc and record) keeps no role folder emptied by the moves.
             final List<String> emptied = guard.removeEmptyRoleFolders(build);
@@ -1617,17 +1617,27 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
     }
 
-    // A pipeline's or index's Documentation (or evaluation report), not given a destination of its own, goes
-    // wherever the document it documents goes, its role subfolder too: a folder given by uuid, a version folder,
-    // or the source's own folder alike (never placed by type apart from it).
-    private static void besideWhatItDocuments(final List<PromotionLayout.Step> plan,
-                                              final Map<String, String> destinations) {
+    /// A pipeline's or index's Documentation (or evaluation report), not given a destination of its own, goes
+    /// wherever the document it documents goes, its role subfolder too: a folder given by uuid, a version folder,
+    /// or the source's own folder alike (never placed by type apart from it). Where a pipeline and an index share a
+    /// name, the Documentation of that name is the pipeline's.
+    ///
+    /// @param plan         The promotion's steps, changed in place.
+    /// @param destinations The destinations given, by document UUID among them.
+    static void besideWhatItDocuments(final List<PromotionLayout.Step> plan,
+                                      final Map<String, String> destinations) {
+        // A pipeline's first: a Documentation doc is named after what it documents, and an index doc named as a
+        // pipeline is documented by that pipeline's documentation (its indexing pipeline documents it).
         final Map<String, PromotionLayout.Step> documented = new LinkedHashMap<>();
-        for (final PromotionLayout.Step step : plan) {
-            final Object type = step.doc().get("type");
-            if (PromotionLayout.MOVE.equals(step.action())
-                && (PipelineDoc.TYPE.equals(type) || INDEX_TYPES.contains(String.valueOf(type)))) {
-                documented.putIfAbsent(String.valueOf(step.doc().get("name")), step);
+        for (final boolean pipelines : List.of(true, false)) {
+            for (final PromotionLayout.Step step : plan) {
+                final Object type = step.doc().get("type");
+                final boolean documents = pipelines
+                        ? PipelineDoc.TYPE.equals(type)
+                        : INDEX_TYPES.contains(String.valueOf(type));
+                if (PromotionLayout.MOVE.equals(step.action()) && documents) {
+                    documented.putIfAbsent(String.valueOf(step.doc().get("name")), step);
+                }
             }
         }
         plan.replaceAll(step -> {

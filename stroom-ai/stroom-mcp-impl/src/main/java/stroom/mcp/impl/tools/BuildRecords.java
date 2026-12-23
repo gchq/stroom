@@ -1860,7 +1860,9 @@ public class BuildRecords {
                 + "documents, and the code (by digest) that stepped clean, passed index verification, or gave Events "
                 + "that passed check_events, which promotion checks for. The server writes it; don't edit it. Don't "
                 + "move or rename it or anything else in this folder either: the server finds a build's documents "
-                + "by the folder they are in. Promotion removes it.", "",
+                + "by the folder they are in. Promotion removes it with this folder once nothing else is left here: "
+                + "its tidy-up deletes the build's test data and survey doc. Whatever promotion leaves here keeps "
+                + "it.", "",
                 "| Document | Type | Working copy of | Stepped clean | Index verified | Events checked "
                 + "| Sample files |",
                 "| --- | --- | --- | --- | --- | --- | --- |"));
