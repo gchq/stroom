@@ -82,6 +82,9 @@ import java.util.TreeSet;
 /// @param eventsNamespace  `events_namespace`: the namespace the Events are written in, where it is not
 ///                         event-logging:3 (an environment's fork of the event-logging schema, with the same
 ///                         elements), else null. The indexing XSLT's xpath-default-namespace, and drop_when's.
+/// @param standInFields    `stand_in_fields`: for a stand-in, the fields it was found in and asked about, the only
+///                         ones its treatment applies to (`Unknown` left out of service.environment is still
+///                         indexed as event.code); a stand-in with none listed applies to every field.
 public record FieldPlan(String backend,
                         String indexName,
                         String timeField,
@@ -95,7 +98,8 @@ public record FieldPlan(String backend,
                         List<String> customNamespaces,
                         XsltStyle style,
                         Map<String, String> standIns,
-                        String eventsNamespace) {
+                        String eventsNamespace,
+                        Map<String, List<String>> standInFields) {
 
     /// The Elasticsearch backend.
     public static final String ELASTICSEARCH = "elasticsearch";
@@ -113,6 +117,10 @@ public record FieldPlan(String backend,
         customNamespaces = List.copyOf(Objects.requireNonNullElse(customNamespaces, List.of()));
         style = Objects.requireNonNullElse(style, XsltStyle.DEFAULT);
         standIns = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(standIns, Map.of())));
+        final Map<String, List<String>> scopes = new LinkedHashMap<>();
+        Objects.requireNonNullElse(standInFields, Map.<String, List<String>>of())
+                .forEach((value, names) -> scopes.put(value, List.copyOf(names)));
+        standInFields = Collections.unmodifiableMap(scopes);
         // Only a namespace other than the standard one is kept, so a plan for standard Events is as it always was.
         eventsNamespace = NullSafe.isBlankString(eventsNamespace)
                           || EventsNamespaces.isStandard(eventsNamespace.strip())
@@ -153,7 +161,41 @@ public record FieldPlan(String backend,
                      final XsltStyle style,
                      final Map<String, String> standIns) {
         this(backend, indexName, timeField, fields, dropWhen, discovery, imports, shared, subobjects, convention,
-                customNamespaces, style, standIns, null);
+                customNamespaces, style, standIns, null, Map.of());
+    }
+
+    /// A plan whose stand-ins for none apply to every field.
+    ///
+    /// @param backend          `lucene` or `elasticsearch`.
+    /// @param indexName        The index name.
+    /// @param timeField        The time field's name.
+    /// @param fields           The planned fields.
+    /// @param dropWhen         XPath tests on an Event for events the index must not hold.
+    /// @param discovery        Set for a discovery index, else null.
+    /// @param imports          Shared XSLTs imported with no call.
+    /// @param shared           Named templates from shared XSLTs the XSLT calls.
+    /// @param subobjects       Elasticsearch: the index template's subobjects setting.
+    /// @param convention       The naming convention the plan follows, or null.
+    /// @param customNamespaces ECS: the top-level names the plan's own fields go under.
+    /// @param style            How the indexing XSLT is written.
+    /// @param standIns         Values the Events hold for none, each with what the user chose to index it as.
+    /// @param eventsNamespace  The namespace the Events are written in, or null for event-logging:3.
+    public FieldPlan(final String backend,
+                     final String indexName,
+                     final String timeField,
+                     final List<PlannedField> fields,
+                     final List<String> dropWhen,
+                     final Discovery discovery,
+                     final List<String> imports,
+                     final List<SharedTemplate> shared,
+                     final boolean subobjects,
+                     final String convention,
+                     final List<String> customNamespaces,
+                     final XsltStyle style,
+                     final Map<String, String> standIns,
+                     final String eventsNamespace) {
+        this(backend, indexName, timeField, fields, dropWhen, discovery, imports, shared, subobjects, convention,
+                customNamespaces, style, standIns, eventsNamespace, Map.of());
     }
 
     /// @param backend   `lucene` or `elasticsearch`.
@@ -219,7 +261,8 @@ public record FieldPlan(String backend,
                 fields.strings("custom_namespaces"),
                 fields.model("style", (value, at) -> XsltStyle.read(reader, value, at), XsltStyle.DEFAULT),
                 Discovery.standIns(reader, fields.stringMap("stand_ins"), loc),
-                fields.optionalString("events_namespace"));
+                fields.optionalString("events_namespace"),
+                standInScopes(fields.models("stand_in_fields", (value, at) -> standInScope(reader, value, at))));
         return fields.ok()
                 ? plan
                 : null;
@@ -247,6 +290,16 @@ public record FieldPlan(String backend,
         if (!standIns.isEmpty()) {
             json.put("stand_ins", new LinkedHashMap<>(standIns));
         }
+        if (!standInFields.isEmpty()) {
+            json.put("stand_in_fields", standInFields.entrySet().stream()
+                    .map(entry -> {
+                        final Map<String, Object> scope = new LinkedHashMap<>();
+                        scope.put("value", entry.getKey());
+                        scope.put("fields", new ArrayList<>(entry.getValue()));
+                        return scope;
+                    })
+                    .toList());
+        }
         // Likewise only for Events in a namespace other than event-logging:3.
         if (eventsNamespace != null) {
             json.put("events_namespace", eventsNamespace);
@@ -258,14 +311,14 @@ public record FieldPlan(String backend,
     /// @return This plan with them.
     public FieldPlan withFields(final List<PlannedField> fields) {
         return new FieldPlan(backend, indexName, timeField, fields, dropWhen, discovery, imports, shared, subobjects,
-                convention, customNamespaces, style, standIns, eventsNamespace);
+                convention, customNamespaces, style, standIns, eventsNamespace, standInFields);
     }
 
     /// @param indexName Another index name.
     /// @return This plan for that index.
     public FieldPlan withIndexName(final String indexName) {
         return new FieldPlan(backend, indexName, timeField, fields, dropWhen, discovery, imports, shared, subobjects,
-                convention, customNamespaces, style, standIns, eventsNamespace);
+                convention, customNamespaces, style, standIns, eventsNamespace, standInFields);
     }
 
     /// @param convention       The convention the plan follows, or null.
@@ -273,14 +326,14 @@ public record FieldPlan(String backend,
     /// @return This plan following it.
     public FieldPlan withConvention(final String convention, final List<String> customNamespaces) {
         return new FieldPlan(backend, indexName, timeField, fields, dropWhen, discovery, imports, shared, subobjects,
-                convention, customNamespaces, style, standIns, eventsNamespace);
+                convention, customNamespaces, style, standIns, eventsNamespace, standInFields);
     }
 
     /// @param style How the indexing XSLT is written.
     /// @return This plan written so.
     public FieldPlan withStyle(final XsltStyle style) {
         return new FieldPlan(backend, indexName, timeField, fields, dropWhen, discovery, imports, shared, subobjects,
-                convention, customNamespaces, style, standIns, eventsNamespace);
+                convention, customNamespaces, style, standIns, eventsNamespace, standInFields);
     }
 
     /// @param chosen What the user chose for stand-ins for none, by value; added to (and replacing) those it has.
@@ -289,7 +342,34 @@ public record FieldPlan(String backend,
         final Map<String, String> all = new LinkedHashMap<>(standIns);
         all.putAll(chosen);
         return new FieldPlan(backend, indexName, timeField, fields, dropWhen, discovery, imports, shared, subobjects,
-                convention, customNamespaces, style, all, eventsNamespace);
+                convention, customNamespaces, style, all, eventsNamespace, standInFields);
+    }
+
+    /// @param chosen What the user chose for stand-ins for none, by value; added to (and replacing) those it has.
+    /// @param scopes For each stand-in chosen, the fields it was found in and asked about: its treatment applies to
+    ///               those only. A stand-in with none given applies to every field.
+    /// @return This plan with them.
+    public FieldPlan withStandIns(final Map<String, String> chosen, final Map<String, List<String>> scopes) {
+        final Map<String, String> all = new LinkedHashMap<>(standIns);
+        all.putAll(chosen);
+        final Map<String, List<String>> allScopes = new LinkedHashMap<>(standInFields);
+        chosen.keySet().forEach(allScopes::remove);
+        scopes.forEach((value, names) -> {
+            if (chosen.containsKey(value) && !names.isEmpty()) {
+                allScopes.put(value, names);
+            }
+        });
+        return new FieldPlan(backend, indexName, timeField, fields, dropWhen, discovery, imports, shared, subobjects,
+                convention, customNamespaces, style, all, eventsNamespace, allScopes);
+    }
+
+    /// @param treatment One of [Discovery#STAND_IN_TREATMENTS].
+    /// @param fieldName A field's name as the index holds it (a field of objects' item as `<field>.<item>`).
+    /// @return The stand-ins the user chose to index so that apply to the field, in the order given.
+    public List<String> standIns(final String treatment, final String fieldName) {
+        return standIns(treatment).stream()
+                .filter(value -> !standInFields.containsKey(value) || standInFields.get(value).contains(fieldName))
+                .toList();
     }
 
     /// @param namespace The namespace the Events are written in, or null (or event-logging:3) for the standard one.
@@ -302,6 +382,29 @@ public record FieldPlan(String backend,
     /// @return The namespace the Events are written in: [#eventsNamespace()], else event-logging:3.
     public String eventsNamespaceOrStandard() {
         return EventsNamespaces.orStandard(eventsNamespace);
+    }
+
+    // A stand-in's scope as kept: its value and the fields it applies to.
+    private static Map.Entry<String, List<String>> standInScope(final ModelReader reader,
+                                                                final Object value,
+                                                                final List<Object> at) {
+        final ModelReader.Fields scope = reader.fields(value, at, "StandInScope");
+        if (scope == null) {
+            return null;
+        }
+        final String standIn = scope.requiredString("value");
+        final List<String> names = scope.strings("fields");
+        return scope.ok() && standIn != null
+                ? Map.entry(standIn, names)
+                : null;
+    }
+
+    private static Map<String, List<String>> standInScopes(final List<Map.Entry<String, List<String>>> scopes) {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        NullSafe.list(scopes).stream()
+                .filter(Objects::nonNull)
+                .forEach(scope -> out.put(scope.getKey(), scope.getValue()));
+        return out;
     }
 
     /// @param treatment One of [Discovery#STAND_IN_TREATMENTS].

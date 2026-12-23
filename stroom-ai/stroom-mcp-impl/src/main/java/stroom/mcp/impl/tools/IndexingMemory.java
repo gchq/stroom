@@ -59,6 +59,7 @@ class IndexingMemory {
     private final Map<String, Timed<Map<String, Object>>> naming = bounded();
     private final Map<String, Timed<String>> times = bounded();
     private final Map<String, Timed<Map<String, String>>> standIns = bounded();
+    private final Map<String, Timed<Map<String, List<String>>>> standInFields = bounded();
     private final Map<String, Timed<Map<String, Object>>> components = bounded();
     private final Map<String, Timed<String>> shown = bounded();
     private final Map<String, Map<String, Object>> plans = bounded();
@@ -119,6 +120,26 @@ class IndexingMemory {
         final Map<String, String> all = new LinkedHashMap<>(standInsChosen(indexName));
         all.putAll(chosen);
         standIns.put(user() + "\n" + indexName, new Timed<>(all, now()));
+    }
+
+    /// Remembers, for stand-ins the user chose how to index, the fields each was found in and asked about: its
+    /// treatment applies to those only.
+    ///
+    /// @param indexName The index.
+    /// @param scopes    The fields, by stand-in.
+    void chooseStandInFields(final String indexName, final Map<String, List<String>> scopes) {
+        final Map<String, List<String>> all = new LinkedHashMap<>(standInFieldsChosen(indexName));
+        all.putAll(scopes);
+        standInFields.put(user() + "\n" + indexName, new Timed<>(all, now()));
+    }
+
+    /// @param indexName The index.
+    /// @return The fields each stand-in chosen applies to, by stand-in, within [#CHOICE_TTL].
+    Map<String, List<String>> standInFieldsChosen(final String indexName) {
+        final Timed<Map<String, List<String>>> chosen = standInFields.get(user() + "\n" + indexName);
+        return chosen != null && fresh(chosen, CHOICE_TTL)
+                ? chosen.value()
+                : Map.of();
     }
 
     /// @param indexName A discovery index.
@@ -303,6 +324,7 @@ class IndexingMemory {
         copy(planPopulations, user + "\n" + from, user + "\n" + to);
         copy(planStreams, user + "\n" + from, user + "\n" + to);
         copy(standIns, user + "\n" + from, user + "\n" + to);
+        copy(standInFields, user + "\n" + from, user + "\n" + to);
         copy(times, user + "\n" + from, user + "\n" + to);
         copy(shownPlans, user + "\n" + from, user + "\n" + to);
     }

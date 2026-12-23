@@ -673,6 +673,11 @@ class TestDraftIndexMappingTool {
         assertThat(world.asked).contains(PlaceholderChoices.EVENTS_INTRO);
         assertThat(((Map<String, Object>) result.get("plan")).get("stand_ins"))
                 .isEqualTo(Map.of("-", Discovery.LEAVE_OUT));
+        // The answer applies to the field '-' was found in and asked about, not to every field.
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.get("plan")).get("stand_in_fields"))
+                .singleElement()
+                .satisfies(scope -> assertThat(scope).containsEntry("value", "-")
+                        .extractingByKey("fields").asList().hasSize(1));
 
         // Kept for the session: drafting again doesn't ask again.
         final long asked = world.asked.stream().filter(PlaceholderChoices.EVENTS_INTRO::equals).count();

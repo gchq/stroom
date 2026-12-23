@@ -165,35 +165,81 @@ final class IndexingXslt {
             return plan;
         }
         return plan.withFields(plan.fields().stream()
-                .map(IndexingXslt::leavingOut)
+                .map(field -> leavingOut(plan, field))
                 .toList());
     }
 
     // A field whose value passes over the stand-ins left out: a field of objects its items' values (each of its
     // elements is still an object).
-    private static PlannedField leavingOut(final PlannedField field) {
+    private static PlannedField leavingOut(final FieldPlan plan, final PlannedField field) {
         if (field.isObjects()) {
             return field.copy()
-                    .items(field.items().stream().map(IndexingXslt::leavingOut).toList())
+                    .items(field.items().stream().map(item -> leavingOut(plan, field.name(), item)).toList())
                     .build();
         }
+        return leavingOut(plan, null, field);
+    }
+
+    // A field, or an item of a field of objects (its parent's name given), passing over the stand-ins left out that
+    // apply to it.
+    private static PlannedField leavingOut(final FieldPlan plan, final String parent, final PlannedField field) {
+        final String test = standInTest(plan, Discovery.LEAVE_OUT, LEFT_OUT, parent == null
+                ? field.name()
+                : parent + "." + field.name());
         if (field.isDynamic()) {
             // Its source is the nested Data, not a value: its values are written as they are.
             return field;
         }
-        return JsonValues.truthy(field.source())
+        return JsonValues.truthy(field.source()) && test != null
                 ? field.copy()
-                        .source(field.source() + "[not(normalize-space(.) = $" + LEFT_OUT + ")]")
+                        .source(field.source() + "[not(normalize-space(.) = " + test + ")]")
                         .build()
                 : field;
+    }
+
+    /// What a field's value is compared with for the stand-ins of a treatment that apply to it: the variable holding
+    /// those that apply to every field, and any that apply to it alone (the fields a stand-in was found in and asked
+    /// about), written out.
+    ///
+    /// @param plan      The plan.
+    /// @param treatment One of [Discovery#STAND_IN_TREATMENTS].
+    /// @param variable  The variable holding the treatment's stand-ins that apply to every field.
+    /// @param fieldName The field's name as the index holds it.
+    /// @return The XPath sequence, e.g. `$stand-ins-left-out` or `('Unknown')`; null when none applies.
+    static String standInTest(final FieldPlan plan,
+                              final String treatment,
+                              final String variable,
+                              final String fieldName) {
+        final List<String> everywhere = everyField(plan, treatment);
+        final List<String> own = plan.standIns(treatment, fieldName).stream()
+                .filter(value -> !everywhere.contains(value))
+                .toList();
+        final List<String> parts = new ArrayList<>();
+        if (!everywhere.isEmpty()) {
+            parts.add("$" + variable);
+        }
+        own.forEach(value -> parts.add(XPathText.literal(value)));
+        if (parts.isEmpty()) {
+            return null;
+        }
+        return parts.size() == 1 && !everywhere.isEmpty()
+                ? parts.getFirst()
+                : "(" + String.join(", ", parts) + ")";
+    }
+
+    // A treatment's stand-ins that apply to every field: those with no fields of their own.
+    private static List<String> everyField(final FieldPlan plan, final String treatment) {
+        return plan.standIns(treatment).stream()
+                .filter(value -> !plan.standInFields().containsKey(value))
+                .toList();
     }
 
     // The variables holding the stand-ins, before the templates; none without any.
     private static String standInVariables(final FieldPlan plan) {
         final StringBuilder sb = new StringBuilder();
-        variable(sb, LEFT_OUT, plan.standIns(Discovery.LEAVE_OUT));
+        variable(sb, LEFT_OUT, everyField(plan, Discovery.LEAVE_OUT));
         if (plan.isElasticsearch()) {
-            variable(sb, AS_NULL, plan.standIns(Discovery.NULL));
+            variable(sb, AS_NULL, everyField(plan, Discovery.NULL));
         }
         return sb.isEmpty()
                 ? ""

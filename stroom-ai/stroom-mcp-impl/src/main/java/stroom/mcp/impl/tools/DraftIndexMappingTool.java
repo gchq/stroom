@@ -1105,9 +1105,10 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                                     final Map<String, Object> events,
                                     final List<String> warnings) {
         final Map<String, String> remembered = memory.standInsChosen(indexName);
+        final Map<String, List<String>> rememberedFields = memory.standInFieldsChosen(indexName);
         if (!plan.isElasticsearch()
             || !(events.get(StreamSummaries.VALUES_BY_PATH) instanceof final Map<?, ?> valuesByPath)) {
-            return plan.withStandIns(remembered);
+            return plan.withStandIns(remembered, rememberedFields);
         }
         final Map<String, List<String>> byField = new LinkedHashMap<>();
         // A keyword or text field indexes any text: there only the usual stand-ins are asked, not misfits.
@@ -1133,7 +1134,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         decided.addAll(remembered.keySet());
         final List<Placeholders.Found> found = Placeholders.find(byField, decided, textFields);
         if (found.isEmpty()) {
-            return plan.withStandIns(remembered);
+            return plan.withStandIns(remembered, rememberedFields);
         }
         final Optional<Map<String, String>> answers = consent.chooseEach(call, context.formTitled("Stand-in values"),
                 ToolName.DRAFT_INDEX_MAPPING.id(),
@@ -1145,15 +1146,24 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                                                + "null or as written, and give the plan you save (save_xslt "
                                                + "index_plan=) stand_ins={'" + each.value() + "': 'leave_out', "
                                                + "'null' or 'keep'}"));
-            return plan.withStandIns(remembered);
+            return plan.withStandIns(remembered, rememberedFields);
         }
         final Map<String, String> chosen = new LinkedHashMap<>();
         PlaceholderChoices.byValue(found, answers.get())
                 .forEach((value, label) -> chosen.put(value, PlaceholderChoices.EVENTS_OPTIONS.get(label)));
         memory.chooseStandIns(indexName, chosen);
+        // Each answer applies to the fields the value was found in and asked about, not every field holding it
+        // (`Unknown` left out of service.environment is still an event.code).
+        final Map<String, List<String>> scopes = new LinkedHashMap<>();
+        found.stream()
+                .filter(each -> chosen.containsKey(each.value()))
+                .forEach(each -> scopes.put(each.value(), each.fields()));
+        memory.chooseStandInFields(indexName, scopes);
         final Map<String, String> all = new LinkedHashMap<>(remembered);
         all.putAll(chosen);
-        return plan.withStandIns(all);
+        final Map<String, List<String>> allFields = new LinkedHashMap<>(rememberedFields);
+        allFields.putAll(scopes);
+        return plan.withStandIns(all, allFields);
     }
 
     // The build the Events are from: the one whose pipeline wrote them, else the session's.

@@ -385,6 +385,43 @@ class TestFieldPlan {
     }
 
     @Test
+    void aStandInIsTreatedAsChosenOnlyInTheFieldsItWasAskedAbout() {
+        // The user chose to leave 'Unknown' out of service.environment; a catch-all event's TypeId 'Unknown' is
+        // still its event.code, and 'N/A' written as null in source.ip is kept in user.id.
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                        PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                        PlannedField.of("service.environment", "keyword", "EventSource/System/Environment"),
+                        PlannedField.of("event.code", "keyword", "EventDetail/TypeId"),
+                        PlannedField.of("source.ip", "ip", "EventSource/Client/IPAddress"),
+                        PlannedField.of("user.id", "keyword", "EventSource/User/Id")))
+                .withStandIns(Map.of("Unknown", Discovery.LEAVE_OUT, "N/A", Discovery.NULL),
+                        Map.of("Unknown", List.of("service.environment"), "N/A", List.of("source.ip")));
+        final String events = """
+                <Events xmlns="event-logging:3"><Event>
+                <EventTime><TimeCreated>2026-09-28T10:00:00.000Z</TimeCreated></EventTime>
+                <EventSource><System><Environment>Unknown</Environment></System>
+                <Client><IPAddress>N/A</IPAddress></Client><User><Id>N/A</Id></User></EventSource>
+                <EventDetail><TypeId>Unknown</TypeId></EventDetail>
+                </Event></Events>""";
+
+        final String xslt = plan.xslt();
+        final String out = IndexingFixtures.compact(IndexingFixtures.transform(xslt, events));
+
+        assertThat(out).doesNotContain("environment")
+                .contains("<map key=\"event\"><string key=\"code\">Unknown</string></map>")
+                .contains("<map key=\"source\"><null key=\"ip\"/></map>")
+                .contains("<map key=\"user\"><string key=\"id\">N/A</string></map>");
+        // No stand-in applies to every field, so no variable holds one.
+        assertThat(xslt).doesNotContain("stand-ins-left-out", "stand-ins-null");
+        // Kept with the plan.
+        assertThat(FieldPlan.fromJson(plan.toJson()).standInFields())
+                .isEqualTo(Map.of("Unknown", List.of("service.environment"), "N/A", List.of("source.ip")));
+        // A stand-in with no fields of its own still applies to every field.
+        assertThat(plan.withStandIns(Map.of("-", Discovery.LEAVE_OUT)).standIns(Discovery.LEAVE_OUT, "user.id"))
+                .containsExactly("-");
+    }
+
+    @Test
     void aJsonDiscoveryIndexesStandInsForNoneAsTheUserChose() {
         // W3C logs' '-' for a missing address, refused by an ip field.
         final Map<String, String> standIns = new LinkedHashMap<>();

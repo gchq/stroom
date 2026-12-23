@@ -29,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /// The lines of an Elasticsearch indexing XSLT's document: its top-level fields and objects, and the templates for
@@ -53,8 +54,9 @@ final class ElasticDocument {
 
     private final FieldPlan plan;
     private final Set<String> taken;
-    // Whether the user chose to write a stand-in for none as null (IndexingXslt#AS_NULL).
-    private final boolean asNull;
+    // For a field by name, what its value is compared with for the stand-ins for none the user chose to write as
+    // null (IndexingXslt#AS_NULL); null where none applies.
+    private final Function<String, String> asNull;
     private final Map<List<Object>, Integer> counts = new HashMap<>();
     private final Map<List<Object>, String> modes = new HashMap<>();
     private final List<String> templates = new ArrayList<>();
@@ -67,7 +69,7 @@ final class ElasticDocument {
     ElasticDocument(final FieldPlan plan, final Set<String> taken) {
         this.plan = plan;
         this.taken = taken;
-        this.asNull = !plan.standIns(Discovery.NULL).isEmpty();
+        this.asNull = name -> IndexingXslt.standInTest(plan, Discovery.NULL, IndexingXslt.AS_NULL, name);
         final Map<String, Object> tree = tree();
         count(tree, null);
         for (final Map.Entry<String, Object> entry : tree.entrySet()) {
@@ -325,13 +327,13 @@ final class ElasticDocument {
         return out;
     }
 
-    // A field: a shared template's call, or the value written when the event has it; with asNull, a stand-in for
-    // none the user chose to write as null is written so.
+    // A field: a shared template's call, or the value written when the event has it; a stand-in for none the user
+    // chose to write as null for the field (asNull, by the field's name) is written so.
     private static String leaf(final Object item,
                                final String key,
                                final String indent,
                                final String source,
-                               final boolean asNull) {
+                               final Function<String, String> asNull) {
         if (item instanceof final SharedTemplate use) {
             return IndexingXslt.call(use, indent);
         }
@@ -350,9 +352,10 @@ final class ElasticDocument {
                               + FieldPlans.quoted(field.value(at)) + "\" /></" + element + ">";
         // Where the field writes a value: where its source is, and its transform gives one.
         final String present = FieldPlans.quoted(field.selected(at));
-        if (!field.multiple() && asNull) {
-            return indent + "<xsl:choose><xsl:when test=\"" + FieldPlans.quoted(at) + "[normalize-space(.) = $"
-                   + IndexingXslt.AS_NULL + "]\"><null key=\"" + key + "\" /></xsl:when><xsl:when test=\""
+        final String nullTest = asNull.apply(field.name());
+        if (!field.multiple() && nullTest != null) {
+            return indent + "<xsl:choose><xsl:when test=\"" + FieldPlans.quoted(at) + "[normalize-space(.) = "
+                   + FieldPlans.quoted(nullTest) + "]\"><null key=\"" + key + "\" /></xsl:when><xsl:when test=\""
                    + present + "\">" + single + "</xsl:when></xsl:choose>";
         }
         if (!field.multiple()) {
@@ -384,7 +387,7 @@ final class ElasticDocument {
                                   final String key,
                                   final String indent,
                                   final String source,
-                                  final boolean asNull) {
+                                  final Function<String, String> asNull) {
         final String at = JsonValues.truthy(source)
                 ? source
                 : field.source();
@@ -400,7 +403,8 @@ final class ElasticDocument {
                 : "    <xsl:for-each select=\"" + FieldPlans.quoted(select) + "\">"));
         lines.add(indent + "      <map>");
         for (final PlannedField item : field.items()) {
-            lines.add(leaf(item, item.name(), indent + "        ", item.source(), asNull));
+            lines.add(leaf(item, item.name(), indent + "        ", item.source(),
+                    name -> asNull.apply(field.name() + "." + name)));
         }
         lines.add(indent + "      </map>");
         lines.add(indent + (JsonValues.truthy(field.distinctBy())

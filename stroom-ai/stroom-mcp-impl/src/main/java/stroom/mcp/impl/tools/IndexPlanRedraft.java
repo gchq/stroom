@@ -101,9 +101,12 @@ final class IndexPlanRedraft {
         namespaces.addAll(fresh.customNamespaces());
         final Map<String, String> standIns = new LinkedHashMap<>(fresh.standIns());
         standIns.putAll(latest.standIns());
+        final Map<String, List<String>> standInFields = new LinkedHashMap<>(fresh.standInFields());
+        latest.standIns().keySet().forEach(standInFields::remove);
+        standInFields.putAll(latest.standInFields());
         final FieldPlan plan = latest.withFields(fields)
                 .withConvention(latest.convention(), List.copyOf(namespaces))
-                .withStandIns(standIns)
+                .withStandIns(standIns, standInFields)
                 .withEventsNamespace(fresh.eventsNamespace());
         return new Redrafted(plan, added, removed, leftOut, nameTaken, renamed);
     }
