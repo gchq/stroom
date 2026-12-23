@@ -17,6 +17,7 @@
 package stroom.search.elastic.template;
 
 import stroom.ai.api.ElasticIndexPresence;
+import stroom.ai.api.ElasticIndexPresence.Templates;
 import stroom.docref.DocRef;
 import stroom.search.elastic.shared.ElasticClusterDoc;
 import stroom.search.elastic.template.ElasticIndexTemplateReader.ReadFailure;
@@ -68,6 +69,26 @@ public class AiElasticIndexPresence implements ElasticIndexPresence {
             LOGGER.debug(() -> LogUtil.message("Unable to look '{}' up on Elastic Cluster {}: {}",
                     indexName, cluster.getUuid(), e.getMessage()), e);
             return Presence.unknown(NullSafe.nonBlankStringElse(e.getMessage(), e.getClass().getSimpleName()));
+        }
+    }
+
+    @Override
+    public Templates templates(final DocRef cluster) {
+        if (cluster == null || NullSafe.isBlankString(cluster.getUuid())) {
+            return Templates.unknown("No Elastic Cluster doc is given");
+        }
+        final DocRef clusterRef = new DocRef(ElasticClusterDoc.TYPE, cluster.getUuid(), cluster.getName());
+        try {
+            return reader.templates(clusterRef);
+        } catch (final PermissionException e) {
+            return Templates.unknown("The Elastic Cluster doc '" + NullSafe.nonBlankStringElse(cluster.getName(),
+                    cluster.getUuid()) + "' can't be read by this user");
+        } catch (final ReadFailure e) {
+            return Templates.unknown(e.getMessage());
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Unable to list the index templates of Elastic Cluster {}: {}",
+                    cluster.getUuid(), e.getMessage()), e);
+            return Templates.unknown(NullSafe.nonBlankStringElse(e.getMessage(), e.getClass().getSimpleName()));
         }
     }
 }

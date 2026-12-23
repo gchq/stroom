@@ -17,6 +17,7 @@
 package stroom.search.elastic.template;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.Templates;
 import stroom.ai.api.ElasticIndexResolver.Resolved;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentNotFoundException;
@@ -145,6 +146,40 @@ public class ElasticIndexTemplateReader {
                 try {
                     return elasticIndexTemplateServiceProvider.get()
                             .presence(indexName, endpoint -> get(restClient, endpoint));
+                } catch (final IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        } catch (final UncheckedIOException e) {
+            LOGGER.debug(() -> LogUtil.message("Unable to reach Elasticsearch cluster '{}': {}",
+                    cluster.getName(), e.getCause().getMessage()), e);
+            throw new ReadFailure(Failure.CLUSTER_UNREACHABLE, e.getCause().getMessage());
+        }
+    }
+
+    /// Lists a cluster's index templates, with the cluster doc's connection, as the caller.
+    ///
+    /// @param clusterRef The Elastic Cluster doc, of type [ElasticClusterDoc#TYPE].
+    /// @return The templates, or why they aren't known.
+    /// @throws stroom.util.shared.PermissionException if the caller may not read the cluster doc.
+    /// @throws ReadFailure                            if the cluster doc doesn't exist or can't be reached.
+    public Templates templates(final DocRef clusterRef) {
+        final ElasticClusterDoc cluster;
+        try {
+            cluster = documentResourceHelperProvider.get().read(elasticClusterStoreProvider.get(), clusterRef);
+        } catch (final DocumentNotFoundException e) {
+            throw new ReadFailure(Failure.CLUSTER_NOT_FOUND, e.getMessage());
+        }
+        if (cluster == null || cluster.getConnection() == null) {
+            throw new ReadFailure(Failure.CLUSTER_NOT_FOUND, LogUtil.message(
+                    "Elasticsearch cluster {} not found", clusterRef.getUuid()));
+        }
+        try {
+            return elasticClientCacheProvider.get().contextResult(cluster.getConnection(), client -> {
+                final Rest5Client restClient = getRestClient(client);
+                try {
+                    return elasticIndexTemplateServiceProvider.get()
+                            .templates(endpoint -> get(restClient, endpoint));
                 } catch (final IOException e) {
                     throw new UncheckedIOException(e);
                 }

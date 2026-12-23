@@ -300,13 +300,13 @@ class TestBuildPlan {
         final String fields = String.valueOf(((Map<?, ?>) ((Map<?, ?>) finished.get("call")).get("arguments"))
                 .get("fields"));
 
-        assertThat(fields).startsWith("<the columns the user chose; suggest @timestamp, user.name, host.name, "
+        assertThat(fields).startsWith("<the columns you suggest, e.g. @timestamp, user.name, host.name, "
                                       + "event.code (the index's own fields")
-                .contains("never a name it lacks");
+                .contains("the user ticks them in its form: don't ask them yourself");
         facts.columns = List.of();
         final Map<?, ?> none = (Map<?, ?>) elasticStatus(false, true, List.of(selecting(true, 9L))).get("next");
         assertThat(String.valueOf(((Map<?, ?>) ((Map<?, ?>) none.get("call")).get("arguments")).get("fields")))
-                .contains("from the index's own fields (describe_data_source lists them)");
+                .contains("from the index's own fields, or leave out for the plan's");
     }
 
     @Test

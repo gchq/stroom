@@ -2297,11 +2297,12 @@ public class BuildPlan {
                         // Otherwise the agent may offer the user a name the plan lacks (event.type, where it has
                         // event.code), not the names suggested here, and lose a dozen calls over it.
                         "fields", columns.isEmpty()
-                                ? "<the columns the user chose, from the index's own fields (describe_data_source "
-                                  + "lists them): never a name it lacks>"
-                                : "<the columns the user chose; suggest " + String.join(", ", columns)
+                                ? "<the columns you suggest, from the index's own fields, or leave out for the "
+                                  + "plan's; the user ticks them in its form: don't ask them yourself>"
+                                : "<the columns you suggest, e.g. " + String.join(", ", columns)
                                   + " (the index's own fields for its time, user, host, address, event type and "
-                                  + "outcome, from its plan: offer these, never a name it lacks) and confirm them>",
+                                  + "outcome, from its plan); the user ticks them in its form: don't ask them "
+                                  + "yourself>",
                         "pipeline_uuid", ix), "the step is done once its searches pass");
             }
             case "index_documented" -> call(ToolName.WRITE_DOCUMENTATION.id(), args("build", build, "pipeline_uuid", ix,
@@ -2970,8 +2971,8 @@ public class BuildPlan {
     static Map<String, Object> draftArgs(final Map<String, Object> settled, final Object events) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("backend", NullSafe.map(settled).get("backend"));
-        arguments.put("index_name", "<the index name: the Elasticsearch index or data stream, or the Lucene index "
-                                    + "doc's name>");
+        arguments.put("index_name", "<the index name you propose, not asked of the user (create_index_doc's form "
+                                    + "asks it, an Elasticsearch name's -vN the next free version)>");
         NullSafe.map(settled).forEach((key, value) -> {
             if (!"backend".equals(key)) {
                 arguments.put(key, value);

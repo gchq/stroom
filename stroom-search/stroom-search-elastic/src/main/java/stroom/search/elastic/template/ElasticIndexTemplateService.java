@@ -16,8 +16,10 @@
 
 package stroom.search.elastic.template;
 
+import stroom.ai.api.ElasticIndexPresence;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
+import stroom.ai.api.ElasticIndexPresence.Templates;
 import stroom.ai.api.ElasticIndexResolver;
 import stroom.search.elastic.template.ElasticIndexTemplatesResponse.ComponentTemplate;
 import stroom.search.elastic.template.ElasticIndexTemplatesResponse.IndexTemplate;
@@ -152,6 +154,32 @@ public class ElasticIndexTemplateService {
         }
         return new Presence(State.PRESENT, names.dataStreams(), names.indices(), names.aliases(), documents,
                 message);
+    }
+
+    /// Lists the cluster's index templates, each with its index patterns. A cluster that refuses or answers
+    /// unreadably gives templates not known, with why.
+    ///
+    /// @param elasticGet Makes the GET requests to the cluster.
+    /// @return The templates, or why they aren't known.
+    /// @throws IOException If the cluster could not be reached at all.
+    public Templates templates(final ElasticGet elasticGet) throws IOException {
+        final ElasticGetResponse response = elasticGet.get("/_index_template");
+        if (!response.isSuccess()) {
+            return Templates.unknown(errorMessage(response));
+        }
+        try {
+            final List<ElasticIndexPresence.Template> templates = new ArrayList<>();
+            for (final JsonNode entry : JsonUtil.getMapper().readTree(response.body()).path("index_templates")) {
+                final String name = stringOrNull(entry.path("name"));
+                if (name != null) {
+                    templates.add(new ElasticIndexPresence.Template(name,
+                            strings(entry.path("index_template").path("index_patterns"))));
+                }
+            }
+            return Templates.of(templates);
+        } catch (final JacksonException e) {
+            return Templates.unknown(unreadableMessage("_index_template", e));
+        }
     }
 
     /// Says why an index name is not one name (or one pattern) whose absence a `_resolve/index` answer shows: a list,

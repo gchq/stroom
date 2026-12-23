@@ -122,6 +122,15 @@ class ProductionIndexes {
         return matching(outside(buildDocs(build)), List.of(indexName));
     }
 
+    /// @param build A build, whose own documents are left out; null to leave none out.
+    /// @return Every pipeline outside the build that writes to an index (a template's left out: it writes nothing
+    /// itself) and every Elastic Index doc outside it, each with the names it stands for.
+    List<Claim> claimsOutside(final String build) {
+        return outside(buildDocs(build)).stream()
+                .filter(claim -> !PipelineDoc.TYPE.equals(claim.doc().getType()) || !template(claim.doc()))
+                .toList();
+    }
+
     /// As [#claims(String, String)], for documents a promotion has just moved out of a build: what else writes to,
     /// or names, the index.
     ///

@@ -62,6 +62,9 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
@@ -82,6 +85,8 @@ import java.util.TreeSet;
 /// the build's pipelines writing to the index.
 class VerifyIndexTool extends AbstractBuiltInTool {
 
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(VerifyIndexTool.class);
+
     /// The result's key for the streams verified of each feed of a build of several.
     static final String BY_FEED = "feeds_verified";
     static final String BUILD_ARG = "build";
@@ -90,6 +95,10 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String EXPECTED_ARG = "expected_documents";
     static final String FIELDS_ARG = "fields";
+    static final String FIELDS_REASON_ARG = "fields_reason";
+    // The columns the user chose for each index's dashboard, by index doc name, in the build record's indexing
+    // choices.
+    static final String DASHBOARD_COLUMNS = "dashboard_columns";
     static final String EXACT_ARG = "exact";
     static final String TIME_RANGE_ARG = "time_range";
     static final String DASHBOARD_NAME_ARG = "dashboard_name";
@@ -282,18 +291,15 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                         .addStringProperty(BACKEND_ARG, "lucene or elasticsearch.")
                         .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Events streams that were indexed."))
                         .addIntegerProperty(EXPECTED_ARG, "Events records in those streams.")
-                        .addProperty(FIELDS_ARG, stringArraySchema("The dashboard table's columns, which the user "
-                                                                   + "chose: the index's field names (as the plan "
-                                                                   + "named them, e.g. user.name), not the Events "
-                                                                   + "paths they come from (EventSource/User/Id). "
-                                                                   + "Suggest the columns build_status's next "
-                                                                   + "names (the plan's fields for the time, user, "
-                                                                   + "host, address, event type and outcome) and "
-                                                                   + "confirm them with the user; never a name the "
-                                                                   + "index lacks, a convention's included "
-                                                                   + "(describe_data_source lists its fields). "
-                                                                   + "StreamId and EventId are kept as hidden "
-                                                                   + "columns, for the text pane and tracing hits."))
+                        .addProperty(FIELDS_ARG, stringArraySchema("The dashboard table's columns you suggest: the "
+                                                                   + "index's field names (e.g. user.name), not "
+                                                                   + "Events paths. Checked against the index and "
+                                                                   + "put to the user in the dashboard's form with "
+                                                                   + "the index's other fields to tick: don't ask "
+                                                                   + "them yourself. Left out: from the plan (time, "
+                                                                   + "event code and action, user, host, message). "
+                                                                   + "StreamId and EventId are hidden columns."))
+                        .addStringProperty(FIELDS_REASON_ARG, "One line on why these columns, said in the form.")
                         .addProperty(EXACT_ARG, ArraySchema.builder()
                                 .items(exact)
                                 .description("Exact-match checks, each {'field': ..., 'value': ...} using values "
@@ -321,7 +327,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                                                         + "changed) as the user confirms, and its link returned, "
                                                         + "with no test searches. Nothing is marked verified, so "
                                                         + "promotion still waits for a verification that passes.")
-                        .required(BUILD_ARG, INDEX_UUID_ARG, BACKEND_ARG, STREAM_IDS_ARG, EXPECTED_ARG, FIELDS_ARG)
+                        .required(BUILD_ARG, INDEX_UUID_ARG, BACKEND_ARG, STREAM_IDS_ARG, EXPECTED_ARG)
                         .build())
                 .build();
     }
@@ -406,11 +412,17 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             IndexChecks.searchable(backend, List.of(), Set.of(), List.of(), Map.of(), null, unindexed, null);
         }
 
-        final List<String> fields = ToolArgs.strings(call, FIELDS_ARG).stream()
+        final List<String> suggested = ToolArgs.strings(call, FIELDS_ARG).stream()
                 .filter(field -> !IndexChecks.IDS.contains(field))
                 .toList();
         final String timeField = index.timeField();
-        indexFields.refuseColumnsNotInIndex(source, fields, pipelineUuid);
+        // The agent's columns checked against the index's real fields (corrected or dropped, and said), else a
+        // default: put to the user in the dashboard's own form, never the agent's ask_user.
+        final List<String> listed = indexFields.fieldNames(source);
+        final FieldPlan indexPlan = keptPlan(pipelineUuid);
+        final DashboardColumns.Checked checked = DashboardColumns.check(suggested, listed, indexPlan == null
+                ? List.of()
+                : indexPlan.leafFields());
         final List<WriteGuard.BuildDoc> contents = guard.folderContents(build);
         // The build's index, or one from elsewhere that the build's own indexing pipeline writes to (a new version
         // writing through the existing index doc): the dashboard is the build's, and promoted with it (otherwise a new
@@ -425,6 +437,18 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         final Optional<WriteGuard.BuildDoc> existing = verificationDashboard(contents, indexUuid,
                 dashboardName(index.name()));
         final String name = existing.map(WriteGuard.BuildDoc::name).orElse(dashboardName(index.name()));
+        final List<String> chosenBefore = recordedColumns(build, index.name());
+        final List<String> fields;
+        if (!checked.columns().isEmpty()) {
+            fields = checked.columns();
+        } else if (existing.isPresent()) {
+            fields = shownColumns(dashboardDoc(existing.get().docRef()).getDashboardConfig());
+        } else if (!chosenBefore.isEmpty()) {
+            fields = chosenBefore;
+        } else {
+            fields = DashboardColumns.defaults(indexPlan, timeField, listed);
+        }
+        indexFields.refuseColumnsNotInIndex(source, fields, pipelineUuid);
         // The window starts at the sample's earliest event: found by searching its streams first, oldest first, saving
         // nothing. Otherwise the dashboard's own table, newest first, reads the 100 newest, and the window hides a
         // third of the sample's events.
@@ -440,6 +464,10 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                         .filter(time -> time != null)
                         .toList());
         final Map<String, Object> design = IndexChecks.design(fields, timeField, window, streamIds);
+        final String reason = stringArg(call, FIELDS_REASON_ARG);
+        if (reason != null && !checked.columns().isEmpty()) {
+            design.put("why these columns", reason);
+        }
         final Map<String, Object> dashboard = new LinkedHashMap<>();
         final IndexChecks.Dashboard searchedWith;
         if (!ours) {
@@ -451,18 +479,25 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             searchedWith = IndexChecks.Dashboard.of(probe.uuid(), name,
                     IndexChecks.dashboardConfig(source, fields, timeField, window, streamIds));
         } else if (existing.isPresent()) {
-            change(call, context, existing.get(), source, fields, timeField, window, streamIds, design, name);
+            final List<String> columns = change(call, context, existing.get(), source, fields, timeField, window,
+                    streamIds, design, name, others(fields, indexPlan, listed), checked.said());
+            rememberColumns(build, index.name(), columns);
+            dashboard.put("columns", columns);
             final DashboardDoc doc = dashboardDoc(existing.get().docRef());
             dashboard.put("uuid", doc.getUuid());
             dashboard.put("name", name);
             dashboard.put("saved", true);
             searchedWith = IndexChecks.Dashboard.of(doc.getUuid(), name, doc.getDashboardConfig());
         } else {
-            consent.require(call, context.formTitled("Verification dashboard"), Consent.Request.confirmation(
-                    ToolName.VERIFY_INDEX.id(), "Create the verification dashboard '" + name + "' on index '"
-                            + index.name() + "'",
-                    design));
-            final DashboardConfig config = IndexChecks.dashboardConfig(source, fields, timeField, window,
+            final ColumnOptions offered = new ColumnOptions(fields, others(fields, indexPlan, listed));
+            consent.require(call, context.formTitled("Verification dashboard"), offered.on(
+                    Consent.Request.confirmation(ToolName.VERIFY_INDEX.id(), "Create the verification dashboard '"
+                                                                       + name + "' on index '" + index.name() + "'",
+                            withCorrections(design, checked.said()))));
+            final List<String> columns = offered.ticked(consent, context);
+            rememberColumns(build, index.name(), columns);
+            dashboard.put("columns", columns);
+            final DashboardConfig config = IndexChecks.dashboardConfig(source, columns, timeField, window,
                     streamIds);
             final DashboardDoc made = guard.createFilled(DashboardDoc.TYPE, name, build, ref -> write(
                     dashboardDoc(ref).copy().dashboardConfig(config).build()), false, ROLE);
@@ -656,16 +691,18 @@ class VerifyIndexTool extends AbstractBuiltInTool {
 
     // An existing dashboard: laid out again if made before dashboards were laid out as Stroom's UI needs, and its
     // columns changed once the user confirms.
-    private void change(final ToolCall call,
-                        final ToolCallContext context,
-                        final WriteGuard.BuildDoc existing,
-                        final DocRef source,
-                        final List<String> fields,
-                        final String timeField,
-                        final String window,
-                        final List<Long> streamIds,
-                        final Map<String, Object> design,
-                        final String name) {
+    private List<String> change(final ToolCall call,
+                                final ToolCallContext context,
+                                final WriteGuard.BuildDoc existing,
+                                final DocRef source,
+                                final List<String> fields,
+                                final String timeField,
+                                final String window,
+                                final List<Long> streamIds,
+                                final Map<String, Object> design,
+                                final String name,
+                                final List<String> others,
+                                final List<String> corrections) {
         DashboardDoc doc = dashboardDoc(existing.docRef());
         final List<String> shown = shownColumns(doc.getDashboardConfig());
         if (doc.getDashboardConfig() == null || doc.getDashboardConfig().getLayoutConstraints() == null) {
@@ -674,11 +711,75 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             doc = write(doc.copy().dashboardConfig(IndexChecks.dashboardConfig(source, shown, timeField, window,
                     streamIds)).build());
         }
-        if (!shown.equals(fields)) {
-            consent.require(call, context.formTitled("Dashboard columns"), Consent.Request.confirmation(
-                    ToolName.VERIFY_INDEX.id(), "Change the columns of dashboard '" + name + "'", design));
-            write(doc.copy().dashboardConfig(IndexChecks.dashboardConfig(source, fields, timeField, window,
-                    streamIds)).build());
+        if (shown.equals(fields)) {
+            return shown;
+        }
+        final ColumnOptions offered = new ColumnOptions(fields, others);
+        consent.require(call, context.formTitled("Dashboard columns"), offered.on(Consent.Request.confirmation(
+                ToolName.VERIFY_INDEX.id(), "Change the columns of dashboard '" + name + "'",
+                withCorrections(design, corrections))));
+        final List<String> columns = offered.ticked(consent, context);
+        write(doc.copy().dashboardConfig(IndexChecks.dashboardConfig(source, columns, timeField, window,
+                streamIds)).build());
+        return columns;
+    }
+
+    // The index plan kept with the indexing XSLT of the pipeline, or null.
+    private FieldPlan keptPlan(final String pipelineUuid) {
+        if (NullSafe.isBlankString(pipelineUuid)) {
+            return null;
+        }
+        try {
+            return plans.kept(pipelineUuid).orElse(null);
+        } catch (final RuntimeException e) {
+            // Without it, the defaults are taken by name.
+            LOGGER.debug(() -> LogUtil.message("No plan kept for {}: {}", pipelineUuid, e.getMessage()));
+            return null;
+        }
+    }
+
+    // The fields offered beside the columns: none for a form that would only grow (a dashboard of a pattern of
+    // indices, say, whose fields aren't listed).
+    private static List<String> others(final List<String> columns, final FieldPlan plan, final List<String> listed) {
+        return DashboardColumns.others(columns, plan, listed);
+    }
+
+    // The design, with what the columns suggested were corrected to or why they were dropped.
+    private static Map<String, Object> withCorrections(final Map<String, Object> design, final List<String> said) {
+        if (said.isEmpty()) {
+            return design;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(design);
+        out.put("columns corrected", Consent.Listed.inline(said));
+        return out;
+    }
+
+    // The columns the user chose for the index's dashboard in this build, offered again on a re-run.
+    private List<String> recordedColumns(final String build, final String indexName) {
+        try {
+            return records.indexingChoices(build).get(DASHBOARD_COLUMNS) instanceof final Map<?, ?> byIndex
+                   && byIndex.get(indexName) instanceof final List<?> columns
+                    ? columns.stream().map(String::valueOf).toList()
+                    : List.of();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Columns of {} not read in build {}: {}", indexName, build,
+                    e.getMessage()));
+            return List.of();
+        }
+    }
+
+    private void rememberColumns(final String build, final String indexName, final List<String> columns) {
+        try {
+            final Map<String, Object> byIndex = new LinkedHashMap<>();
+            if (records.indexingChoices(build).get(DASHBOARD_COLUMNS) instanceof final Map<?, ?> earlier) {
+                earlier.forEach((key, value) -> byIndex.put(String.valueOf(key), value));
+            }
+            byIndex.put(indexName, List.copyOf(columns));
+            records.rememberIndexingChoice(build, DASHBOARD_COLUMNS, byIndex);
+        } catch (final RuntimeException e) {
+            // A convenience: the dashboard has them.
+            LOGGER.debug(() -> LogUtil.message("Columns of {} not kept in build {}: {}", indexName, build,
+                    e.getMessage()));
         }
     }
 
@@ -1171,5 +1272,44 @@ class VerifyIndexTool extends AbstractBuiltInTool {
 
     private record Index(String name, String indexName, String timeField, ElasticIndexDoc elastic) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The columns put to the user as ticks in the dashboard's form: those proposed ticked, the index's other useful
+    // fields unticked, to add.
+    private record ColumnOptions(List<String> proposed, List<String> others) {
+
+        Consent.Request on(final Consent.Request request) {
+            Consent.Request out = request;
+            final List<String> all = all();
+            for (int i = 0; i < all.size(); i++) {
+                out = out.withOption(key(i), all.get(i), i < proposed.size());
+            }
+            return out;
+        }
+
+        List<String> ticked(final Consent consent, final ToolCallContext context) {
+            final List<String> all = all();
+            final List<String> ticked = new ArrayList<>();
+            for (int i = 0; i < all.size(); i++) {
+                if (consent.option(context, key(i), i < proposed.size())) {
+                    ticked.add(all.get(i));
+                }
+            }
+            return ticked;
+        }
+
+        private List<String> all() {
+            final List<String> all = new ArrayList<>(proposed);
+            all.addAll(others);
+            return all;
+        }
+
+        private static String key(final int i) {
+            return "column_" + (i + 1);
+        }
     }
 }

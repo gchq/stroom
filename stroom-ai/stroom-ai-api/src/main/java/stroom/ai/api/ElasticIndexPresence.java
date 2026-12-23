@@ -35,6 +35,68 @@ public interface ElasticIndexPresence {
     /// @return What the name stands for on the cluster, or why that isn't known.
     Presence check(DocRef cluster, String indexName);
 
+    /// Lists a cluster's index templates, each with its index patterns, as the user: an index name's versions in use
+    /// include those a template is made for before any index of the name exists. Never fails for Elasticsearch's
+    /// sake: what can't be read is said in [Templates#message()].
+    ///
+    /// @param cluster The Elastic Cluster document.
+    /// @return The templates, or why they aren't known.
+    default Templates templates(final DocRef cluster) {
+        return Templates.unknown("Index templates can't be listed here");
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A cluster's index templates.
+    ///
+    /// @param known     True when they were read.
+    /// @param templates The templates, each with its index patterns; empty when not known.
+    /// @param message   Why they aren't known; else null.
+    record Templates(boolean known, List<Template> templates, String message) {
+
+        /// @param known     True when they were read.
+        /// @param templates The templates; null is taken as none.
+        /// @param message   Why they aren't known, or null.
+        public Templates {
+            templates = templates == null
+                    ? List.of()
+                    : List.copyOf(templates);
+        }
+
+        /// @param templates The templates read.
+        /// @return Them, known.
+        public static Templates of(final List<Template> templates) {
+            return new Templates(true, templates, null);
+        }
+
+        /// @param message Why they aren't known.
+        /// @return Not known, with why.
+        public static Templates unknown(final String message) {
+            return new Templates(false, List.of(), message);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An index template.
+    ///
+    /// @param name          The template's name.
+    /// @param indexPatterns Its index patterns.
+    record Template(String name, List<String> indexPatterns) {
+
+        /// @param name          The template's name.
+        /// @param indexPatterns Its index patterns; null is taken as none.
+        public Template {
+            indexPatterns = indexPatterns == null
+                    ? List.of()
+                    : List.copyOf(indexPatterns);
+        }
+    }
+
 
     // --------------------------------------------------------------------------------
 

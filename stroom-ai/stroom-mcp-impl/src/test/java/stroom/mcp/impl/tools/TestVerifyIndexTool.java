@@ -329,7 +329,9 @@ class TestVerifyIndexTool {
                 .startsWith("Create the verification dashboard 'ACME-ES-VERIFY' on index 'ACME-ES'");
         assertThat(world.shownFirst).singleElement().asString()
                 .contains("- **Initial query:** @timestamp from 2026-10-04T00:00:00.000Z through today");
-        assertThat(world.world.created).containsExactly("Folder:Indexing", "Dashboard:ACME-ES-VERIFY");
+        // The build record keeps the columns chosen.
+        assertThat(world.world.created).containsExactly("Documentation:Build record", "Folder:Indexing",
+                "Dashboard:ACME-ES-VERIFY");
         final Map<?, ?> dashboard = (Map<?, ?>) verified.get("dashboard");
         assertThat(dashboard.get("saved")).isEqualTo(true);
         assertThat((String) dashboard.get("link")).contains("docType=Dashboard");
@@ -368,7 +370,7 @@ class TestVerifyIndexTool {
                 // Every column, never cut, on one line separated by commas.
                 .contains("- **Columns (newest first):** @timestamp, user.name")
                 .doesNotContain("\n  - @timestamp");
-        assertThat(world.world.created).isEmpty();
+        assertThat(world.world.created).containsExactly("Documentation:Build record");
         assertThat(((Map<?, ?>) verified.get("dashboard")).get("uuid")).isEqualTo("dash");
         assertThat(String.valueOf(verified.get("dashboard_name_ignored"))).startsWith("'ACME V1-VERIFY' not used");
     }
@@ -442,16 +444,53 @@ class TestVerifyIndexTool {
     }
 
     @Test
-    void columnsNotInTheIndexAreRefused() {
+    void columnsNotInTheIndexAreCorrectedOrDroppedAndSaid() {
+        // The agent asked the columns with an ask_user of its own; the tool checks its suggestion against the
+        // index's fields and puts it to the user in the dashboard's form.
         index(true);
 
-        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(), args("")
-                .replace(
-                "\"user.name\"]", "\"EventSource.User.Id\"]")), IndexingWorld.noForms());
+        final Map<String, Object> verified = call(args("").replace("\"fields\": [\"@timestamp\", \"user.name\"]",
+                "\"fields\": [\"@timestamp\", \"User.Name\", \"EventSource.User.Id\"]"), agreeing());
 
-        assertThat(refused.isError()).isTrue();
-        assertThat(refused.text()).contains("Not fields of index 'ACME-ES' in Stroom")
-                .contains("EventSource.User.Id");
+        assertThat(((Map<?, ?>) verified.get("dashboard")).get("columns")).isEqualTo(List.of("@timestamp",
+                "user.name"));
+        assertThat(world.shownFirst).singleElement().asString()
+                .contains("User.Name -> user.name", "EventSource.User.Id dropped (not a field of the index)");
+    }
+
+    @Test
+    void theUserTicksTheColumnsInTheDashboardsFormAndARerunKeepsThem() {
+        index(true);
+
+        // The agent's set ticked, the index's other fields offered unticked: the user adds user.name.
+        final Map<String, Object> verified = call(args("").replace("\"fields\": [\"@timestamp\", \"user.name\"]",
+                "\"fields\": [\"@timestamp\"], \"fields_reason\": \"the time is enough\""),
+                world.forms(question -> Map.of("value", true, "column_2", true)));
+
+        assertThat(((Map<?, ?>) verified.get("dashboard")).get("columns")).isEqualTo(List.of("@timestamp",
+                "user.name"));
+        assertThat(world.shownFirst).singleElement().asString().contains("the time is enough");
+        assertThat(world.world.records().indexingChoices(IndexingWorld.BUILD))
+                .containsEntry(VerifyIndexTool.DASHBOARD_COLUMNS, Map.of("ACME-ES", List.of("@timestamp",
+                        "user.name")));
+        // Run again with no columns given: the dashboard's are kept, nothing asked again.
+        final int asked = world.asked.size();
+        final Map<String, Object> again = call(args("").replace("\"fields\": [\"@timestamp\", \"user.name\"], ",
+                ""), agreeing());
+        assertThat(((Map<?, ?>) again.get("dashboard")).get("columns")).isEqualTo(List.of("@timestamp",
+                "user.name"));
+        assertThat(world.asked).hasSize(asked);
+    }
+
+    @Test
+    void withNoColumnsGivenTheDefaultIsTheIndexsOwnCoreFields() {
+        index(true);
+
+        final Map<String, Object> verified = call(args("").replace("\"fields\": [\"@timestamp\", \"user.name\"], ",
+                ""), agreeing());
+
+        assertThat(((Map<?, ?>) verified.get("dashboard")).get("columns")).isEqualTo(List.of("@timestamp",
+                "user.name"));
     }
 
     @Test

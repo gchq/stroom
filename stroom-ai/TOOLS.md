@@ -11279,7 +11279,9 @@ what was left out. A dynamic field (`"type": "dynamic"`, its source the nested D
 
 **Stand-ins for none.** For Elasticsearch, values in planned fields that look like stand-ins for none (`-`, `N/A`;
 `Placeholders`) are put to the user in one form: index each as missing, as null, or as written. Answers are kept
-for the session per index and go into the plan's `stand_ins`; without forms, `warnings` say to ask. E.g. W3C logs'
+for the session per index and go into the plan's `stand_ins`, each scoped to the fields it was found in
+(`stand_in_fields`; `FieldPlan.standIns(treatment, field)`): a catch-all event's `Unknown` in `event.code` stays
+when the user chose to leave out `Unknown` only for `service.environment`. Without forms, `warnings` say to ask. E.g. W3C logs'
 `-` for a missing address is refused by an Elasticsearch ip field. Lucene takes any text, so isn't asked.
 
 **A discovery plan.** `discovery={input, timestamp_field, ...}` drafts a discovery index: raw records indexed as they
@@ -11498,7 +11500,15 @@ Makes the build's index doc in its folder (role Indexing): a Lucene Index in a v
 one shard per partition) with the plan's fields, or an Elastic Index doc on an existing Elastic Cluster doc naming
 the index or data stream. The cluster's connection is tested before anything is made: one whose test fails is
 refused with the test's message and the clusters whose test passes, for the agent to ask the user (otherwise a doc may be
-made on a cluster whose test then fails with "missing authentication credentials"). Named again with another
+made on a cluster whose test then fails with "missing authentication credentials"). With several clusters the
+user picks one in the form (a question, `cluster_uuid`'s or else the first pre-selected; `ClusterChoice`), so the
+agent doesn't ask with an `ask_user` of its own; a different cluster picked is tested too. The index name offered
+in the form is the next free version (`IndexVersions`): the name's trailing `-vN` set to one past the highest in
+use among the cluster's indices, data streams, aliases and index templates (their names and patterns, read with
+`ElasticIndexPresence.templates`) and Stroom's Elastic Index docs outside the build, `v1` where none is; only the
+trailing `-vN` varies, so a name built from values (`{_suffix}`) works. The form's `index version` line and the
+reply's `index_version` say why; a cluster that couldn't be read is said too. A plan drafted under the agent's name
+is carried to the name made (`plan_carried`). Named again with another
 `cluster_uuid`, the build's own Elastic Index doc moves to that cluster once the user confirms ("Change the cluster
 of Elastic Index doc ..."), with the build's pipelines writing to it that name a cluster (`BuildIndexes.setCluster`);
 the reply has `changed` and `pipelines_changed` (not refused as a name the build has, leaving the user
@@ -11842,11 +11852,16 @@ is on the index; e.g. `<base> -VERIFY`, named by the agent, then `<base> V1-VERI
 column, one per line, never cut (`Consent.Listed`; not cut with "…"). An existing dashboard is laid out again
 if needed, and its columns changed once the user confirms. The dashboard is the build's when the index is, or when
 `pipeline_uuid` is the build's own pipeline writing to it (otherwise a new version's verification leaves no
-dashboard to promote); any other index is searched through an unsaved dashboard. The columns to suggest are the plan's
-own fields for the time, user, host, address, event type and outcome (`BuildFacts.suggestedColumns`, in build_status's
-`next`, said to be the index's own and that no name it lacks is offered; with no plan, the index's fields as
-describe_data_source lists them): otherwise an agent may offer the user ECS `event.type`, which the plan doesn't have (it
-has `event.code`), and lose a dozen calls over it.
+dashboard to promote); any other index is searched through an unsaved dashboard. `fields` is the agent's suggestion,
+optional, with a one-line `fields_reason` shown in the form: each is checked against the index's fields
+(`DashboardColumns.check`: another case, an Events path the plan indexed, or the one field a last part names is
+corrected; anything else dropped; both listed as `columns corrected`), never refused. Without it, an existing
+dashboard keeps its columns, else the build's earlier choice, else a default from the plan (time, event code and
+action, user, host, message; by those names with no plan). The form gives the columns as ticks: those proposed
+ticked, up to 6 of the index's other fields unticked to add (`column_N` options). What the user ticks is kept in the
+build record's indexing choices (`dashboard_columns`, by index doc name) and offered again on a re-run, so the agent
+doesn't ask the columns with an `ask_user` of its own. build_status's `next` still names the plan's suggested columns
+(`BuildFacts.suggestedColumns`): otherwise an agent may offer ECS `event.type`, which the plan doesn't have.
 
 Then the test searches (`IndexChecks.runTestSearches`), each of the sample's streams only and unsorted, as the
 index may hold millions of other documents (a check of the whole index answered for them, and sorting made Stroom

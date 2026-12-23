@@ -235,7 +235,8 @@ default), then indexes the stream afresh; a stream processed again outside a rep
 added to the index's shards and none is ever deleted by indexing, reprocessed or not, so a stream indexed again is
 there twice until the shards holding it are deleted. `write_documentation` states this from the pipeline's settings.
 
-One index name throughout: the Elastic Index doc names it, the indexing pipeline writes to it, and the index
+`create_index_doc`'s form asks the cluster (where there are several) and the index name, offering the next free
+`-vN`: propose them in its arguments rather than with `ask_user`. One index name throughout: the Elastic Index doc names it, the indexing pipeline writes to it, and the index
 template is named after it and matches it (a name built from values, `{_suffix}`, has them as wildcards in the
 pattern). `create_indexing_pipeline` refuses an `index_name` the doc doesn't name, and the template tools refuse an
 index other than that of a doc no other pipeline of the build writes to, or the example's own template name. When the user wants another name, `rename_index`
@@ -270,9 +271,10 @@ says what was compared: report that, not a guess at the cause.
 
 The dashboard is for the people who will search the index. Suggest the columns the build's next step names (the time
 field and the key fields the plan indexed: user, host, address, the field telling events apart, outcome, by the
-plan's own names) and confirm them with the user; `verify_index` asks before making it.
+plan's own names) in `fields`, with a one-line `fields_reason`; `verify_index` checks them against the index and the
+user ticks them in its form, with the index's other fields to add, so don't ask them with `ask_user`.
 Columns are the index's field names, as the plan named them (`user.name`), never the Events paths they come from
-(`EventSource.User.Id`): `verify_index` refuses a column the index lacks, naming the field the plan indexed its path as.
+(`EventSource.User.Id`): `verify_index` corrects or drops a column the index lacks, and says so.
 StreamId and EventId are never shown: they are hidden columns, for the text pane and tracing hits. The query is the
 time field from the sample's earliest event (rounded back to a 30-day boundary) through today, run on open; the table
 is newest first; a text pane shows the selected row's record, with stepping and no extraction pipeline.

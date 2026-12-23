@@ -53,6 +53,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
     static final String VOLUME_GROUP_ARG = "volume_group";
     static final String PLAN_ARG = "plan";
     static final String DEFAULT_VOLUME_GROUP = "Default Volume Group";
+    // The form's question of which Elasticsearch cluster, where Stroom has several.
+    static final String CLUSTER_ARG = "cluster";
 
     private final IndexPlans plans;
     private final BuildIndexes buildIndexes;
@@ -86,6 +89,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
     private Provider<FeedIndexDecisions> feedIndexes;
     // One index for a build's several feeds, or one per feed; none in tests that make the tool themselves.
     private Provider<FeedIndexSplit> splitProvider;
+    // The next free version of a new index's name; none in tests that make the tool themselves.
+    private Provider<IndexVersions> versionsProvider;
 
     @Inject
     CreateIndexDocTool(final IndexPlans plans,
@@ -145,7 +150,9 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                              + "target. Given the name of the build's Lucene index doc again, with plan=, it adds "
                              + "the plan's fields the index lacks (then reprocess_streams the Events). An Elastic "
                              + "cluster whose connection test fails is refused, naming those that pass: ask the user "
-                             + "which to use. Given the name of the build's own Elastic Index doc again with another "
+                             + "which to use. Several clusters: the user picks one in its form (cluster_uuid "
+                             + "pre-selects; don't ask_user). Given the name of the build's own Elastic Index doc "
+                             + "again with another "
                              + "cluster_uuid, it moves that doc (and the build's pipelines writing to it) to that "
                              + "cluster, once the user confirms.")
                 .parameters(ObjectSchema.builder()
@@ -153,8 +160,9 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                         .addEnumProperty(BACKEND_ARG, FieldPlans.BACKENDS, "The index's backend.")
                         .addStringProperty(NAME_ARG, "Index doc name, following the environment's convention.")
                         .addStringProperty(TIME_FIELD_ARG, "The plan's time field.")
-                        .addStringProperty(INDEX_NAME_ARG, "Elasticsearch: the index or data stream name.")
-                        .addStringProperty(CLUSTER_UUID_ARG, "Elasticsearch: an existing Elastic Cluster doc.")
+                        .addStringProperty(INDEX_NAME_ARG, "Elasticsearch: the index or data stream name (its -vN "
+                                                           + "set to the next free version).")
+                        .addStringProperty(CLUSTER_UUID_ARG, "Elasticsearch: the Elastic Cluster doc you prefer.")
                         .addStringProperty(VOLUME_GROUP_ARG, "Lucene: the index volume group.")
                         .addEnumProperty(FeedIndexSplit.INDEX_SPLIT_ARG, List.of(BuildRecords.INDEX_PER_FEED,
                                 BuildRecords.INDEX_SHARED), "A build of several feeds: one index per feed or one "
@@ -188,6 +196,15 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
     @Inject
     void setSplit(final Provider<FeedIndexSplit> split) {
         this.splitProvider = split;
+    }
+
+    /// The next free version of a new Elasticsearch index's name, proposed in the form (set by injection; none in
+    /// tests that make the tool themselves).
+    ///
+    /// @param versions Proposes it.
+    @Inject
+    void setIndexVersions(final Provider<IndexVersions> versions) {
+        this.versionsProvider = versions;
     }
 
     @Override
@@ -245,6 +262,9 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> target = new LinkedHashMap<>();
         ElasticClusterDoc cluster = null;
+        IndexVersions.Proposal version = null;
+        // The clusters put to the user, where Stroom has several; null where there is one.
+        ClusterChoice clusterChoice = null;
         if (elastic) {
             // Not refused for want of either where it can be told: the plan names the index, and every Elastic Index
             // doc in the environment may use the same cluster. Both are shown in the user's form.
@@ -259,10 +279,15 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                         ? " (the cluster the existing Elastic Index docs use)"
                         : "";
             }
+            final List<DocRef> clusters = buildIndexes.clusters();
+            if (clusterUuid == null && !clusters.isEmpty()) {
+                // Put to the user in the form, where there are several: the first listed is only pre-selected.
+                clusterUuid = clusters.getFirst().getUuid();
+            }
             if (indexName == null || clusterUuid == null) {
-                throw new ToolRefusal("Elasticsearch needs index_name (or plan=, which names it) and cluster_uuid: the "
-                                      + "existing Elastic Index docs use more than one cluster, or none "
-                                      + "(find_elastic_clusters lists them)");
+                throw new ToolRefusal("Elasticsearch needs index_name (or plan=, which names it) and an Elastic "
+                                      + "Cluster doc: Stroom has none the user can see (find_elastic_clusters lists "
+                                      + "them)");
             }
             cluster = cluster(clusterUuid);
             final Optional<WriteGuard.BuildDoc> own = guard.folderContents(build).stream()
@@ -276,9 +301,17 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                 return changeCluster(call, context, build, ownDoc, cluster);
             }
             refuseUntested(cluster);
-            target.put("cluster", cluster.getName() + why);
+            clusterChoice = ClusterChoice.of(clusters, cluster);
+            if (clusterChoice == null) {
+                target.put("cluster", cluster.getName() + why);
+            }
             target.put("index name", indexName);
             refuseUnnamedPipeline(build, indexName);
+            version = nextVersion(build, cluster, indexName).orElse(null);
+            if (version != null) {
+                target.put("index name", version.name());
+                target.put("index version", version.why());
+            }
         } else {
             target.put("volume group", volumeGroup);
         }
@@ -302,15 +335,33 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                 + " index doc '"
                                                                      + proposedName + "'", details)
                 .withEditable(NAME_ARG, "Index doc name", proposedName);
+        // The name put to the user: the next free version where one was worked out, else the agent's.
+        final String offered = version == null
+                ? indexName
+                : version.name();
         if (elastic) {
-            request = request.withEditable(INDEX_NAME_ARG, "Elasticsearch index name", indexName);
+            request = request.withEditable(INDEX_NAME_ARG, "Elasticsearch index name", offered);
+        }
+        if (clusterChoice != null) {
+            request = request.withQuestion(CLUSTER_ARG, new Consent.Question("Elasticsearch cluster",
+                    clusterChoice.labels()));
         }
         consent.require(call, context.formTitled("Create the index doc"), request);
+        if (clusterChoice != null) {
+            // The user's pick in the form (the agent's preferred one where they changed nothing), tested before a doc
+            // is made on it.
+            final DocRef picked = clusterChoice.picked(consent.chosen(context, CLUSTER_ARG).orElse(null));
+            if (!picked.getUuid().equals(cluster.getUuid())) {
+                cluster = cluster(picked.getUuid());
+                refuseUntested(cluster);
+            }
+            target.put("cluster", cluster.getName() + " (chosen in the form)");
+        }
         // The user may have corrected the names in the form.
         final String name = consent.edited(context, NAME_ARG, proposedName);
         final String proposed = indexName;
         if (elastic) {
-            indexName = consent.edited(context, INDEX_NAME_ARG, indexName);
+            indexName = consent.edited(context, INDEX_NAME_ARG, offered);
         }
         // The user gave another name in the form: the build's indexing pipelines writing to the one proposed take
         // it too (a name the user changes is changed everywhere it is used).
@@ -349,6 +400,10 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                                                 + " now write to '" + indexName + "' too (they wrote to '" + proposed
                                                 + "'): its index template is agreed for '" + indexName + "'");
             }
+            if (version != null) {
+                result.put("index_version", version.why());
+            }
+            carryPlan(build, fieldPlan, indexName).ifPresent(carried -> result.put("plan_carried", carried));
             result.put("test", test(cluster));
         } else {
             final LuceneIndexDoc doc = write(LuceneIndexDoc.class, LuceneIndexDoc.TYPE, readDoc(ref,
@@ -369,6 +424,42 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             }
         }
         return plan.withNext(context, build, result);
+    }
+
+    // The next free version of the index name, for a new index: not where a build pipeline already writes to the
+    // name (the doc names what it writes), nor for a name with variables and no trailing version.
+    private Optional<IndexVersions.Proposal> nextVersion(final String build,
+                                                         final ElasticClusterDoc cluster,
+                                                         final String indexName) {
+        if (versionsProvider == null || buildIndexes.destinations(build).stream()
+                .anyMatch(p -> IndexingHelpers.writesToIndex(p.indexName(), indexName))) {
+            return Optional.empty();
+        }
+        try {
+            return versionsProvider.get().next(build, new DocRef(ElasticClusterDoc.TYPE, cluster.getUuid(),
+                    cluster.getName()), cluster.getName(), indexName);
+        } catch (final RuntimeException e) {
+            // A courtesy: the agent's name is put to the user as it is.
+            LOGGER.debug(() -> LogUtil.message("No next version of {}: {}", indexName, e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    // The plan, drafted and confirmed under the name the agent gave, carried to the name the index was made with
+    // (the next free version, or the user's), as rename_index carries it: otherwise the indexing XSLT is saved from
+    // the plan under the old name, and writes there.
+    private Optional<String> carryPlan(final String build, final FieldPlan fieldPlan, final String indexName) {
+        if (fieldPlan == null || indexName.equals(fieldPlan.indexName())) {
+            return Optional.empty();
+        }
+        final FieldPlan to = fieldPlan.withIndexName(indexName);
+        final boolean confirmed = plans.carryOver(build, fieldPlan, to);
+        plans.keepInSession(to);
+        plans.keepForBuild(build, to);
+        return Optional.of("The plan for '" + fieldPlan.indexName() + "' is now the plan for '" + indexName + "'"
+                           + (confirmed
+                ? ", confirmed as before (only the name changed)"
+                : ""));
     }
 
     // The index is made from a plan the user confirmed as it is, in draft_index_mapping's form (not the agent's own
@@ -597,5 +688,41 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Give " + name);
         }
         return value;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The Elastic Cluster docs put to the user in the form, the agent's preferred one first (pre-selected), each by
+    // its name (and its uuid where two share a name).
+    private record ClusterChoice(Map<String, DocRef> byLabel) {
+
+        // Null where there is no choice to make: one cluster or none.
+        static ClusterChoice of(final List<DocRef> clusters, final ElasticClusterDoc preferred) {
+            if (clusters.size() < 2) {
+                return null;
+            }
+            final List<DocRef> ordered = new ArrayList<>();
+            final DocRef first = new DocRef(ElasticClusterDoc.TYPE, preferred.getUuid(), preferred.getName());
+            ordered.add(first);
+            clusters.stream().filter(ref -> !ref.getUuid().equals(preferred.getUuid())).forEach(ordered::add);
+            final Map<String, Long> names = new HashMap<>();
+            ordered.forEach(ref -> names.merge(String.valueOf(ref.getName()), 1L, Long::sum));
+            final Map<String, DocRef> byLabel = new LinkedHashMap<>();
+            ordered.forEach(ref -> byLabel.put(names.get(String.valueOf(ref.getName())) > 1
+                    ? ref.getName() + " (" + ref.getUuid() + ")"
+                    : String.valueOf(ref.getName()), ref));
+            return new ClusterChoice(byLabel);
+        }
+
+        List<String> labels() {
+            return List.copyOf(byLabel.keySet());
+        }
+
+        // The cluster picked, else the preferred one.
+        DocRef picked(final String label) {
+            return byLabel.getOrDefault(label, byLabel.values().iterator().next());
+        }
     }
 }

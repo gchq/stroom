@@ -16,6 +16,7 @@
 
 package stroom.search.elastic.template;
 
+import stroom.ai.api.ElasticIndexPresence;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.api.ElasticIndexResolver.Resolved;
@@ -94,6 +95,28 @@ class TestElasticIndexTemplateService {
                         tuple("org-ilm", Status.OK));
         assertThat(json(response.getComponentTemplates().getFirst().getBody()))
                 .isEqualTo(json(componentTemplateBody("ecs@mappings")));
+    }
+
+    @Test
+    void testTemplatesListsEachWithItsPatterns() throws IOException {
+        final FakeElastic elastic = new FakeElastic()
+                .ok("/_index_template", indexTemplates(
+                        "ecs-keycloak-v1", KEYCLOAK_TEMPLATE,
+                        "logs", LOGS_TEMPLATE));
+
+        final ElasticIndexPresence.Templates templates = service.templates(elastic);
+
+        assertThat(templates.known()).isTrue();
+        assertThat(templates.templates())
+                .extracting(ElasticIndexPresence.Template::name, ElasticIndexPresence.Template::indexPatterns)
+                .containsExactly(
+                        tuple("ecs-keycloak-v1", List.of("ecs-keycloak-v1*")),
+                        tuple("logs", List.of("logs-app*")));
+        // Refused: not known, with Elasticsearch's reason, never taken as none.
+        final ElasticIndexPresence.Templates refused = service.templates(new FakeElastic()
+                .forbidden("/_index_template", FORBIDDEN_REASON));
+        assertThat(refused.known()).isFalse();
+        assertThat(refused.message()).contains("unauthorized");
     }
 
     @Test

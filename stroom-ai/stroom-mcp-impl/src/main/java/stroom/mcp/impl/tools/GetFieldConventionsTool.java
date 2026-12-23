@@ -584,7 +584,7 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         result.put("settled", settled("Elasticsearch", chosen, options.stream()
                 .map(o -> String.valueOf(o.get("choice")))
                 .filter(other -> !other.equals(chosen))
-                .toList(), "Still open: the cluster, where several are in use (create_index_doc says)."));
+                .toList(), "Still open: the cluster and index name, which create_index_doc's form asks."));
         final String kind = String.valueOf(option.get("option"));
         if (FOLLOW.equals(kind) && !existing.isEmpty()) {
             final Map<String, Map<String, Object>> labels = new LinkedHashMap<>();

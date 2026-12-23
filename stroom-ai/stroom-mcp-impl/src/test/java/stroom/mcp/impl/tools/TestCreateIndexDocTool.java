@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticClusterTests.TestResult;
+import stroom.ai.api.ElasticIndexPresence;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolName;
@@ -71,6 +72,48 @@ class TestCreateIndexDocTool {
         assertThat(doc.getIndexName()).isEqualTo("stroom-ecs-twitter-v1");
         assertThat(doc.getClusterRef().getUuid()).isEqualTo("dev");
         assertThat(made.get("test")).isEqualTo(Map.of("result", Map.of("ok", true, "message", "ES_DEV 8.15")));
+    }
+
+    @Test
+    void theIndexNameOfferedIsTheNextFreeVersionWithWhy() {
+        // The agent planned v1 and invented v1/v2 choices of its own; an Elastic Index doc outside the build already
+        // names v1, so the form offers v2 and says why.
+        world.elasticIndex("old", "Azure-Messaging-V1", "stroom-ecs-azure-messaging-v1", cluster, false);
+        final CreateIndexDocTool tool = world.createTool();
+        tool.setIndexVersions(() -> new IndexVersions(world.processing.productionIndexes,
+                () -> (clusterRef, indexName) -> ElasticIndexPresence.Presence.absent()));
+
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_INDEX_DOC.id(),
+                ToolJson.dumps(elastic("stroom-ecs-azure-messaging-v1"))), world.forms(question -> null));
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        final Map<String, Object> made = BuildToolCalls.json(result.text());
+        assertThat(made.get("index name")).isEqualTo("stroom-ecs-azure-messaging-v2");
+        assertThat(String.valueOf(made.get("index_version"))).isEqualTo("v2, the next free version: v1 is in use "
+                + "(Elastic Index doc 'Azure-Messaging-V1' names 'stroom-ecs-azure-messaging-v1'). Cluster ES_DEV "
+                + "couldn't be checked for its index templates (Index templates can't be listed here)");
+        assertThat(((ElasticIndexDoc) world.world.docs.get(String.valueOf(made.get("uuid")))).getIndexName())
+                .isEqualTo("stroom-ecs-azure-messaging-v2");
+        // Said where the user sees it, above the form.
+        assertThat(world.shownFirst).singleElement().asString().contains("stroom-ecs-azure-messaging-v2",
+                "v1 is in use");
+    }
+
+    @Test
+    void theUserPicksTheClusterInTheFormWhereThereAreSeveral() {
+        // The agent asked the cluster with an ask_user of its own: the tool's form puts the real clusters, the
+        // agent's preferred one pre-selected, and the user's pick is the doc's.
+        world.cluster("prod", "ES_PROD");
+        final Map<String, Object> made = call(elastic("acme-v1"), world.forms(question -> Map.of("cluster",
+                "ES_PROD")));
+        assertThat(made.get("cluster")).isEqualTo("ES_PROD (chosen in the form)");
+        assertThat(((ElasticIndexDoc) world.world.docs.get(String.valueOf(made.get("uuid")))).getClusterRef()
+                .getUuid()).isEqualTo("prod");
+        // Left as it was, the preferred cluster stands.
+        final Map<String, Object> other = elastic("other-v1");
+        other.put("name", "OTHER-ES");
+        final Map<String, Object> kept = call(other, world.forms(question -> Map.of()));
+        assertThat(kept.get("cluster")).isEqualTo("ES_DEV (chosen in the form)");
     }
 
     @Test

@@ -310,6 +310,21 @@ class IndexFields {
         return notInIndex(ref, expected);
     }
 
+    /// @param ref The index doc.
+    /// @return The index's fields as Stroom lists them, by name in order; none when they can't be read.
+    List<String> fieldNames(final DocRef ref) {
+        try {
+            return new ArrayList<>(new TreeSet<>(indexFields(ref).stream()
+                    .map(field -> String.valueOf(field.get("name")))
+                    .toList()));
+        } catch (final ToolTimeoutException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            // Unknown: the columns are taken as given.
+            return List.of();
+        }
+    }
+
     /// Refuses table columns Stroom doesn't list for the index: a column on one is empty in every row. For example,
     /// EventSource.User.Id, the Events path, chosen in place of user.name, the field the plan indexed it as, would let
     /// the dashboard be saved and verification pass with that column empty. A path the pipeline's plan indexes is

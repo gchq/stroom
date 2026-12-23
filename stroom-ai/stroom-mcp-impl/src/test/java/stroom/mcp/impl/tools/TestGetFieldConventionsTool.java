@@ -192,8 +192,9 @@ class TestGetFieldConventionsTool {
         assertThat(world.memory.namingChosen()).containsEntry("convention", "ecs");
         // The draft is the next call, not only a hint (otherwise the model goes back to build_status).
         assertThat(again.get("next")).isEqualTo(Map.of("tool", ToolName.DRAFT_INDEX_MAPPING.id(), "arguments",
-                Map.of("backend", "elasticsearch", "index_name", "<the index name: the Elasticsearch index or data "
-                                                                 + "stream, or the Lucene index doc's name>",
+                Map.of("backend", "elasticsearch", "index_name", "<the index name you propose, not asked of the user "
+                                                                 + "(create_index_doc's form asks it, an "
+                                                                 + "Elasticsearch name's -vN the next free version)>",
                         "convention", "ecs", "events_stream_ids", "<the build's Events streams>")));
     }
 
