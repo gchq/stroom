@@ -118,18 +118,18 @@ class TestE2eCatalogueScale extends AbstractE2eTest {
         assertThat(summaries).as("three summaries: high, medium and low").hasSize(3);
         assertThat(summaries.getFirst()).as("the high-confidence ones summarised, not a row each")
                 .startsWith("Each event type, row by row, is in the source notes [")
-                .contains("ask about any of them in the chat", "**High-confidence event types**",
+                .contains("ask about any of them in the chat", "#### High-confidence event types",
                         "| Action | Event type | Records | Recognised by |",
                         "| Process | `Process-Code000` ", "|  | and 95 more | 190 |  |")
                 .doesNotContain("Translated as");
         // Five rows of the action, then the rest counted: not a row each.
         assertThat(summaries.getFirst().lines().filter(line -> line.contains("| `Process-Code"))).hasSize(5);
         // The medium and the low each with the agent's doubt.
-        assertThat(summaries.get(1)).contains("**Event types the agent isn't sure of**")
+        assertThat(summaries.get(1)).contains("#### Event types the agent isn't sure of")
                 .contains("| Process | `Process-Code100` ", "E2E: unsure of Process-Code100",
                         "And 90 more worth a look")
                 .doesNotContain("High-confidence event types");
-        assertThat(summaries.get(2)).contains("**Event types the agent isn't sure of**")
+        assertThat(summaries.get(2)).contains("#### Event types the agent isn't sure of")
                 .contains("| Process | `Process-Code200` ", "E2E: unsure of Process-Code200",
                         "And 90 more worth a look")
                 .doesNotContain("High-confidence event types");

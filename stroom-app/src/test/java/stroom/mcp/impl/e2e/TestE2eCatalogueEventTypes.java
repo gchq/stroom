@@ -106,7 +106,7 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
         client.answeringWith(amendingCatalogueForm(3, AMENDMENT));
         final Map<String, Object> first = json(CATALOGUE, args("build", build, "confirm", true));
         dump("confirm high", first);
-        assertThat(String.valueOf(first.get("table"))).contains("**High-confidence event types**",
+        assertThat(String.valueOf(first.get("table"))).contains("#### High-confidence event types",
                         "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 8 |",
                         "|  | `Authenticate-Logon` Authenticate Logon | 8 |")
                 .doesNotContain(TABLE_HEADER);
