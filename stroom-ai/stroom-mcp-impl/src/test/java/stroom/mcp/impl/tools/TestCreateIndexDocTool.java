@@ -100,6 +100,34 @@ class TestCreateIndexDocTool {
     }
 
     @Test
+    void anIndexNameNotNamedAsThePlansConventionIsOfferedTheConventionalNameWithWhy() {
+        // The agent passed the build's name as the index name, and the form offered it.
+        world.elasticIndex("old", "Azure-Audit-V1", "stroom-ecs-azure-audit-v1", cluster, false);
+        final CreateIndexDocTool tool = world.createTool();
+        tool.setIndexVersions(() -> new IndexVersions(world.processing.productionIndexes,
+                () -> (clusterRef, indexName) -> ElasticIndexPresence.Presence.absent()));
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "azure-audit-v1.0", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"))).withConvention("ecs", List.of());
+        world.plans.confirm(IndexingWorld.BUILD, plan);
+        final Map<String, Object> arguments = elastic("azure-audit-v1.0");
+        arguments.put("plan", plan.toJson());
+
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CREATE_INDEX_DOC.id(),
+                ToolJson.dumps(arguments)), world.forms(question -> null));
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        final Map<String, Object> made = BuildToolCalls.json(result.text());
+        assertThat(made.get("index name")).isEqualTo("stroom-ecs-azure-audit-v2");
+        assertThat(String.valueOf(made.get("index naming"))).startsWith("'azure-audit-v1.0' isn't named as the ecs "
+                                                                       + "convention names indexes");
+        assertThat(((ElasticIndexDoc) world.world.docs.get(String.valueOf(made.get("uuid")))).getIndexName())
+                .isEqualTo("stroom-ecs-azure-audit-v2");
+        // Said where the user sees it, above the form.
+        assertThat(world.shownFirst).singleElement().asString().contains("stroom-ecs-azure-audit-v2",
+                "isn't named as the ecs convention");
+    }
+
+    @Test
     void aClusterPickedInTheFormIsCheckedAgainForTheVersionOffered() {
         // v1 was offered as free on the cluster pre-selected; the cluster the user picks already has it.
         world.cluster("prod", "ES_PROD");

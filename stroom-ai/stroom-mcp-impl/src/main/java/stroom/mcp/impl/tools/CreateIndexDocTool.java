@@ -263,6 +263,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         final Map<String, Object> target = new LinkedHashMap<>();
         ElasticClusterDoc cluster = null;
         IndexVersions.Proposal version = null;
+        ConventionalIndexNames.Proposal conventional = null;
         // The clusters put to the user, where Stroom has several; null where there is one.
         ClusterChoice clusterChoice = null;
         if (elastic) {
@@ -307,7 +308,19 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             }
             target.put("index name", indexName);
             refuseUnnamedPipeline(build, indexName);
-            version = nextVersion(build, cluster, indexName).orElse(null);
+            // A name not named as the plan's convention names indexes (e.g. the build's name) gives way to the
+            // conventional one, at its next free version; the user can still type another in the form.
+            conventional = writtenByBuild(build, indexName)
+                    ? null
+                    : ConventionalIndexNames.proposal(indexName, NullSafe.get(fieldPlan, FieldPlan::convention))
+                            .orElse(null);
+            if (conventional != null) {
+                target.put("index name", conventional.name());
+                target.put("index naming", conventional.why());
+            }
+            version = nextVersion(build, cluster, conventional == null
+                    ? indexName
+                    : conventional.name()).orElse(null);
             if (version != null) {
                 target.put("index name", version.name());
                 target.put("index version", clusterChoice == null
@@ -338,10 +351,13 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                 + " index doc '"
                                                                      + proposedName + "'", details)
                 .withEditable(NAME_ARG, "Index doc name", proposedName);
-        // The name put to the user: the next free version where one was worked out, else the agent's.
-        final String offered = version == null
-                ? indexName
-                : version.name();
+        // The name put to the user: the next free version where one was worked out, else the conventional name, else
+        // the agent's.
+        final String offered = version != null
+                ? version.name()
+                : conventional != null
+                        ? conventional.name()
+                        : indexName;
         if (elastic) {
             request = request.withEditable(INDEX_NAME_ARG, "Elasticsearch index name", offered);
         }
@@ -449,8 +465,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
     private Optional<IndexVersions.Proposal> nextVersion(final String build,
                                                          final ElasticClusterDoc cluster,
                                                          final String indexName) {
-        if (versionsProvider == null || buildIndexes.destinations(build).stream()
-                .anyMatch(p -> IndexingHelpers.writesToIndex(p.indexName(), indexName))) {
+        if (versionsProvider == null || writtenByBuild(build, indexName)) {
             return Optional.empty();
         }
         try {
@@ -461,6 +476,12 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             LOGGER.debug(() -> LogUtil.message("No next version of {}: {}", indexName, e.getMessage()), e);
             return Optional.empty();
         }
+    }
+
+    // True where a pipeline of the build writes to the index name already (the doc names what it writes).
+    private boolean writtenByBuild(final String build, final String indexName) {
+        return buildIndexes.destinations(build).stream()
+                .anyMatch(p -> IndexingHelpers.writesToIndex(p.indexName(), indexName));
     }
 
     // The plan, drafted and confirmed under the name the agent gave, carried to the name the index was made with
