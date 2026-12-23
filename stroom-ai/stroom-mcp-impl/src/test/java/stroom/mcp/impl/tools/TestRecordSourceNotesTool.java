@@ -24,6 +24,8 @@ import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
@@ -32,6 +34,7 @@ import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.docref.DocRef;
+import stroom.docstore.api.DocFinder;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.util.concurrent.ThreadUtil;
 import stroom.util.json.JsonUtil;
@@ -477,6 +480,44 @@ class TestRecordSourceNotesTool {
     }
 
     @Test
+    void aCatalogueWrittenWhileNotesAreRecordedLosesNeither() throws InterruptedException {
+        // catalogue_event_types writes the same notes doc through CatalogueNotes: each read the notes before the
+        // other wrote them.
+        json(call("{\"build\": \"acme\", \"source\": \"Acme\", \"fields\": " + FIELDS + "}"));
+        final CatalogueNotes catalogueNotes = new CatalogueNotes(world.guard(), world.documentAccess,
+                new DocumentWrites(world.documentAccess), new FeedNames(() -> Mockito.mock(DocFinder.class),
+                world.documentAccess));
+        final Map<String, Object> type = new LinkedHashMap<>();
+        type.put("type_id", "Authenticate-Logon");
+        type.put("event_detail", "Authenticate");
+        type.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "evt", "equals", "1")))));
+        type.put("basis", "agent_knowledge");
+        type.put("status", "proposed");
+        final Catalogue catalogue = Catalogue.fromJson(Map.of("event_types", List.of(type)));
+        world.beforeSave = () -> ThreadUtil.sleepIgnoringInterrupts(50);
+        final CountDownLatch start = new CountDownLatch(1);
+        final List<String> failed = Collections.synchronizedList(new ArrayList<>());
+        final Thread recording = Thread.ofPlatform().start(() -> awaiting(start, failed, () -> {
+            final ToolResult result = call("{\"build\": \"acme\", \"source\": \"Acme\", \"fields\": "
+                                           + "[{\"field\": \"host\", \"meaning\": \"The host\"}]}");
+            if (result.isError()) {
+                failed.add(result.text());
+            }
+        }));
+        final Thread cataloguing = Thread.ofPlatform().start(() -> awaiting(start, failed,
+                () -> catalogueNotes.write(null, "acme", "ACME", catalogue)));
+        start.countDown();
+        recording.join(10_000);
+        cataloguing.join(10_000);
+
+        assertThat(failed).isEmpty();
+        final Map<String, Object> notes = tool.notesOf("acme");
+        assertThat(String.valueOf(notes.get("fields"))).contains("host", "usr");
+        assertThat(SourceNotes.catalogue(notes).eventTypes()).extracting(EventType::typeId)
+                .containsExactly("Authenticate-Logon");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void aPartReplacedWithOtherTextTakesItsPlace() {
         json(call(part(1, "one\n")));
@@ -534,6 +575,18 @@ class TestRecordSourceNotesTool {
         Mockito.doReturn(Files.size(file)).when(chats).size(1, WorkspacePath.parse(path));
         Mockito.doReturn(file).when(chats).localFile(1, WorkspacePath.parse(path));
         return chats;
+    }
+
+    // Runs once the start is given, any failure kept.
+    private static void awaiting(final CountDownLatch start, final List<String> failed, final Runnable work) {
+        try {
+            start.await();
+            work.run();
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (final RuntimeException e) {
+            failed.add(String.valueOf(e));
+        }
     }
 
     private static String part(final int part, final String text) {

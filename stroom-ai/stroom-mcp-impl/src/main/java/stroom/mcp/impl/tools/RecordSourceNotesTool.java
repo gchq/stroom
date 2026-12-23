@@ -594,8 +594,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
 
     // The lock a read-add-write of the build's source notes is made under.
     private Object notesLock(final String build) {
-        return guard.buildDocLock(build, FeedDocNames.name(NullSafe.string(BuildDocFeed.of(plan, build)),
-                FeedDocNames.SOURCE_NOTES));
+        return guard.notesLock(build);
     }
 
     private Map<String, Object> recordedCatalogue(final ToolCallContext context,

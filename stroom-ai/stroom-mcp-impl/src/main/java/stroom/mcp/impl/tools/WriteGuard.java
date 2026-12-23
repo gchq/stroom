@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiBuildsConfig;
 import stroom.ai.impl.AiConfig;
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -194,6 +195,15 @@ public class WriteGuard {
     ///         fixed set.
     Object buildDocLock(final String build, final String name) {
         return buildDocLocks[Math.floorMod((build + "/" + name).hashCode(), buildDocLocks.length)];
+    }
+
+    /// The lock every read-add-write of a build's source notes is made under, whichever tool makes it
+    /// (`record_source_notes`, `catalogue_event_types` through [CatalogueNotes]): a build has one notes doc.
+    ///
+    /// @param build A build.
+    /// @return The lock.
+    Object notesLock(final String build) {
+        return buildDocLock(build, FeedDocNames.SOURCE_NOTES);
     }
 
     private static Object[] folderLocks() {
