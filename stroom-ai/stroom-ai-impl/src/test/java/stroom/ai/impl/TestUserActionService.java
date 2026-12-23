@@ -440,7 +440,7 @@ class TestUserActionService {
     }
 
     @Test
-    void dismissingACardLeavesItsPendingStepsToTheUserAndTellsTheModel() {
+    void dismissingACardOnlyHidesItsPendingStepsAndNeverTellsTheModelTheUserTookTheTaskOver() {
         final UserActionRecord drop = drop("DELETE ecs-acme-v1", CLUSTER);
         final UserActionRecord open = UserActionRecord.builder()
                 .id("open")
@@ -470,9 +470,28 @@ class TestUserActionService {
         Mockito.verify(auditLog).userAction(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq("Dismiss steps card"),
                 Mockito.contains("Enable processor filter 31 on pipeline 'Acme-Events'"), Mockito.eq("Left to you."),
                 Mockito.eq(true));
-        Mockito.verify(aiService).storeMessage(CHAT, AiMessageType.STEER_MESSAGE, "I dismissed the steps card: I'll "
-                + "do the rest myself in Stroom (Elasticsearch request, for the cluster admin to copy; Enable "
-                + "processor filter 31 on pipeline 'Acme-Events').");
+        // Only that the steps weren't taken from the card: never "I'll do the rest myself", on which an agent stops
+        // the task.
+        Mockito.verify(aiService).storeMessage(CHAT, AiMessageType.STEER_MESSAGE, "I hid the steps card without "
+                + "using its buttons (Elasticsearch request, for the cluster admin to copy; Enable processor filter 31 "
+                + "on pipeline 'Acme-Events'). This doesn't change the task.");
+    }
+
+    @Test
+    void dismissingACardOfLinksOnlySaysNothingToTheModel() {
+        final UserActionRecord open = UserActionRecord.builder()
+                .id("open")
+                .action(UserActions.OPEN_DOCUMENT)
+                .label("Open Documentation 'Acme-Events'")
+                .doc(PIPELINE)
+                .expiresMs(Long.MAX_VALUE)
+                .build();
+        final String stored = storeResults(List.of(open));
+
+        service.dismissUserActions(CHAT, MESSAGE);
+
+        assertThat(written(stored)).extracting(UserActionRecord::status).containsExactly(Status.DISMISSED);
+        Mockito.verify(aiService, Mockito.never()).storeMessage(Mockito.anyInt(), Mockito.any(), Mockito.anyString());
     }
 
     @Test

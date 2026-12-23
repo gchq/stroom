@@ -257,9 +257,10 @@ public class UserActionService {
         return update.message();
     }
 
-    /// Leaves a card's pending steps to the user, who dismissed the card to do the rest themselves in Stroom: each is
-    /// marked DISMISSED, "Left to you.", so its button is gone and the card no longer waits for them. Nothing is done
-    /// in Stroom. The dismissal is audited, and the model told with a steer message.
+    /// Hides a card the user dismissed: each pending step is marked DISMISSED, "Left to you.", so its button is gone
+    /// and the card no longer waits for them. Nothing is done in Stroom. The dismissal is audited; the model is told
+    /// only that the card's steps weren't taken from it, never that the user is taking the task over, and nothing
+    /// for a card of links only.
     ///
     /// @param chatId    The chat, which the user must own.
     /// @param messageId The tool result message the card is of.
@@ -275,9 +276,14 @@ public class UserActionService {
                     .toList();
             auditLog.userAction(ToolSession.chat(chatId), DISMISS_COMMAND, "Dismissed the steps card, leaving to the "
                     + "user: " + String.join("; ", steps), LEFT_TO_YOU, true);
-            // So the model knows on its next turn (or now, if it is working).
-            aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, "I dismissed the steps card: I'll do the "
-                    + "rest myself in Stroom (" + String.join("; ", steps) + ").");
+            // Dismissing only hides the card: never a request to stop the task. A card of links only says nothing to
+            // the model; one with steps says only that they weren't taken from the card.
+            final boolean linksOnly = update.changed().stream()
+                    .allMatch(action -> UserActions.OPEN_DOCUMENT.equals(action.action()));
+            if (!linksOnly) {
+                aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, "I hid the steps card without using its "
+                        + "buttons (" + String.join("; ", steps) + "). This doesn't change the task.");
+            }
         }
         return update.message();
     }
