@@ -110,13 +110,11 @@ class TestE2eTranslation extends AbstractE2eTest {
         // then version: the pipeline under the feed's folder, its name holding no
         // version, so V1.0.
         final String placed = dest + "/Events/V1.0";
-        assertThat(String.valueOf(result.get("layout"))).startsWith(dest + "/")
+        final String shown = String.valueOf(result.get("table"));
+        assertThat(shown).startsWith("### Promoted: build '" + csv.build() + "'\n\n```\n" + dest + "/")
                 .contains("has no version in its name (e.g. -V1.0-): placed in V1.0.");
-        assertThat(list(result, "folders")).anySatisfy(folder -> {
-            final Map<String, Object> shown = (Map<String, Object>) folder;
-            assertThat(shown).containsEntry("folder", dest);
-            assertThat(String.valueOf(shown.get("link"))).contains("docType=Folder&docUuid=");
-        });
+        assertThat(shown.lines()).anySatisfy(line -> assertThat(line).startsWith("- [" + dest + "](")
+                .contains("docType=Folder&docUuid="));
         assertThat(promoted.subList(0, 2)).containsExactly("created folder System/E2E Promoted",
                 "created folder " + dest);
         String text = documentation(csv.docUuid());

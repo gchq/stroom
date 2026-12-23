@@ -251,7 +251,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         json("save_xslt", args("build", later, "uuid", laterXslt, "index_plan", laterPlan));
         promote(later, Map.of("XSLT", folder, "Pipeline", folder));
         // The index's change shown right above the approval.
-        assertThat(lastShown()).contains("Index changes:", "adds", renamed, "forward only")
+        assertThat(lastShown()).contains("#### Index changes", "adds", renamed, "forward only")
                 .containsIgnoringCase("index " + index);
         final Map<String, Object> afterLater = registry(folder, feed);
         final Map<String, Object> laterIndex = FeedIndexes.indexOfGroup(afterLater, INTEGRATION);
@@ -643,20 +643,19 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         dump("promote_build " + later, promoted);
         // Shown right above the approval: no follow-on filter, the one passed over said.
         final String review = lastShown();
-        assertThat(review.toLowerCase(Locale.ROOT)).doesNotContain("follow-on filters:")
-                .contains("follow-on filters not made:");
+        assertThat(review.toLowerCase(Locale.ROOT)).doesNotContain("#### follow-on filters\n")
+                .contains("#### follow-on filters not made");
         assertThat(review).contains("'" + pipelineName(group.indexing()) + "': no new filter", "into the same index");
         assertThat(promoted).containsKey("promoted").doesNotContainKey("follow_on_filters");
         assertThat(strings(promoted, "follow_on_filters_passed_over")).hasSize(1);
         // Handed over: one filter indexing the V1.1 Events, on the build's pipeline; none on the production one. No
-        // button enables a filter: the card opens the pipelines.
+        // button: how to start processing links the pipelines.
         assertThat(list(promoted, "processing_filters")).extracting(filter -> String.valueOf(filter.get(
                 "pipeline_link"))).hasSize(2)
                 .anySatisfy(link -> assertThat(link).contains(version))
                 .anySatisfy(link -> assertThat(link).contains(afresh));
-        assertThat(list(promoted, "user_actions")).extracting(action -> action.get("id"))
-                .contains("link-" + version, "link-" + afresh);
-        assertThat(jsonOf(promoted.get("user_actions"))).doesNotContain("enable_processor_filter");
+        assertThat(list(promoted, "user_actions")).isEmpty();
+        assertThat(String.valueOf(promoted.get("table"))).contains(version, afresh);
     }
 
     @Test
@@ -733,12 +732,10 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         assertThat(String.valueOf(handedOver.get("before_enabling")))
                 .contains("'" + group.index() + "' is not emptied: it is a production index")
                 .doesNotContain("delete the shards");
-        assertThat(jsonOf(promoted.get("user_actions"))).doesNotContain("delete its shards");
-        // No action opens the production index (to empty it); the card's buttons are links to the promoted
-        // pipelines and the earlier versions beside them.
-        assertThat(list(promoted, "user_actions"))
-                .filteredOn(action -> "open_document".equals(action.get("action")))
-                .allSatisfy(action -> assertThat(String.valueOf(action.get("id"))).startsWith("link-"));
+        // Nothing asks the user to empty the production index: no button, and how to start processing links the
+        // promoted pipelines and the earlier versions beside them.
+        assertThat(String.valueOf(promoted.get("table"))).doesNotContain("delete its shards");
+        assertThat(list(promoted, "user_actions")).isEmpty();
     }
 
     // --- the steps ---

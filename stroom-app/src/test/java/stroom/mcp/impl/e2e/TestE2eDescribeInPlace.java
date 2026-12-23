@@ -266,9 +266,9 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
         dump("in-place review", review);
         assertThat(lastShownCode()).contains(indexName + " - Indexing  (Pipeline)").doesNotContain("IDXVPN-Events");
         // Once promoted, it goes on indexing the described pipeline's Events.
-        assertThat(review).contains("Processing after promotion:")
+        assertThat(review).contains("#### Processing after promotion")
                 .containsPattern("\\Q" + indexName + " - Indexing\\E.*IDXVPN-Events");
-        assertThat(review).contains("Described in place, not promoted:",
+        assertThat(review).contains("#### Described in place, not promoted",
                 "Pipeline 'IDXVPN-Events': described in place, not promoted",
                 "XSLT 'IDXVPN-Events': described in place, not promoted");
 

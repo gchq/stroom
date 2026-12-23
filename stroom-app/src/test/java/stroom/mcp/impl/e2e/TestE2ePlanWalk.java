@@ -418,14 +418,14 @@ class TestE2ePlanWalk extends AbstractE2eTest {
         final List<ElicitFormRequest> forms = client.forms();
         assertThat(forms.size()).as("the approval is offered, in a form").isGreaterThan(shown);
         assertThat(forms.getLast().message()).startsWith("Promote build '" + build + "'");
-        // The warnings among the details shown right above it: the items listed under Warnings.
+        // The warnings among the details shown right above it: the items under its Warnings heading.
         final List<String> warnings = new ArrayList<>();
         boolean inWarnings = false;
         for (final String line : lastShown().lines().toList()) {
-            if (line.startsWith("- ")) {
-                inWarnings = line.equals("- Warnings:");
-            } else if (inWarnings && line.startsWith("  - ")) {
-                warnings.add(line.substring("  - ".length()));
+            if (line.startsWith("#")) {
+                inWarnings = line.equals("#### Warnings");
+            } else if (inWarnings && line.startsWith("- ")) {
+                warnings.add(line.substring("- ".length()));
             }
         }
         return warnings;
