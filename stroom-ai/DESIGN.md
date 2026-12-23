@@ -9104,7 +9104,9 @@ Where the chat differs from `/mcp` by design, the replay follows the chat and lo
 * Forms are the chat's cards (through the call's context), not MCP elicitation; `/mcp`'s approval forms are the
   chat's approval of a call.
 * A table shown before a form (`needs_showing`) and a review (`needs_review`) are shown and asked in one call in the
-  chat, so the run's call made again after one is left out.
+  chat, so the run's call made again after one is left out when it repeats it (the same arguments, the user's answer
+  aside). One made again with other arguments (changes the agent made to what it showed) is the agent's own call and is
+  made.
 * Side calls go to the chat's own model: answered from the run's stand-in answers by the keys their schema asks for.
 * A tool the chat doesn't offer yet is turned on by its group's `activate_` tool first.
 * A result too large for the chat's model is saved to the chat's workspace; the replay reads it back from there.

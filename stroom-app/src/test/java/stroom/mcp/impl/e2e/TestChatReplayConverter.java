@@ -170,7 +170,8 @@ class TestChatReplayConverter {
                         new Step("create_feed", null, Map.of("name", "F"), false, null, false, true),
                         new Step("upload_sample", "Uploading", Map.of("stream_id", Map.of("$ref", "c0:/stream_id")),
                                 false, "needs_showing", false, true),
-                        new Step("upload_sample", null, Map.of("feed", "${c0:/uuid#0}"), false, null, true, true),
+                        new Step("upload_sample", null, Map.of("stream_id", Map.of("$ref", "c0:/stream_id")), false,
+                                null, true, true),
                         new Step("describe_feed", null, Map.of("feed", "${c0:/uuid#0}"), false, null, false, true)),
                         "All done.")), List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()), null,
                 false);
@@ -197,6 +198,49 @@ class TestChatReplayConverter {
         assertThat(replayer.divergence().describe()).contains("call 3").contains("the chat refused it")
                 .contains("No such feed");
         assertThat(played).extracting(ChatReplayer.Played::tool).containsExactly("create_feed", "upload_sample");
+    }
+
+    @Test
+    void aCallMadeAgainWithOtherArgumentsIsStillMadeWhenTheChatAskedInOne() {
+        final Map<String, Object> drafted = Map.of("index_name", "I", "events_stream_ids",
+                List.of(Map.of("$ref", "c0:/stream_id", "was", 2)));
+        final ChatReplayScript script = new ChatReplayScript("01_csv_vpn", "here", "b", "F", List.of(
+                new Turn(UserKind.SAID, "Go", List.of(
+                        new Step("upload_sample", null, Map.of(), false, null, false, true),
+                        new Step("draft_index_mapping", null, drafted, false, "needs_showing", false, true),
+                        new Step("draft_index_mapping", null, Map.of("index_name", "I", "events_stream_ids",
+                                List.of(Map.of("$ref", "c0:/stream_id", "was", 2)), "changes", Map.of("fields",
+                                        List.of(Map.of("name", "GatewayName")))), false, "needs_showing", true, true),
+                        new Step("draft_index_mapping", null, Map.of("index_name", "I", "events_stream_ids",
+                                List.of(Map.of("$ref", "c1:/events/0", "was", 2)), "changes", Map.of("fields",
+                                        List.of(Map.of("name", "GatewayName"))), "user_answer", "true"), false, null,
+                                true, true)),
+                        "Done.")), List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()), null,
+                false);
+        final List<EvalChat.Call> calls = new ArrayList<>();
+        final ChatReplayer replayer = new ChatReplayer(script, () -> calls, played -> {
+        }, path -> null, n -> null, tool -> {
+        });
+        final Map<String, Object> request = Map.of("tools", List.of());
+        replayer.startTurn(0);
+
+        replayer.apply(request);
+        calls.add(call("upload_sample", "{\"stream_id\":2,\"events\":[2]}", false));
+        replayer.apply(request);
+        // The chat put the draft to the user at once: the run's next call, which changes the plan, is the agent's own
+        // and is made; the call after it, the same again with its answer, is left out.
+        calls.add(call("draft_index_mapping", "{\"status\":\"confirmed\"}", false));
+        final Reply changed = replayer.apply(request);
+        assertThat(changed.tool()).isEqualTo("draft_index_mapping");
+        assertThat(JsonUtil.readValue(changed.argumentsJson(), Map.class)).isEqualTo(Map.of("index_name", "I",
+                "events_stream_ids", List.of(2), "changes", Map.of("fields", List.of(Map.of("name", "GatewayName")))));
+        calls.add(call("draft_index_mapping", "{\"status\":\"confirmed\"}", false));
+        assertThat(replayer.apply(request)).isEqualTo(Reply.answered("Done."));
+        assertThat(replayer.divergence()).isNull();
+        assertThat(ChatReplayer.repeats(drafted, Map.of("index_name", "I", "events_stream_ids",
+                List.of(Map.of("$ref", "c3:/events/0", "was", 2)), "answered", true))).isTrue();
+        assertThat(ChatReplayer.repeats(drafted, Map.of("index_name", "I", "events_stream_ids",
+                List.of(Map.of("$ref", "c0:/stream_id", "was", 3))))).isFalse();
     }
 
     @Test

@@ -62,6 +62,8 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     // How the chat says a result too large to give the model whole was saved to its workspace.
     private static final String SAVED = "The result was too large to show in full (";
     private static final Pattern SAVED_PATH = Pattern.compile("so it has been saved to the workspace file (\\S+)\\. ");
+    // Arguments carrying the user's answer to a call made again, not a change to what was shown.
+    private static final Set<String> ANSWER_ARGUMENTS = Set.of("user_answer", "answered");
 
     private final ChatReplayScript script;
     private final List<Step> steps;
@@ -254,8 +256,9 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
                     ? played[next - 1]
                     : null;
             if (step.continues() && before != null
-                && !Objects.equals(steps.get(next - 1).status(), ChatReplayConverter.status(before.parsed()))) {
-                // Shown and asked in the call before, in the chat.
+                && !Objects.equals(steps.get(next - 1).status(), ChatReplayConverter.status(before.parsed()))
+                && repeats(steps.get(next - 1).arguments(), step.arguments())) {
+                // Shown and asked in the call before, in the chat, and this call repeats it.
                 differences.add("call " + next + ": " + step.tool() + " not made again: the chat's call before "
                                 + "showed and asked in one call");
                 played[next] = before;
@@ -279,6 +282,35 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
             }
         }
         return send(next, step);
+    }
+
+    /// @param before The arguments of the run's call before, as recorded.
+    /// @param again  The arguments of the run's call that made it again, as recorded.
+    /// @return Whether the call made again repeats the call before: the same arguments, a reference to a result
+    ///         taken as the value it stood for and the user's answer either carries set aside. A call made again with
+    ///         other arguments (changes the agent made to what it showed) is the agent's own call, not a repeat.
+    static boolean repeats(final Object before, final Object again) {
+        return Objects.equals(asCompared(before), asCompared(again));
+    }
+
+    // Arguments as compared for a repeat: each reference its recorded value, without the user's answer.
+    private static Object asCompared(final Object value) {
+        if (value instanceof final Map<?, ?> map) {
+            if (map.containsKey("$ref") && map.containsKey("was")) {
+                return asCompared(map.get("was"));
+            }
+            final Map<Object, Object> copy = new LinkedHashMap<>();
+            map.forEach((key, child) -> {
+                if (!ANSWER_ARGUMENTS.contains(String.valueOf(key))) {
+                    copy.put(key, asCompared(child));
+                }
+            });
+            return copy;
+        }
+        if (value instanceof final List<?> list) {
+            return list.stream().map(ChatReplayer::asCompared).toList();
+        }
+        return value;
     }
 
     // A result as the tool gave it: one the chat saved to its workspace, being too large for its model, read back.
