@@ -1065,9 +1065,11 @@ final class DocumentedTypes {
     private static String exampleSaid(final DocumentedReconcile.ExampleCheck checked) {
         if (!checked.pristine()) {
             return "not read as a record of the feed (annotated, reformatted or cut): take what it shows (field "
-                   + "names, values, structure); the type stays unverified without a pristine example";
+                   + "names, values, structure); the type stays unverified. An example is a check only: never "
+                   + "uploaded to the feed or stepped";
         }
-        return "read as a record of the feed: a check record (never seen data)" + (checked.recognised()
+        return "read as a record of the feed: a check record only (never seen data, never uploaded to the feed or "
+               + "stepped)" + (checked.recognised()
                 ? ", recognised by its conditions"
                 : ", NOT recognised by its conditions: correct them (op: change)") + (checked.missingFields()
                 .isEmpty()

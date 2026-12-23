@@ -172,6 +172,10 @@ class TestCatalogueDocumentedStage {
                 .containsExactly(org.assertj.core.groups.Tuple.tuple(true, true),
                         org.assertj.core.groups.Tuple.tuple(false, false));
         assertThat(DocumentedTypes.checkedByExample(notes(), "Create-Archive")).isTrue();
+        // An example is a check only: the agent is told never to upload it to the feed or step it.
+        assertThat(merged.toString()).contains("a check record only (never seen data, never uploaded to the feed or "
+                                               + "stepped)").contains("An example is a check only: never uploaded to "
+                                                                      + "the feed or stepped");
         assertThat(DocumentedTypes.keptUnseenSaid(notes())).containsEntry("Create-Archive",
                 "from the vendor documentation, not seen in the data (checked against the documentation's example)");
         assertThat(DocumentedTypes.labelFields(notes())).containsExactly("user");
