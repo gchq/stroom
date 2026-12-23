@@ -2309,6 +2309,50 @@
 }
 
 /* A step's button, with anything said beside it (e.g. a drop's Done that found the index still there). */
+/* A steps card's title, with its dismiss cross at the top right. */
+.ai-user-actions-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.ai-user-actions-header .ai-approval-title {
+    flex: 1;
+}
+
+.ai-user-actions-dismiss {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: thin solid transparent;
+    border-radius: 4px;
+}
+
+.ai-user-actions-dismiss .face {
+    width: 12px;
+    height: 12px;
+}
+
+.ai-user-actions-dismiss .face svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.ai-user-actions-dismiss:hover {
+    background-color: var(--icon-button__background-color--hover);
+    border-color: var(--icon-button__border-color--hover);
+}
+
+.ai-user-actions-dismiss:hover .face {
+    color: var(--icon-colour__red);
+}
+
 .ai-user-action-buttons {
     display: flex;
     align-items: center;

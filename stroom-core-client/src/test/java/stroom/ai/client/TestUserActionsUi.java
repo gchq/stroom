@@ -25,6 +25,8 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Format;
 import stroom.query.api.Sort.SortDirection;
+import stroom.svg.shared.SvgImage;
+import stroom.widget.util.client.HtmlBuilder;
 
 import org.junit.jupiter.api.Test;
 
@@ -57,6 +59,23 @@ class TestUserActionsUi {
     void aDismissedStepHasNoButtonAndSaysItIsLeftToTheUser() {
         assertThat(UserActionsUi.isPending(UserActionsUi.DISMISSED, 2_000, 1_000)).isFalse();
         assertThat(UserActionsUi.outcomeText(UserActionsUi.DISMISSED, "Left to you.")).isEqualTo("Left to you.");
+    }
+
+    @Test
+    void aCardIsDismissedByACrossIconButtonWithATooltip() {
+        final HtmlBuilder hb = new HtmlBuilder();
+        UserActionsUi.appendDismissButton(hb, 67291);
+        final String html = hb.toSafeHtml().asString();
+        // An icon button, not a text one: the cross and no "Dismiss" label.
+        assertThat(html)
+                .startsWith("<button")
+                .contains("class=\"allow-focus ai-user-actions-dismiss icon-button\"")
+                .contains("data-dismiss-user-actions=\"67291\"")
+                .contains("title=\"Dismiss these steps\"")
+                .contains("aria-label=\"Dismiss these steps\"")
+                .contains(SvgImage.CLOSE.getClassName())
+                .contains(SvgImage.CLOSE.getSvg())
+                .doesNotContain(">Dismiss<");
     }
 
     @Test

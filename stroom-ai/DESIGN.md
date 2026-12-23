@@ -10272,6 +10272,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | 2026-10-16 | Only an untrusted MCP server's output makes a trusted server's modifying tools ask. | Security |
 | 2026-10-16 | Ask and Plan modes offer only read-only tools; the model is told the mode in every mode. | Architecture |
 | 2026-10-14 | A run never outlives its session; unattended runs read only; run limits and maximum duration. | Architecture |
+| 2026-12-23 | A steps card's dismiss button is a cross icon at the card's top right, beside its title, with the tooltip "Dismiss these steps", in place of the Dismiss text button under its steps (decided by the user); what dismissing does is unchanged | Code the agent proposes (user actions) |
 
 
 ## Parked and open items

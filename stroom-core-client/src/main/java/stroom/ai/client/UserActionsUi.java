@@ -24,7 +24,12 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.svg.shared.SvgImage;
 import stroom.util.shared.NullSafe;
+import stroom.widget.util.client.HtmlBuilder;
+import stroom.widget.util.client.HtmlBuilder.Attribute;
+
+import com.google.gwt.safehtml.shared.SafeHtmlUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -138,10 +143,25 @@ final class UserActionsUi {
 
     /// A step's status once the user dismissed its card, leaving it to them to do in Stroom.
     static final String DISMISSED = "DISMISSED";
-    /// The text of the button that dismisses a card with steps still to take.
-    static final String DISMISS_TEXT = "Dismiss";
+    /// On the button that dismisses a card with steps still to take: the id of the tool result message the card is of.
+    static final String DISMISS_ATTRIBUTE = "data-dismiss-user-actions";
     /// What the button that dismisses a card does, as its tooltip.
-    static final String DISMISS_TITLE = "Leave the remaining steps to me: I'll do them myself in Stroom";
+    static final String DISMISS_TITLE = "Dismiss these steps";
+
+    /// Appends the button that dismisses a card with steps still to take: a cross icon, for the card's top right,
+    /// with what it does as its tooltip.
+    ///
+    /// @param hb        The card's header to append the button to.
+    /// @param messageId The id of the tool result message the card is of.
+    static void appendDismissButton(final HtmlBuilder hb, final int messageId) {
+        hb.elem(button -> button.div(div -> div.appendTrustedString(SvgImage.CLOSE.getSvg()),
+                        Attribute.className("svg-image " + SvgImage.CLOSE.getClassName() + " face")),
+                SafeHtmlUtils.fromSafeConstant("button"),
+                Attribute.className("allow-focus ai-user-actions-dismiss icon-button"),
+                new Attribute(DISMISS_ATTRIBUTE, String.valueOf(messageId)),
+                Attribute.title(DISMISS_TITLE),
+                new Attribute("aria-label", DISMISS_TITLE));
+    }
 
     /// @param action An action.
     /// @return True if the server can tell, by looking at Stroom, whether its step has been done already: a
