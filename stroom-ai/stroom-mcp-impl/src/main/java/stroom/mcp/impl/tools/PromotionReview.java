@@ -70,7 +70,8 @@ class PromotionReview {
                 : List.of();
         details.forEach((label, value) -> {
             if (IN_THE_LAYOUT.contains(label)
-                || (NEW_FILTERS.equals(label) && processing.contains(String.valueOf(value)))) {
+                || (NEW_FILTERS.equals(label) && processing.stream().anyMatch(line -> line.contains(
+                    String.valueOf(value))))) {
                 return;
             }
             final List<String> lines = value instanceof final List<?> list

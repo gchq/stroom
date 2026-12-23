@@ -1218,6 +1218,13 @@ class PromotionTidyUp {
             return items.stream().map(Item::said).toList();
         }
 
+        /// @return The UUIDs of the items' documents.
+        Set<String> documents() {
+            final Set<String> out = new LinkedHashSet<>();
+            items.forEach(item -> out.add(item.doc().getUuid()));
+            return out;
+        }
+
         /// @return What each item is and what is done to it, without its counts ([Item#identity]).
         List<String> identities() {
             return items.stream().map(Item::identity).toList();

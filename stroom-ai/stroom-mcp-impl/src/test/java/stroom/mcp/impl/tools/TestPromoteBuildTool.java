@@ -1254,7 +1254,6 @@ class TestPromoteBuildTool {
                 + "│       └── Azure-Audit-V1.0-EVENTS - Helpers  (XSLT)\n"
                 + "├── Azure-Audit-V1.0-EVENTS - Source notes  (Documentation)\n"
                 + "└── Azure-Audit-V1.0-EVENTS - Source types  (Documentation)\n\n"
-                + "Left in the workspace: Azure-Audit-V1.0-EVENTS-MCP-TEST (Feed)\n\n"
                 + "Where each role goes (destinations keyed by the role change it):\n"
                 + "- Events: System/Feeds/Azure-Audit-V1.0-EVENTS/M365 Messaging/Events/V1.0 (proposed: the "
                 + "feed's own location)\n"
@@ -1835,9 +1834,9 @@ class TestPromoteBuildTool {
                 "test index 'ACME-INDEX-MCP-TEST': its 3 shard(s) deleted, then the index doc deleted",
                 "verification dashboard 'ACME-INDEX-MCP-TEST-VERIFY': deleted",
                 "survey doc 'ACME - Survey': deleted (a later build of the feed surveys it afresh)"));
+        // What the tidy-up deletes isn't also said to be left in the workspace.
         assertThat(String.valueOf(shown.get("layout")))
-                .contains("Left in the workspace: ACME-MCP-TEST (Feed), ACME-INDEX-MCP-TEST (Index), "
-                          + "ACME-INDEX-MCP-TEST-VERIFY (Dashboard), ACME - Survey (Documentation)")
+                .doesNotContain("Left in the workspace")
                 .contains("Tidy-up after promotion (the user can untick it in the approval):\n- test feed "
                           + "'ACME-MCP-TEST': its 2 stream(s)")
                 .doesNotContain("stays in the build's workspace");
@@ -2419,9 +2418,9 @@ class TestPromoteBuildTool {
         final Map<String, Object> shown = call(destinations, null);
 
         assertThat(String.valueOf(approvalForm(destinations, shown.get("review_id"))))
-                .contains("new filters=created disabled; once enabled, each reads every stream of its selection, "
-                          + "existing streams included. Enabling, ending or splitting filters is yours, in Stroom")
-                .doesNotContain("Which streams");
+                .contains("each new filter is created disabled; once enabled, each reads every stream of its "
+                          + "selection, existing streams included")
+                .doesNotContain("new filters=", "Which streams");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));

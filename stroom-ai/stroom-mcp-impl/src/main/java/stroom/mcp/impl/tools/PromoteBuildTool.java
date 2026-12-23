@@ -631,7 +631,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                                                             + guard.workspaceFolder() + "/"
                                                                             + PromotionWrites.BACKUPS,
                 UserTimeZones.preference(context));
-        final String promotionTree = layout.promotionTree(plan, creating);
+        // What the tidy-up deletes isn't also said to be left in the workspace.
+        final String promotionTree = layout.promotionTree(plan, creating, tidy.documents());
         final String warningsNote = PromotionLayout.warningsNote(layoutWarnings);
         final String laidOut = promotionTree + PromotionRoleRoots.rootsNote(roots) + warningsNote;
         // Shown with the tidy-up's counts, bound to its items alone, and to where each role goes whoever settled it
