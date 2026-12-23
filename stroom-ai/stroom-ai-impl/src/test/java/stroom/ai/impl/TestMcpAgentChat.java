@@ -1311,6 +1311,51 @@ class TestMcpAgentChat {
     }
 
     @Test
+    void aBuiltInToolsRefusalIsKeptAsAFailedCallThoughItsTextDoesNotStartWithError() {
+        final dev.langchain4j.agent.tool.ToolSpecification write = dev.langchain4j.agent.tool.ToolSpecification
+                .builder()
+                .name("write_documentation")
+                .description("built in")
+                .build();
+        final StroomTool writeTool = new StroomTool() {
+            @Override
+            public AiToolCategory category() {
+                return AiToolCategory.CORE;
+            }
+
+            @Override
+            public ToolDefinition definition() {
+                return ToolDefinition.builder().name("write_documentation").description("built in").build();
+            }
+
+            @Override
+            public ToolResult execute(final ToolCall call, final ToolCallContext context) {
+                // As a tool refuses: its own words, flagged as failed, as /mcp reports it.
+                return ToolResult.error("Stepping gave no events. Nothing was written.");
+            }
+        };
+        Mockito.when(builtInTools.toolMap()).thenReturn(Map.of(write,
+                LangChain4jTools.executor(writeTool, ToolCalls.chatContexts()::forMemoryId)));
+        final ChatModel model = new StubToolCallingModel(
+                AiMessage.from(List.of(ToolExecutionRequest.builder()
+                        .id("1")
+                        .name("write_documentation")
+                        .arguments("{}")
+                        .build())),
+                AiMessage.from("done"));
+
+        agentChat.chat(model, null, 7, messages, McpToolset.EMPTY, 99, new AtomicBoolean(false), taskContext, 1,
+                new StringBuilder(), 0, ContextBudget.UNKNOWN);
+
+        final ArgumentCaptor<String> results = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(aiService, Mockito.atLeastOnce()).storeMessage(Mockito.eq(7),
+                Mockito.eq(AiMessageType.TOOL_RESULT), results.capture());
+        final ToolResultRecord result = JsonUtil.readValue(results.getAllValues().getFirst(), ToolResultRecord.class);
+        assertThat(result.text()).isEqualTo("Stepping gave no events. Nothing was written.");
+        assertThat(result.error()).isTrue();
+    }
+
+    @Test
     void userActionsOfferedByBuiltInToolsAreCheckedAndKeptWithTheResult() {
         final String query = "from \"Windows events\" select User";
         Mockito.when(userActionLookup.usableDataSource(query))

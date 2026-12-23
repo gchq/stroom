@@ -877,7 +877,9 @@ class McpAgentChat {
         final String forModel = path != null
                 ? ToolOutputs.stub(saved, path, toolResult.chatOutline())
                 : result;
-        final boolean error = isError(result);
+        // The tool's own flag, as /mcp reports a call failed (a refusal's words needn't start with "Error"), or the
+        // text of a result that has none.
+        final boolean error = toolResult.isError() || isError(result);
         // The charts the result gives the model markers of are kept with it, for the chat to draw where the model
         // puts each marker in its answer (AiChartMarkers): the model never retypes them. So are the files it
         // offers for download (AiDownloadMarkers), which are served only from what the offer recorded.
