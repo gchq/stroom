@@ -183,7 +183,8 @@ source_docs: |
   Revision C adds share_revoked and vault_sealed, and corrects the name of the download event in section 3.2.
 expected:
   records: 12
-  event_types: [Authenticate, View, Update]
+  # file_download a View or a Copy (a download copies the file to the user's machine).
+  event_types: [Authenticate, View|Copy, Update]
   forbidden_types: [Unknown]
   unknown_at_most: 0
   type_ids: {min_distinct: 5}
@@ -195,7 +196,8 @@ expected:
     catch_all_confirmed: true
     no_overlaps: true
     # Kept from the documentation with no record: the rare share_revoked and the bare vault_sealed.
-    documentation_only: [Delete-Share, Update-VaultSeal]
+    # Any sensible TypeId: the design doesn't fix them.
+    documentation_only: [Delete-Share|Update-Share, Update-VaultSeal|Update-Vault]
     # Documented, absent from the sample, found in the feed beyond it by the whole feed's search.
     found_beyond_sample: [Delete-File]
     # Each logged value one event type's, any spelling: the documentation's FileDownload merged into file_download's.
