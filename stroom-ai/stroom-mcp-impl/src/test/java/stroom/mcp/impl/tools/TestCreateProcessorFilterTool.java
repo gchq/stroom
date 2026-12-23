@@ -92,8 +92,7 @@ class TestCreateProcessorFilterTool {
     @Test
     void aFilterOutsideTheBuildTakingWhatTheProcessingWritesIsNamedInTheApproval() {
         // An older pipeline's filter selecting feed ACME's Events with no Pipeline condition would take this
-        // processing's Events too: named in the approval's details, never changed. So is one with a Pipeline condition,
-        // whose pipeline may be the build's or process the same data.
+        // processing's Events too: named in the approval's details, never changed. One naming its pipeline isn't.
         translationInBuild(true);
         w.stream(6, "ACME", "Raw Events", null, null);
         w.pipeline(new DocRef(PipelineDoc.TYPE, "old", "OLD-Indexing"), false, null);
@@ -111,9 +110,8 @@ class TestCreateProcessorFilterTool {
         assertThat(details(gated.gates().getFirst()).get(CreateProcessorFilterTool.LEGACY_FILTERS)).asString()
                 .contains("filter 12 of pipeline 'OLD-Indexing' (disabled), outside this build, has no Pipeline "
                           + "condition and takes feed ACME's Events streams: it would process those this build "
-                          + "writes there too. Nothing is changed",
-                        "filter 13 of pipeline 'old' (enabled), outside this build, has a Pipeline condition "
-                        + "('ACME-Events') and takes feed ACME's Events streams those write");
+                          + "writes there too. Nothing is changed")
+                .doesNotContain("filter 13");
         assertThat(legacy.isEnabled()).isFalse();
     }
 

@@ -22,9 +22,6 @@ import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
-import stroom.query.api.ExpressionItem;
-import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionTerm;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -47,16 +44,13 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 
 /// Processor filters outside a build that would take what the build's processing (or its promoted pipelines) writes
-/// into a feed: a filter selecting the feed by name, by dictionary, or with no feed condition at all, and taking a
-/// stream type written there (Events, Error, Reference, ...), or any type. With no Pipeline condition it takes Events
-/// whichever pipeline wrote them; with one (with or without a feed condition), it takes those of the pipelines it
-/// names, which may be the build's own or process the same data as the build, so the data is processed twice. Such a
-/// filter, often an older pipeline's, would process the build's output as its own. They are named as a warning, never
-/// changed: what to do about one is the user's, in Stroom.
+/// into a feed: a filter selecting the feed by name, by dictionary, or with no feed condition at all, with no Pipeline
+/// condition (so it takes Events whichever pipeline wrote them), and taking a stream type written there (Events, Error,
+/// Reference, ...), or any type. Such a filter, often an older pipeline's, would process the build's output as its
+/// own. They are named as a warning, never changed: what to do about one is the user's, in Stroom.
 ///
 /// The feeds and types a filter selects are read as the promotion's switch-over reads an old filter's
-/// ([PromotionSwitchOver#selection]), its Pipeline conditions set aside: a filter selecting stream ids (a sample) is
-/// never one.
+/// ([PromotionSwitchOver#selection]): a filter selecting stream ids (a sample) or naming a pipeline is never one.
 class LegacyFilters {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LegacyFilters.class);
@@ -167,23 +161,11 @@ class LegacyFilters {
             if (pipelineUuid == null || ours.test(pipelineUuid) || inABuild(pipelineUuid, inBuild)) {
                 continue;
             }
-            final ExpressionOperator expression = ProcessorFilterWrites.expressionOf(filter);
-            final List<String> named = ProcessorFilterWrites.pipelineTerms(expression).stream()
-                    .map(term -> NullSafe.get(term.getDocRef(), ref -> NullSafe.nonBlankStringElse(ref.getName(),
-                            ref.getUuid())))
-                    .filter(NullSafe::isNonBlankString)
-                    .distinct()
-                    .toList();
-            // Read with its Pipeline conditions set aside: the feeds and types it takes those pipelines' streams of.
-            final ProcessorFilter read = named.isEmpty() || filter.getQueryData() == null
-                    ? filter
-                    : filter.copy().queryData(filter.getQueryData().copy().expression(withoutPipelines(expression))
-                            .build()).build();
             final Set<String> feeds = new LinkedHashSet<>();
             final Set<String> types = new TreeSet<>();
             writes.forEach((feed, written) -> {
                 for (final String type : written) {
-                    if (switchOver.selection(read, List.of(feed), type, known).isPresent()) {
+                    if (switchOver.selection(filter, List.of(feed), type, known).isPresent()) {
                         feeds.add(feed);
                         types.add(type);
                     }
@@ -192,7 +174,7 @@ class LegacyFilters {
             if (!feeds.isEmpty()) {
                 out.add(new Legacy(filter.getId(), new DocRef(PipelineDoc.TYPE, pipelineUuid,
                         NullSafe.nonBlankStringElse(filter.getPipelineName(), pipelineUuid)), filter.isEnabled(),
-                        List.copyOf(feeds), List.copyOf(types), named));
+                        List.copyOf(feeds), List.copyOf(types)));
             }
         }
         return out;
@@ -230,21 +212,6 @@ class LegacyFilters {
         return legacy.stream().map(found -> found.said(links)).toList();
     }
 
-    // An expression with its Pipeline conditions taken out, at any depth (an operator left empty selects everything,
-    // as a filter with no condition does).
-    private static ExpressionOperator withoutPipelines(final ExpressionOperator expression) {
-        final ExpressionOperator.Builder builder = expression.copy().children(new ArrayList<>());
-        for (final ExpressionItem child : NullSafe.list(expression.getChildren())) {
-            if (child instanceof final ExpressionOperator operator) {
-                builder.addOperator(withoutPipelines(operator));
-            } else if (!(child instanceof final ExpressionTerm term)
-                       || !ProcessorFilters.PIPELINE.equals(term.getField())) {
-                builder.addItem(child);
-            }
-        }
-        return builder.build();
-    }
-
     // A pipeline in a build's workspace (any build's): its filters are a build's, not legacy ones.
     private boolean inABuild(final String pipelineUuid, final Map<String, Boolean> known) {
         return known.computeIfAbsent(pipelineUuid, uuid -> {
@@ -267,60 +234,32 @@ class LegacyFilters {
     /// @param enabled  True if it is enabled.
     /// @param feeds    The feeds written to that it selects.
     /// @param types    The stream types written there that it takes.
-    /// @param named    The pipelines its Pipeline conditions name; empty for none.
-    record Legacy(int filterId,
-                  DocRef pipeline,
-                  boolean enabled,
-                  List<String> feeds,
-                  List<String> types,
-                  List<String> named) {
+    record Legacy(int filterId, DocRef pipeline, boolean enabled, List<String> feeds, List<String> types) {
 
         /// @param filterId Its id.
         /// @param pipeline Its pipeline.
         /// @param enabled  True if it is enabled.
         /// @param feeds    The feeds written to that it selects.
         /// @param types    The stream types written there that it takes.
-        /// @param named    The pipelines its Pipeline conditions name; empty for none.
         Legacy {
             Objects.requireNonNull(pipeline, "pipeline");
             feeds = List.copyOf(feeds);
             types = List.copyOf(types);
-            named = List.copyOf(named);
-        }
-
-        /// A filter with no Pipeline condition.
-        ///
-        /// @param filterId Its id.
-        /// @param pipeline Its pipeline.
-        /// @param enabled  True if it is enabled.
-        /// @param feeds    The feeds written to that it selects.
-        /// @param types    The stream types written there that it takes.
-        Legacy(final int filterId,
-               final DocRef pipeline,
-               final boolean enabled,
-               final List<String> feeds,
-               final List<String> types) {
-            this(filterId, pipeline, enabled, feeds, types, List.of());
         }
 
         /// @param links How the caller links to Stroom.
         /// @return It, as a warning: e.g. `Filter 12 of pipeline 'OLD-Events' (enabled) has no Pipeline condition and
         /// takes feed ACME's Events streams: it would process those this build writes there too. Nothing is changed:
-        /// what to do about it is yours, in Stroom (<link>)`; one with a Pipeline condition names its pipelines.
+        /// what to do about it is yours, in Stroom (<link>)`.
         String said(final StroomLinks links) {
-            final String taken = (feeds.size() == 1
-                    ? " "
-                    : "s ") + String.join(", ", feeds) + "'s " + String.join(", ", types) + " streams";
             return "Filter " + filterId + " of pipeline '" + pipeline.getName() + "' (" + (enabled
                     ? "enabled"
-                    : "disabled") + "), outside this build, " + (named.isEmpty()
-                    ? "has no Pipeline condition and takes feed" + taken + ": it would process those this build "
-                      + "writes there too"
-                    : "has a Pipeline condition (" + String.join(", ", named.stream().map(name -> "'" + name + "'")
-                            .toList()) + ") and takes feed" + taken + " those write: should one be this build's, or "
-                      + "process the same data as this build, it would process that data twice")
-                   + ". Nothing is changed: what to do about it is yours, in Stroom ("
-                   + links.documentTarget(pipeline) + ")";
+                    : "disabled") + "), outside this build, has no Pipeline condition and takes feed"
+                   + (feeds.size() == 1
+                    ? " "
+                    : "s ") + String.join(", ", feeds) + "'s " + String.join(", ", types)
+                   + " streams: it would process those this build writes there too. Nothing is changed: what to do "
+                   + "about it is yours, in Stroom (" + links.documentTarget(pipeline) + ")";
         }
     }
 }

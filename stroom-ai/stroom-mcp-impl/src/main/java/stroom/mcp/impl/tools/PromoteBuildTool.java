@@ -942,10 +942,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .map(this::named)
                 .toList());
         legacy.forEach(found -> artefacts.add(new PromotionLinks.Artefact(found.pipeline(), "its filter "
-                                                                            + found.filterId() + (found.named()
-                .isEmpty()
-                ? " has no Pipeline condition and takes the "
-                : " has a Pipeline condition (" + String.join(", ", found.named()) + ") and takes the ")
+                                                                            + found.filterId() + " has no Pipeline "
+                                                                            + "condition and takes the "
                                                                             + String.join(", ", found.types())
                                                                             + " streams this build writes to "
                                                                             + String.join(", ", found.feeds()))));
