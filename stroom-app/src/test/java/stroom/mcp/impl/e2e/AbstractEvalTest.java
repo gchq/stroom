@@ -133,6 +133,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -210,7 +211,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // Whether a reference build confirms its reference catalogue first ([#confirmCatalogue]): on unless
     // -DtestEvalCatalogues=false; and at most how many times it confirms a set of event types.
     private static final boolean CATALOGUES = Boolean.parseBoolean(System.getProperty("testEvalCatalogues", "true"));
-    private static final int CATALOGUE_SETS = 40;
+    private static final int CATALOGUE_SETS = 120;
     // The keys of a mapping that say how its records are read, which catalogue_event_types takes as its reading.
     private static final List<String> READING_KEYS = List.of("input", "root", "record", "xml_namespace",
             "json_layout", "json_fields", "xml_fields", "pairs", "extract", "nil_values", "for_each");
@@ -3212,13 +3213,17 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         answering(choosing("Accept all"));
         Map<String, Object> confirmed = Map.of();
+        final Map<String, Object> referenceAlignment = EvalCases.map(EvalCases.map(evalCase.get("reference"))
+                .get(CatalogueSteps.DOCUMENTED_ALIGNMENT));
+        boolean labelsGiven = false;
         for (int set = 0; set < CATALOGUE_SETS && !"confirmed".equals(confirmed.get("status")); set++) {
             // The documented step, once the sampled event types are confirmed: the case's alignment of its
-            // documentation (reference.documented_alignment), else nothing aligned.
+            // documentation (reference.documented_alignment), a page at a time (the labels once, each page's own
+            // looser matches and examples), else nothing aligned.
             final Object alignment = CatalogueSteps.DOCUMENTED_STEP.equals(confirmed.get("status"))
-                    ? EvalCases.map(evalCase.get("reference")).getOrDefault(CatalogueSteps.DOCUMENTED_ALIGNMENT,
-                    Map.of())
+                    ? pageAlignment(referenceAlignment, confirmed, labelsGiven)
                     : null;
+            labelsGiven |= alignment != null;
             confirmed = json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", raws, "confirm", true,
                     "catch_all", Map.of("allow_unknown", "records no event type recognises"),
                     CatalogueSteps.DOCUMENTED_ALIGNMENT, alignment));
@@ -3235,6 +3240,34 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 ? map(json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", raws)), "check")
                 : map(checked, "check");
         score.scoreCatalogue(evalCase, catalogueOf(build), lastCheck);
+    }
+
+    // The reference alignment for the documented step's page laid out: the labels unless given already, and the
+    // looser matches and examples of the page's types only (each listed in `documented` by its TypeId first).
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> pageAlignment(final Map<String, Object> reference,
+                                                     final Map<String, Object> step,
+                                                     final boolean labelsGiven) {
+        final List<String> lines = step.get("documented") instanceof final List<?> documented
+                ? documented.stream().map(String::valueOf).toList()
+                : List.of();
+        final Predicate<Object> onPage = typeId -> lines.stream().anyMatch(line ->
+                line.equals(String.valueOf(typeId)) || line.startsWith(typeId + " ") || line.startsWith(typeId + ":"));
+        final Map<String, Object> out = new LinkedHashMap<>();
+        reference.forEach((key, value) -> {
+            if ("labels".equals(key)) {
+                if (!labelsGiven) {
+                    out.put(key, value);
+                }
+            } else if (("examples".equals(key) || "same".equals(key)) && value instanceof final List<?> entries) {
+                out.put(key, ((List<Map<String, Object>>) entries).stream()
+                        .filter(entry -> onPage.test(entry.getOrDefault("type_id", entry.get("documented"))))
+                        .toList());
+            } else {
+                out.put(key, value);
+            }
+        });
+        return out;
     }
 
     // The case's data in the feed: its streams of parts stored as the proxy aggregated them, its files on the user's

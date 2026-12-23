@@ -37,6 +37,11 @@ import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.data.shared.StreamTypeNames;
+import stroom.mcp.impl.tools.manual.DocumentedManual;
+import stroom.mcp.impl.tools.manual.ExtractionEntry;
+import stroom.mcp.impl.tools.manual.ManualLookup;
+import stroom.mcp.impl.tools.manual.ManualPages;
+import stroom.mcp.impl.tools.manual.SectionConflicts;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -138,6 +143,31 @@ final class DocumentedTypes {
     private static final String SETTLE_SHOWN = "documented_settle_shown";
     private static final String FURTHER_SHOWN = "documented_further_shown";
     private static final String DESCRIPTIONS_SHOWN = "documented_descriptions_shown";
+    private static final String CONFLICTS_SHOWN = "documented_conflicts_shown";
+    // The result's list of the event types the manual's sections describe differently, and the alignment's part the
+    // agent suggests a text for each in.
+    private static final String CONFLICTING = "conflicting";
+    private static final String CONFLICTS_ARG_SAID = "conflicts: [{type_id, suggested}] for each in " + CONFLICTING
+                                                     + ", a text drawing on the sections' (the user chooses a "
+                                                     + "section's or yours)";
+    // A conflict's keys, and the choice of its first section.
+    private static final String VALUE = "value";
+    private static final String TEXTS = "texts";
+    private static final String SECTION = "section";
+    private static final String HEADING = "heading";
+    private static final String CONFLICTS_ARG = "conflicts";
+    private static final String FIRST = "first";
+    // The longest a section's heading is said in an option.
+    private static final int HEADING_SAID = 40;
+    // Whether a page of the keep-or-leave form chose to search, the search waiting for the last page.
+    private static final String SEARCH_AFTER_PAGES = "search_after_pages";
+    // The result's page of documented event types, where there are several.
+    private static final String PAGE = "page";
+    // How many pages of the documented types were aligned, decided and settled before those left, by step.
+    private static final String PAGES_DONE = "pages_done";
+    private static final String ALIGNING = "aligned";
+    private static final String DECIDING = "decided";
+    private static final String SETTLING = "settled";
     // The result's list of the merged types whose description differs from the vendor's, and the alignment's part
     // the agent suggests a description for each in.
     private static final String DIFFER = "description_differs";
@@ -156,6 +186,13 @@ final class DocumentedTypes {
     private static final String MESSAGE_FIELD = "field";
     // The longest a description is said in a line to the agent.
     private static final int DESCRIPTION_SAID = 160;
+    /// The event types the manual's sections describe differently, by TypeId: each `value`, the sections' `texts`
+    /// (each `section`, `heading`, `title`, `description` and `labels`), the agent's `suggested`, whether the
+    /// agent was `asked` for one, and the user's `chosen` (`suggested` or a section's id).
+    static final String CONFLICTS = "section_conflicts";
+    /// The question putting the sections' differing texts to the user.
+    static final String CONFLICTS_QUESTION = "Which text for each event type the manual describes differently?";
+    static final String ALL_FIRST = "First section's for all";
     /// The question put once the search is done or stopped.
     static final String SETTLE_QUESTION = "Keep the documented event types not found, or leave them out?";
     /// The answers.
@@ -188,6 +225,7 @@ final class DocumentedTypes {
     private final LongSupplier clock;
     private Provider<? extends FeedParts> parts;
     private Provider<SourceTypeRegistries> registries;
+    private ManualLookup manuals = ManualLookup.NONE;
 
     /// @param consent      Asks the user.
     /// @param notes        The build's source notes.
@@ -217,6 +255,12 @@ final class DocumentedTypes {
     /// @param registries The feeds' source type registries; null where none can be written.
     void setRegistries(final Provider<SourceTypeRegistries> registries) {
         this.registries = registries;
+    }
+
+    /// @param manuals Finds the manual a build's documented event types come from, its outline paging them and its
+    ///                sections' differing texts put to the user; [ManualLookup#NONE] (the default) pages by count.
+    void setManuals(final ManualLookup manuals) {
+        this.manuals = Objects.requireNonNullElse(manuals, ManualLookup.NONE);
     }
 
     /// The search's step: the question put, a call's search made, or nothing (every documented event type the
@@ -291,20 +335,32 @@ final class DocumentedTypes {
             now = merge(now, pairs, state, read, merged);
             unseen = heldTypes(now.catalogue(), heldIds);
         }
-        final Set<String> alignedBefore = new LinkedHashSet<>(JsonValues.strings(state.get(ALIGNED)));
-        if (unseen.stream().anyMatch(type -> !alignedBefore.contains(type.typeId()))) {
+        final DocumentedManual manual = manuals.manual(now.build(), now.notesNow());
+        final Optional<ManualPages.Page> page = unaligned(unseen, state, manual);
+        if (page.isPresent()) {
+            // A page at a time: each page aligned before the next is laid out.
             final Map<String, Object> given = JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(now.call())
                     .get(ALIGNMENT_ARG));
             if (AbstractBuiltInTool.argsMap(now.call()).get(ALIGNMENT_ARG) == null) {
-                return alignmentAsked(now, read, unseen, confirmed, merged, state);
+                return alignmentAsked(now, read, page.get(), unseen.size(), confirmed, merged, state);
             }
-            final Aligned aligned = align(now, read, unseen, given, state, merged);
+            pageDone(state, ALIGNING, page.get());
+            final Aligned aligned = align(now, read, unseen, page.get(), given, state, merged);
             if (aligned.result() != null) {
                 return aligned.result();
             }
             now = aligned.calling();
             unseen = heldTypes(now.catalogue(), heldIds);
+            final Optional<ManualPages.Page> next = unaligned(unseen, state, manual);
+            if (next.isPresent()) {
+                return alignmentAsked(now, read, next.get(), unseen.size(), confirmed, merged, state);
+            }
         }
+        final Aligned resolved = conflicted(now, state, heldIds, manual, merged);
+        if (resolved.result() != null) {
+            return resolved.result();
+        }
+        now = resolved.calling();
         final Aligned described = described(now, state, merged);
         if (described.result() != null) {
             return described.result();
@@ -450,6 +506,47 @@ final class DocumentedTypes {
         return catalogue.eventTypes().stream().filter(type -> held.contains(type.typeId())).toList();
     }
 
+    // The first page of the documented types not aligned yet, if any.
+    private static Optional<ManualPages.Page> unaligned(final List<EventType> unseen,
+                                                        final Map<String, Object> state,
+                                                        final DocumentedManual manual) {
+        final Set<String> aligned = new LinkedHashSet<>(JsonValues.strings(state.get(ALIGNED)));
+        final List<EventType> open = unseen.stream().filter(type -> !aligned.contains(type.typeId())).toList();
+        return ManualPages.pages(open, manual).stream().findFirst().map(page -> counted(page, state, ALIGNING));
+    }
+
+    // The first page of what is left, numbered after the pages of the step done before it.
+    private static ManualPages.Page counted(final ManualPages.Page page,
+                                            final Map<String, Object> state,
+                                            final String step) {
+        return page.after((int) DocumentedSearch.number(JsonValues.mapOrEmpty(state.get(PAGES_DONE)).get(step)));
+    }
+
+    // A page of the step done (taken, before it is recorded): counted where more follow, the count let go after the
+    // last.
+    private static void pageDone(final Map<String, Object> state,
+                                 final String step,
+                                 final ManualPages.Page page) {
+        final Map<String, Object> done = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(PAGES_DONE)));
+        if (page.more()) {
+            done.put(step, page.number());
+        } else {
+            done.remove(step);
+        }
+        if (done.isEmpty()) {
+            state.remove(PAGES_DONE);
+        } else {
+            state.put(PAGES_DONE, done);
+        }
+    }
+
+    // A page in a few words for the agent and the user, or empty where there is only one page.
+    private static String pageSaid(final ManualPages.Page page) {
+        return page.paged()
+                ? " (" + page.said() + ")"
+                : "";
+    }
+
     // Documented types merged with confirmed ones: each documented one taken out, the confirmed one's description
     // compared with the vendor's ([#described(EventType, EventType, CatalogueReading.Records, Map, List)]), recorded.
     private CatalogueEventTypesTool.Calling merge(final CatalogueEventTypesTool.Calling calling,
@@ -490,7 +587,8 @@ final class DocumentedTypes {
     // The documented types laid beside the confirmed ones, for the agent to align.
     private Map<String, Object> alignmentAsked(final CatalogueEventTypesTool.Calling calling,
                                                final CatalogueReading.Records read,
-                                               final List<EventType> unseen,
+                                               final ManualPages.Page page,
+                                               final int unseen,
                                                final List<EventType> confirmed,
                                                final List<String> merged,
                                                final Map<String, Object> state) {
@@ -511,10 +609,16 @@ final class DocumentedTypes {
             result.put(DIFFER, differ.stream().map(typeId -> differSaid(typeId, description(descriptions, typeId)))
                     .toList());
         }
-        result.putAll(DocumentedReconcile.layout(unseen, confirmed, read.sample()));
+        if (page.paged()) {
+            result.put(PAGE, page.said());
+        }
+        result.putAll(DocumentedReconcile.layout(page.types(), confirmed, read.sample()));
         result.put("confirmed", confirmed.stream().map(EventType::typeId).toList());
-        result.put(HINT, "The sampled event types are confirmed. " + unseen.size() + " documented event type(s) have "
-                         + "no record in the sample (documented: each with the sampled values closest to its "
+        result.put(HINT, "The sampled event types are confirmed. " + unseen + " documented event type(s) have "
+                         + "no record in the sample" + (page.paged()
+                ? "; " + page.types().size() + " of them on this " + page.said() + ", each page aligned "
+                  + "before the next is laid out (only this page's types in same and examples; labels on any page)"
+                : "") + " (documented: each with the sampled values closest to its "
                          + "conditions'). Align the documentation with what the records hold, then call "
                          + ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true " + ALIGNMENT_ARG + "={same: "
                          + "[{documented, sampled}] for a documented type that is a confirmed one by another name "
@@ -529,7 +633,9 @@ final class DocumentedTypes {
                 : ", " + DESCRIPTIONS_ARG_SAID) + "}; {} where there is nothing. The feed is then searched for "
                          + "those still unmatched.");
         result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
-                true, ALIGNMENT_ARG, "<the alignment>"), "aligns them; then the feed is searched for the rest"));
+                true, ALIGNMENT_ARG, "<the alignment>"), page.more()
+                ? "aligns this page; then the next is laid out"
+                : "aligns them; then the feed is searched for the rest"));
         return result;
     }
 
@@ -539,6 +645,7 @@ final class DocumentedTypes {
     private Aligned align(final CatalogueEventTypesTool.Calling calling,
                           final CatalogueReading.Records read,
                           final List<EventType> unseen,
+                          final ManualPages.Page page,
                           final Map<String, Object> given,
                           final Map<String, Object> state,
                           final List<String> merged) {
@@ -551,6 +658,9 @@ final class DocumentedTypes {
             if (documented == null || !unseen.contains(documented) || sampled == null || unseen.contains(sampled)) {
                 throw new ToolRefusal(ALIGNMENT_ARG + ".same pairs a documented event type with no record in the "
                                       + "sample (documented) with a confirmed one: " + pair + " doesn't.");
+            }
+            if (!page.holds(documented)) {
+                throw new ToolRefusal(notOnPage(documented, page));
             }
             same.put(documented.typeId(), sampled.typeId());
         }
@@ -584,6 +694,9 @@ final class DocumentedTypes {
                 throw new ToolRefusal(ALIGNMENT_ARG + ".examples are each {type_id of a documented event type with no "
                                       + "record in the sample, text}: " + example + " isn't.");
             }
+            if (!page.holds(type)) {
+                throw new ToolRefusal(notOnPage(type, page));
+            }
             final DocumentedReconcile.ExampleCheck checked = DocumentedReconcile.checkExample(type, exampleSample(
                     read, text));
             exampleFields.addAll(checked.fields());
@@ -614,11 +727,12 @@ final class DocumentedTypes {
             labels.add(entry);
         }
         final List<Map<String, Object>> lookup = new ArrayList<>(JsonValues.maps(state.get(LABELS)));
-        lookup.addAll(labels);
+        // A label given again on a later page, to the same field, is kept once.
+        labels.stream().filter(label -> !lookup.contains(label)).forEach(lookup::add);
         state.put(LABELS, lookup);
         state.put(EXAMPLES, examples);
         final Set<String> aligned = new LinkedHashSet<>(JsonValues.strings(state.get(ALIGNED)));
-        unseen.forEach(type -> aligned.add(type.typeId()));
+        page.types().forEach(type -> aligned.add(type.typeId()));
         state.put(ALIGNED, new ArrayList<>(aligned));
         record(now, now.catalogue(), state);
         now = now.with(notes.notesOf(now.build()), now.catalogue());
@@ -629,6 +743,12 @@ final class DocumentedTypes {
             merged.add("Labels: " + String.join("; ", labelsSaid));
         }
         return new Aligned(now, null);
+    }
+
+    // A refusal of a documented type the alignment gives that is not on the page laid out.
+    private static String notOnPage(final EventType type, final ManualPages.Page page) {
+        return ALIGNMENT_ARG + " gives " + type.typeId() + ", which is not on the " + page.said() + " laid out: "
+               + "give same and examples for this page's types only; its own page follows.";
     }
 
     // The field a label is given for: as given where the records or an example hold it; else the one field (of the
@@ -885,6 +1005,322 @@ final class DocumentedTypes {
         state.put(FIXED_DESCRIPTIONS, new ArrayList<>(fixed));
         record(calling, catalogue, state);
         return new Aligned(calling.with(notes.notesOf(calling.build()), catalogue), null);
+    }
+
+    // --------------------------------------------------------------------------------
+    // The event types the manual's sections describe differently
+
+
+    // The documented types two sections of the manual describe differently, not chosen yet: the agent's suggestions
+    // taken (asked for once where none were given), then all put to the user in one table and form, a row each (one
+    // choice for all where there are more than a form holds), and the choices applied. A result where the agent or
+    // the user must be asked.
+    private Aligned conflicted(final CatalogueEventTypesTool.Calling calling,
+                               final Map<String, Object> state,
+                               final Set<String> heldIds,
+                               final DocumentedManual manual,
+                               final List<String> merged) {
+        final Map<String, Object> conflicts = JsonValues.deepCopy(new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                state.get(CONFLICTS))));
+        final List<EventType> held = heldTypes(calling.catalogue(), heldIds);
+        for (final SectionConflicts.Conflict conflict : SectionConflicts.of(manual)) {
+            held.stream()
+                    .filter(type -> DocumentedManual.testsFor(type, conflict.value()))
+                    .findFirst()
+                    .filter(type -> !conflicts.containsKey(type.typeId()))
+                    .ifPresent(type -> conflicts.put(type.typeId(), conflictEntry(conflict, manual)));
+        }
+        final List<String> open = conflicts.keySet().stream()
+                .filter(typeId -> description(conflicts, typeId).get(CHOSEN) == null
+                                  && calling.catalogue().eventType(typeId) != null)
+                .toList();
+        if (open.isEmpty()) {
+            return new Aligned(calling, null);
+        }
+        final Object alignment = AbstractBuiltInTool.argsMap(calling.call()).get(ALIGNMENT_ARG);
+        for (final Map<String, Object> given : JsonValues.maps(JsonValues.mapOrEmpty(alignment).get(CONFLICTS_ARG))) {
+            final String typeId = JsonValues.text(given.get("type_id"));
+            final String suggested = JsonValues.text(given.get(SUGGESTED)).strip();
+            if (typeId.isBlank() || suggested.isBlank()) {
+                throw new ToolRefusal(ALIGNMENT_ARG + "." + CONFLICTS_ARG + " are each {type_id of an event type in "
+                                      + CONFLICTING + ", suggested}: " + given + " isn't.");
+            }
+            // A suggestion for a type chosen already, or not in conflict, is passed over.
+            open.stream().filter(one -> one.equalsIgnoreCase(typeId)).findFirst().ifPresent(one -> description(
+                    conflicts, one).put(SUGGESTED, suggested));
+        }
+        // Asked for once: a type the agent suggested a text for unasked isn't asked again.
+        final List<String> unasked = open.stream()
+                .filter(typeId -> !Boolean.TRUE.equals(description(conflicts, typeId).get(ASKED))
+                                  && description(conflicts, typeId).get(SUGGESTED) == null)
+                .toList();
+        state.put(CONFLICTS, conflicts);
+        if (!unasked.isEmpty()) {
+            unasked.forEach(typeId -> description(conflicts, typeId).put(ASKED, true));
+            record(calling, calling.catalogue(), state);
+            return new Aligned(calling, conflictSuggestionsAsked(calling, conflicts, unasked, merged));
+        }
+        final String table = conflictsTable(open, conflicts);
+        final String message = open.size() + " event type(s) are described differently by sections of the manual "
+                               + "(table above). Choose a section's text or the suggested one for each.";
+        final ShownAgain.Asking asking = asking(calling, CONFLICTS_QUESTION, CONFLICTS_SHOWN, table, message,
+                "a short form asks the user which text to keep for each.");
+        if (asking.showsFirst()) {
+            record(calling, calling.catalogue(), state);
+            final Map<String, Object> showing = new LinkedHashMap<>(asking.showing());
+            if (!merged.isEmpty()) {
+                showing.put(MERGED, merged);
+            }
+            return new Aligned(calling, showing);
+        }
+        final boolean answeredInChat = AbstractBuiltInTool.argsMap(calling.call()).get(ARG) != null
+                                       && consent.takesChatAnswer(calling.context(),
+                ToolName.CATALOGUE_EVENT_TYPES.id(), CONFLICTS_QUESTION);
+        final Optional<Map<String, String>> chosen = conflictChoices(calling, asking.message(), open, conflicts);
+        if (chosen.isEmpty()) {
+            record(calling, calling.catalogue(), state);
+            final Map<String, Object> result = inChat(calling, CONFLICTS_QUESTION, open.size() + " event type(s) "
+                    + "are described differently by sections of the manual:\n" + table + "\nChoose a section's text "
+                    + "or the suggested one for each.", open.stream()
+                    .map(typeId -> calling.catalogue().eventType(typeId)).filter(Objects::nonNull).toList(),
+                    "suggested or first (all of them), or '<TypeId>=suggested|<section id>, ...' for each");
+            result.put(CONFLICTING, open.stream().map(typeId -> conflictSaid(typeId, description(conflicts,
+                    typeId))).toList());
+            if (!merged.isEmpty()) {
+                result.put(MERGED, merged);
+            }
+            return new Aligned(calling, result);
+        }
+        final Map<String, EventType> chosenTypes = new LinkedHashMap<>();
+        chosen.get().forEach((typeId, choice) -> {
+            final Map<String, Object> entry = description(conflicts, typeId);
+            entry.put(CHOSEN, choice);
+            final EventType type = calling.catalogue().eventType(typeId);
+            if (SUGGESTED.equals(choice)) {
+                chosenTypes.put(typeId, type.withDescription(JsonValues.text(entry.get(SUGGESTED))));
+                merged.add(typeId + "'s text: the suggested one, as the user chose");
+                return;
+            }
+            final Map<String, Object> text = sectionText(entry, choice);
+            final String title = JsonValues.text(text.get("title"));
+            final String description = JsonValues.text(text.get("description"));
+            chosenTypes.put(typeId, type.copy()
+                    .title(title.isBlank()
+                            ? type.title()
+                            : title)
+                    .description(description.isBlank()
+                            ? NullSafe.nonBlankStringElse(title, type.description())
+                            : description)
+                    .build());
+            merged.add(typeId + "'s text: section " + choice + "'s (" + text.get(HEADING) + "), as the user chose");
+        });
+        final Catalogue catalogue = calling.catalogue().withEventTypes(calling.catalogue().eventTypes().stream()
+                .map(type -> chosenTypes.getOrDefault(type.typeId(), type))
+                .toList());
+        state.put(CONFLICTS, conflicts);
+        record(calling, catalogue, state);
+        if (answeredInChat) {
+            // Answered in the chat: the call stops here, so the answer isn't taken for the next question too.
+            final Map<String, Object> result = new LinkedHashMap<>();
+            result.put(STATUS, "documented_texts_chosen");
+            result.put(MERGED, merged);
+            result.put(HINT, "The user chose the texts. Next: " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                             + " confirm=true goes on with the documented event types.");
+            result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(
+                    CatalogueEventTypesTool.CONFIRM_ARG, true), "goes on with the documented event types"));
+            return new Aligned(calling, result);
+        }
+        return new Aligned(calling.with(notes.notesOf(calling.build()), catalogue), null);
+    }
+
+    // A conflict as kept in the state: its value and each section's text.
+    private static Map<String, Object> conflictEntry(final SectionConflicts.Conflict conflict,
+                                                     final DocumentedManual manual) {
+        final List<Map<String, Object>> texts = new ArrayList<>();
+        for (final ExtractionEntry entry : conflict.entries()) {
+            final Map<String, Object> text = new LinkedHashMap<>();
+            text.put(SECTION, entry.section());
+            text.put(HEADING, manual.section(entry.section())
+                    .map(section -> section.title().isBlank()
+                            ? section.id()
+                            : section.title())
+                    .orElse(entry.section()));
+            text.put("title", entry.title());
+            text.put("description", entry.description());
+            text.put(LABELS, entry.labels());
+            texts.add(text);
+        }
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put(VALUE, conflict.value());
+        out.put(TEXTS, texts);
+        return out;
+    }
+
+    // A section's text of a conflict, by the section's id (any case); the first section's for `first`.
+    private static Map<String, Object> sectionText(final Map<String, Object> entry, final String section) {
+        final List<Map<String, Object>> texts = JsonValues.maps(entry.get(TEXTS));
+        if (FIRST.equals(section)) {
+            return texts.getFirst();
+        }
+        return texts.stream()
+                .filter(text -> JsonValues.text(text.get(SECTION)).equalsIgnoreCase(section))
+                .findFirst()
+                .orElseThrow(() -> new ToolRefusal(ARG + ": " + entry.get(VALUE) + " is described in sections "
+                                                   + texts.stream().map(text -> text.get(SECTION)).toList()
+                                                   + ", not " + section + "."));
+    }
+
+    // A section's text in a line: its title, description and labels.
+    private static String textSaid(final Map<String, Object> text) {
+        final String title = JsonValues.text(text.get("title"));
+        final String description = JsonValues.text(text.get("description"));
+        final List<String> labels = JsonValues.strings(text.get(LABELS));
+        return title + (description.isBlank()
+                ? ""
+                : (title.isBlank()
+                        ? ""
+                        : ": ") + description) + (labels.isEmpty()
+                ? ""
+                : " (labels: " + String.join(", ", labels) + ")");
+    }
+
+    // A conflict in a line, for the agent.
+    private static String conflictSaid(final String typeId, final Map<String, Object> entry) {
+        return typeId + " (" + entry.get(VALUE) + "): " + String.join("; ", JsonValues.maps(entry.get(TEXTS))
+                .stream()
+                .map(text -> text.get(SECTION) + " '" + ToolText.head(textSaid(text), DESCRIPTION_SAID) + "'")
+                .toList());
+    }
+
+    // The agent asked for its suggested texts, where it gave none.
+    private static Map<String, Object> conflictSuggestionsAsked(final CatalogueEventTypesTool.Calling calling,
+                                                                final Map<String, Object> conflicts,
+                                                                final List<String> typeIds,
+                                                                final List<String> merged) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_conflicts");
+        if (!merged.isEmpty()) {
+            result.put(MERGED, merged);
+        }
+        result.put(CONFLICTING, typeIds.stream().map(typeId -> conflictSaid(typeId, description(conflicts,
+                typeId))).toList());
+        result.put(HINT, "Sections of the manual describe these event types differently (" + CONFLICTING + "): "
+                         + "each is kept once. Call " + ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true "
+                         + ALIGNMENT_ARG + "={" + CONFLICTS_ARG_SAID + "}; the user then chooses in one form.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true, ALIGNMENT_ARG, "{conflicts: [...]}"), "takes the suggestions; then puts the texts to the "
+                                                            + "user"));
+        return result;
+    }
+
+    // The differing texts as the table shown before their form: a row a section's text, then the suggested one.
+    private static String conflictsTable(final List<String> typeIds, final Map<String, Object> conflicts) {
+        final List<String> lines = new ArrayList<>();
+        lines.add("**Event types the manual's sections describe differently** (" + typeIds.size() + "). One text "
+                  + "is kept for each.");
+        lines.add("");
+        lines.add("| Event type | Section | Text |");
+        lines.add("| --- | --- | --- |");
+        typeIds.forEach(typeId -> {
+            final Map<String, Object> entry = description(conflicts, typeId);
+            String first = "`" + CatalogueTables.cell(typeId) + "` (" + CatalogueTables.cell(JsonValues.text(
+                    entry.get(VALUE))) + ")";
+            for (final Map<String, Object> text : JsonValues.maps(entry.get(TEXTS))) {
+                lines.add("| " + first + " | " + CatalogueTables.cell(text.get(SECTION) + ": " + text.get(HEADING))
+                          + " | " + CatalogueTables.cell(textSaid(text)) + " |");
+                first = "";
+            }
+            if (entry.get(SUGGESTED) != null) {
+                lines.add("|  | Suggested | " + CatalogueTables.cell(JsonValues.text(entry.get(SUGGESTED))) + " |");
+            }
+        });
+        return String.join("\n", lines);
+    }
+
+    // The user's choice for each conflict: in the chat where no form could ask it, else in one form (a row each where
+    // a form holds them all, else one choice for all); empty where it must be asked in the chat. Each choice is
+    // `suggested` or a section's id.
+    private Optional<Map<String, String>> conflictChoices(final CatalogueEventTypesTool.Calling calling,
+                                                          final String message,
+                                                          final List<String> typeIds,
+                                                          final Map<String, Object> conflicts) {
+        final ToolCall call = calling.call();
+        final ToolCallContext context = calling.context();
+        final Object given = AbstractBuiltInTool.argsMap(call).get(ARG);
+        if (given != null && consent.takesChatAnswer(context, ToolName.CATALOGUE_EVENT_TYPES.id(),
+                CONFLICTS_QUESTION)) {
+            return Optional.of(conflictsInChat(given, typeIds, conflicts));
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        if (typeIds.size() <= ElicitationSchema.MAX_FIELDS) {
+            final Map<String, Consent.Question> questions = new LinkedHashMap<>();
+            final Map<String, Map<String, String>> sectionsByOption = new LinkedHashMap<>();
+            typeIds.forEach(typeId -> {
+                final Map<String, Object> entry = description(conflicts, typeId);
+                final Map<String, String> options = new LinkedHashMap<>();
+                if (entry.get(SUGGESTED) != null) {
+                    options.put(SUGGESTED_OPTION, SUGGESTED);
+                }
+                JsonValues.maps(entry.get(TEXTS)).forEach(text -> options.put("Section " + text.get(SECTION) + ": "
+                                                                              + ToolText.head(JsonValues.text(
+                        text.get(HEADING)), HEADING_SAID), JsonValues.text(text.get(SECTION))));
+                sectionsByOption.put(typeId, options);
+                questions.put(typeId, new Consent.Question(typeId, List.copyOf(options.keySet())));
+            });
+            final Optional<Map<String, String>> picked = consent.chooseEach(call, context.formTitled(
+                    "Documented types"), ToolName.CATALOGUE_EVENT_TYPES.id(), message, questions);
+            if (picked.isEmpty()) {
+                return Optional.empty();
+            }
+            picked.get().forEach((typeId, option) -> out.put(typeId, sectionsByOption.get(typeId).get(option)));
+            return out.size() == typeIds.size()
+                    ? Optional.of(out)
+                    : Optional.empty();
+        }
+        final boolean anySuggested = typeIds.stream()
+                .anyMatch(typeId -> description(conflicts, typeId).get(SUGGESTED) != null);
+        final List<String> options = new ArrayList<>();
+        if (anySuggested) {
+            options.add(ALL_SUGGESTED);
+        }
+        options.addAll(List.of(ALL_FIRST, EACH_OPTION));
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Documented types"),
+                ToolName.CATALOGUE_EVENT_TYPES.id(), message, options, CONFLICTS_QUESTION);
+        if (chosen.isEmpty() || EACH_OPTION.equals(chosen.get())) {
+            // A row each is more than a form holds: asked in the chat.
+            return Optional.empty();
+        }
+        typeIds.forEach(typeId -> {
+            final Map<String, Object> entry = description(conflicts, typeId);
+            out.put(typeId, ALL_SUGGESTED.equals(chosen.get()) && entry.get(SUGGESTED) != null
+                    ? SUGGESTED
+                    : JsonValues.text(JsonValues.maps(entry.get(TEXTS)).getFirst().get(SECTION)));
+        });
+        return Optional.of(out);
+    }
+
+    // The user's choices in the chat: one for all (suggested, or first), or one each (suggested, or a section's id);
+    // the suggested one only where there is one.
+    private static Map<String, String> conflictsInChat(final Object given,
+                                                       final List<String> typeIds,
+                                                       final Map<String, Object> conflicts) {
+        final Set<String> allowed = new LinkedHashSet<>(List.of(SUGGESTED, FIRST));
+        typeIds.forEach(typeId -> JsonValues.maps(description(conflicts, typeId).get(TEXTS))
+                .forEach(text -> allowed.add(JsonValues.text(text.get(SECTION)).toLowerCase(Locale.ROOT))));
+        final Map<String, String> out = new LinkedHashMap<>();
+        inChatAnswers(given, typeIds, allowed).forEach((typeId, answer) -> {
+            final Map<String, Object> entry = description(conflicts, typeId);
+            if (SUGGESTED.equals(answer)) {
+                if (entry.get(SUGGESTED) == null) {
+                    throw new ToolRefusal(ARG + ": " + typeId + " has no suggested text: a section's id, as the user "
+                                          + "said.");
+                }
+                out.put(typeId, SUGGESTED);
+                return;
+            }
+            out.put(typeId, JsonValues.text(sectionText(entry, answer).get(SECTION)));
+        });
+        return out;
     }
 
     // The TypeIds of the differing descriptions not chosen yet whose type is in the catalogue, in order.
@@ -1234,11 +1670,17 @@ final class DocumentedTypes {
     // What to do with the documented event types not decided yet: asked in a form (all, or each), else in the chat.
     private Map<String, Object> decide(final CatalogueEventTypesTool.Calling calling,
                                        final CatalogueReading.Records read,
-                                       final List<EventType> pending,
+                                       final List<EventType> undecided,
                                        final Map<String, Object> state) {
+        // A page at a time: the types of the manual's first sections not decided yet, at most a page's.
+        final ManualPages.Page page = counted(ManualPages.pages(undecided, manuals.manual(calling.build(),
+                calling.notesNow())).getFirst(), state, DECIDING);
+        final List<EventType> pending = page.types();
+        final String paged = pageSaid(page);
         final List<String> lines = pending.stream().map(DocumentedTypes::line).toList();
         final String message = listedBy(pending) + " " + pending.size() + " event type(s) the build's sample "
-                               + "has no record of:\n" + Consent.firstLines(lines, "the list in the chat") + "\n"
+                               + "has no record of" + paged + ":\n" + Consent.firstLines(lines, "the list in the chat")
+                               + "\n"
                                + "Search the whole feed for them (newest streams first, in steps), keep them "
                                + (documentedOnly(pending)
                 ? "as documented "
@@ -1249,9 +1691,12 @@ final class DocumentedTypes {
         final ShownAgain.Asking asking = asking(calling, question, DECIDE_SHOWN, listedBy(pending) + " "
                                                                                 + pending.size() + " event type(s) "
                                                                                 + "the build's sample has no record "
-                                                                                + "of:\n\n" + listed(lines),
+                                                                                + "of" + paged + ":\n\n"
+                                                                                + listed(lines),
                 listedBy(pending) + " " + pending.size() + " event type(s) the build's sample has no record of "
-                + "(listed above). Search the whole feed for them, keep them " + (documentedOnly(pending)
+                + "(listed above" + (page.paged()
+                        ? "; " + page.said()
+                        : "") + "). Search the whole feed for them, keep them " + (documentedOnly(pending)
                         ? "as documented "
                         : "") + "but not seen yet, or leave them out of the catalogue?");
         if (asking.showsFirst()) {
@@ -1274,7 +1719,17 @@ final class DocumentedTypes {
         final List<EventType> toSearch = pending.stream()
                 .filter(type -> SEARCHING.equals(chosen.get().get(type.typeId())))
                 .toList();
-        if (!toSearch.isEmpty()) {
+        pageDone(next, DECIDING, page);
+        if (page.more()) {
+            // More pages to decide: the search, if any page chose it, waits for the last.
+            if (!toSearch.isEmpty()) {
+                next.put(SEARCH_AFTER_PAGES, true);
+            }
+            record(calling, catalogue, next);
+            return pageDecided(calling, page, said);
+        }
+        final boolean searchAfterPages = Boolean.TRUE.equals(next.remove(SEARCH_AFTER_PAGES));
+        if (!toSearch.isEmpty() || searchAfterPages) {
             // A search begun before is begun again from the newest stream for these (its findings kept): they
             // weren't looked for in the streams it read.
             final Map<String, Object> before = JsonValues.mapOrEmpty(state.get(SEARCH));
@@ -1304,6 +1759,21 @@ final class DocumentedTypes {
                          + "the catalogue's sets to them.");
         result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
                 true), "puts the next set of event types to the user"));
+        return result;
+    }
+
+    // A page of the keep-or-leave form decided, more to follow.
+    private static Map<String, Object> pageDecided(final CatalogueEventTypesTool.Calling calling,
+                                                   final ManualPages.Page page,
+                                                   final List<String> said) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_decided");
+        result.put(PAGE, page.said());
+        result.put("decided", said);
+        result.put(HINT, "The user decided " + page.said() + ": " + String.join("; ", said) + ". Next: "
+                         + ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true puts the next page to them.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true), "puts the next page of documented event types to the user"));
         return result;
     }
 
@@ -1366,8 +1836,13 @@ final class DocumentedTypes {
 
     // The search done or stopped: whether to keep the types not found or leave them out, asked (all, or each).
     private Map<String, Object> settle(final CatalogueEventTypesTool.Calling calling,
-                                       final List<EventType> searching,
+                                       final List<EventType> notFound,
                                        final Map<String, Object> state) {
+        // A page at a time, as the types were decided.
+        final ManualPages.Page page = counted(ManualPages.pages(notFound, manuals.manual(calling.build(),
+                calling.notesNow())).getFirst(), state, SETTLING);
+        final List<EventType> searching = page.types();
+        final String paged = pageSaid(page);
         final Map<String, Object> search = JsonValues.mapOrEmpty(state.get(SEARCH));
         final List<String> lines = new ArrayList<>();
         for (final EventType type : searching) {
@@ -1379,8 +1854,8 @@ final class DocumentedTypes {
         }
         final boolean documented = documentedOnly(searching);
         final String message = searching.size() + " " + kindSaid(searching) + " were not found in the feed ("
-                               + progressSaid(search) + "):\n" + Consent.firstLines(lines, "the near misses in the "
-                                                                                          + "chat") + "\n"
+                               + progressSaid(search) + ")" + paged + ":\n"
+                               + Consent.firstLines(lines, "the near misses in the chat") + "\n"
                                + (documented
                 ? "Their conditions were written from the documentation and may be wrong. Keep them as documented "
                   + "but not seen yet"
@@ -1391,9 +1866,12 @@ final class DocumentedTypes {
         final ShownAgain.Asking asking = asking(calling, question, SETTLE_SHOWN, searching.size() + " "
                                                                                 + kindSaid(searching) + " not found "
                                                                                 + "in the feed ("
-                                                                                + progressSaid(search) + "):\n\n"
-                                                                                + listed(lines),
-                searching.size() + " " + kindSaid(searching) + " were not found in the feed (listed above). "
+                                                                                + progressSaid(search) + ")" + paged
+                                                                                + ":\n\n" + listed(lines),
+                searching.size() + " " + kindSaid(searching) + " were not found in the feed (listed above" + (page
+                        .paged()
+                        ? "; " + page.said()
+                        : "") + "). "
                 + (documented
                         ? "Keep them as documented but not seen yet"
                         : "Keep them but not seen yet") + ", or leave them out of the catalogue?");
@@ -1412,9 +1890,13 @@ final class DocumentedTypes {
         decisions.putAll(chosen.get());
         final Map<String, Object> next = new LinkedHashMap<>(state);
         next.put(DECISIONS, decisions);
+        pageDone(next, SETTLING, page);
         final Catalogue catalogue = withoutLeftOut(calling.catalogue(), chosen.get());
         record(calling, catalogue, next);
         final List<String> said = decidedSaid(chosen.get());
+        if (page.more()) {
+            return pageDecided(calling, page, said);
+        }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, "documented_settled");
         result.put("decided", said);

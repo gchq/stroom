@@ -6696,7 +6696,10 @@ step**:
   conditions' near misses and the confirmed types holding them), `record_fields` (each field of the records with up
   to three values) and `confirmed`; the agent answers with `confirm=true documented_alignment={same: [{documented,
   sampled}], labels: [{label, field}], examples: [{type_id, text}], descriptions: [{type_id, suggested}]}` (`{}` for
-  none). `same` is put to the user in
+  none). More than 50 types, or a manual whose outline Stroom holds, are laid out a page at a time (`page`: "page 2
+  of 5 (sections)"): by the outline's sections in the manual's order, whole sections packed up to 50, a longer one
+  split at 50, 50 a page without an outline; each page aligned before the next is laid out (in the same call), `same`
+  and `examples` of another page's types refused, labels taken on any page and kept once. `same` is put to the user in
   one form ("Are these documented event types the confirmed ones named?": merge or keep apart; `documented=merge|apart`
   where asked in the chat). `labels` is the label-to-field lookup, each field as `record_fields` names it (each `in`
   records, example or neither), kept in the confirmation (`labels`); a bare name ending exactly one field is taken as
@@ -6707,7 +6710,18 @@ step**:
   `DOCUMENTED_EXAMPLES`); a field such a type's actor or placements read that neither the records nor a pristine
   example name (as the feed reads it: `DOCUMENTED_EXAMPLE_FIELDS`) refuses draft_translation_mapping, each with the
   fields it likely is, to be fixed in the catalogue.
-* Then, for the types still unmatched, the call asks as below; `documented_reconciled` when nothing is left to ask.
+* **Sections describing a type differently** (a manual's extraction: one value, the same conditions, a different
+  title, description or labels in two sections; `SectionConflicts`): once aligned, `status: documented_conflicts`
+  (`conflicting`) asks the agent once for `documented_alignment.conflicts: [{type_id, suggested}]`, then one table
+  (a row a section's text, then the suggestion) and one form: a row each, Suggested (first) or `Section <id>:
+  <heading>`; more rows than a form holds, one choice for all (suggested, or the first section's) or each in the chat.
+  Without forms: `documented=suggested|first` or `'<TypeId>=suggested|<section id>, ...'`, the call then stopping
+  (`documented_texts_chosen`). A section's text sets the type's title and description (the confirmation's
+  `section_conflicts`).
+* Then, for the types still unmatched, the call asks as below, a page at a time as the documented step pages (a page
+  choosing to search waits for the last page; the not-found form after the search pages alike;
+  `documented_decided` with `page` after each page but the last); `documented_reconciled` when nothing is left to
+  ask.
   The Events documentation says each type kept so "from the vendor documentation, not seen in the data (unverified)"
   or "(checked against the documentation's example)" (`DocumentedTypes.keptUnseenSaid`).
 

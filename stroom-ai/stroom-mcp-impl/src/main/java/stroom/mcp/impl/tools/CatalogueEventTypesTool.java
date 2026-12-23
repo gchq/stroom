@@ -61,6 +61,7 @@ import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
+import stroom.mcp.impl.tools.manual.ManualLookup;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
@@ -448,6 +449,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         documented.setFeedParts(parts);
     }
 
+    /// @param manuals Finds the manual a build's documented event types come from: its outline pages the documented
+    ///                step and the keep-or-leave form, and its sections' differing texts are put to the user.
+    void setManuals(final ManualLookup manuals) {
+        documented.setManuals(manuals);
+    }
+
     /// The feeds' source type registries (set by injection; none in tests that make the tool themselves): a
     /// documented event type found only under another source type is recorded on its row, and one recorded on a row
     /// of the build's source types is carried in.
@@ -583,7 +590,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         .addProperty(DocumentedTypes.ALIGNMENT_ARG, ObjectSchema.builder()
                                 .description("With confirm, as its documented step asks: {same: [{documented, "
                                              + "sampled}], labels: [{label, field}], examples: [{type_id, text}], "
-                                             + "descriptions: [{type_id, suggested}]}.")
+                                             + "descriptions: [{type_id, suggested}], conflicts: [{type_id, "
+                                             + "suggested}]}.")
                                 .build())
                         .addProperty(SURVEY_FEEDS_ARG, ArraySchema.builder()
                                 .description("Only where no form could ask it: the feeds the user chose in the chat "

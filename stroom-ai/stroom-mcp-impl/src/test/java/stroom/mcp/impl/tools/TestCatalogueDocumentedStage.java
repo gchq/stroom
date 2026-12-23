@@ -27,6 +27,10 @@ import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
+import stroom.mcp.impl.tools.manual.DocumentedManual;
+import stroom.mcp.impl.tools.manual.ExtractionEntry;
+import stroom.mcp.impl.tools.manual.ManualSection;
+import stroom.mcp.impl.tools.manual.SectionKind;
 import stroom.util.json.JsonUtil;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
@@ -462,10 +466,207 @@ class TestCatalogueDocumentedStage {
 
         final List<String> statuses = confirmAll(user, Map.of());
 
-        assertThat(statuses).contains("documented_step");
-        assertThat(user.asked.stream().filter(intro -> intro.contains("150")).count()).isBetween(1L, 3L);
+        // Without a manual's outline, paged 50 a page: three pages laid out for the agent, three forms deciding them
+        // and three settling those not found, never a form a type.
+        assertThat(statuses.stream().filter("documented_step"::equals).count()).isEqualTo(3L);
+        assertThat(user.asked).filteredOn(intro -> intro.contains("50 event type(s) the build's sample has no record"))
+                .hasSize(3)
+                .anySatisfy(intro -> assertThat(intro).contains("page 1 of 3"))
+                .anySatisfy(intro -> assertThat(intro).contains("page 3 of 3"));
+        assertThat(user.asked).filteredOn(intro -> intro.contains("were not found in the feed")).hasSize(3);
         assertThat(user.asked.stream().filter(intro -> intro.contains("Delete-Code")).toList()).isEmpty();
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).hasSize(152);
+    }
+
+    @Test
+    void theDocumentedStepIsLaidOutAPageAtATimeByTheManualsSections() {
+        propose(sectioned());
+        tool.setManuals((build, notes) -> twoChapters());
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        Map<String, Object> step = untilStatus(user, "documented_step", null);
+
+        // The first chapter's 40 types alone: with the second's 20 they would pass a page.
+        assertThat(step).containsEntry("page", "page 1 of 2 (Archive events)");
+        assertThat(strings(step.get("documented"))).hasSize(40)
+                .allSatisfy(line -> assertThat(line).startsWith("Create-Archive"));
+        // An example of the next page's type is refused: each page aligned before the next is laid out.
+        final Map<String, Object> early = new LinkedHashMap<>(confirm());
+        early.put(DocumentedTypes.ALIGNMENT_ARG, Map.of("examples", List.of(Map.of("type_id", "Delete-Backup05",
+                "text", kv("wipe05", "u9")))));
+        assertThat(text(early, user.context())).contains("Delete-Backup05, which is not on the page 1 of 2");
+
+        final Map<String, Object> aligned = new LinkedHashMap<>(confirm());
+        aligned.put(DocumentedTypes.ALIGNMENT_ARG, Map.of("labels", List.of(Map.of("label", "Operator", "field",
+                "user"))));
+        step = call(aligned, user.context());
+
+        // The next page laid out in the same call.
+        assertThat(step).containsEntry("status", "documented_step")
+                .containsEntry("page", "page 2 of 2 (Backup events)");
+        assertThat(strings(step.get("documented"))).hasSize(20);
+        final Map<String, Object> again = new LinkedHashMap<>(confirm());
+        again.put(DocumentedTypes.ALIGNMENT_ARG, Map.of("labels", List.of(Map.of("label", "Operator", "field",
+                "user"))));
+        assertThat(call(again, user.context()).get("status")).isNotEqualTo("documented_step");
+        final Map<String, Object> state = map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY));
+        assertThat(strings(state.get(DocumentedTypes.ALIGNED))).hasSize(60);
+        // A label given on each page is kept once.
+        assertThat(list(state.get(DocumentedTypes.LABELS))).hasSize(1);
+    }
+
+    @Test
+    void theKeepOrLeaveFormIsPagedByTheManualsSectionsTheSearchWaitingForTheLastPage() {
+        tool.setFeedParts(() -> new TestDocumentedSearch.Parts(Map.of(5L, kv("archive00", "u1"))));
+        propose(sectioned());
+        tool.setManuals((build, notes) -> twoChapters());
+        // The first chapter's types searched for, the second's kept as documented.
+        final Answering user = new Answering((intro, options) -> intro.contains("page 2 of 2")
+                ? options.get(1)
+                : options.getFirst());
+
+        final List<String> statuses = confirmAll(user, Map.of());
+
+        assertThat(user.asked).filteredOn(intro -> intro.contains("the build's sample has no record of"))
+                .extracting(intro -> intro.contains("page 1 of 2 (Archive events)"),
+                        intro -> intro.contains("page 2 of 2 (Backup events)"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(true, false),
+                        org.assertj.core.groups.Tuple.tuple(false, true));
+        // No search until the last page is decided.
+        assertThat(statuses).containsSubsequence("documented_decided", "documented_searched");
+        assertThat(statuses.subList(0, statuses.indexOf("documented_decided"))).doesNotContain(
+                "documented_searched");
+        final Map<String, Object> decisions = map(map(CatalogueEventTypesTool.confirming(notes())
+                .get(DocumentedTypes.KEY)).get(DocumentedTypes.DECISIONS));
+        assertThat(decisions).containsEntry("Create-Archive00", DocumentedTypes.FOUND)
+                .containsEntry("Create-Archive39", DocumentedTypes.KEEP)
+                .containsEntry("Delete-Backup00", DocumentedTypes.KEEP)
+                .containsEntry("Delete-Backup19", DocumentedTypes.KEEP);
+    }
+
+    @Test
+    void typesTheManualsSectionsDescribeDifferentlyArePutToTheUserInOneTable() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive"),
+                kvType("Delete-Backup", "Delete", EventType.DOCUMENTATION, "wipe")));
+        tool.setManuals((build, notes) -> differing());
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        user.picks.put("Create-Archive", "Section s2: Backup events");
+
+        final List<String> statuses = confirmAll(user, Map.of());
+
+        // The agent asked for its suggestion once, then one table and one form.
+        assertThat(statuses).containsSubsequence("documented_step", "documented_conflicts");
+        assertThat(user.shown).filteredOn(table -> table.contains("describe differently")).singleElement()
+                .asString()
+                .contains("| `Create-Archive` (archive) | s1: Archive events | Archive created: An archive was made. |")
+                .contains("|  | s2: Backup events | Archive created: A records archive was written to cold storage. "
+                          + "(labels: Operator) |");
+        assertThat(user.asked).filteredOn(intro -> intro.contains("described differently")).hasSize(1);
+        assertThat(SourceNotes.catalogue(notes()).eventType("Create-Archive").description())
+                .isEqualTo("A records archive was written to cold storage.");
+        assertThat(map(map(map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY))
+                .get(DocumentedTypes.CONFLICTS)).get("Create-Archive"))).containsEntry("chosen", "s2");
+        assertThat(String.valueOf(merged)).contains("Create-Archive's text: section s2's (Backup events), as the "
+                                                    + "user chose");
+    }
+
+    @Test
+    void theAgentsSuggestedTextIsTheFirstOptionAndAnAnswerInTheChatNamesASection() {
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                kvType("Create-Archive", "Create", EventType.DOCUMENTATION, "archive")));
+        tool.setManuals((build, notes) -> differing());
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+        untilStatus(user, "documented_step", null);
+        final Map<String, Object> step = untilStatus(user, "documented_conflicts", Map.of());
+        assertThat(strings(step.get("conflicting"))).singleElement().asString()
+                .startsWith("Create-Archive (archive): s1 'Archive created: An archive was made.'; s2 ");
+        final Map<String, Object> suggest = new LinkedHashMap<>(confirm());
+        suggest.put(DocumentedTypes.ALIGNMENT_ARG, Map.of("conflicts", List.of(Map.of("type_id", "Create-Archive",
+                "suggested", "An archive was written to cold storage."))));
+
+        final Map<String, Object> asked = call(suggest, BuildToolCalls.context());
+
+        assertThat(asked).containsEntry("status", "needs_documented_choice")
+                .containsEntry("question", DocumentedTypes.CONFLICTS_QUESTION);
+        assertThat(String.valueOf(asked.get("hint"))).contains("| Suggested | An archive was written to cold "
+                                                               + "storage. |");
+        assertThat(text(withArg(DocumentedTypes.ARG, "Create-Archive=s9"), BuildToolCalls.context()))
+                .contains("one of [first, s1, s2, suggested], not 's9'");
+        assertThat(call(withArg(DocumentedTypes.ARG, "Create-Archive=S1"), BuildToolCalls.context()))
+                .containsEntry("status", "documented_texts_chosen");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Create-Archive").description())
+                .isEqualTo("An archive was made.");
+    }
+
+    // Calls confirm until the status, the alignment sent with each; the result with that status.
+    private Map<String, Object> untilStatus(final Answering user,
+                                            final String status,
+                                            final Map<String, Object> alignment) {
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 20 && !status.equals(step.get("status")); round++) {
+            final Map<String, Object> args = new LinkedHashMap<>(confirm());
+            args.put("catch_all", Map.of("allow_unknown", "Kept as Unknown"));
+            if (alignment != null) {
+                args.put(DocumentedTypes.ALIGNMENT_ARG, alignment);
+            }
+            step = call(args, user.context());
+        }
+        assertThat(step).containsEntry("status", status);
+        return step;
+    }
+
+    // The sampled types, then 40 documented in the manual's first chapter and 20 in its second, listed second
+    // chapter first.
+    private static List<Map<String, Object>> sectioned() {
+        final List<Map<String, Object>> proposals = new ArrayList<>(List.of(
+                kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge")));
+        for (int n = 0; n < 20; n++) {
+            proposals.add(kvType("Delete-Backup%02d".formatted(n), "Delete", EventType.DOCUMENTATION,
+                    "wipe%02d".formatted(n)));
+        }
+        for (int n = 0; n < 40; n++) {
+            proposals.add(kvType("Create-Archive%02d".formatted(n), "Create", EventType.DOCUMENTATION,
+                    "archive%02d".formatted(n)));
+        }
+        return proposals;
+    }
+
+    // The manual of [#sectioned]: archives in its first chapter, backups in its second.
+    private static DocumentedManual twoChapters() {
+        final List<ExtractionEntry> entries = new ArrayList<>();
+        for (int n = 0; n < 40; n++) {
+            entries.add(new ExtractionEntry("s1", "archive%02d".formatted(n), "", "", null, null, null, false,
+                    null));
+        }
+        for (int n = 0; n < 20; n++) {
+            entries.add(new ExtractionEntry("s2", "wipe%02d".formatted(n), "", "", null, null, null, false, null));
+        }
+        return new DocumentedManual(chapters(), entries);
+    }
+
+    // A manual whose two chapters describe the archive differently, its backup alike.
+    private static DocumentedManual differing() {
+        return new DocumentedManual(chapters(), List.of(
+                new ExtractionEntry("s1", "archive", "Archive created", "An archive was made.", null, null, null,
+                        false, null),
+                new ExtractionEntry("s2", "Archive", "Archive created",
+                        "A records archive was written to cold storage.", null, List.of("Operator"), null, false,
+                        null),
+                new ExtractionEntry("s1", "wipe", "Backup wiped", "", null, null, null, false, null),
+                new ExtractionEntry("s2", "WIPE", "backup wiped", "", null, null, null, false, null)));
+    }
+
+    private static List<ManualSection> chapters() {
+        return List.of(new ManualSection("s1", List.of("Archive events"), 0, 10, 100, "", SectionKind.EVENT_REFERENCE),
+                new ManualSection("s2", List.of("Backup events"), 10, 20, 100, "", SectionKind.EVENT_REFERENCE));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> strings(final Object value) {
+        return (List<String>) value;
     }
 
     private List<Object> merged = new ArrayList<>();
@@ -474,12 +675,18 @@ class TestCatalogueDocumentedStage {
     private List<String> confirmAll(final Answering user, final Map<String, Object> alignment) {
         final List<String> statuses = new ArrayList<>();
         boolean aligned = false;
-        for (int round = 0; round < 40; round++) {
+        for (int round = 0; round < 60; round++) {
             final Map<String, Object> args = new LinkedHashMap<>(confirm());
             args.put("catch_all", Map.of("allow_unknown", "Kept as Unknown"));
+            final String last = statuses.isEmpty()
+                    ? ""
+                    : statuses.getLast();
             if (!aligned && (statuses.contains("documented_step") || statuses.contains("documented_descriptions"))) {
                 args.put(DocumentedTypes.ALIGNMENT_ARG, alignment);
                 aligned = true;
+            } else if ("documented_step".equals(last)) {
+                // A later page of the documented step: nothing more aligned.
+                args.put(DocumentedTypes.ALIGNMENT_ARG, Map.of());
             }
             final Map<String, Object> step = call(args, user.context());
             statuses.add(String.valueOf(step.get("status")));
