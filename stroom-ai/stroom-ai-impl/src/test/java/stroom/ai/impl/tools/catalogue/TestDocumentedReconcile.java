@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.catalogue;
 
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.SplitterSpec;
 
 import org.junit.jupiter.api.Test;
 
@@ -155,6 +156,21 @@ class TestDocumentedReconcile {
         // Not complete: not one record.
         assertThat(DocumentedReconcile.checkExample(cleared, CatalogueSample.read(fragments,
                 WINDOWS_1102.substring(0, 200) + "\n", null, 0, null)).pristine()).isFalse();
+    }
+
+    @Test
+    void anExampleKeptWholeByTheSplittersCatchAllIsNotPristine() {
+        final TranslationMapping text = CatalogueSample.reading("data_splitter", null, null, null, null, null, null);
+        final SplitterSpec keyValues = SplitterSpec.builder("key_value").catchAll(true).build();
+        final EventType deleted = type("Delete-File", EventType.DOCUMENTATION, equalsTo("act", "file_delete"));
+
+        final DocumentedReconcile.ExampleCheck read = DocumentedReconcile.checkExample(deleted,
+                CatalogueSample.read(text, "act=file_delete usr=dave path=/a.txt\n", keyValues, 0, null));
+        final DocumentedReconcile.ExampleCheck prose = DocumentedReconcile.checkExample(deleted,
+                CatalogueSample.read(text, "A user deleted a file from a vault.\n", keyValues, 0, null));
+
+        assertThat(read.pristine()).isTrue();
+        assertThat(prose.pristine()).isFalse();
     }
 
     @Test

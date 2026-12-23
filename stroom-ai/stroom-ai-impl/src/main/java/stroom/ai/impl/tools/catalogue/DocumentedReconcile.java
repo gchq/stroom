@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.generation.Condition;
+import stroom.ai.impl.tools.sample.SplitterSpec;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -158,6 +159,10 @@ public final class DocumentedReconcile {
             return new ExampleCheck(false, false, List.of(), List.of());
         }
         final RecordIndex index = new RecordIndex(sample);
+        if (index.fieldNames().contains(SplitterSpec.UNPARSED)) {
+            // Kept by the splitter's catch-all (prose, say), or some of it: not read by the parts the records are.
+            return new ExampleCheck(false, false, List.of(), List.of());
+        }
         final BitSet recognised = CatalogueCheck.recognised(index, List.of(type)).getFirst();
         final List<String> missing = new ArrayList<>();
         for (final Placement placement : type.allPlacements()) {
