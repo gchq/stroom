@@ -482,7 +482,9 @@ class FieldMappingSections {
         final Map<String, String> outputs = sampled.outputs().outputs();
         final List<XmlElement> events = EventFieldDocs.sampledEvents(new ArrayList<>(outputs.values()));
         if (events.isEmpty()) {
-            throw new ToolRefusal(noEvents(context, loaded, streamIds, own.element(), code, outputs.size()));
+            throw new ToolRefusal(sampled.outputs().stopped()
+                    ? cutBeforeAnyEvent(sampled)
+                    : noEvents(context, loaded, streamIds, own.element(), code, outputs.size()));
         }
         return withCut(NullSafe.string(sampled.said()) + countsLine(outputs)
                        + WrittenEventDocs.writtenEventsMarkdown(codeSchema(context, build, code), events, layout,
@@ -662,6 +664,14 @@ class FieldMappingSections {
                + "sample streams (Raw Events, as uploaded); build_status lists them.";
     }
 
+    // What is refused where the call's time cut the stepping short before any record stepped gave an Event: the
+    // records not stepped may give them, so the streams aren't said to give none (nor stepped again to say why).
+    private static String cutBeforeAnyEvent(final SteppedSamples.Sample sample) {
+        return "Field mapping not written: no record stepped gave an Event before stepping stopped at this session's "
+               + "time limit for a call (" + sample.outputs().outputs().size() + " records stepped), so it isn't "
+               + "known yet whether the streams give Events" + sample.chosenNotStepped() + sample.whereAndWhatNext();
+    }
+
     // Why each stream gave no events, until the time for stepping is up.
     private List<String> whyNoEvents(final SteppedPipeline pipeline,
                                      final List<Long> streamIds,
@@ -806,9 +816,14 @@ class FieldMappingSections {
                 ? EventFieldDocs.runningEvents(running.outputs().outputs(), outputs)
                 : EventFieldDocs.sampledEvents(new ArrayList<>(outputs.values()));
         if (events.isEmpty()) {
-            // A section of "(not in the sample)" documents nothing: say what the streams are and what stopped them.
-            throw new ToolRefusal(noEvents(context, loaded, streamIds, kept.element(), marked.xslt(),
-                    outputs.size()));
+            // A section of "(not in the sample)" documents nothing: say what the streams are and what stopped them,
+            // or that the call's time did, before the records left could give one.
+            final SteppedSamples.Sample cutShort = running != null && running.outputs().stopped()
+                    ? running
+                    : sample;
+            throw new ToolRefusal(cutShort.outputs().stopped()
+                    ? cutBeforeAnyEvent(cutShort)
+                    : noEvents(context, loaded, streamIds, kept.element(), marked.xslt(), outputs.size()));
         }
         // Rewritten by hand (most events not as the mapping writes them): documented by the events it writes, by
         // event type, not by rules that no longer write them.

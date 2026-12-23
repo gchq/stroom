@@ -520,16 +520,29 @@ class SteppedSamples {
             if (!outputs.stopped()) {
                 return "";
             }
-            final StringBuilder note = new StringBuilder("Note: Stepping stopped at this session's time limit for a "
-                                                         + "call");
-            if (said != null) {
-                note.append(String.format(Locale.ROOT, ": %,d of the %,d records chosen were not stepped, so a "
-                                                       + "rule only they reach shows no sample record here",
-                        notTried + notReached.size(), chosen));
-            } else {
-                note.append(String.format(Locale.ROOT, ", so the values above come from %,d records",
-                        outputs.outputs().size()));
+            return "Note: Stepping stopped at this session's time limit for a call" + (said != null
+                    ? chosenNotStepped() + ", so a rule only they reach shows no sample record here"
+                    : String.format(Locale.ROOT, ", so the values above come from %,d records",
+                            outputs.outputs().size())) + whereAndWhatNext() + "\n\n";
+        }
+
+        /// @return How many of the survey's records chosen the call's time left unstepped, as `: 3 of the 4 records
+        /// chosen were not stepped`; empty for the streams' first records (none chosen) or records all stepped.
+        String chosenNotStepped() {
+            if (!outputs.stopped() || said == null) {
+                return "";
             }
+            return String.format(Locale.ROOT, ": %,d of the %,d records chosen were not stepped",
+                    notTried + notReached.size(), chosen);
+        }
+
+        /// @return Where Stroom's capture had got to when the call's time ran out, if said, then what a call made
+        /// again does, each a sentence after the one it follows (starting `. `); empty for records all stepped.
+        String whereAndWhatNext() {
+            if (!outputs.stopped()) {
+                return "";
+            }
+            final StringBuilder note = new StringBuilder();
             if (!notReached.isEmpty()) {
                 final Map<String, Object> at = notReached.getFirst();
                 note.append(". Stroom's capture of stream ").append(at.get("stream")).append(" had not reached part ")
@@ -542,9 +555,8 @@ class SteppedSamples {
             note.append(". ");
             if (carriesOn) {
                 note.append("Call ").append(ToolName.WRITE_DOCUMENTATION.id())
-                        .append(" again with the same arguments to "
-                                                                              + "carry on: the records stepped are "
-                                                                              + "kept for this session");
+                        .append(" again with the same arguments to carry on: the records stepped are kept for this "
+                                + "session");
                 note.append(sessionKept
                         ? ", and the stepping session of the stream it stopped in is kept, so Stroom's capture of "
                           + "it carries on from where it got to."
@@ -555,7 +567,7 @@ class SteppedSamples {
             if (lowTempSpace) {
                 note.append(' ').append(KeptSteppingSessions.LOW_TEMP_SPACE);
             }
-            return note.append("\n\n").toString();
+            return note.toString();
         }
     }
 

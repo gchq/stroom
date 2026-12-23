@@ -34,6 +34,7 @@ import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
+import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.SteppingResult;
 import stroom.util.json.JsonUtil;
 
@@ -56,6 +57,14 @@ import static org.mockito.ArgumentMatchers.eq;
 /// The Field mapping section of a pipeline's documentation: what is said when no events were sampled, and the line
 /// for the template the user agreed.
 class TestFieldMappingSections {
+
+    // The refusal for a stepping the call's time cut short before any record chosen was stepped.
+    private static final String CUT_BEFORE_ANY_EVENT = "Field mapping not written: no record stepped gave an Event "
+            + "before stepping stopped at this session's time limit for a call (0 records stepped), so it isn't "
+            + "known yet whether the streams give Events: 10 of the 10 records chosen were not stepped. Stroom's "
+            + "capture of stream 1 had not reached part 1 record 1. Call write_documentation again with the same "
+            + "arguments to carry on: the records stepped are kept for this session, and the stepping session of "
+            + "the stream it stopped in is kept, so Stroom's capture of it carries on from where it got to.";
 
     private final TranslationWorld world = new TranslationWorld();
     private final PipelineStepping stepping = Mockito.mock(PipelineStepping.class);
@@ -340,6 +349,81 @@ class TestFieldMappingSections {
     }
 
     @Test
+    void aHandWrittenXsltsSteppingCutShortBeforeAnyEventIsRefusedAsCutShortNotAsGivingNoEvents() {
+        // The call's time ran out before any record chosen was stepped: refused as "gave no events (0 records
+        // stepped)", the streams then stepped again to say why, though nothing said they give no Event.
+        final SteppedSamples samples = Mockito.mock(SteppedSamples.class);
+        final FieldMappingSections surveyed = new FieldMappingSections(stepping,
+                Mockito.mock(DraftCefMappingTool.class), pipelineShapes, world.eventVersions, drift,
+                world.streamReader, streamSummaries, indexValues, Mockito.mock(ReferenceEvaluation.class),
+                () -> documentAccess, samples);
+        final MergedPipeline merged = Mockito.mock(MergedPipeline.class);
+        final DocRef xslt = new DocRef(XsltDoc.TYPE, "x", "ACME-Events");
+        Mockito.when(merged.translationDocs("p")).thenReturn(List.of(new MergedPipeline.TranslationDoc(
+                "translationFilter", "XSLTFilter", xslt, "p", false)));
+        Mockito.when(pipelineShapes.merged("p")).thenReturn(merged);
+        Mockito.when(documentAccess.read(xslt, XsltDoc.class)).thenReturn(Optional.of(XsltDoc.builder().uuid("x")
+                .name("ACME-Events").data("<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
+                                          + "xmlns=\"event-logging:3\" version=\"3.0\"/>").build()));
+        Mockito.when(stepping.load("p")).thenReturn(Mockito.mock(SteppedPipeline.class));
+        Mockito.when(samples.stepped(any(), any(), any(), anyString(), any(), anyInt(), any(), any()))
+                .thenReturn(cutBeforeAnyRecord());
+
+        assertThatThrownBy(() -> surveyed.writtenEventsSection(BuildToolCalls.context(), "b", "p", List.of(1L, 2L),
+                FieldDocs.BY_EVENT_TYPE, new Descriptions()))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessage(CUT_BEFORE_ANY_EVENT);
+        Mockito.verify(stepping, Mockito.never()).open(any(), anyLong(), any());
+    }
+
+    @Test
+    void aMappedTranslationsSteppingCutShortBeforeAnyEventIsRefusedAsCutShortNotAsGivingNoEvents() {
+        final SteppedSamples samples = Mockito.mock(SteppedSamples.class);
+        final FieldMappingSections surveyed = new FieldMappingSections(stepping,
+                Mockito.mock(DraftCefMappingTool.class), pipelineShapes, world.eventVersions, drift,
+                world.streamReader, streamSummaries, indexValues, Mockito.mock(ReferenceEvaluation.class),
+                () -> documentAccess, samples);
+        Mockito.when(stepping.load("p")).thenReturn(Mockito.mock(SteppedPipeline.class));
+        Mockito.when(samples.stepped(any(), any(), any(), anyString(), any(), anyInt(), any(), any()))
+                .thenReturn(cutBeforeAnyRecord());
+        final KeptMappings.KeptXslt kept = kept("translation", Map.of("mapping", TranslationWorld.mapping()));
+
+        assertThatThrownBy(() -> surveyed.fieldMappingSection(BuildToolCalls.context(), "b", pipeline, kept,
+                List.of(1L, 2L), FieldDocs.BY_EVENT_TYPE, new Descriptions()))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessage(CUT_BEFORE_ANY_EVENT);
+        Mockito.verify(stepping, Mockito.never()).open(any(), anyLong(), any());
+    }
+
+    @Test
+    void aSteppingThatRanItsCourseWithNoEventsIsStillRefusedAsGivingNoEvents() {
+        // Not cut short: the streams' records stepped gave no Event, so the refusal still says why, stream by stream.
+        final SteppedSamples samples = Mockito.mock(SteppedSamples.class);
+        final FieldMappingSections surveyed = new FieldMappingSections(stepping,
+                Mockito.mock(DraftCefMappingTool.class), pipelineShapes, world.eventVersions, drift,
+                world.streamReader, streamSummaries, indexValues, Mockito.mock(ReferenceEvaluation.class),
+                () -> documentAccess, samples);
+        Mockito.when(world.streamReader.meta(1L)).thenReturn(Meta.builder().id(1L).feedName("ACME")
+                .typeName("Raw Events").build());
+        Mockito.when(stepping.load("p")).thenReturn(Mockito.mock(SteppedPipeline.class));
+        Mockito.when(samples.stepped(any(), any(), any(), anyString(), any(), anyInt(), any(), any()))
+                .thenReturn(new SteppedSamples.Sample(new PipelineStepping.Outputs(Map.of("1:0",
+                        "<Events xmlns=\"event-logging:3\"/>"), Map.of(), false), null, List.of(), 0, false));
+        final SteppingWalks.Walk walk = Mockito.mock(SteppingWalks.Walk.class);
+        final SteppingResult first = Mockito.mock(SteppingResult.class);
+        Mockito.when(first.isFoundRecord()).thenReturn(true);
+        Mockito.when(walk.first()).thenReturn(first);
+        Mockito.when(stepping.open(any(), anyLong(), any())).thenReturn(walk);
+        final KeptMappings.KeptXslt kept = kept("translation", Map.of("mapping", TranslationWorld.mapping()));
+
+        assertThatThrownBy(() -> surveyed.fieldMappingSection(BuildToolCalls.context(), "b", pipeline, kept,
+                List.of(1L), FieldDocs.BY_EVENT_TYPE, new Descriptions()))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("gave no events (1 records stepped). stream 1 (ACME, Raw Events): its records "
+                                      + "produced no Event.");
+    }
+
+    @Test
     void theIndexSectionNamesTheAgreedElasticsearchTemplate() {
         final Map<String, Object> agreed = Map.of("name", "stroom-door-v1", "index", "stroom-door-v1", "cluster",
                 "ES", "component_templates", List.of("stroom-base"), "xslt", "x", "agreed", "2026-10-04T01:00:00Z",
@@ -463,6 +547,13 @@ class TestFieldMappingSections {
         assertThat(FieldMappingSections.longValueNotes(records, "none")).isEmpty();
         assertThat(FieldMappingSections.longValueNotes(null, "b")).isEmpty();
         assertThat(FieldMappingSections.longValueNotes(records, null)).isEmpty();
+    }
+
+    // A survey's 10 records, the call's time out before the first was stepped.
+    private static SteppedSamples.Sample cutBeforeAnyRecord() {
+        return new SteppedSamples.Sample(new PipelineStepping.Outputs(Map.of(), Map.of(), true),
+                "Stepped records chosen from the build's survey: 10 records.\n\n",
+                List.of(PipelineStepping.notReached(new StepLocation(1L, 1L, 1L), null)), 9, true, true, 10, false);
     }
 
     // The pipeline p, as stepping loads it: its template chain, and the XSLT after its translation.
