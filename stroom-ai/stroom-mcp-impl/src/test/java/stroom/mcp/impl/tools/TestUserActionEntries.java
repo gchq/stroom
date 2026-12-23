@@ -82,7 +82,23 @@ class TestUserActionEntries {
         if (offered) {
             assertThat(action.get("by")).isEqualTo("cluster admin");
             assertThat(action.get("request")).isEqualTo(request);
+            // Only to copy, every one: Stroom can't tell the cluster admin ran it.
+            assertThat(action).containsEntry(UserActions.COPY_ONLY, true);
         }
+    }
+
+    // A promotion's drop of the build's sample was a step with a Done the user had to press or dismiss, though
+    // Stroom can't tell the cluster admin ran it.
+    @Test
+    void aDropRequestIsOnlyToCopyLeavingNothingPending() {
+        final List<Map<String, Object>> drops = IndexingRuns.dropActions("drop-acme-v1", PIPELINE, "acme-v1");
+        final Map<String, Object> result = UserActionEntries.withEntries(new LinkedHashMap<>(), drops);
+
+        assertThat(shown(result)).isNotEmpty().allSatisfy(action -> {
+            assertThat(action.request()).startsWith("DELETE ");
+            assertThat(action.status()).isEqualTo(UserActionRecord.Status.DONE);
+            assertThat(action.outcome()).isEqualTo(UserActions.COPIED_BY_ADMIN);
+        });
     }
 
     @Test

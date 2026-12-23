@@ -16,7 +16,6 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -57,6 +56,11 @@ class TemplateReviews {
     static final String COMMITTED = "Committed, check it";
     /// The answer to whether the template is committed that waits for the user to say it is.
     static final String NOT_YET = "Not yet";
+    /// The answer that has the tool read the cluster again, where the template wasn't on it when last read.
+    static final String CHECK_AGAIN = "Check again";
+    /// The most times one call asks the user whether the template is committed, the first question included: the
+    /// cluster is read again on each answer that it is, and the call ends once it is there or the asks run out.
+    static final int MAX_COMMIT_ASKS = 5;
 
     // The agreed template's component templates, as Dev Tools requests, kept with it.
     static final String COMPONENT_REQUESTS = "component_requests";
@@ -439,6 +443,7 @@ class TemplateReviews {
         withCommitAction(result, new DocRef(PipelineDoc.TYPE, pipelineUuid), name, destination);
         // Kept for the session, so check_index_template can be given its review id rather than the template.
         memory.showTemplate(devTools);
+        showCommitRequest(call, context, action, devTools, cluster);
         final String check = ToolName.CHECK_INDEX_TEMPLATE.id() + " with reviewed='" + Consent.reviewId(devTools)
                              + "' and events_stream_ids=" + streamIds;
         final String agreed = "The user agreed this index template; it is kept with the pipeline. Its request "
@@ -458,8 +463,24 @@ class TemplateReviews {
                                + check + "." + notBefore);
             return result;
         }
-        // Checked here, as the user asked: the cluster read again.
-        final ClusterTemplates.OnCluster now = clusterTemplates.read(destination);
+        // Checked here, as the user asked: the cluster read again, and while it doesn't show the template, the user
+        // asked again in the same call whether to check again (the admin may not have finished), up to the most asks.
+        ClusterTemplates.OnCluster now = clusterTemplates.read(destination);
+        for (int asks = 1; notThereYet(now, name) && asks < MAX_COMMIT_ASKS; asks++) {
+            final Optional<String> again = askCheckAgain(call, context, action, onClusterSaid(now, name, cluster,
+                    index), asks + 1);
+            if (again.isEmpty()) {
+                break;
+            }
+            if (NOT_YET.equals(again.get())) {
+                result.put("on_cluster", onClusterSaid(now, name, cluster, index));
+                result.put("committed", "not yet, as the user said");
+                result.put("hint", agreed + "The user said it isn't committed yet: wait for them to say it is, then "
+                                   + check + "." + notBefore);
+                return result;
+            }
+            now = clusterTemplates.read(destination);
+        }
         if (committed(now, name)) {
             result.remove(UserActionEntries.USER_ACTIONS);
             return committed(result, name, cluster, index, now);
@@ -470,6 +491,13 @@ class TemplateReviews {
                            + "tell them what on_cluster says; once they say it is there, " + check + "."
                            + notBefore);
         return result;
+    }
+
+    // Whether the cluster was read and doesn't hold the template yet: checking again may find it once the admin has
+    // committed it (not where the cluster can't be read, or holds it under another that applies over it).
+    private static boolean notThereYet(final ClusterTemplates.OnCluster onCluster, final String name) {
+        return onCluster.state() == ClusterTemplates.State.NONE
+               || (onCluster.state() == ClusterTemplates.State.APPLIES && !onCluster.matches(name));
     }
 
     // Whether the template is the one applying to the index on the cluster.
@@ -526,6 +554,36 @@ class TemplateReviews {
         return chosen;
     }
 
+    // Whether to read the cluster again, asked where it didn't show the template the user said is committed; empty
+    // where no form can be shown. Each ask its own question (the count in it), as a chat making the call again gives
+    // each form's answer by its question.
+    private Optional<String> askCheckAgain(final ToolCall call,
+                                           final ToolCallContext context,
+                                           final String action,
+                                           final String onCluster,
+                                           final int ask) {
+        final String question = "Not on the cluster yet: " + onCluster + ". Check again once the cluster admin has "
+                                + "committed it? (" + ask + " of " + MAX_COMMIT_ASKS + ")";
+        return consent.choose(call, context.formTitled("Commit the index template"), action, question,
+                List.of(CHECK_AGAIN, NOT_YET), "Check again?");
+    }
+
+    // In Stroom AI's chat, the request shown for the cluster admin to copy right above the question whether it is
+    // committed, so it can be committed before the user answers: the call's steps card only comes with its result,
+    // after the answer.
+    private static void showCommitRequest(final ToolCall call,
+                                          final ToolCallContext context,
+                                          final String action,
+                                          final String devTools,
+                                          final Object cluster) {
+        if (NullSafe.isBlankString(devTools) || !context.userQuestions().canShow()) {
+            return;
+        }
+        context.userQuestions().show(action, call.id(), "commit-request-" + Consent.reviewId(devTools),
+                "### Commit the index template\n\nFor the cluster admin to run in Dev Tools on cluster " + cluster
+                + ", then answer below:\n\n```\n" + devTools.strip() + "\n```");
+    }
+
     /// The agreed template's request, shown for the cluster admin to copy.
     ///
     /// @param result      The tool's result, with `dev_tools`.
@@ -541,10 +599,6 @@ class TemplateReviews {
                 NullSafe.string((String) result.get("dev_tools")), "Commit the agreed index template '" + name
                                                                    + "' to cluster " + destination.get("cluster"),
                 pipeline);
-        if (request != null) {
-            // Only to copy: the user says whether it is committed in the tool's own form.
-            request.put(UserActions.COPY_ONLY, true);
-        }
         return UserActionEntries.withEntries(result, Collections.singletonList(request));
     }
 

@@ -133,6 +133,8 @@ final class BuildToolCalls {
         private boolean showsTables;
         // The answer to whether an agreed index template is committed, where this user's own is none of its options.
         private String commitAnswer = TemplateReviews.NOT_YET;
+        // The answer to whether to read the cluster again for a template it didn't show.
+        private String checkAgainAnswer = TemplateReviews.CHECK_AGAIN;
 
         private FormUser(final ElicitResult answer) {
             this.answer = answer;
@@ -387,9 +389,23 @@ final class BuildToolCalls {
             chat.add("form: " + intro);
             callIds.add(callId);
             schemas.add(form);
+            if (checkAgainQuestion(form) && !choosesFrom(form)) {
+                return new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("choice", checkAgainAnswer));
+            }
             return commitQuestion(form) && !choosesFrom(form)
                     ? new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("choice", commitAnswer))
                     : answer;
+        }
+
+        /// Answers the question whether to read the cluster again for a template it didn't show
+        /// ([TemplateReviews#CHECK_AGAIN] or [TemplateReviews#NOT_YET]) with the answer given (by default
+        /// [TemplateReviews#CHECK_AGAIN]).
+        ///
+        /// @param checkAgainAnswer The answer.
+        /// @return This user.
+        FormUser checkingAgain(final String checkAgainAnswer) {
+            this.checkAgainAnswer = checkAgainAnswer;
+            return this;
         }
 
         /// Answers the question whether an agreed index template is committed ([TemplateReviews#COMMITTED] or
@@ -404,6 +420,10 @@ final class BuildToolCalls {
         }
 
         // Whether a form asks whether an agreed index template is committed.
+        private static boolean checkAgainQuestion(final Map<String, Object> form) {
+            return String.valueOf(form.get("properties")).contains(TemplateReviews.CHECK_AGAIN);
+        }
+
         private static boolean commitQuestion(final Map<String, Object> form) {
             return String.valueOf(form.get("properties")).contains(TemplateReviews.COMMITTED);
         }

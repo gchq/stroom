@@ -129,6 +129,8 @@ final class UserActionEntries {
 
     /// An Elasticsearch request shown for the cluster admin to copy: only of the shapes offered (a
     /// template committed or removed, one index or data stream dropped), so a malformed one is never shown as a step.
+    /// Only to copy ([UserActions#COPY_ONLY]), with no button saying it was run: Stroom can't tell the admin ran it,
+    /// so no step waits on it, and the tools read the cluster themselves.
     ///
     /// @param actionId The action's id, e.g. `drop-ecs-acme-v2`.
     /// @param request  The Dev Tools request, e.g. `DELETE ecs-acme-v2`.
@@ -165,6 +167,7 @@ final class UserActionEntries {
         entry.put("by", "cluster admin");
         entry.put("request", stripped);
         entry.put("summary", why);
+        entry.put(UserActions.COPY_ONLY, true);
         if (pipeline != null && NullSafe.isNonBlankString(pipeline.getUuid())) {
             entry.put("doc", doc(pipeline, PipelineDoc.TYPE));
         }

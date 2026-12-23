@@ -210,8 +210,12 @@ class TestIndexTemplateTools {
         assertThat(beforeCommit(user.shown())).singleElement().asString()
                 .startsWith("Use Elasticsearch index template 'ecs-acme-v2' for index 'ecs-acme-v2' (cluster ES_DEV)")
                 .doesNotContain("as shown in the chat");
-        // Then the question whether it is committed, in the tool's own form.
-        assertThat(user.chat()).hasSize(3);
+        // Then the request for the cluster admin to copy, right above the question whether it is committed, in the
+        // tool's own form: copied and committed before the answer, not only on the steps card after it.
+        assertThat(user.chat()).hasSize(4);
+        assertThat(user.chat().get(2)).startsWith("table: ### Commit the index template\n\nFor the cluster admin "
+                                                  + "to run in Dev Tools on cluster ES_DEV")
+                .contains("```\nPUT _index_template/ecs-acme-v2\n{");
         assertThat(user.chat().getLast()).startsWith("form: " + COMMIT_QUESTION);
         assertThat(user.chat().getFirst()).startsWith("table: ### Index template\n\nIndex template 'ecs-acme-v2', as a "
                                                       + "Dev Tools request")
@@ -1130,6 +1134,8 @@ class TestIndexTemplateTools {
         final Map<String, Object> given = args("plan", plan.toJson(), "example_template", EXAMPLE,
                 "component_templates", COMPONENTS);
         final Map<String, Object> shown = propose(given);
+        // The cluster read, and no template matching the index on it.
+        world.elasticIndexDoc("ecs-acme-v2", null);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true))
                 .committing(TemplateReviews.COMMITTED);
 
@@ -1140,6 +1146,93 @@ class TestIndexTemplateTools {
         assertThat(String.valueOf(agreed.get("hint"))).contains("tell them what on_cluster says")
                 .contains("Don't create_processor_filter before it is on the cluster");
         assertThat(agreed).containsKey("user_actions");
+        // Asked again in the same call whether to check again, each its own question, until the asks ran out.
+        final List<String> checks = checkAgainQuestions(user);
+        assertThat(checks).hasSize(TemplateReviews.MAX_COMMIT_ASKS - 1).doesNotHaveDuplicates();
+        assertThat(checks.getFirst()).startsWith("Not on the cluster yet: no index template matching 'ecs-acme-v2' "
+                                                 + "is on cluster ES_DEV yet. Check again");
+    }
+
+    @Test
+    void testOnCommittedCheckItTheUserIsAskedToCheckAgainUntilTheTemplateIsThere() {
+        final FieldPlan plan = fittingPlan();
+        final Map<String, Object> given = args("plan", plan.toJson(), "example_template", EXAMPLE,
+                "component_templates", COMPONENTS);
+        final Map<String, Object> shown = propose(given);
+        world.elasticIndexDoc("ecs-acme-v2", null);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true))
+                .committing(TemplateReviews.COMMITTED);
+        // The cluster admin commits it while the second question whether to check again is up.
+        final UserQuestions committingLate = new UserQuestions() {
+            private int checks;
+
+            @Override
+            public boolean canAsk() {
+                return user.canAsk();
+            }
+
+            @Override
+            public ElicitResult ask(final String toolName,
+                                    final String callId,
+                                    final String intro,
+                                    final Map<String, Object> form) {
+                if (String.valueOf(form).contains(TemplateReviews.CHECK_AGAIN) && ++checks == 2) {
+                    world.elasticIndexDoc("ecs-acme-v2", "ecs-acme-v2");
+                }
+                return user.ask(toolName, callId, intro, form);
+            }
+        };
+
+        final Map<String, Object> agreed = propose(with(given, "reviewed", shown.get("review_id")), committingLate);
+
+        assertThat(String.valueOf(agreed.get("on_cluster"))).startsWith("'ecs-acme-v2' is committed to cluster ES_DEV");
+        assertThat(String.valueOf(agreed.get("hint"))).contains("create_processor_filter next");
+        assertThat(checkAgainQuestions(user)).hasSize(2);
+    }
+
+    @Test
+    void testNotYetToCheckingAgainEndsTheCallToWaitForTheUser() {
+        final FieldPlan plan = fittingPlan();
+        final Map<String, Object> given = args("plan", plan.toJson(), "example_template", EXAMPLE,
+                "component_templates", COMPONENTS);
+        final Map<String, Object> shown = propose(given);
+        world.elasticIndexDoc("ecs-acme-v2", null);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true))
+                .committing(TemplateReviews.COMMITTED)
+                .checkingAgain(TemplateReviews.NOT_YET);
+
+        final Map<String, Object> agreed = propose(with(given, "reviewed", shown.get("review_id")), user);
+
+        assertThat(agreed).containsEntry("committed", "not yet, as the user said");
+        assertThat(String.valueOf(agreed.get("on_cluster"))).startsWith("no index template matching");
+        assertThat(String.valueOf(agreed.get("hint"))).contains("wait for them to say it is");
+        assertThat(checkAgainQuestions(user)).hasSize(1);
+    }
+
+    @Test
+    void testACheckThatCannotReadTheClusterIsNotAskedAgain() {
+        final FieldPlan plan = fittingPlan();
+        final Map<String, Object> given = args("plan", plan.toJson(), "example_template", EXAMPLE,
+                "component_templates", COMPONENTS);
+        final Map<String, Object> shown = propose(given);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true))
+                .committing(TemplateReviews.COMMITTED);
+
+        final Map<String, Object> agreed = propose(with(given, "reviewed", shown.get("review_id")), user);
+
+        assertThat(String.valueOf(agreed.get("on_cluster"))).startsWith("not known:");
+        assertThat(checkAgainQuestions(user)).isEmpty();
+    }
+
+    // The questions whether to read the cluster again, in order.
+    private static List<String> checkAgainQuestions(final BuildToolCalls.FormUser user) {
+        final List<String> questions = new ArrayList<>();
+        for (int i = 0; i < user.shown().size(); i++) {
+            if (String.valueOf(user.schemas().get(i)).contains(TemplateReviews.CHECK_AGAIN)) {
+                questions.add(user.shown().get(i));
+            }
+        }
+        return questions;
     }
 
     // The forms shown, but the question whether the agreed template is committed, which follows its agreement.
