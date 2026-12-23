@@ -6867,7 +6867,10 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   leave out (ids); without forms `status: needs_choice` with the `chapters` to ask in the chat, the answer sent in
   `sections`. A section outside the pick is refused (its event types aren't kept). Proposals with `section` are
   checked as any are (their `examples` taken out first: pointers, checked to lie in the section, kept in the cache
-  only), then the section is marked done in the manual's cache, by its text's hash: its id then, its TypeIds, their
+  only), their result giving the check of the section's own TypeIds alone (`CatalogueCheckResult.ofTypes`: counts,
+  overlaps, several, problems, unplaced, typing and order; no `uncatalogued` or `unparsed`), `not_in_sample` and
+  `documented_unseen` of those TypeIds, and `catalogue_size` in place of `catalogue` (the whole check and
+  catalogue in the listing), then the section is marked done in the manual's cache, by its text's hash: its id then, its TypeIds, their
   examples, who extracted it (the chat's model, or "agent over /mcp (<client>)") and when; `proposals: []` marks it
   done empty without a listing; `done_before` on a section read says who extracted it before. A changed manual's
   unchanged sections stay done (by hash, wherever they now are); its changed ones are read again, and `changed` names

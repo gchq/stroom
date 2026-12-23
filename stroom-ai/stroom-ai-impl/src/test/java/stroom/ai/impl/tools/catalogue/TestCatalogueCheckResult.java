@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -146,6 +147,27 @@ class TestCatalogueCheckResult {
 
     private static Typing typingOf(final List<String> data) {
         return new Typing(0, data.size(), Map.of(), 0, new DataToAccount(data, List.of(), List.of()));
+    }
+
+    @Test
+    void theCheckOfSomeEventTypesHasOnlyTheirCountsProblemsTypingAndOrder() {
+        final CatalogueCheckResult all = sevenEventTypes();
+        final Map<String, CatalogueCheckResult.Count> counts = new LinkedHashMap<>();
+        all.order().forEach(typeId -> counts.put(typeId, new CatalogueCheckResult.Count(3, List.of(3))));
+        final CatalogueCheckResult check = new CatalogueCheckResult(counts, all.overlaps(), all.uncatalogued(),
+                all.unparsed(), all.several(), all.problems(), all.notChecked(), all.order(), all.unplaced(),
+                all.typing());
+
+        final CatalogueCheckResult own = check.ofTypes(Set.of(typeId(1), "Not-InTheCheck"));
+
+        assertThat(own.counts()).containsOnlyKeys(typeId(1));
+        assertThat(own.order()).containsExactly(typeId(1));
+        assertThat(own.typing()).containsOnlyKeys(typeId(1));
+        assertThat(own.problems()).hasSize(2).allSatisfy(problem -> assertThat(problem.typeId()).isEqualTo(typeId(1)));
+        assertThat(own.unplaced()).singleElement().satisfies(problem -> assertThat(problem.typeId())
+                .isEqualTo(typeId(1)));
+        assertThat(own.uncatalogued()).isEqualTo(CatalogueCheckResult.Uncatalogued.NONE);
+        assertThat(check.ofTypes(Set.of()).counts()).isEmpty();
     }
 
     // A check of 7 event types, each with Data fields to account for, with problems and unplaced elements.

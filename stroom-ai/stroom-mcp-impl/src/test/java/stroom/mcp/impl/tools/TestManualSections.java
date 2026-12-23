@@ -305,6 +305,35 @@ class TestManualSections {
 
     @Test
     @SuppressWarnings("unchecked")
+    void aSectionsProposalsGiveTheCheckOfItsOwnEventTypesAndNotTheWholeCatalogue() {
+        final Map<String, Object> logoff = new LinkedHashMap<>(logon());
+        logoff.put("type_id", "Authenticate-Logoff");
+        logoff.put("title", "Logoff");
+        logoff.put("description", "A user logged off.");
+        logoff.put("basis", "agent_knowledge");
+        logoff.put("placements", List.of(Map.of("path", "Action", "value", "Logoff"), Map.of("path", "User/Id",
+                "field", "user")));
+        logoff.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", "logout")),
+                "names", List.of())));
+        final Map<String, Object> whole = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "proposals", List.of(logoff)), BuildToolCalls.context());
+        assertThat(whole).containsEntry("recorded", true).containsKey("catalogue");
+        pickAll();
+
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "section", id("2. Sessions"), "proposals", List.of(logon())), BuildToolCalls.context());
+
+        assertThat(proposed).containsEntry("recorded", true).containsKey(ManualSections.PROGRESS)
+                .doesNotContainKey("catalogue");
+        final Map<String, Object> check = map(proposed.get("check"));
+        assertThat(map(check.get("counts"))).containsOnlyKeys("Authenticate-Logon");
+        assertThat(check).doesNotContainKeys("uncatalogued", "unparsed");
+        assertThat((List<String>) check.get("order")).containsExactly("Authenticate-Logon");
+        assertThat(String.valueOf(proposed)).doesNotContain("Authenticate-Logoff");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void thePickAndSectionsDoneAreKeptInTheCacheBesideTheManualWithTheirExamplesAndWhoExtractedThem() {
         pickAll();
 

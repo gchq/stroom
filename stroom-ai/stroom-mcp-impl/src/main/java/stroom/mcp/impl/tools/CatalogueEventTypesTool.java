@@ -746,7 +746,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> result = !explain.isEmpty()
                 ? explained(calling, explain)
                 : !proposals.isEmpty()
-                        ? proposed(calling, proposals)
+                        ? proposed(calling, proposals, section == null
+                        ? null
+                        : sectionTypes(proposals))
                         : isTrue(argsMap(call).get(CONFIRM_ARG))
                                 ? confirmedInCall(calling)
                                 : listed(calling);
@@ -1444,7 +1446,23 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // The check
 
 
-    private Map<String, Object> proposed(final Calling calling, final List<Map<?, ?>> given) {
+    // The TypeIds a long manual's section's proposals are of: its result gives the check of those alone.
+    private static Set<String> sectionTypes(final List<Map<?, ?>> proposals) {
+        final Set<String> out = new LinkedHashSet<>();
+        proposals.forEach(proposal -> {
+            final String typeId = JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID));
+            if (!typeId.isBlank()) {
+                out.add(typeId);
+            }
+        });
+        return out;
+    }
+
+    // ofTypes: a long manual's section's TypeIds, whose check alone the result gives (with the catalogue's size, not
+    // the catalogue: some 30,000 characters a section otherwise, every section of the manual); null for the whole.
+    private Map<String, Object> proposed(final Calling calling,
+                                         final List<Map<?, ?>> given,
+                                         final Set<String> ofTypes) {
         // An Action where the action element has none is left out, said in the result, not refused.
         final CatalogueProposals.ActionsLeftOut leftOut = CatalogueProposals.withoutActions(calling.catalogue(),
                 given, notes.schemaOrNull(calling.context(), calling.build()));
@@ -1713,7 +1731,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!refused.isEmpty()) {
             result.put("refused", refused.stream().map(CatalogueProposals.Refused::toJson).toList());
         }
-        result.put("check", check.toJson());
+        if (ofTypes == null) {
+            result.put("check", check.toJson());
+        } else {
+            // Not the section's: the records no event type recognises are the whole catalogue's to account for.
+            final Map<String, Object> own = check.ofTypes(ofTypes).toJson();
+            own.remove("uncatalogued");
+            own.remove("unparsed");
+            result.put("check", own);
+        }
         if (!appliedForAgent.isEmpty() || !heldBack.isEmpty() || !toCheck.isEmpty() || !rejected.isEmpty()
             || !notVetted.isEmpty()) {
             final Map<String, Object> byReview = new LinkedHashMap<>();
@@ -1773,13 +1799,17 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             // A side call that couldn't be had, or answered only in part, is said rather than read as finding nothing.
             result.put(SIDE_CALLS_UNANSWERED, unanswered);
         }
-        final List<String> notInSample = CatalogueTables.notInSample(check);
+        final List<String> notInSample = CatalogueTables.notInSample(check).stream()
+                .filter(typeId -> ofTypes == null || ofTypes.contains(typeId))
+                .toList();
         if (!notInSample.isEmpty()) {
             result.put("not_in_sample", notInSample.stream()
                     .map(typeId -> typeId + ": not in the sample (kept, and said so in the review)")
                     .toList());
         }
-        final List<EventType> documentedUnseen = DocumentedTypes.unseen(kept, check);
+        final List<EventType> documentedUnseen = DocumentedTypes.unseen(kept, check).stream()
+                .filter(type -> ofTypes == null || ofTypes.contains(type.typeId()))
+                .toList();
         if (!documentedUnseen.isEmpty()) {
             result.put("documented_unseen", documentedUnseen.stream()
                     .map(type -> type.typeId() + (EventType.USER_NAMED.equals(type.basis())
@@ -1792,7 +1822,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // model may show and restyle the check's table before confirming, and the chat then show the confirmation's
         // too). The counts, problems and typing are the agent's to judge the catalogue by.
         final List<EventType> next = nextSet(kept);
-        result.put("catalogue", compact(kept));
+        if (ofTypes == null) {
+            result.put("catalogue", compact(kept));
+        } else {
+            result.put("catalogue_size", kept.eventTypes().size() + " event types (the whole check and catalogue "
+                                         + "in the listing)");
+        }
         // The listing is of what was recorded only; proposals not recorded are saved apart, marked so (otherwise the
         // listing of a refused batch would show its event types as the catalogue).
         if (recorded) {

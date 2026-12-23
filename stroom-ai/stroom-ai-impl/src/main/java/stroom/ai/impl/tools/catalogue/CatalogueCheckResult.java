@@ -233,6 +233,44 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         return json(false);
     }
 
+    /// The check of some event types alone, as a long manual's section's proposals are given it: their counts,
+    /// overlaps, problems, typing and order; the records no event type recognises, and what doesn't parse, left out.
+    ///
+    /// @param typeIds The event types' TypeIds.
+    /// @return The check of those event types.
+    public CatalogueCheckResult ofTypes(final Set<String> typeIds) {
+        final Map<String, Count> countsOf = new LinkedHashMap<>();
+        counts.forEach((typeId, count) -> {
+            if (typeIds.contains(typeId)) {
+                countsOf.put(typeId, count);
+            }
+        });
+        final Map<String, Typing> typingOf = new LinkedHashMap<>();
+        typing.forEach((typeId, one) -> {
+            if (typeIds.contains(typeId)) {
+                typingOf.put(typeId, one);
+            }
+        });
+        return new CatalogueCheckResult(countsOf,
+                overlaps.stream().filter(overlap -> overlap.typeIds().stream().anyMatch(typeIds::contains)).toList(),
+                Uncatalogued.NONE,
+                Unparsed.NONE,
+                several.stream().filter(one -> typeIds.contains(one.typeId())).toList(),
+                ofTypes(problems, typeIds),
+                ofTypes(notChecked, typeIds),
+                order.stream().filter(typeIds::contains).toList(),
+                ofTypes(unplaced, typeIds),
+                typingOf,
+                ofTypes(worthALook, typeIds),
+                heldCuts.stream().filter(cut -> typeIds.contains(cut.typeId())).toList());
+    }
+
+    private static List<Problem> ofTypes(final List<Problem> problems, final Set<String> typeIds) {
+        return problems.stream()
+                .filter(problem -> typeIds.contains(problem.typeId()))
+                .toList();
+    }
+
     /// @return The check in full, for the listing saved to the workspace.
     public Map<String, Object> toFullJson() {
         return json(true);
