@@ -192,6 +192,23 @@ class IndexingMemory {
         shown.put(user() + "\n" + Consent.reviewId(devTools), new Timed<>(devTools, now()));
     }
 
+    /// Remembers that a call agreed a template, shown right above its form in the chat.
+    ///
+    /// @param callId   The call's id.
+    /// @param devTools The template, as shown.
+    void agreedInCall(final String callId, final String devTools) {
+        shown.put(user() + "\ncall " + callId + "\n" + Consent.reviewId(devTools), new Timed<>(devTools, now()));
+    }
+
+    /// @param callId   A call's id.
+    /// @param devTools A template.
+    /// @return True if that call agreed the template ([#agreedInCall]), within [#CHOICE_TTL]: it was shown in the
+    /// chat in that call.
+    boolean wasAgreedInCall(final String callId, final String devTools) {
+        final Timed<String> found = shown.get(user() + "\ncall " + callId + "\n" + Consent.reviewId(devTools));
+        return found != null && fresh(found, CHOICE_TTL);
+    }
+
     /// @param reviewed The review id given.
     /// @return The template this user was shown under that id, within [#CHOICE_TTL].
     Optional<String> shownTemplate(final Object reviewed) {
