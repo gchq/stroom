@@ -624,7 +624,6 @@ class PromotionTidyUp {
         return false;
     }
 
-    // A test feed with its unlocked streams' count and size, as its Data tab finds them.
     // A new feed's sample streams: its raw streams Stroom's Upload stored (the UploadedBy receipt header), never a
     // stream received from a source, with the streams the build's pipelines made from them; empty for none, or where
     // its streams' headers can't be read.
@@ -681,6 +680,7 @@ class PromotionTidyUp {
         return out;
     }
 
+    // A test feed with its unlocked streams' count and size, as its Data tab finds them.
     private Item feedItem(final DocRef feed) {
         final MetaService metaService = metaServiceProvider.get();
         long count = 0;
