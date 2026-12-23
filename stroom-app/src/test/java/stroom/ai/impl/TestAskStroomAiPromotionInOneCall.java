@@ -129,7 +129,7 @@ class TestAskStroomAiPromotionInOneCall extends AbstractAiIntegrationTest {
         assertThat(McpElicitations.readShownTable(shown.getFirst())).hasValueSatisfying(table -> {
             assertThat(table.tool()).isEqualTo(PROMOTE);
             assertThat(table.table()).contains("Where build '" + build + "''s documents go:", "```\n" + folder + "/",
-                    FEED + "  (Feed)", "Test feed '" + TEST_FEED + "'");
+                    FEED + "  (Feed)", "- test feed '" + TEST_FEED + "'");
         });
 
         // The model was given one result, once the user had answered: promoted, never a review to show and call

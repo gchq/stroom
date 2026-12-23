@@ -174,13 +174,12 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
                               + "is changed: what to do about it is yours, in Stroom";
         assertThat(promoted.review()).as("shown above the approval form").contains(warned);
         assertThat(String.valueOf(promoted.result().get("promoted_with_warnings"))).contains(warned);
-        assertThat(list(promoted.result(), "user_actions")).anySatisfy(action -> {
-            assertThat(action).containsEntry("id", "link-" + legacyPipeline.getUuid());
-            assertThat(String.valueOf(action.get("summary"))).contains("its filter " + legacy.getId()
-                                                                       + " has no Pipeline condition and takes the "
-                                                                       + "Events streams this build writes to "
-                                                                       + shared.feedA().getName());
-        });
+        // Linked in how to start processing, as an existing pipeline, with what to do about its filter.
+        assertThat(String.valueOf(promoted.result().get("table"))).contains("#### Existing pipelines")
+                .containsPattern("- \\[LEGACYVPN-Indexing\\]\\([^)]*" + legacyPipeline.getUuid()
+                                 + "[^)]*\\): [^\\n]*its filter " + legacy.getId()
+                                 + " has no Pipeline condition and takes the Events streams this build writes to "
+                                 + shared.feedA().getName());
         // Left as it was.
         assertThat(filter(legacy.getId()).isEnabled()).isTrue();
         assertThat(termsOf(filter(legacy.getId()))).containsExactly("Feed IS_DOC_REF " + shared.feedA().getName(),
@@ -216,14 +215,13 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
                 "'" + shared.original() + "' stays for the feeds this build doesn't move: filter " + old.getId()
                 + " (" + shared.feedB().getName() + ")")
                 .doesNotContain("disables or removes", "in-flight tasks");
-        // No filter button: the card opens the new version's pipeline and V1.0's beside it.
-        final List<Map<String, Object>> actions = list(promoted.result(), "user_actions");
-        assertThat(actions).extracting(action -> action.get("action")).containsOnly("open_document");
-        assertThat(actions).extracting(action -> String.valueOf(action.get("id")))
-                .contains("link-" + shared.pipeline());
-        assertThat(actions).extracting(action -> String.valueOf(action.get("summary")))
-                .anySatisfy(summary -> assertThat(summary).contains("its new processor filter " + created.getId()
-                                                                    + ", disabled"));
+        // No filter button, nor one only opening a document: how to start processing links the new version's
+        // pipeline, its new filter by id, disabled, and V1.0's beside it.
+        assertThat(list(promoted.result(), "user_actions")).isEmpty();
+        assertThat(String.valueOf(promoted.result().get("table"))).contains("### Starting processing",
+                        "#### New pipelines", "filter " + created.getId() + ", disabled", shared.pipeline(),
+                        "#### Existing pipelines", "[" + shared.original() + "](")
+                .doesNotContain("**");
         assertThat(String.valueOf(promoted.result().get("feed_selection"))).contains(shared.feedA().getName()
                                                                                     + " (" + RAW + ") is selected "
                                                                                     + "twice");

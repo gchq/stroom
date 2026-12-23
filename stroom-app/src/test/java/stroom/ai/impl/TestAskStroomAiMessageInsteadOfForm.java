@@ -197,7 +197,7 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
                 .toList();
         // Headed by the form's title, as it has no heading of its own.
         assertThat(tables).as("the source type field table, shown once").singleElement().asString()
-                .startsWith("**")
+                .startsWith("### ")
                 .contains("the first 4,000 records of 1 stream", "An indication only",
                         "put to you before the source types are recorded")
                 .doesNotContain("You can ask for more streams or records");

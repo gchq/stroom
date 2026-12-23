@@ -247,8 +247,8 @@ class TestE2eElasticNewVersion extends AbstractE2eTest {
         dump("promote_build events new version", promoted);
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
         assertThat(folderOf(version)).isEqualTo(DEST + "/Events/V1.1");
-        assertThat(jsonOf(promoted.get("user_actions"))).doesNotContain("'" + production + "'",
-                "/" + production + "\"");
+        assertThat(String.valueOf(promoted.get("table"))).doesNotContain("'" + production + "'",
+                "[" + production + "]");
 
         final List<Map<String, Object>> following = list(promoted, "follow_on_filters");
         assertThat(following).hasSize(2);

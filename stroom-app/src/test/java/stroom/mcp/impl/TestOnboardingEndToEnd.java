@@ -268,7 +268,7 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
         }
         dump("early promotion", Map.of("text", promoting));
         assertThat(promoting).contains("did not agree");
-        assertThat(client.tablesShown().getLast().replace("**", "")).contains("Warnings:",
+        assertThat(client.tablesShown().getLast().replace("**", "")).contains("#### Warnings",
                 "Pipeline '" + EVENTS + "': no clean step_sample or step_records of its current code is recorded",
                 "Pipeline '" + EVENTS + "': no documentation (write_documentation)");
         assertThat(findFolder(PROMOTED_FOLDER)).isEmpty();

@@ -128,7 +128,7 @@ class TestAskStroomAiTableThenForm extends AbstractAiIntegrationTest {
                 AiMessageType.SHOWN_TABLE, AiMessageType.ELICITATION);
         assertThat(McpElicitations.readShownTable(shown.getFirst())).hasValueSatisfying(table -> {
             assertThat(table.tool()).isEqualTo(CATALOGUE);
-            assertThat(table.table()).contains("**High-confidence event types**",
+            assertThat(table.table()).contains("#### High-confidence event types",
                     "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 8 |");
         });
 
