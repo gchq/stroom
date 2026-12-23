@@ -81,6 +81,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -407,7 +408,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
             }
             final CallToolResult result;
             try {
-                result = mcp.callOnce(reply.tool(), arguments(reply.argumentsJson()));
+                result = mcp.callAsGiven(reply.tool(), arguments(reply.argumentsJson()));
             } catch (final RuntimeException e) {
                 return "turn " + turn + ": " + reply.tool() + " failed over /mcp: " + e;
             }
@@ -1016,17 +1017,22 @@ class TestE2eChatReplay extends AbstractEvalTest {
         }
     }
 
-    // The side calls of the chat's tools, answered as the run's stand-in model answered them: each by the first of
-    // its answers not yet given whose keys are those the call's schema asks for; one the run never made with an
-    // empty answer of its schema; one with no schema (e.g. naming the chat) with the server's own answer.
-    private static final class Sides implements Function<Map<String, Object>, String> {
+    /// The side calls of the tools, answered as the run's stand-in model answered them: each by the answer not yet
+    /// given whose keys are those the call's schema asks for and that names most of what the call asks about (side
+    /// calls made together, e.g. one per event type, arrive in no set order), the first of them on a tie; one the run
+    /// never made with an empty answer of its schema; in the chat, one with no schema (e.g. naming the chat) with the
+    /// server's own answer.
+    static final class Sides implements Function<Map<String, Object>, String> {
+
+        private static final Pattern WORD = Pattern.compile("[A-Za-z][\\w.@/-]{3,}");
 
         private final List<SideAnswer> answers;
         private final boolean[] given;
         private int matched;
         private final List<String> unmatched = new ArrayList<>();
 
-        private Sides(final List<SideAnswer> answers) {
+        /// @param answers The run's side calls' answers, in order.
+        Sides(final List<SideAnswer> answers) {
             this.answers = answers;
             this.given = new boolean[answers.size()];
         }
@@ -1036,7 +1042,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
             final Map<String, Object> schema = schema(request);
             return schema == null
                     ? null
-                    : answer(schema);
+                    : answer(schema, JsonUtil.writeValueAsString(request.get("messages"), false));
         }
 
         // The side calls over /mcp, of a client that doesn't sample: answered as in the chat; one with no schema
@@ -1058,21 +1064,33 @@ class TestE2eChatReplay extends AbstractEvalTest {
                     if (question.schema() == null || question.schema().isBlank()) {
                         throw new SideCallException("the replay answers only side calls with a schema");
                     }
-                    return new Answer(answer(map(JsonUtil.readValue(question.schema(), Map.class))), 0, 0);
+                    return new Answer(answer(map(JsonUtil.readValue(question.schema(), Map.class)),
+                            question.system() + "\n" + question.user()), 0, 0);
                 }
             };
         }
 
-        // The answer to a side call asking for an answer of this schema.
-        private synchronized String answer(final Map<String, Object> schema) {
+        /// @param schema The schema the side call asks its answer in.
+        /// @param asked  What it asks, as text.
+        /// @return Its answer.
+        synchronized String answer(final Map<String, Object> schema, final String asked) {
             final Map<String, Object> properties = map(schema.get("properties"));
             final List<String> keys = new ArrayList<>(new TreeSet<>(properties.keySet()));
+            int best = -1;
+            long bestNamed = -1;
             for (int i = 0; i < answers.size(); i++) {
                 if (!given[i] && answers.get(i).keys().equals(keys)) {
-                    given[i] = true;
-                    matched++;
-                    return answers.get(i).answer();
+                    final long named = named(answers.get(i).answer(), asked);
+                    if (named > bestNamed) {
+                        best = i;
+                        bestNamed = named;
+                    }
                 }
+            }
+            if (best >= 0) {
+                given[best] = true;
+                matched++;
+                return answers.get(best).answer();
             }
             unmatched.add(String.valueOf(keys));
             final Map<String, Object> empty = new LinkedHashMap<>();
@@ -1085,6 +1103,16 @@ class TestE2eChatReplay extends AbstractEvalTest {
                 default -> "";
             }));
             return JsonUtil.writeValueAsString(empty, false);
+        }
+
+        // How many of the distinct words of an answer (names of fields, event types, elements) the question names.
+        private static long named(final String answer, final String asked) {
+            final Set<String> words = new HashSet<>();
+            final Matcher matcher = WORD.matcher(answer);
+            while (matcher.find()) {
+                words.add(matcher.group());
+            }
+            return words.stream().filter(asked::contains).count();
         }
 
         private synchronized String said() {

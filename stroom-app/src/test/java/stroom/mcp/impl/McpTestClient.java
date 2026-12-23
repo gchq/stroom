@@ -286,7 +286,17 @@ public final class McpTestClient {
     /// @param arguments Its arguments.
     /// @return Its result.
     public CallToolResult callOnce(final String tool, final Map<String, Object> arguments) {
-        final Map<String, Object> sent = withDocumentationSections(tool, arguments);
+        return callAsGiven(tool, withDocumentationSections(tool, arguments));
+    }
+
+    /// Calls a tool (`tools/call`) once with its arguments exactly as given (no documentation sections added, as
+    /// [#callOnce] adds them), its result as it is: a recorded agent's call made again as it made it.
+    ///
+    /// @param tool      The tool's name.
+    /// @param arguments Its arguments.
+    /// @return Its result.
+    public CallToolResult callAsGiven(final String tool, final Map<String, Object> arguments) {
+        final Map<String, Object> sent = arguments;
         final CallToolRequest request = new CallToolRequest(tool, sent);
         final CallToolResult result = securityContext.asUserResult(session.owner(),
                 () -> mcpTools.call(session, exchange, request));

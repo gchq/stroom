@@ -370,6 +370,18 @@ class TestChatReplayConverter {
                 diverged(3))).doesNotThrowAnyException();
     }
 
+    @Test
+    void aSideCallIsAnsweredByTheRunsAnswerNamingWhatItAsksAbout() {
+        final TestE2eChatReplay.Sides sides = new TestE2eChatReplay.Sides(List.of(
+                new ChatReplayScript.SideAnswer(List.of("verdict"), "{\"verdict\":\"Logon-User keep\"}"),
+                new ChatReplayScript.SideAnswer(List.of("verdict"), "{\"verdict\":\"Delete-File drop\"}")));
+        final Map<String, Object> schema = Map.of("properties", Map.of("verdict", Map.of("type", "string")));
+
+        assertThat(sides.answer(schema, "Is the placement of Delete-File's path right?")).contains("Delete-File");
+        assertThat(sides.answer(schema, "Is the placement of Logon-User's name right?")).contains("Logon-User");
+        assertThat(sides.answer(schema, "Anything else?")).isEqualTo("{\"verdict\":\"\"}");
+    }
+
     private static TestE2eChatReplay.Result diverged(final int call) {
         return new TestE2eChatReplay.Result(new ChatReplayer.Divergence(call, 0, "t", "{}", "ran",
                 "the chat refused it", "Error"), null, List.of());
