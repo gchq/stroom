@@ -21,8 +21,10 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.catalogue.DocumentedReconcile;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Way;
@@ -30,7 +32,9 @@ import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.mcp.impl.tools.manual.DocumentedManual;
+import stroom.mcp.impl.tools.manual.ExamplePointer;
 import stroom.mcp.impl.tools.manual.ExtractionEntry;
+import stroom.mcp.impl.tools.manual.ManualExtraction;
 import stroom.mcp.impl.tools.manual.ManualLookup;
 import stroom.mcp.impl.tools.manual.ManualOutline;
 import stroom.mcp.impl.tools.manual.ManualSection;
@@ -38,68 +42,94 @@ import stroom.mcp.impl.tools.manual.SectionKind;
 import stroom.util.shared.NullSafe;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// A long manual read a section at a time through `catalogue_event_types` `section`: the section's text with the
 /// build's recorded fields above it, the user's pick of the chapters whose event types apply (one form of the
-/// chapters with event sections, finer picks in the chat), and which sections are done, kept by Stroom in the source
-/// notes ([#KEY]) so a later call, session or agent carries on from the next one. Also the [ManualLookup] the
-/// documented step pages by.
+/// chapters with event sections, finer picks in the chat), and which sections are done. What Stroom keeps of it is in
+/// the manual's parsed-documentation cache ([#cacheName]), a Documentation doc beside its Reference doc, per feed: the
+/// doc and the text's hash, the pick, and each section done by its hash, with the event types it gave, their examples
+/// by pointer and the model that extracted them, so a later call, session, build or agent carries on from the next
+/// section, and a changed manual's unchanged sections stay done. The source notes name the manuals read by section
+/// ([#KEY]). Also the [ManualLookup] the documented step pages by.
 final class ManualSections implements ManualLookup {
 
-    /// The source notes' key of the manuals read by section, by Reference doc name.
+    /// The source notes' key of the manuals read by section: each one's Reference doc UUID, by its name.
     static final String KEY = "manual_sections";
+    /// The key of a Reference doc's UUID.
+    static final String UUID = "uuid";
     /// catalogue_event_types' argument: a section's id.
     static final String SECTION_ARG = "section";
     /// catalogue_event_types' argument: the user's pick of chapters, given in the chat.
     static final String SECTIONS_ARG = "sections";
+    /// catalogue_event_types' argument: the sections the user asked to be extracted again.
+    static final String RE_EXTRACT_ARG = "re_extract";
+    /// A proposal's key, with section: its examples, each `{line, lines}` in the section.
+    static final String EXAMPLES = "examples";
     /// The pick's question.
     static final String PICK_QUESTION = "Which chapters' event types apply?";
-    /// Every chapter, in [#SECTIONS_ARG].
+    /// Every chapter, in [#SECTIONS_ARG]; every section, in [#RE_EXTRACT_ARG].
     static final String ALL = "all";
     /// The result's key of how far the agent is through a manual.
     static final String PROGRESS = "manual_progress";
 
-    private static final String UUID = "uuid";
+    private static final String REFERENCE = "reference";
+    private static final String REFERENCE_UUID = "reference_uuid";
+    private static final String TEXT_SHA256 = "text_sha256";
+    private static final String VERSION = "extraction_version";
     private static final String THRESHOLD_CHARS = "threshold_chars";
+    // The user's pick: "all", chapters by title, sections by hash.
     private static final String PICKED = "picked";
+    // What the user left out: chapters by title, sections by hash.
     private static final String LEFT_OUT = "left_out";
+    // The sections done, by hash: each one's id then, the event types it gave, their examples and who extracted them.
     private static final String DONE = "done";
-    private static final String SHA256 = "sha256";
-    private static final String TYPES = "types";
-    // A manual's sections extracted by a side call: by section id, the section's hash, the model and the entries'
-    // flags (a shared value, a likely documentation error), so the documented step flags their types.
+    // The sections a side call extracted, by hash: each one's id then, the model and the entries' flags (a shared
+    // value, a likely documentation error), so the documented step flags their types.
     private static final String EXTRACTED = "extracted";
-    private static final String BY = "by";
     private static final String FLAGGED = "flagged";
+    private static final String ID = "id";
+    private static final String TYPES = "types";
+    private static final String BY = "by";
+    private static final String AT = "at";
+    private static final String LINE = "line";
+    private static final String LINES = "lines";
+    private static final String PARSED = " - Parsed";
     private static final String ALL_OPTION = "All chapters";
-    private static final Pattern ID = Pattern.compile("\\bs\\d+\\b");
+    private static final Pattern ID_PATTERN = Pattern.compile("\\bs\\d+\\b");
     private static final Pattern GIVEN = Pattern.compile("^(?:(.+):)?(s\\d+)$");
+    private static final Pattern TOKEN_SPLIT = Pattern.compile("[^\\p{L}\\p{N}_.\\-/]+");
     // The most outlines kept: a manual's is worked out again only when its text changes.
     private static final int MOST_OUTLINES = 4;
     // The most characters of the recorded fields and summary given above a section.
     private static final int MOST_SHARED_CHARS = 3_000;
     private static final int MOST_TITLE_CHARS = 80;
+    // The most event types of changed sections named in the progress.
+    private static final int MOST_CHANGED_NAMED = 20;
 
     private final RecordSourceNotesTool notes;
     private final Consent consent;
     private volatile Duration extractionWait = Duration.ofSeconds(FocusedLooks.WAIT_SECONDS);
-    private final Map<String, ManualOutline> outlines = new LinkedHashMap<>(MOST_OUTLINES, 0.75f, true) {
+    private final Map<String, Outlined> outlines = new LinkedHashMap<>(MOST_OUTLINES, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(final Map.Entry<String, ManualOutline> eldest) {
+        protected boolean removeEldestEntry(final Map.Entry<String, Outlined> eldest) {
             return size() > MOST_OUTLINES;
         }
     };
 
-    /// @param notes   Reads and writes the build's source notes, and reads its Reference docs.
+    /// @param notes   Reads and writes the build's source notes, its Reference docs and their caches.
     /// @param consent Asks the user the pick.
     ManualSections(final RecordSourceNotesTool notes, final Consent consent) {
         this.notes = notes;
@@ -111,41 +141,42 @@ final class ManualSections implements ManualLookup {
         this.extractionWait = wait;
     }
 
-    /// A manual's entry in [#KEY], as record_source_notes makes it once the manual is whole.
+    /// @param referenceName A Reference doc's name.
+    /// @return The name of its parsed-documentation cache, `<Reference doc name> - Parsed` (a reference doc's name
+    /// still, so promotion puts it beside the feed with the manual).
+    static String cacheName(final String referenceName) {
+        return referenceName + PARSED;
+    }
+
+    /// A manual's cache once record_source_notes keeps it whole: the doc and where the manual starts in it, its text's
+    /// hash, the threshold and the extraction version, what the cache held kept (the pick, and the sections done by
+    /// hash, so a changed manual's unchanged sections stay done); the sections done dropped where the extraction
+    /// version has changed.
     ///
-    /// @param uuid           Its Reference doc's UUID.
-    /// @param headerChars    The characters of the doc's heading, before the manual's text.
-    /// @param thresholdChars The threshold it was read by section past.
-    /// @return The entry.
-    static Map<String, Object> entry(final String uuid, final int headerChars, final int thresholdChars) {
-        final Map<String, Object> out = new LinkedHashMap<>();
-        out.put(UUID, uuid);
-        out.put(KeptManuals.HEADER_CHARS, headerChars);
-        out.put(THRESHOLD_CHARS, thresholdChars);
+    /// @param earlier The cache as it was, or empty.
+    /// @param manual  The manual kept.
+    /// @return The cache.
+    static Map<String, Object> cached(final Map<String, Object> earlier, final Kept manual) {
+        final Map<String, Object> out = new LinkedHashMap<>(earlier);
+        if (number(earlier.get(VERSION)) != ManualExtraction.VERSION) {
+            out.remove(DONE);
+        }
+        out.put(REFERENCE_UUID, manual.uuid());
+        out.put(TEXT_SHA256, ExtractionChange.sha256(manual.manual()));
+        out.put(VERSION, ManualExtraction.VERSION);
+        out.put(KeptManuals.HEADER_CHARS, manual.headerChars());
+        out.put(THRESHOLD_CHARS, manual.thresholdChars());
         return out;
     }
 
-    /// The manuals read by section after a call keeps some: each kept one's pick and sections done carried over from
-    /// the earlier entry of its name where it is the same doc.
-    ///
-    /// @param earlier The notes' [#KEY] as it was, or null.
-    /// @param kept    The entries of the manuals kept in this call, by name.
-    /// @return The notes' [#KEY].
-    static Map<String, Object> merged(final Object earlier, final Map<String, Object> kept) {
-        final Map<String, Object> out = new LinkedHashMap<>(JsonValues.mapOrEmpty(earlier));
-        kept.forEach((name, entry) -> {
-            final Map<String, Object> was = JsonValues.mapOrEmpty(out.get(name));
-            final Map<String, Object> now = new LinkedHashMap<>(JsonValues.mapOrEmpty(entry));
-            if (JsonValues.text(was.get(UUID)).equals(JsonValues.text(now.get(UUID)))) {
-                for (final String key : List.of(PICKED, LEFT_OUT, DONE, EXTRACTED)) {
-                    if (was.get(key) != null) {
-                        now.put(key, was.get(key));
-                    }
-                }
-            }
-            out.put(name, now);
-        });
-        return out;
+    /// @param referenceName The Reference doc's name.
+    /// @param cache         The cache.
+    /// @return The cache doc's text: a heading, what it is, and the cache as the block the tools read back.
+    static String cacheText(final String referenceName, final Map<String, Object> cache) {
+        return "# " + cacheName(referenceName) + "\n\nWhat Stroom AI extracted from '" + referenceName + "' a section "
+               + "at a time: the user's pick of its chapters, the sections done (by their text's hash), the event "
+               + "types each gave with their examples by line, and which model extracted them. Kept and read back by "
+               + "the tools.\n\n" + SourceNotes.block(cache) + "\n";
     }
 
     /// @param value A JSON number, or anything else.
@@ -158,7 +189,7 @@ final class ManualSections implements ManualLookup {
 
     @Override
     public DocumentedManual manual(final String build, final Map<String, Object> notesNow) {
-        final List<Held> held = held(NullSafe.map(notesNow));
+        final List<Held> held = held(build, NullSafe.map(notesNow));
         if (held.isEmpty()) {
             return DocumentedManual.NONE;
         }
@@ -168,24 +199,30 @@ final class ManualSections implements ManualLookup {
         SourceNotes.catalogue(NullSafe.map(notesNow)).eventTypes().forEach(type -> types.putIfAbsent(type.typeId(),
                 type));
         final List<ExtractionEntry> entries = new ArrayList<>();
-        JsonValues.mapOrEmpty(manual.entry().get(DONE)).forEach((section, done) -> {
-            for (final String typeId : JsonValues.strings(JsonValues.mapOrEmpty(done).get(TYPES))) {
+        for (final ManualSection section : manual.outline().sections()) {
+            final Map<String, Object> done = doneOf(manual, section);
+            final Map<String, Object> examples = JsonValues.mapOrEmpty(done.get(EXAMPLES));
+            for (final String typeId : JsonValues.strings(done.get(TYPES))) {
                 final EventType type = types.get(typeId);
                 if (type == null) {
                     continue;
                 }
+                final List<ExamplePointer> pointers = JsonValues.maps(examples.get(typeId)).stream()
+                        .map(pointer -> new ExamplePointer(section.id(), number(pointer.get(LINE)),
+                                Math.max(1, number(pointer.get(LINES)))))
+                        .toList();
                 final List<String> values = values(type);
                 for (final String value : values.isEmpty()
                         ? List.of(typeId)
                         : values) {
                     final ExtractionEntry flags = flags(manual, section, value);
-                    entries.add(new ExtractionEntry(section, value, type.title(), type.description(), List.of(),
-                            List.of(), List.of(), flags != null && flags.sharedValue(), flags == null
+                    entries.add(new ExtractionEntry(section.id(), value, type.title(), type.description(),
+                            List.of(), List.of(), pointers, flags != null && flags.sharedValue(), flags == null
                                     ? null
                                     : flags.documentationError()));
                 }
             }
-        });
+        }
         return new DocumentedManual(manual.outline().sections(), entries);
     }
 
@@ -207,8 +244,8 @@ final class ManualSections implements ManualLookup {
         final Located located = located(build, notesNow, given);
         final boolean needsPick = proposals != null || located.section().kind() == SectionKind.EVENT_REFERENCE;
         Held manual = located.manual();
-        if (needsPick && !manual.entry().containsKey(PICKED)) {
-            final Optional<Map<String, Object>> asked = pick(call, context, build, notesNow, manual);
+        if (needsPick && !manual.cache().containsKey(PICKED)) {
+            final Optional<Map<String, Object>> asked = pick(call, context, build, manual);
             if (asked.isPresent()) {
                 return asked;
             }
@@ -228,44 +265,208 @@ final class ManualSections implements ManualLookup {
             final Map<String, Object> out = new LinkedHashMap<>();
             out.put("section", section.id());
             out.put("done", "none of its event types to propose");
-            out.put(PROGRESS, done(context, build, given, List.of()));
+            out.put(PROGRESS, done(context, build, given, List.of(), Map.of()));
             return Optional.of(out);
         }
         return Optional.empty();
     }
 
-    /// Marks a section done, with the event types proposed from it.
+    /// The examples proposals from a section give by pointer, each checked to lie in the section.
+    ///
+    /// @param build     The build.
+    /// @param given     The section given.
+    /// @param proposals The proposals, as given.
+    /// @return Each event type's examples (`{line, lines}`, lines in the section from 1), by TypeId.
+    /// @throws ToolRefusal if a pointer isn't in the section.
+    Map<String, List<Map<String, Object>>> examples(final String build,
+                                                    final String given,
+                                                    final List<Map<?, ?>> proposals) {
+        final ManualSection section = located(build, notes.notesOf(build), given).section();
+        final int sectionLines = section.endLine() - section.startLine();
+        final Map<String, List<Map<String, Object>>> out = new LinkedHashMap<>();
+        for (int i = 0; i < proposals.size(); i++) {
+            final Map<?, ?> proposal = proposals.get(i);
+            if (proposal.get(EXAMPLES) == null) {
+                continue;
+            }
+            final List<Map<String, Object>> pointers = new ArrayList<>();
+            final List<Map<String, Object>> examples = JsonValues.maps(proposal.get(EXAMPLES));
+            for (int j = 0; j < examples.size(); j++) {
+                final String at = "proposals[" + i + "]." + EXAMPLES + "[" + j + "]";
+                final int line = number(examples.get(j).get(LINE));
+                final int lines = examples.get(j).get(LINES) == null
+                        ? 1
+                        : number(examples.get(j).get(LINES));
+                if (line < 1 || lines < 1 || line + lines - 1 > sectionLines) {
+                    throw new ToolRefusal(at + ": {line, lines} are lines of section " + section.id() + " from 1, "
+                                          + "within its " + sectionLines + " lines; " + line + " and " + lines
+                                          + " aren't. Nothing was recorded.");
+                }
+                final Map<String, Object> pointer = new LinkedHashMap<>();
+                pointer.put(LINE, line);
+                pointer.put(LINES, lines);
+                pointers.add(pointer);
+            }
+            out.computeIfAbsent(JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID)), ignored ->
+                    new ArrayList<>()).addAll(pointers);
+        }
+        return out;
+    }
+
+    /// @param proposals Proposals given with a section.
+    /// @return The same without their examples (kept in the cache, not the catalogue).
+    static List<Map<?, ?>> withoutExamples(final List<Map<?, ?>> proposals) {
+        return proposals.stream()
+                .map(proposal -> {
+                    if (!proposal.containsKey(EXAMPLES)) {
+                        return proposal;
+                    }
+                    final Map<Object, Object> copy = new LinkedHashMap<>(proposal);
+                    copy.remove(EXAMPLES);
+                    return (Map<?, ?>) copy;
+                })
+                .toList();
+    }
+
+    /// Marks a section done, with the event types proposed from it, their examples, and who extracted them.
     ///
     /// @param context   The call's context.
     /// @param build     The build.
     /// @param given     The section given.
     /// @param proposals The proposals recorded from it.
+    /// @param examples  Their examples by TypeId ([#examples]).
     /// @return How far the agent is through the manual now ([#PROGRESS]).
     Map<String, Object> done(final ToolCallContext context,
                              final String build,
                              final String given,
-                             final List<Map<?, ?>> proposals) {
+                             final List<Map<?, ?>> proposals,
+                             final Map<String, List<Map<String, Object>>> examples) {
+        final Located located = located(build, notes.notesOf(build), given);
+        final ManualSection section = located.section();
+        final Map<String, Object> cache = update(context, build, located.manual(), now -> {
+            final Map<String, Object> done = new LinkedHashMap<>(JsonValues.mapOrEmpty(now.get(DONE)));
+            final Map<String, Object> was = JsonValues.mapOrEmpty(done.get(section.sha256()));
+            final Set<String> types = new LinkedHashSet<>(JsonValues.strings(was.get(TYPES)));
+            proposals.stream()
+                    .filter(proposal -> !CatalogueProposals.REMOVE.equals(JsonValues.text(proposal.get(
+                            CatalogueProposals.OP))))
+                    .map(proposal -> JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID)))
+                    .filter(typeId -> !typeId.isBlank())
+                    .forEach(types::add);
+            final Map<String, Object> pointers = new LinkedHashMap<>(JsonValues.mapOrEmpty(was.get(EXAMPLES)));
+            examples.forEach((typeId, given2) -> {
+                if (!given2.isEmpty()) {
+                    pointers.put(typeId, given2);
+                }
+            });
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put(ID, section.id());
+            entry.put(TYPES, List.copyOf(types));
+            if (!pointers.isEmpty()) {
+                entry.put(EXAMPLES, pointers);
+            }
+            entry.put(BY, by(context));
+            entry.put(AT, Instant.now().toString());
+            done.put(section.sha256(), entry);
+            now.put(DONE, done);
+            return now;
+        });
+        return progress(located.manual().withCache(cache));
+    }
+
+    /// Clears the sections the user asked to be extracted again, so they are read and proposed afresh (a weaker
+    /// model's extraction, say): their event types stay in the catalogue, and those whose proposals change go back to
+    /// the user.
+    ///
+    /// @param context The call's context.
+    /// @param build   The build.
+    /// @param given   `all` or sections' ids (`<manual>:s12` with several manuals).
+    /// @return The result: what was cleared, and the progress.
+    Map<String, Object> reExtract(final ToolCallContext context, final String build, final List<String> given) {
         final Map<String, Object> notesNow = notes.notesOf(build);
-        final Located located = located(build, notesNow, given);
-        final Map<String, Object> entry = new LinkedHashMap<>(located.manual().entry());
-        final Map<String, Object> done = new LinkedHashMap<>(JsonValues.mapOrEmpty(entry.get(DONE)));
-        final Map<String, Object> was = JsonValues.mapOrEmpty(done.get(located.section().id()));
-        final Set<String> types = new LinkedHashSet<>(located.section().sha256().equals(was.get(SHA256))
-                ? JsonValues.strings(was.get(TYPES))
-                : List.of());
-        proposals.stream()
-                .filter(proposal -> !CatalogueProposals.REMOVE.equals(JsonValues.text(proposal.get(
-                        CatalogueProposals.OP))))
-                .map(proposal -> JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID)))
-                .filter(typeId -> !typeId.isBlank())
-                .forEach(types::add);
-        final Map<String, Object> now = new LinkedHashMap<>();
-        now.put(SHA256, located.section().sha256());
-        now.put(TYPES, List.copyOf(types));
-        done.put(located.section().id(), now);
-        entry.put(DONE, done);
-        write(context, build, notesNow, located.manual().name(), entry);
-        return progress(new Held(located.manual().name(), entry, located.manual().outline()));
+        final List<Held> held = held(build, notesNow);
+        if (held.isEmpty()) {
+            throw new ToolRefusal("Build " + build + " holds no manual read by section: " + RE_EXTRACT_ARG + " is for "
+                                  + "one record_source_notes said is read by section.");
+        }
+        final Map<Held, Set<String>> cleared = new LinkedHashMap<>();
+        for (final String one : given) {
+            if (ALL.equalsIgnoreCase(one.strip())) {
+                held.forEach(manual -> cleared.computeIfAbsent(manual, ignored -> new LinkedHashSet<>())
+                        .addAll(manual.outline().sections().stream().map(ManualSection::sha256).toList()));
+            } else {
+                final Located located = located(build, notesNow, one);
+                cleared.computeIfAbsent(held.stream()
+                        .filter(manual -> manual.name().equals(located.manual().name()))
+                        .findFirst()
+                        .orElse(located.manual()), ignored -> new LinkedHashSet<>()).add(located.section().sha256());
+            }
+        }
+        int count = 0;
+        Map<String, Object> progress = Map.of();
+        for (final Map.Entry<Held, Set<String>> entry : cleared.entrySet()) {
+            final Held manual = entry.getKey();
+            count += (int) entry.getValue().stream()
+                    .filter(JsonValues.mapOrEmpty(manual.cache().get(DONE))::containsKey)
+                    .count();
+            final Map<String, Object> cache = update(context, build, manual, now -> {
+                final Map<String, Object> done = new LinkedHashMap<>(JsonValues.mapOrEmpty(now.get(DONE)));
+                entry.getValue().forEach(done::remove);
+                now.put(DONE, done);
+                return now;
+            });
+            progress = progress(manual.withCache(cache));
+        }
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put(RE_EXTRACT_ARG, count + " section(s) to extract again: read each and propose its event types again "
+                                + "(section=, proposals=); a type whose proposal changes goes back to the user to "
+                                + "confirm, the rest stay as they are.");
+        out.put(PROGRESS, progress);
+        return out;
+    }
+
+    /// The documented event types proposed without a section that the user's pick leaves out: those whose values the
+    /// manual's event sections give only in chapters or sections left out. A type whose values no event section gives
+    /// can't be placed, and is kept.
+    ///
+    /// @param build     The build.
+    /// @param proposals The proposals given.
+    /// @return Why they aren't kept, for the refusal; empty where none is left out (or no pick is made).
+    Optional<String> leftOutDocumented(final String build, final List<Map<?, ?>> proposals) {
+        final List<Held> held = held(build, notes.notesOf(build)).stream()
+                .filter(manual -> manual.cache().containsKey(PICKED))
+                .toList();
+        if (held.isEmpty()) {
+            return Optional.empty();
+        }
+        final List<String> leftOut = new ArrayList<>();
+        for (final Map<?, ?> proposal : proposals) {
+            final String op = JsonValues.text(proposal.get(CatalogueProposals.OP));
+            if (!(CatalogueProposals.ADD.equals(op) || CatalogueAcrossGroups.ADOPT.equals(op))
+                || !EventType.DOCUMENTATION.equals(JsonValues.text(proposal.get(EventType.BASIS)))) {
+                continue;
+            }
+            final List<String> values = values(proposal);
+            for (final Held manual : held) {
+                final Outlined outlined = outlined(manual.outline());
+                final Set<Integer> where = new LinkedHashSet<>();
+                values.forEach(value -> where.addAll(outlined.sectionsGiving(value)));
+                if (!where.isEmpty() && where.stream()
+                        .map(index -> manual.outline().sections().get(index))
+                        .noneMatch(section -> picked(manual, section))) {
+                    leftOut.add(JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID)) + " (" + where.stream()
+                            .limit(3)
+                            .map(index -> manual.outline().sections().get(index).id())
+                            .toList() + ")");
+                    break;
+                }
+            }
+        }
+        return leftOut.isEmpty()
+                ? Optional.empty()
+                : Optional.of("Nothing recorded: " + String.join(", ", leftOut) + " are documented only in parts of "
+                              + "the manual the user left out, so their event types aren't kept. Send the proposals "
+                              + "without them.");
     }
 
     /// @param build    The build.
@@ -275,9 +476,9 @@ final class ManualSections implements ManualLookup {
         if (JsonValues.mapOrEmpty(NullSafe.map(notesNow).get(KEY)).isEmpty()) {
             return Optional.empty();
         }
-        return held(notesNow).stream()
+        return held(build, notesNow).stream()
                 .map(ManualSections::progress)
-                .filter(progress -> progress.containsKey("next"))
+                .filter(progress -> progress.containsKey("next") || progress.containsKey("changed"))
                 .findFirst();
     }
 
@@ -306,6 +507,11 @@ final class ManualSections implements ManualLookup {
         if (from < section.startLine()) {
             out.put("before", manual.outline().text(from, section.startLine()).strip());
         }
+        final Map<String, Object> done = doneOf(manual, section);
+        if (!done.isEmpty()) {
+            out.put("done_before", "by " + JsonValues.text(done.get(BY)) + ": " + String.join(", ",
+                    JsonValues.strings(done.get(TYPES))));
+        }
         final String text = manual.outline().text(section);
         final List<String> fields = JsonValues.maps(notesNow.get("fields")).stream()
                 .map(field -> JsonValues.text(field.get("field")))
@@ -320,21 +526,21 @@ final class ManualSections implements ManualLookup {
         extracted.ifPresent(failed -> out.put("extraction_failed", "No side call's extraction (" + failed.failed()
                                                                   + "): read the text yourself."));
         out.put("text", text);
-        final Map<String, Object> progress = progress(manual);
-        out.put(PROGRESS, progress);
+        out.put(PROGRESS, progress(manual));
         out.put("hint", switch (section.kind()) {
             case FIELD_REFERENCE, GLOSSARY -> "Record its fields and conventions (labels, time format, how values "
                                               + "are written) through record_source_notes fields and summary: they "
                                               + "come above every section after. ";
             default -> "";
         } + "Propose the event types it documents: " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build
-                        + " section=" + section.id() + " proposals=[...] (basis documentation), or proposals=[] "
-                        + "where it documents none. Then read the next.");
+                        + " section=" + section.id() + " proposals=[...] (basis documentation; each one's examples "
+                        + "as {line, lines} of the text above, from 1), or proposals=[] where it documents none. "
+                        + "Then read the next.");
         return out;
     }
 
     // The section's event types as a side call extracted them, in place of its text; the model and the entries'
-    // flags kept in the notes.
+    // flags kept in the manual's cache.
     private Map<String, Object> extracted(final ToolCallContext context,
                                           final String build,
                                           final Held manual,
@@ -343,7 +549,7 @@ final class ManualSections implements ManualLookup {
                                           final SectionExtraction.Extracted extracted,
                                           final Map<String, Object> out) {
         final Map<String, Object> now = new LinkedHashMap<>();
-        now.put(SHA256, section.sha256());
+        now.put(ID, section.id());
         now.put(BY, extracted.by());
         now.put(FLAGGED, extracted.entries().stream()
                 .filter(ExtractionEntry::unverified)
@@ -359,22 +565,13 @@ final class ManualSections implements ManualLookup {
                     return flag;
                 })
                 .toList());
-        // Written by this call's thread once the side call is done, the notes read again under their lock: the side
-        // call itself writes nothing, and an entry another call wrote while it ran is kept.
-        final Map<String, Object> entry = new LinkedHashMap<>(manual.entry());
-        notes.changeManualSections(context, build, sections -> {
-            final Map<String, Object> current = new LinkedHashMap<>(JsonValues.mapOrEmpty(sections.get(
-                    manual.name())));
-            if (current.isEmpty()) {
-                return sections;
-            }
+        // Written by this call's thread once the side call is done, the cache read again under its lock: the side
+        // call itself writes nothing, and what another call wrote while it ran is kept.
+        final Map<String, Object> cache = update(context, build, manual, current -> {
             final Map<String, Object> all = new LinkedHashMap<>(JsonValues.mapOrEmpty(current.get(EXTRACTED)));
-            all.put(section.id(), now);
+            all.put(section.sha256(), now);
             current.put(EXTRACTED, all);
-            sections.put(manual.name(), current);
-            entry.clear();
-            entry.putAll(current);
-            return sections;
+            return current;
         });
         out.put("text_chars", text.length());
         out.put(EXTRACTED, extracted.entries().stream().map(one -> SectionExtraction.said(one, text)).toList());
@@ -382,30 +579,25 @@ final class ManualSections implements ManualLookup {
         if (!extracted.leftOut().isEmpty()) {
             out.put("extraction_left_out", extracted.leftOut());
         }
-        out.put(PROGRESS, progress(new Held(manual.name(), entry, manual.outline())));
+        out.put(PROGRESS, progress(manual.withCache(cache)));
         out.put("hint", "The section's event types as a side call (" + extracted.by() + ") extracted them, its "
                         + "text not shown: map each to a proposal (TypeId, action, placements; recognised_by as "
-                        + "given, else the field its value is in; examples from example_texts; basis "
+                        + "given, else the field its value is in; examples as pointers from the entries'; basis "
                         + "documentation): " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build + " section="
                         + section.id() + " proposals=[...], or proposals=[] where none apply. Then read the next.");
         return out;
     }
 
-    // The flags a side call's extraction gave the value in the section, where it is still of the section's text.
-    private static ExtractionEntry flags(final Held manual, final String sectionId, final String value) {
-        final Map<String, Object> extracted = JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(manual.entry().get(
-                EXTRACTED)).get(sectionId));
-        final boolean current = manual.outline().sections().stream()
-                .anyMatch(section -> section.id().equals(sectionId) && section.sha256().equals(extracted.get(
-                        SHA256)));
-        if (!current) {
-            return null;
-        }
+    // The flags a side call's extraction gave the value in the section, where it is still of the section's text (kept
+    // by its hash).
+    private static ExtractionEntry flags(final Held manual, final ManualSection section, final String value) {
+        final Map<String, Object> extracted = JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(manual.cache().get(
+                EXTRACTED)).get(section.sha256()));
         final String plain = DocumentedReconcile.normalised(value);
         return JsonValues.maps(extracted.get(FLAGGED)).stream()
                 .filter(flag -> DocumentedReconcile.normalised(JsonValues.text(flag.get("value"))).equals(plain))
                 .findFirst()
-                .map(flag -> new ExtractionEntry(sectionId, value, null, null, null, null, null,
+                .map(flag -> new ExtractionEntry(section.id(), value, null, null, null, null, null,
                         JsonValues.truthy(flag.get("shared_value")), JsonValues.text(flag.get(
                         "documentation_error"))))
                 .orElse(null);
@@ -435,7 +627,6 @@ final class ManualSections implements ManualLookup {
     private Optional<Map<String, Object>> pick(final ToolCall call,
                                                final ToolCallContext context,
                                                final String build,
-                                               final Map<String, Object> notesNow,
                                                final Held manual) {
         final List<ManualOutline.Chapter> chapters = manual.outline().chapters().stream()
                 .filter(chapter -> chapter.eventSections() > 0)
@@ -451,27 +642,24 @@ final class ManualSections implements ManualLookup {
                 final String named = out
                         ? plain.substring(1).strip()
                         : plain;
-                if (!ALL.equalsIgnoreCase(named) && manual.outline().sections().stream()
-                        .noneMatch(section -> section.id().equals(named))) {
-                    throw new ToolRefusal(SECTIONS_ARG + ": '" + id + "' is no section of '" + manual.name()
-                                          + "': give 'all', chapters by their first section's id, and '-s12' to "
-                                          + "leave one out. Nothing was recorded.");
-                }
+                final String kept = ALL.equalsIgnoreCase(named)
+                        ? ALL
+                        : keyOf(manual.outline(), named).orElseThrow(() -> new ToolRefusal(SECTIONS_ARG + ": '" + id
+                                + "' is no section of '" + manual.name() + "': give 'all', chapters by their first "
+                                + "section's id, and '-s12' to leave one out. Nothing was recorded."));
                 (out
                         ? leftOut
-                        : picked).add(ALL.equalsIgnoreCase(named)
-                        ? ALL
-                        : named);
+                        : picked).add(kept);
             }
         } else {
             final Map<String, String> options = new LinkedHashMap<>();
-            final Map<String, String> ids = new LinkedHashMap<>();
+            final Map<String, String> titles = new LinkedHashMap<>();
             options.put(ALL_OPTION, "every chapter's event types");
-            ids.put(ALL_OPTION, ALL);
+            titles.put(ALL_OPTION, ALL);
             for (final ManualOutline.Chapter chapter : chapters) {
                 final String option = chapter.id() + " " + cut(chapter.title());
                 options.put(option, chapter.eventSections() + " event sections");
-                ids.put(option, chapter.id());
+                titles.put(option, chapter.title());
             }
             final Optional<Consent.Picked> answer = consent.pick(call, context.formTitled("Manual chapters"),
                     ToolName.CATALOGUE_EVENT_TYPES.id(), "Which chapters of '" + manual.name() + "' describe events "
@@ -495,42 +683,77 @@ final class ManualSections implements ManualLookup {
                                 + "out one section.");
                 return Optional.of(out);
             }
-            answer.get().chosen().forEach(option -> picked.add(ids.get(option)));
-            final Matcher matcher = ID.matcher(answer.get().text());
+            answer.get().chosen().forEach(option -> picked.add(titles.get(option)));
+            final Matcher matcher = ID_PATTERN.matcher(answer.get().text());
             while (matcher.find()) {
-                leftOut.add(matcher.group());
+                keyOf(manual.outline(), matcher.group()).ifPresent(leftOut::add);
             }
         }
-        final Map<String, Object> entry = new LinkedHashMap<>(manual.entry());
-        entry.put(PICKED, picked.contains(ALL)
-                ? List.of(ALL)
-                : List.copyOf(picked));
-        entry.put(LEFT_OUT, List.copyOf(leftOut));
-        write(context, build, notesNow, manual.name(), entry);
+        update(context, build, manual, now -> {
+            now.put(PICKED, picked.contains(ALL)
+                    ? List.of(ALL)
+                    : List.copyOf(picked));
+            now.put(LEFT_OUT, List.copyOf(leftOut));
+            return now;
+        });
         return Optional.empty();
     }
 
-    private void write(final ToolCallContext context,
-                       final String build,
-                       final Map<String, Object> notesNow,
-                       final String name,
-                       final Map<String, Object> entry) {
-        notes.recordManualSections(context, build, withEntry(notesNow, name, entry));
+    // How the pick keeps a section's id: a chapter's first section's as the chapter's title (so a changed manual's
+    // renumbered sections keep it), any other section's as its hash.
+    private static Optional<String> keyOf(final ManualOutline outline, final String id) {
+        final Optional<ManualOutline.Chapter> chapter = outline.chapters().stream()
+                .filter(one -> one.id().equals(id))
+                .findFirst();
+        if (chapter.isPresent()) {
+            return Optional.of(chapter.get().title());
+        }
+        return outline.sections().stream()
+                .filter(section -> section.id().equals(id))
+                .findFirst()
+                .map(ManualSection::sha256);
     }
 
-    private static Map<String, Object> withEntry(final Map<String, Object> notesNow,
-                                                 final String name,
-                                                 final Map<String, Object> entry) {
-        final Map<String, Object> all = new LinkedHashMap<>(JsonValues.mapOrEmpty(notesNow.get(KEY)));
-        all.put(name, entry);
-        return all;
+    // The cache read again, changed and written, one change at a time.
+    private Map<String, Object> update(final ToolCallContext context,
+                                       final String build,
+                                       final Held manual,
+                                       final UnaryOperator<Map<String, Object>> change) {
+        final String name = cacheName(manual.name());
+        synchronized (notes.docLock(build, name)) {
+            final Optional<RecordSourceNotesTool.Parsed> now = notes.parsed(build, manual.uuid(), name);
+            final Map<String, Object> changed = change.apply(new LinkedHashMap<>(now
+                    .map(RecordSourceNotesTool.Parsed::json)
+                    .orElse(manual.cache())));
+            notes.writeParsed(context, build, name, cacheText(manual.name(), changed), now
+                    .map(RecordSourceNotesTool.Parsed::copyOf)
+                    .orElse(null));
+            return changed;
+        }
+    }
+
+    // Who extracted a section: the chat's model, else the client over /mcp.
+    private static String by(final ToolCallContext context) {
+        if (context == null) {
+            return "unknown";
+        }
+        final Optional<String> model = context.runContext()
+                .map(ToolRunContext::getModelDoc)
+                .map(doc -> NullSafe.nonBlankStringElse(doc.getModelId(), doc.getName()));
+        if (model.isPresent()) {
+            return model.get();
+        }
+        final ToolCaller caller = context.caller();
+        return caller != null && caller.kind() == ToolCaller.Kind.EXTERNAL_CLIENT
+                ? "agent over /mcp (" + caller.name() + ")"
+                : NullSafe.nonBlankStringElse(NullSafe.get(caller, ToolCaller::name), "unknown");
     }
 
     // How far the agent is through a manual's picked event sections.
     private static Map<String, Object> progress(final Held manual) {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("manual", manual.name());
-        if (!manual.entry().containsKey(PICKED)) {
+        if (!manual.cache().containsKey(PICKED)) {
             out.put("event_sections", manual.outline().countsByKind().get(SectionKind.EVENT_REFERENCE));
             out.put("next", "the user's pick of chapters, asked with the first event section read");
             return out;
@@ -539,47 +762,88 @@ final class ManualSections implements ManualLookup {
                 .filter(section -> section.kind() == SectionKind.EVENT_REFERENCE)
                 .filter(section -> picked(manual, section))
                 .toList();
-        final long done = picked.stream().filter(section -> isDone(manual, section)).count();
-        out.put(PICKED, String.join(", ", JsonValues.strings(manual.entry().get(PICKED))));
+        final long done = picked.stream().filter(section -> !doneOf(manual, section).isEmpty()).count();
+        out.put(PICKED, cut(String.join(", ", JsonValues.strings(manual.cache().get(PICKED)))));
         out.put("done", "sections done " + done + " of " + picked.size() + " event-reference sections picked");
         next(manual).ifPresent(next -> out.put("next", next));
+        final Set<String> by = new LinkedHashSet<>();
+        manual.outline().sections().forEach(section -> {
+            final String who = JsonValues.text(doneOf(manual, section).get(BY));
+            if (!who.isEmpty()) {
+                by.add(who);
+            }
+        });
+        if (!by.isEmpty()) {
+            out.put("extracted_by", List.copyOf(by));
+        }
+        changed(manual).ifPresent(changed -> out.put("changed", changed));
         return out;
     }
 
-    // The first event section picked and not done, as "id heading (lines, chars)".
+    // The sections done that the manual no longer has as they were (it changed since), and their event types not yet
+    // given again by a section done now.
+    private static Optional<String> changed(final Held manual) {
+        final Map<String, Object> done = JsonValues.mapOrEmpty(manual.cache().get(DONE));
+        final Set<String> current = new LinkedHashSet<>();
+        manual.outline().sections().forEach(section -> current.add(section.sha256()));
+        final Set<String> givenNow = new LinkedHashSet<>();
+        final Set<String> givenBefore = new LinkedHashSet<>();
+        int sections = 0;
+        for (final Map.Entry<String, Object> entry : done.entrySet()) {
+            final List<String> types = JsonValues.strings(JsonValues.mapOrEmpty(entry.getValue()).get(TYPES));
+            if (current.contains(entry.getKey())) {
+                givenNow.addAll(types);
+            } else {
+                sections++;
+                givenBefore.addAll(types);
+            }
+        }
+        givenBefore.removeAll(givenNow);
+        if (sections == 0 || givenBefore.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(sections + " section(s) extracted before have changed in the manual; read its sections "
+                           + "not done and propose their event types again. Not yet given again: "
+                           + String.join(", ", givenBefore.stream().limit(MOST_CHANGED_NAMED).toList())
+                           + (givenBefore.size() > MOST_CHANGED_NAMED
+                ? " and " + (givenBefore.size() - MOST_CHANGED_NAMED) + " more"
+                : ""));
+    }
+
+    // The first event section picked and not done, as "id heading (chars)".
     private static Optional<String> next(final Held manual) {
         return manual.outline().sections().stream()
                 .filter(section -> section.kind() == SectionKind.EVENT_REFERENCE)
                 .filter(section -> picked(manual, section))
-                .filter(section -> !isDone(manual, section))
+                .filter(section -> doneOf(manual, section).isEmpty())
                 .findFirst()
                 .map(section -> section.id() + " " + title(section) + " (" + section.chars() + " chars)");
     }
 
-    private static boolean isDone(final Held manual, final ManualSection section) {
-        return section.sha256().equals(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(manual.entry().get(DONE))
-                .get(section.id())).get(SHA256));
+    // The section's entry of those done, by its text's hash; empty where it isn't done.
+    private static Map<String, Object> doneOf(final Held manual, final ManualSection section) {
+        return JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(manual.cache().get(DONE)).get(section.sha256()));
     }
 
     // True if the user's pick takes in the section: all or its chapter or itself picked, neither left out.
     private static boolean picked(final Held manual, final ManualSection section) {
-        final List<String> picked = JsonValues.strings(manual.entry().get(PICKED));
-        final List<String> leftOut = JsonValues.strings(manual.entry().get(LEFT_OUT));
+        final List<String> picked = JsonValues.strings(manual.cache().get(PICKED));
+        final List<String> leftOut = JsonValues.strings(manual.cache().get(LEFT_OUT));
         final String chapter = chapterOf(manual.outline(), section);
-        if (leftOut.contains(section.id()) || leftOut.contains(chapter)) {
+        if (leftOut.contains(section.sha256()) || leftOut.contains(chapter)) {
             return false;
         }
-        return picked.contains(ALL) || picked.contains(section.id()) || picked.contains(chapter);
+        return picked.contains(ALL) || picked.contains(section.sha256()) || picked.contains(chapter);
     }
 
-    // The id of the chapter the section is in, or "" for one before the first chapter.
+    // The title of the chapter the section is in, or "" for one before the first chapter.
     private static String chapterOf(final ManualOutline outline, final ManualSection section) {
         final List<ManualSection> sections = outline.sections();
         final int at = sections.indexOf(section);
         for (final ManualOutline.Chapter chapter : outline.chapters()) {
             final int first = indexOf(sections, chapter.id());
             if (at >= first && at < first + chapter.sections()) {
-                return chapter.id();
+                return chapter.title();
             }
         }
         return "";
@@ -612,7 +876,7 @@ final class ManualSections implements ManualLookup {
             throw new ToolRefusal(SECTION_ARG + " is a section's id from the manual's outline, such as 's12', not '"
                                   + given + "'.");
         }
-        final List<Held> held = held(notesNow);
+        final List<Held> held = held(build, notesNow);
         if (held.isEmpty()) {
             throw new ToolRefusal("Build " + build + " holds no manual read by section: " + SECTION_ARG + " is for a "
                                   + "manual record_source_notes said is read by section.");
@@ -628,7 +892,7 @@ final class ManualSections implements ManualLookup {
             manual = held.getFirst();
         } else {
             manual = held.stream()
-                    .filter(one -> one.name().equals(which) || JsonValues.text(one.entry().get(UUID)).equals(which))
+                    .filter(one -> one.name().equals(which) || one.uuid().equals(which))
                     .findFirst()
                     .orElseThrow(() -> new ToolRefusal("No manual '" + which + "' read by section: "
                                                        + held.stream().map(Held::name).toList() + "."));
@@ -642,23 +906,37 @@ final class ManualSections implements ManualLookup {
         return new Located(manual, section);
     }
 
-    // The build's manuals read by section, each outlined from its Reference doc as it is now.
-    private List<Held> held(final Map<String, Object> notesNow) {
+    // The build's manuals read by section, each outlined from its Reference doc as it is now, with its cache.
+    private List<Held> held(final String build, final Map<String, Object> notesNow) {
         final List<Held> out = new ArrayList<>();
         JsonValues.mapOrEmpty(notesNow.get(KEY)).forEach((name, value) -> {
-            final Map<String, Object> entry = JsonValues.mapOrEmpty(value);
-            notes.documentationText(JsonValues.text(entry.get(UUID))).ifPresent(body -> {
-                final int header = Math.clamp(number(entry.get(KeptManuals.HEADER_CHARS)), 0, body.length());
-                out.add(new Held(name, entry, outline(body.substring(header))));
+            final String uuid = JsonValues.text(JsonValues.mapOrEmpty(value).get(UUID));
+            final Optional<RecordSourceNotesTool.Parsed> parsed = notes.parsed(build, uuid, cacheName(name));
+            if (parsed.isEmpty()) {
+                return;
+            }
+            notes.documentationText(uuid).ifPresent(body -> {
+                final Map<String, Object> cache = parsed.get().json();
+                final int header = Math.clamp(number(cache.get(KeptManuals.HEADER_CHARS)), 0, body.length());
+                out.add(new Held(name, uuid, outlined(body.substring(header)).outline(), cache));
             });
         });
         return out;
     }
 
-    private ManualOutline outline(final String manual) {
+    private Outlined outlined(final String manual) {
         final String key = ExtractionChange.sha256(manual);
         synchronized (outlines) {
-            return outlines.computeIfAbsent(key, ignored -> ManualOutline.of(manual));
+            return outlines.computeIfAbsent(key, ignored -> new Outlined(ManualOutline.of(manual)));
+        }
+    }
+
+    private Outlined outlined(final ManualOutline outline) {
+        synchronized (outlines) {
+            return outlines.values().stream()
+                    .filter(one -> one.outline() == outline)
+                    .findFirst()
+                    .orElseGet(() -> new Outlined(outline));
         }
     }
 
@@ -678,13 +956,96 @@ final class ManualSections implements ManualLookup {
         return out;
     }
 
-    /// A manual read by section: its Reference doc's name, its notes entry and its outline.
-    private record Held(String name, Map<String, Object> entry, ManualOutline outline) {
+    // The values a proposal's conditions test for, not negated, as given.
+    private static List<String> values(final Map<?, ?> proposal) {
+        final List<String> out = new ArrayList<>();
+        for (final Map<String, Object> way : JsonValues.maps(proposal.get("recognised_by"))) {
+            for (final Map<String, Object> condition : JsonValues.maps(way.get("when"))) {
+                if (Boolean.TRUE.equals(condition.get("not"))) {
+                    continue;
+                }
+                if (condition.get("equals") != null) {
+                    out.add(JsonValues.text(condition.get("equals")));
+                }
+                out.addAll(JsonValues.strings(condition.get("one_of")));
+            }
+        }
+        return out;
+    }
 
+    // A value as the manual's words are looked up: lower case, without the punctuation that ends a sentence.
+    private static String plain(final String value) {
+        return value.strip().toLowerCase(Locale.ROOT).replaceAll("[.,;:]+$", "");
+    }
+
+    /// A manual kept whole by record_source_notes and read by section.
+    ///
+    /// @param uuid           Its Reference doc's UUID.
+    /// @param headerChars    The characters of the doc's heading, before the manual's text.
+    /// @param thresholdChars The threshold it was read by section past.
+    /// @param manual         Its text.
+    record Kept(String uuid, int headerChars, int thresholdChars, String manual) {
+
+    }
+
+    /// A manual read by section: its Reference doc's name and UUID, its outline and its cache.
+    private record Held(String name, String uuid, ManualOutline outline, Map<String, Object> cache) {
+
+        private Held withCache(final Map<String, Object> changed) {
+            return new Held(name, uuid, outline, changed);
+        }
     }
 
     /// A section given, and the manual it is in.
     private record Located(Held manual, ManualSection section) {
 
+    }
+
+    /// An outline, and the event sections each word of the manual is in (made when first looked up).
+    private static final class Outlined {
+
+        private final ManualOutline outline;
+        private Map<String, Set<Integer>> byWord;
+
+        private Outlined(final ManualOutline outline) {
+            this.outline = outline;
+        }
+
+        private ManualOutline outline() {
+            return outline;
+        }
+
+        // The indexes of the event sections whose text gives the value: a word, or a phrase in the text.
+        private synchronized Set<Integer> sectionsGiving(final String value) {
+            final String plain = plain(value);
+            if (plain.isEmpty()) {
+                return Set.of();
+            }
+            final List<ManualSection> sections = outline.sections();
+            if (TOKEN_SPLIT.matcher(plain).find()) {
+                final Set<Integer> out = new LinkedHashSet<>();
+                for (int i = 0; i < sections.size(); i++) {
+                    if (sections.get(i).kind() == SectionKind.EVENT_REFERENCE
+                        && outline.text(sections.get(i)).toLowerCase(Locale.ROOT).contains(plain)) {
+                        out.add(i);
+                    }
+                }
+                return out;
+            }
+            if (byWord == null) {
+                byWord = new HashMap<>();
+                for (int i = 0; i < sections.size(); i++) {
+                    if (sections.get(i).kind() != SectionKind.EVENT_REFERENCE) {
+                        continue;
+                    }
+                    for (final String word : TOKEN_SPLIT.split(outline.text(sections.get(i)))) {
+                        if (!word.isEmpty()) {
+                            byWord.computeIfAbsent(plain(word), ignored -> new LinkedHashSet<>()).add(i);
+                        }
+                    }
+                }
+            }
+            return byWord.getOrDefault(plain, Set.of());
+        }
     }
 }

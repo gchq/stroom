@@ -623,10 +623,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                                                           + "build.")
                         .addStringProperty(ManualSections.SECTION_ARG, "A section of a manual read by section "
                                                                        + "(s12): alone, its text; with proposals, "
-                                                                       + "its event types ([] for none).")
+                                                                       + "its event types ([] for none), examples "
+                                                                       + "as {line, lines} in it.")
                         .addProperty(ManualSections.SECTIONS_ARG, ArraySchema.builder()
                                 .description("Only where no form could ask it: the manual's chapters the user "
                                              + "picked in the chat ('all', or chapter ids; '-s12' leaves one out).")
+                                .items(StringSchema.builder().build())
+                                .build())
+                        .addProperty(ManualSections.RE_EXTRACT_ARG, ArraySchema.builder()
+                                .description("Only as the user asks: a long manual's sections to extract again "
+                                             + "('all' or ids).")
                                 .items(StringSchema.builder().build())
                                 .build())
                         .addBooleanProperty(ANSWERED_ARG, "With confirm, after the user wrote a question in the "
@@ -683,9 +689,21 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .map(carriedNow -> new Calling(call, context, build, source, carriedNow.notes(), current(build,
                         carriedNow.notes()), startedMs, ConfirmedInCall.of(carriedNow.notes(), call.id())))
                 .orElse(asCalled);
-        final List<Map<?, ?>> proposals = RecordSourceNotesTool.objects(call, PROPOSALS_ARG);
+        final List<Map<?, ?>> given = RecordSourceNotesTool.objects(call, PROPOSALS_ARG);
         final List<String> explain = CatalogueExplanations.explainArg(call);
+        final List<String> reExtract = NullSafe.list(stringListArg(call, ManualSections.RE_EXTRACT_ARG));
+        if (!reExtract.isEmpty()) {
+            // The user asked for sections of a long manual to be extracted again: cleared, nothing else done.
+            return plan.withNext(context, build, manualSections.reExtract(context, build, reExtract));
+        }
         final String section = stringArg(call, ManualSections.SECTION_ARG);
+        // A section's proposals' examples are pointers into it, kept in the manual's cache, not the catalogue.
+        final Map<String, List<Map<String, Object>>> examples = section == null || given.isEmpty()
+                ? Map.of()
+                : manualSections.examples(build, section, given);
+        final List<Map<?, ?>> proposals = section == null
+                ? given
+                : ManualSections.withoutExamples(given);
         if (section != null) {
             final Optional<Map<String, Object>> bySection = manualSections.beforeProposals(call, context, build,
                     section, argsMap(call).containsKey(PROPOSALS_ARG)
@@ -694,6 +712,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (bySection.isPresent()) {
                 return plan.withNext(context, build, bySection.get());
             }
+        } else if (!proposals.isEmpty()) {
+            // Documented types of the parts of a long manual the user left out aren't kept, however proposed.
+            manualSections.leftOutDocumented(build, proposals).ifPresent(why -> {
+                throw new ToolRefusal(why);
+            });
         }
         if (!explain.isEmpty() && (!proposals.isEmpty() || isTrue(argsMap(call).get(CONFIRM_ARG)))) {
             throw new ToolRefusal(EXPLAIN_ARG + "= changes nothing, so it is given alone, without proposals or "
@@ -728,7 +751,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                 ? confirmedInCall(calling)
                                 : listed(calling);
         if (section != null && !proposals.isEmpty() && explain.isEmpty()) {
-            result.put(ManualSections.PROGRESS, manualSections.done(context, build, section, proposals));
+            result.put(ManualSections.PROGRESS, manualSections.done(context, build, section, proposals, examples));
         } else {
             manualSections.progress(build, notes.notesOf(build)).ifPresent(progress -> result.put(
                     ManualSections.PROGRESS, progress));

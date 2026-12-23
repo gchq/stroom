@@ -44,6 +44,7 @@ import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.explorer.shared.ExplorerNode;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -61,7 +62,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /// `record_source_notes` - keeps the user's vendor or event reference documentation in Stroom, and the notes condensed
@@ -301,6 +301,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final DocumentationDoc notesDoc = written(context.session(), contents, build, notesName,
                 notesText(source, summary, fields, List.copyOf(references), List.copyOf(keptNames),
                         catalogueKept(earlier, keptManuals(earlier, kept))));
+        // Each manual read by section noted in its parsed-documentation cache, its pick and sections done kept.
+        kept.bySection().forEach((name, manual) -> cache(context, build, name, manual));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("type", DocumentationDoc.TYPE);
         result.put("uuid", notesDoc.getUuid());
@@ -367,7 +369,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> manuals = new ArrayList<>();
         final Map<String, Object> parts = new LinkedHashMap<>(earlierParts);
         // The manuals read by section, for catalogue_event_types to give a section at a time.
-        final Map<String, Object> bySection = new LinkedHashMap<>();
+        final Map<String, ManualSections.Kept> bySection = new LinkedHashMap<>();
         for (final Map<String, Object> document : documents) {
             final String uuid = text(document.get("uuid"));
             if (NullSafe.isNonEmptyString(uuid)) {
@@ -381,8 +383,9 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                 entry.put("name", existing.getName());
                 entry.put("already_in_stroom", true);
                 keptDocs.add(entry);
-                manuals.add(sectioned(KeptManuals.reading(existing.getName(), uuid, BuildRecords.bodyText(
-                        existing), threshold, workspace), 0, bySection));
+                final String body = BuildRecords.bodyText(existing);
+                manuals.add(sectioned(KeptManuals.reading(existing.getName(), uuid, body, threshold, workspace), 0,
+                        body, bySection));
             }
         }
         // A document sent in parts: each of its parts in this call added in turn, the doc written once.
@@ -427,7 +430,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                         : "\n"));
                 keptDocs.add(Map.of("uuid", kept.getUuid(), "name", kept.getName()));
                 manuals.add(sectioned(KeptManuals.reading(kept.getName(), kept.getUuid(), manual, threshold,
-                        workspace), header.length(), bySection));
+                        workspace), header.length(), manual, bySection));
             }
         }
         assembled.forEach((name, after) -> {
@@ -448,7 +451,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
             keptDocs.add(entry);
             if (after.manual() != null) {
                 manuals.add(sectioned(KeptManuals.reading(name, uuid, after.manual(), threshold, workspace),
-                        ManualSections.number(after.entry().get(KeptManuals.HEADER_CHARS)), bySection));
+                        ManualSections.number(after.entry().get(KeptManuals.HEADER_CHARS)), after.manual(),
+                        bySection));
             }
         });
         return new KeptDocs(keptDocs, parts, manuals, bySection);
@@ -457,10 +461,11 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     // A manual's reading, noted as read by section where it is: its doc, and where the manual starts in the doc.
     private static Map<String, Object> sectioned(final Map<String, Object> reading,
                                                  final int headerChars,
-                                                 final Map<String, Object> bySection) {
+                                                 final String manual,
+                                                 final Map<String, ManualSections.Kept> bySection) {
         if ("by section".equals(reading.get("read"))) {
-            bySection.put(text(reading.get("name")), ManualSections.entry(text(reading.get("uuid")), headerChars,
-                    ManualSections.number(reading.get("threshold_chars"))));
+            bySection.put(text(reading.get("name")), new ManualSections.Kept(text(reading.get("uuid")), headerChars,
+                    ManualSections.number(reading.get("threshold_chars")), manual));
         }
         return reading;
     }
@@ -473,7 +478,11 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
             out.put(KeptManuals.DOCUMENT_PARTS, kept.parts());
         }
         if (!kept.bySection().isEmpty()) {
-            out.put(ManualSections.KEY, ManualSections.merged(earlier.get(ManualSections.KEY), kept.bySection()));
+            final Map<String, Object> listed = new LinkedHashMap<>(JsonValues.mapOrEmpty(earlier.get(
+                    ManualSections.KEY)));
+            kept.bySection().forEach((name, manual) -> listed.put(name, Map.of(ManualSections.UUID,
+                    manual.uuid())));
+            out.put(ManualSections.KEY, listed);
         }
         return out;
     }
@@ -549,40 +558,80 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         }
     }
 
-    /// Records where the build's long manuals stand ([ManualSections#KEY]: each one's chapters picked and sections
-    /// done) in its source notes, the rest of the notes kept.
-    ///
-    /// @param context  The call's context.
-    /// @param build    The build.
-    /// @param sections The manuals read by section, by name, as [ManualSections] keeps them.
-    void recordManualSections(final ToolCallContext context, final String build, final Map<String, Object> sections) {
-        synchronized (notesLock(build)) {
-            final Map<String, WriteGuard.BuildDoc> contents = contents(build);
-            final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
-            final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
-            written(context.session(), contents, build, notesName, textWithCatalogue(NullSafe.nonBlankStringElse(
-                    text(earlier.get("source")), build), earlier, Map.of(ManualSections.KEY, sections)));
+    // A manual read by section noted in its parsed-documentation cache: its doc, where the manual starts in it, its
+    // text's hash and the threshold; what the cache held kept.
+    private void cache(final ToolCallContext context,
+                       final String build,
+                       final String name,
+                       final ManualSections.Kept manual) {
+        final String cacheName = ManualSections.cacheName(name);
+        synchronized (docLock(build, cacheName)) {
+            final Optional<Parsed> earlier = parsed(build, manual.uuid(), cacheName);
+            writeParsed(context, build, cacheName, ManualSections.cacheText(name, ManualSections.cached(
+                    earlier.map(Parsed::json).orElse(Map.of()), manual)), earlier.map(Parsed::copyOf).orElse(null));
         }
     }
 
-    /// Changes the notes' manuals read by section as they are when written, read and written under the notes' lock,
-    /// so an entry another call wrote meanwhile is kept.
+    /// @param build A build.
+    /// @param name  The name of one of its docs.
+    /// @return The lock a read-add-write of the build's doc of that name is made under.
+    Object docLock(final String build, final String name) {
+        return guard.buildDocLock(build, name);
+    }
+
+    /// A parsed-documentation cache ([ManualSections#cacheName]): the build's doc of the name, else, for a manual
+    /// kept beside its feed (promoted), the one beside its Reference doc.
+    ///
+    /// @param build         The build.
+    /// @param referenceUuid The Reference doc's UUID.
+    /// @param name          The cache's name.
+    /// @return The cache's JSON block, and the UUID of the doc beside the feed it would be a working copy of (null
+    /// for the build's own); empty where there is none.
+    Optional<Parsed> parsed(final String build, final String referenceUuid, final String name) {
+        final WriteGuard.BuildDoc there = contents(build).get(DocumentationDoc.TYPE + "\n" + name);
+        if (there != null) {
+            return documentAccess.read(there.docRef(), DocumentationDoc.class)
+                    .map(doc -> new Parsed(NullSafe.map(SourceNotes.readNotes(BuildRecords.bodyText(doc))), null));
+        }
+        if (NullSafe.isBlankString(referenceUuid)) {
+            return Optional.empty();
+        }
+        try {
+            return documentAccess.parent(new DocRef(DocumentationDoc.TYPE, referenceUuid))
+                    .flatMap(folder -> documentAccess.children(folder).stream()
+                            .map(ExplorerNode::getDocRef)
+                            .filter(ref -> ref != null && DocumentationDoc.TYPE.equals(ref.getType())
+                                           && name.equals(ref.getName()))
+                            .findFirst())
+                    .flatMap(ref -> documentAccess.read(ref, DocumentationDoc.class)
+                            .map(doc -> new Parsed(NullSafe.map(SourceNotes.readNotes(BuildRecords.bodyText(doc))),
+                                    ref.getUuid())));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No parsed documentation beside {}: {}", referenceUuid,
+                    e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    /// Writes a parsed-documentation cache in the build: its doc there, else a new one (a working copy of the one
+    /// beside the feed, written back at promotion, where `copyOf` is given).
     ///
     /// @param context The call's context.
     /// @param build   The build.
-    /// @param change  Makes the notes' [ManualSections#KEY] from the one they hold (an empty map for none).
-    void changeManualSections(final ToolCallContext context,
-                              final String build,
-                              final UnaryOperator<Map<String, Object>> change) {
-        synchronized (notesLock(build)) {
-            final Map<String, WriteGuard.BuildDoc> contents = contents(build);
-            final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
-            final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
-            final Map<String, Object> sections = change.apply(new LinkedHashMap<>(JsonValues.mapOrEmpty(earlier.get(
-                    ManualSections.KEY))));
-            written(context.session(), contents, build, notesName, textWithCatalogue(NullSafe.nonBlankStringElse(
-                    text(earlier.get("source")), build), earlier, Map.of(ManualSections.KEY, sections)));
+    /// @param name    The cache's name.
+    /// @param text    Its text.
+    /// @param copyOf  The UUID of the cache beside the feed it is a working copy of, or null.
+    void writeParsed(final ToolCallContext context,
+                     final String build,
+                     final String name,
+                     final String text,
+                     final String copyOf) {
+        final Map<String, WriteGuard.BuildDoc> contents = contents(build);
+        if (copyOf != null && !contents.containsKey(DocumentationDoc.TYPE + "\n" + name)) {
+            documentWrites.writeText(guard.create(DocumentationDoc.TYPE, name, build, copyOf, false, null), text);
+            return;
         }
+        written(NullSafe.get(context, ToolCallContext::session), contents, build, name, text);
     }
 
     /// @param uuid A Documentation doc's UUID.
@@ -1124,16 +1173,24 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         return value;
     }
 
+    /// A parsed-documentation cache as read.
+    ///
+    /// @param json   Its JSON block.
+    /// @param copyOf The UUID of the doc beside the feed it was read from, or null for the build's own.
+    record Parsed(Map<String, Object> json, String copyOf) {
+
+    }
+
     /// What a call kept of the user's documents.
     ///
     /// @param docs    Each doc kept or named, as the result lists it.
     /// @param parts   The manuals sent in parts, as the notes block keeps them ([KeptManuals#DOCUMENT_PARTS]).
     /// @param manuals How each manual held whole is read ([KeptManuals#reading]).
-    /// @param bySection The manuals read by section, by name ([ManualSections#KEY]'s entries).
+    /// @param bySection The manuals read by section, by name.
     private record KeptDocs(List<Map<String, Object>> docs,
                             Map<String, Object> parts,
                             List<Map<String, Object>> manuals,
-                            Map<String, Object> bySection) {
+                            Map<String, ManualSections.Kept> bySection) {
 
     }
 }

@@ -288,7 +288,10 @@ final class KeptManuals {
         final Map<String, Object> byKind = new LinkedHashMap<>();
         outline.countsByKind().forEach((kind, count) -> byKind.put(kind.id(), count));
         summary.put("by_kind", byKind);
+        // Only the chapters holding what the agent reads (event, field-reference or glossary sections): a long
+        // manual's other chapters (installation, troubleshooting) would cost the result without use.
         summary.put("chapters", outline.chapters().stream()
+                .filter(chapter -> chapter.kinds().keySet().stream().anyMatch(kind -> kind != SectionKind.OTHER))
                 .map(chapter -> chapter.id() + " " + chapter.title() + ": " + chapter.sections() + " sections, "
                                 + chapter.chars() + " chars, " + chapter.eventSections() + " event_reference")
                 .toList());

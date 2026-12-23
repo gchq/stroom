@@ -24,9 +24,12 @@ import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.mcp.impl.tools.manual.DocumentedManual;
+import stroom.mcp.impl.tools.manual.ExamplePointer;
 import stroom.mcp.impl.tools.manual.ManualOutline;
 import stroom.mcp.impl.tools.manual.ManualSection;
 import stroom.util.json.JsonUtil;
@@ -300,17 +303,159 @@ class TestManualSections {
     }
 
     @Test
-    void theManualKeptAgainKeepsItsPickAndSectionsDone() {
-        final Map<String, Object> earlier = Map.of("Guide", Map.of("uuid", "u1", "picked", List.of("all"), "done",
-                Map.of("s3", Map.of())));
+    @SuppressWarnings("unchecked")
+    void thePickAndSectionsDoneAreKeptInTheCacheBesideTheManualWithTheirExamplesAndWhoExtractedThem() {
+        pickAll();
 
-        final Map<String, Object> same = ManualSections.merged(earlier, Map.of("Guide", ManualSections.entry("u1",
-                10, 160)));
-        final Map<String, Object> other = ManualSections.merged(earlier, Map.of("Guide", ManualSections.entry("u2",
-                10, 160)));
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "section", id("2. Sessions"), "proposals", List.of(withExamples(logon(), List.of(Map.of("line", 5))))),
+                BuildToolCalls.context());
 
-        assertThat(map(same.get("Guide"))).containsEntry("picked", List.of("all")).containsKey("done");
-        assertThat(map(other.get("Guide"))).doesNotContainKeys("picked", "done").containsEntry("uuid", "u2");
+        assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true);
+        assertThat((List<String>) map(proposed.get(ManualSections.PROGRESS)).get("extracted_by"))
+                .containsExactly("agent over /mcp (A test client)");
+        final Map<String, Object> cache = cache("ACME - Reference - Guide - Parsed");
+        assertThat(cache).containsEntry("picked", List.of("all")).containsEntry("extraction_version", 1L);
+        assertThat(map(map(cache.get("done")).get(section("2. Sessions").sha256())))
+                .containsEntry("id", id("2. Sessions"))
+                .containsEntry("types", List.of("Authenticate-Logon"))
+                .containsEntry("examples", Map.of("Authenticate-Logon", List.of(Map.of("line", 5L, "lines", 1L))))
+                .containsEntry("by", "agent over /mcp (A test client)");
+        // The notes only name the manual: the rest is the cache's.
+        assertThat(map(notesTool.notesOf(BUILD).get(ManualSections.KEY))).containsOnlyKeys("ACME - Reference - Guide")
+                .allSatisfy((name, entry) -> assertThat(map(entry)).containsOnlyKeys("uuid"));
+        final DocumentedManual manual = new ManualSections(notesTool, consent).manual(BUILD, notesTool.notesOf(
+                BUILD));
+        assertThat(manual.entries()).singleElement().satisfies(entry -> assertThat(entry.examples())
+                .containsExactly(new ExamplePointer(id("2. Sessions"), 5, 1)));
+    }
+
+    @Test
+    void anExampleOutsideItsSectionIsRefused() {
+        pickAll();
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(withExamples(logon(), List.of(Map.of("line", 50)))))))
+                .startsWith("proposals[0].examples[0]: {line, lines} are lines of section " + id("2. Sessions"));
+    }
+
+    @Test
+    void aChangedManualKeepsItsUnchangedSectionsDoneAndNamesTheChangedOnesTypes() {
+        pickAll();
+        call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"), "proposals",
+                List.of(logon())), BuildToolCalls.context());
+        call(Map.of("build", BUILD, "section", id("3. Records"), "proposals", List.of()), BuildToolCalls.context());
+
+        keep(MANUAL.replace("A user logged on", "A user signed on"));
+        final Map<String, Object> read = call(Map.of("build", BUILD, "section", id("1. Fields")),
+                BuildToolCalls.context());
+
+        assertThat(map(read.get(ManualSections.PROGRESS)))
+                .containsEntry("done", "sections done 1 of 2 event-reference sections picked")
+                .containsEntry("next", id("2. Sessions") + " Acme guide > 2. Sessions (" + section("2. Sessions")
+                        .chars() + " chars)")
+                .containsEntry("changed", "1 section(s) extracted before have changed in the manual; read its "
+                                          + "sections not done and propose their event types again. Not yet given "
+                                          + "again: Authenticate-Logon");
+    }
+
+    @Test
+    void sectionsAskedToBeExtractedAgainAreNoLongerDone() {
+        pickAll();
+        call(Map.of("build", BUILD, "section", id("3. Records"), "proposals", List.of()), BuildToolCalls.context());
+
+        final Map<String, Object> cleared = call(Map.of("build", BUILD, "re_extract", List.of(id("3. Records"))),
+                BuildToolCalls.context());
+
+        assertThat((String) cleared.get("re_extract")).startsWith("1 section(s) to extract again");
+        assertThat(map(cleared.get(ManualSections.PROGRESS)))
+                .containsEntry("done", "sections done 0 of 2 event-reference sections picked");
+        assertThat(text(Map.of("build", BUILD, "re_extract", List.of("s99")))).startsWith("'ACME - Reference - Guide' "
+                                                                                         + "has no section s99");
+    }
+
+    @Test
+    void aDocumentedTypeOfAChapterTheUserLeftOutIsNotKeptWithoutASection() {
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("picked", List.of(id("2. Sessions")
+                                                                                          + " 2. Sessions"), "text",
+                ""));
+        call(Map.of("build", BUILD, "section", id("2. Sessions")), user.context());
+        final Map<String, Object> purge = new LinkedHashMap<>(logon());
+        purge.put("type_id", "Delete-Records");
+        purge.put("title", "Purge");
+        purge.put("event_detail", "Delete");
+        purge.put("placements", List.of(Map.of("path", "Object/Id", "field", "user")));
+        purge.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", "purge")),
+                "names", List.of())));
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon(),
+                purge)))).isEqualTo("Nothing recorded: Delete-Records ([" + id("3. Records") + "]) are documented "
+                                    + "only in parts of the manual the user left out, so their event types aren't "
+                                    + "kept. Send the proposals without them.");
+        assertThat(call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon())),
+                user.context())).containsEntry("recorded", true);
+    }
+
+    @Test
+    void aPromotedManualsCacheBesideItIsCarriedIntoTheBuildAsAWorkingCopy() {
+        final BuildWorld.Node feedFolder = world.folder("System/Feeds/Acme");
+        final String name = "ACME - Reference - Old guide";
+        world.add(DocumentationDoc.TYPE, name, feedFolder.uuid, "promoted-guide");
+        world.docs.put("promoted-guide", DocumentationDoc.builder().uuid("promoted-guide").name(name).version("v0")
+                .data(MANUAL.strip() + "\n").build());
+        world.add(DocumentationDoc.TYPE, name + " - Parsed", feedFolder.uuid, "promoted-cache");
+        world.docs.put("promoted-cache", DocumentationDoc.builder().uuid("promoted-cache").name(name + " - Parsed")
+                .version("v0").data("# cache\n\n" + SourceNotes.block(Map.of("extraction_version", 1, "header_chars",
+                        0, "picked", List.of("all"), "done", Map.of(section("2. Sessions").sha256(), Map.of("id",
+                                id("2. Sessions"), "types", List.of("Authenticate-Logon"), "by", "model-a")))))
+                .build());
+
+        BuildToolCalls.json(ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
+                JsonUtil.writeValueAsString(Map.of("build", BUILD, "source", BUILD, "summary", "s", "context_tokens",
+                        2000, "documents", List.of(Map.of("title", "Old guide", "uuid", "promoted-guide"))), false)),
+                BuildToolCalls.context()).text());
+        final Map<String, Object> read = call(Map.of("build", BUILD, "section", name + ":" + id("2. Sessions")),
+                BuildToolCalls.context());
+
+        assertThat(read).containsEntry("done_before", "by model-a: Authenticate-Logon");
+        assertThat(world.docs.values().stream()
+                .filter(DocumentationDoc.class::isInstance)
+                .map(DocumentationDoc.class::cast)
+                .filter(doc -> doc.getName().equals(name + " - Parsed")))
+                .hasSize(2);
+    }
+
+    private void pickAll() {
+        call(Map.of("build", BUILD, "section", id("2. Sessions"), "sections", List.of("all")),
+                BuildToolCalls.context());
+        if (!cache("ACME - Reference - Guide - Parsed").containsKey("picked")) {
+            call(Map.of("build", BUILD, "section", id("2. Sessions"), "sections", List.of("all")),
+                    BuildToolCalls.context());
+        }
+    }
+
+    private void keep(final String manual) {
+        BuildToolCalls.json(ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
+                JsonUtil.writeValueAsString(Map.of("build", BUILD, "source", BUILD, "summary", "Times are UTC.",
+                        "context_tokens", 2000, "documents", List.of(Map.of("title", "Guide", "text", manual))),
+                        false)), BuildToolCalls.context()).text());
+    }
+
+    private Map<String, Object> cache(final String name) {
+        return world.docs.values().stream()
+                .filter(DocumentationDoc.class::isInstance)
+                .map(DocumentationDoc.class::cast)
+                .filter(doc -> doc.getName().equals(name))
+                .reduce((first, second) -> second)
+                .map(doc -> SourceNotes.readNotes(doc.getData()))
+                .orElse(Map.of());
+    }
+
+    private static Map<String, Object> withExamples(final Map<String, Object> proposal,
+                                                    final List<Map<String, Object>> examples) {
+        final Map<String, Object> out = new LinkedHashMap<>(proposal);
+        out.put("examples", examples);
+        return out;
     }
 
     private String id(final String heading) {

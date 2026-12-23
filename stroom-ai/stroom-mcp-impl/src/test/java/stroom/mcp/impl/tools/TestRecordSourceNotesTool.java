@@ -534,7 +534,7 @@ class TestRecordSourceNotesTool {
     void aManualTooLongToReadWholeIsOutlinedAndItsOutlineSaved() throws IOException {
         final String manual = "# Guide\n\n## 1. Fields\n\n| Label | What it holds |\n| --- | --- |\n| User | Who |\n\n"
                               + "## 2. Events\n\n### 2.1 Logon (USER_LOGON)\n\n" + "Words. ".repeat(40) + "\n\n"
-                              + "## Appendix A. Glossary\n\nTerms.\n";
+                              + "## 3. Installing\n\nRun the installer.\n\n## Appendix A. Glossary\n\nTerms.\n";
         final ChatWorkspace chats = workspaceHolding("/attachments/7.md", manual);
 
         // A 2,000-token window: a 1,000-token budget, 4% of it 40 tokens, 160 characters.
@@ -548,6 +548,9 @@ class TestRecordSourceNotesTool {
         assertThat(outline.get("field_reference")).isEqualTo(List.of("s2 Guide > 1. Fields (lines 3-8, 69 chars)"));
         // The event sections a section at a time, or by jq on the saved outline: never listed.
         assertThat(outline).doesNotContainKey("event_reference");
+        // Only the chapters with something to read: not installing.
+        assertThat(String.valueOf(outline.get("chapters"))).contains("1. Fields", "2. Events", "Glossary")
+                .doesNotContain("Installing");
         assertThat((List<?>) outline.get("glossary")).hasSize(1);
         assertThat(outline.get("saved")).isEqualTo("/outputs/record_source_notes/acme-reference-guide-outline.json");
         assertThat((String) read.get("how")).contains("your context window of 2000 tokens",

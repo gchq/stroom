@@ -6833,7 +6833,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   reading that doesn't parse, refused: how a source with no mapping yet is read);
   `proposals` (`[{op: add | change | remove | adopt, type_id, ...}]`, adopt with `from_group`); `section` (a section
   of a manual read by section, `s12`, or `<Reference doc name or uuid>:s12` where the build holds several: alone, its
-  text; with proposals, the event types documented in it, `[]` for none); `sections` (the user's pick of chapters
+  text; with proposals, the event types documented in it, `[]` for none, each proposal's `examples` as `{line,
+  lines}` of the section from 1); `re_extract` (only as the user asks: `all` or sections' ids, their sections done
+  cleared, nothing else done); `sections` (the user's pick of chapters
   given in the chat, only where no form could ask it: `all`, chapters by their first section's id, `-s12` leaving
   one out); `confirm`; `catch_all` (`{allow_unknown}` with
   confirm; `{translation: {type_id, event_detail, action, description}}`, what the uncatalogued records become in the
@@ -6852,7 +6854,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `scope`, `survey`, `since_promoted`, `carried`, `carried_from_registry`, `other_groups`, `across_groups`,
   `ways_dropped`, `placed_before`, `documented_unseen`, `documented`, `search`, `decided`;
   `manual_progress` (with a manual read by section not yet done: `manual`, `picked`, `done` "sections done N of M
-  event-reference sections picked", `next` the next section's id, heading and size); `hint`; `next` (`step:
+  event-reference sections picked", `next` the next section's id, heading and size, `extracted_by` the models or
+  clients that extracted its sections, `changed` the event types of sections changed since they were extracted not
+  yet given again); `re_extract` (with re_extract: how many sections to extract again); `hint`; `next` (`step:
   catalogue`, the call, then).
 * **A manual a section at a time** (`ManualSections`): `section` alone gives the section's `text` (verbatim from the
   Reference doc), the paragraph `before` it, its `heading`, `kind`, `lines` and `chars`, the build's
@@ -6862,11 +6866,19 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   many chapters) of the outline's chapters that have event sections plus "All chapters", and a box for sections to
   leave out (ids); without forms `status: needs_choice` with the `chapters` to ask in the chat, the answer sent in
   `sections`. A section outside the pick is refused (its event types aren't kept). Proposals with `section` are
-  checked as any are, then the section is marked done with its TypeIds and hash; `proposals: []` marks it done empty
-  without a listing. A section is done while its hash is the one marked, so a changed section is read again. The
-  documented step pages by the sections (`ManualLookup`): each documented type's section is the one whose TypeIds
-  test for its values.
-  **In the chat**, where a side call can be made (`ModelSideCalls`; never over /mcp without sampling), an event
+  checked as any are (their `examples` taken out first: pointers, checked to lie in the section, kept in the cache
+  only), then the section is marked done in the manual's cache, by its text's hash: its id then, its TypeIds, their
+  examples, who extracted it (the chat's model, or "agent over /mcp (<client>)") and when; `proposals: []` marks it
+  done empty without a listing; `done_before` on a section read says who extracted it before. A changed manual's
+  unchanged sections stay done (by hash, wherever they now are); its changed ones are read again, and `changed` names
+  the event types they gave until a section done now gives them again; a confirmed type whose proposal then differs
+  goes back to proposed and to the user in the sets (`CatalogueProposals`), the rest stay confirmed. `re_extract`
+  clears sections done (a weaker model's extraction, as the user asks), with the same effect. A documented type
+  proposed without `section` (`op` add or adopt, `basis` documentation) is refused once a pick is made where its
+  values (equals, one_of) appear only in event sections the pick leaves out, found by word (a phrase by its text);
+  one whose values no event section gives is kept, its section unknown. The documented step pages by the sections
+  (`ManualLookup`): each documented type's section is the one whose TypeIds test for its values, with its examples
+  as pointers (`ExtractionEntry.examples`).   **In the chat**, where a side call can be made (`ModelSideCalls`; never over /mcp without sampling), an event
   section of at most 60,000 characters is read by a side call (`SectionExtraction`) instead: the result gives
   `extracted` (each type's `value`, `title`, `description`, `recognised_by` where the field the value is in is
   one the build recorded, `labels`, `examples` as pointers with their `example_texts` copied from the manual,
@@ -6876,7 +6888,7 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   answer is kept by the model, the section's hash, what was above it and the extraction version; one that couldn't be
   had, or not within the wait, gives the `text` with `extraction_failed`. The side call writes nothing; the call
   writes after it, under the notes' lock. The model and the entries' flags (a shared value, a likely
-  documentation error) are kept in the section's `manual_sections` entry (`extracted`), so the documented step
+  documentation error) are kept in the manual's cache (`extracted`, by the section's hash), so the documented step
   flags the types proposed from it unverified. Refused: a section that isn't an id (`section is a section's id from the manual's outline, such
   as 's12'`), one not in the outline, a build with no manual read by section, a plain id where the build holds
   several, a `sections` id not in the outline.
@@ -7059,12 +7071,20 @@ top-level chapters, up to 40 field-reference and 40 glossary sections by id, hea
 only through `catalogue_event_types` `section`, or by jq: a list of hundreds would be as long as the threshold), the
 whole outline saved to `/outputs/record_source_notes/<doc>-outline.json`, and a `how` (read the field reference and
 glossary first, a section at a time from `catalogue_event_types`, then the event sections, proposing each one's
-types before the next). Such a manual is noted in the notes block's `manual_sections` (its doc's uuid, where the
-manual starts in it, the threshold), where `catalogue_event_types` keeps the user's pick and the sections done; kept
-again as the same doc, the pick and sections done stay. Each call's read-add-write of the notes (and the Reference
-docs whose parts they track) is made under a lock of the build and notes doc (`WriteGuard.buildDocLock`, a fixed set
-as for folders): clients send tool calls in parallel, and two parts of a manual each read the notes before the other
-wrote them. The threshold (`ManualThreshold`) is 4% of the model's budget (its context window less the reply reserve, as
+types before the next). Such a manual is named in the notes block's `manual_sections` (its Reference doc's uuid, by name)
+and noted in its parsed-documentation cache, `<Reference doc name> - Parsed` (a Documentation doc in the build, its
+JSON block: the Reference doc's uuid, the text's SHA-256, `extraction_version` (`ManualExtraction.VERSION`; a
+change drops the sections done), where the manual starts in the doc and the threshold), where `catalogue_event_types`
+keeps the user's pick and the sections done; kept again (the same or a changed manual), the pick and sections done
+stay. A manual kept by uuid from beside a promoted feed has its cache read from beside it and written to a working copy
+in the build (`WriteGuard.create` with the promoted doc's uuid), written back at promotion, as the notes are; being
+named as a reference document, promotion puts a new cache beside the feed with its manual. Each call's read-add-write
+of the notes (and the Reference docs whose parts they track) is made under the build's notes lock
+(`WriteGuard.notesLock`, one of a fixed set as for folders), which `CatalogueNotes`' writes of the notes take too:
+clients send tool calls in parallel, and two parts of a manual each read the notes before the other wrote them, as
+did a catalogue written while notes were recorded. Each cache's read-add-write takes its own lock
+(`WriteGuard.buildDocLock` of the build and the cache's name). The chapters listed are only those with event,
+field-reference or glossary sections. The threshold (`ManualThreshold`) is 4% of the model's budget (its context window less the reply reserve, as
 compaction works it out, `ChatCompactor.budget`), at 4 characters a token: about 20,000 characters on a 131k model.
 The window is `context_tokens` where the agent gives it, else the chat's model's, else 131,072 (over /mcp, where
 Stroom doesn't know the client's model); no setting of its own.
