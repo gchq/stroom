@@ -71,14 +71,14 @@ public final class McpTestClient {
     private static final int MOST_SHOWN_FIRST = 4;
     private static final String CATALOGUE = "catalogue_event_types";
     // The starts of the catalogue's short forms' details, shown before the form of the same call.
-    private static final Pattern CATALOGUE_SHORT_FORM_DETAIL = Pattern.compile("^(An existing pipeline already "
+    private static final Pattern CATALOGUE_SHORT_FORM_DETAIL = Pattern.compile("^(### )?(An existing pipeline already "
                                                                                + "translates|Its translation XSLT '"
                                                                                + "|The catalogue's drop rules:|Not "
                                                                                + "found by the last search step:"
                                                                                + "|Values longer than Stroom's JSON "
                                                                                + "parser keeps)"
                                                                                + "|event type\\(s\\) the build's "
-                                                                               + "sample has no record of:|not "
+                                                                               + "sample has no record of|not "
                                                                                + "found in the feed \\(");
 
     // A confirmation or approval's details, shown first even where it is bound to a table shown.

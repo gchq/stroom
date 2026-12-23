@@ -74,8 +74,8 @@ final class DomainSplits {
     /// @param also  Said under the table (e.g. how the feed's groups answered), or blank for nothing.
     /// @return The detail, as Markdown.
     static String detail(final List<QualifiedIds> found, final String also) {
-        final StringBuilder sb = new StringBuilder("Users' Ids that carry a domain:\n\n| Field | Goes into | e.g. |\n"
-                                                   + "|---|---|---|\n");
+        final StringBuilder sb = new StringBuilder("### Users' Ids that carry a domain\n\n"
+                                                   + "| Field | Goes into | e.g. |\n|---|---|---|\n");
         found.forEach(each -> sb.append("| ").append(cell(each.field())).append(" | ")
                 .append(cell(String.join(", ", each.paths()))).append(" | ")
                 .append(cell(NullSafe.first(each.examples()))).append(" |\n"));

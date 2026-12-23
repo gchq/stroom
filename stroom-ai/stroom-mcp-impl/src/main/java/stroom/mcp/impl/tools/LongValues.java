@@ -632,9 +632,9 @@ final class LongValues {
     /// @param fields  What cutting does to each long field ([LongField#of]).
     /// @return The detail, as Markdown.
     static String detail(final List<Map<String, Object>> longest, final List<LongField> fields) {
-        final StringBuilder out = new StringBuilder("Values longer than Stroom's JSON parser keeps ("
+        final StringBuilder out = new StringBuilder("### Values longer than Stroom's JSON parser keeps ("
                                                     + grouped(JsonStringValues.DEFAULT_TRUNCATE_LENGTH)
-                                                    + " characters):\n\n| Field | Sample records | If cut |\n"
+                                                    + " characters)\n\n| Field | Sample records | If cut |\n"
                                                     + "|---|---|---|\n");
         fields.forEach(field -> out.append("| ").append(CatalogueTables.cell(field.field())).append(" | ")
                 .append(field.records()).append(" | ").append(CatalogueTables.cell(field.cutEffect()))

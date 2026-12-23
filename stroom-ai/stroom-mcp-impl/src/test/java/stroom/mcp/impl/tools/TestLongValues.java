@@ -131,7 +131,7 @@ class TestLongValues {
                                                                         + "longest 25,000). Keep them whole or cut "
                                                                         + "them? The fields are listed above.");
         assertThat(LongValues.detail(longest, fields)).isEqualTo("""
-                Values longer than Stroom's JSON parser keeps (10,000 characters):
+                ### Values longer than Stroom's JSON parser keeps (10,000 characters)
 
                 | Field | Sample records | If cut |
                 |---|---|---|

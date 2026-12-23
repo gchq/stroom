@@ -163,7 +163,7 @@ class TestCompareFeedsTool {
                                                       + "AGENTS rules their folders give differently.");
         assertThat(String.valueOf(user.schemas().getFirst())).contains("enum=[Initiator.Id, user.name]")
                 .doesNotContain("the AGENTS doc in");
-        assertThat(user.chat().getFirst()).startsWith("table: How build 'acme''s feeds differ:")
+        assertThat(user.chat().getFirst()).startsWith("table: ### How build 'acme''s feeds differ\n")
                 .contains("| fields: user | Initiator.Id | /Feeds/Acme/Site-A | ACME-A |",
                         "| fields: user | user.name | /Feeds/Acme/Site-B | ACME-B |");
         assertThat(user.chat().get(1)).isEqualTo("form: " + user.shown().getFirst());

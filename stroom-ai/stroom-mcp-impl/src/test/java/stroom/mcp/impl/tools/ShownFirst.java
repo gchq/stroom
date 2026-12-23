@@ -42,7 +42,7 @@ final class ShownFirst {
     // The starts of the tables a result shows first over /mcp (the EventSource values' table, and the users' Ids the
     // domain split asks about); the tests of the other tables shown first read them themselves.
     private static final List<String> NEWLY_SHOWN_FIRST = List.of(
-            "What the sample shows of the required EventSource values", "Users' Ids that carry a domain");
+            "What the sample shows of the required EventSource values", "### Users' Ids that carry a domain");
 
     // The message of a NeedsShowing, as a tool's catch-all gives it in an error.
     private static final String STOPPED = "Shown first: needs_showing";

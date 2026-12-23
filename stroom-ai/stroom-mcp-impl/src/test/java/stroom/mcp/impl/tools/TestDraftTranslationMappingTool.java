@@ -2202,7 +2202,7 @@ class TestDraftTranslationMappingTool {
                 .isEqualTo("Some values are longer than Stroom's JSON parser keeps (10,000 characters; the longest "
                            + "25,000). Keep them whole or cut them? The fields are listed above.");
         assertThat(world.chat).containsSubsequence(
-                "table: Values longer than Stroom's JSON parser keeps (10,000 characters):",
+                "table: ### Values longer than Stroom's JSON parser keeps (10,000 characters)",
                 "form: Some values are longer than Stroom's JSON parser keeps (10,000 characters; the longest "
                 + "25,000). Keep them whole or cut them? The fields are listed above.");
         assertThat(String.valueOf(lastFormBeforeEventSource())).contains(

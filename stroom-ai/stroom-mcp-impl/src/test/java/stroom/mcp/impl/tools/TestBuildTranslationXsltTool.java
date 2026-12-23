@@ -1522,7 +1522,7 @@ class TestBuildTranslationXsltTool {
                                + "fields are listed above.";
         assertThat(split).as(String.valueOf(split)).containsKey("saved");
         assertThat(world.asked).singleElement().isEqualTo(message);
-        assertThat(world.chat).containsSubsequence("table: Users' Ids that carry a domain:", "form: " + message);
+        assertThat(world.chat).containsSubsequence("table: ### Users' Ids that carry a domain", "form: " + message);
         assertThat(list(split.get("changes_applied"))).singleElement().asString()
                 .startsWith("the domain split off 'user', as the user chose");
     }

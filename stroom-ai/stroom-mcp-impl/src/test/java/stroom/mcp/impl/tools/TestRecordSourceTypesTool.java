@@ -356,8 +356,8 @@ class TestRecordSourceTypesTool {
         final String question = "The values of 'file_path' in feed 'PEGA' are paths or names: 65 source types are "
                                 + "proposed (listed above), tried in order, the first match winning.";
         assertThat(user.shown()).containsExactly(question);
-        assertThat(user.chat().getFirst()).startsWith("table: Source types proposed for 'file_path' in feed 'PEGA', in "
-                                                      + "the order tried:")
+        assertThat(user.chat().getFirst()).startsWith("table: ### Source types proposed for 'file_path' in feed "
+                                                      + "'PEGA', in the order tried\n")
                 .contains("| # | Source type | Matches | Records | Values |", "| 65 | ");
         assertThat(user.chat().get(1)).isEqualTo("form: " + question);
     }

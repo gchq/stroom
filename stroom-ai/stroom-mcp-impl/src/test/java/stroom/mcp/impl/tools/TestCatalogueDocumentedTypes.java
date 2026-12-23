@@ -119,8 +119,8 @@ class TestCatalogueDocumentedTypes {
         assertThat(user.asked).singleElement().satisfies(intro -> assertThat(intro)
                 .contains("2 event type(s) the build's sample has no record of (listed above)")
                 .doesNotContain("Create-Archive").doesNotContain("Delete-Records"));
-        assertThat(user.chat.getFirst()).startsWith("table: The documentation lists 2 event type(s) the build's sample "
-                                                    + "has no record of:")
+        assertThat(user.chat.getFirst()).startsWith("table: ### The documentation lists 2 event type(s) the build's "
+                                                    + "sample has no record of\n\n")
                 .contains("- Create-Archive", "- Delete-Backup").doesNotContain("Delete-Records");
         assertThat(user.chat.get(1)).isEqualTo("form: " + user.asked.getFirst());
         assertThat(searched).containsEntry("status", "documented_searched");
@@ -147,7 +147,7 @@ class TestCatalogueDocumentedTypes {
         assertThat(user.asked).last().satisfies(intro -> assertThat(intro)
                 .startsWith("1 documented event type(s) were not found in the feed (listed above)")
                 .doesNotContain("closest"));
-        assertThat(user.chat).anySatisfy(shown -> assertThat(shown).startsWith("table: 1 documented event type(s) "
+        assertThat(user.chat).anySatisfy(shown -> assertThat(shown).startsWith("table: ### 1 documented event type(s) "
                                                                                + "not found")
                 .contains("- **Delete-Backup:** action (equals 'wipe'): closest 'WIPE'"));
         Mockito.verify(sampleStreamTexts, Mockito.atLeastOnce()).readRecords(Map.of(3L, Map.of(0, Set.of(1L))));

@@ -35,6 +35,11 @@ public final class ShownHeadings {
     private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.*)$");
     // A line wholly bold, standing in for a heading: its text, without a trailing colon.
     private static final Pattern BOLD_LINE = Pattern.compile("^\\*\\*([^*]+?):?\\*\\*:?$");
+    // A sentence ending in a colon, leading in to what follows it: its text, without the colon. Not a list item, a
+    // table row, a quote or code.
+    private static final Pattern LEAD_IN = Pattern.compile("^([^-*+|>`#\\s][^|]*?)\\s*:$");
+    // The longest lead-in taken for a heading.
+    private static final int MAX_LEAD_IN = 200;
     // The deepest Markdown heading.
     private static final int MAX_LEVEL = 6;
 
@@ -47,7 +52,9 @@ public final class ShownHeadings {
     /// @return The content starting with a heading at [#LEVEL]: its own heading moved to that level (its other
     /// headings with it, so they stay under it), or its bold first line made that heading, or else the title as that
     /// heading above it (a first line ending in a colon, e.g. `Users' Ids that carry a domain:`, stays as the
-    /// sentence it is). Without a title, content with no heading of its own as it is.
+    /// sentence it is). Without a title, a first line ending in a colon with a blank line after it is made the
+    /// heading, without the colon (otherwise a table shown above a form is headed by a sentence); other content with
+    /// no heading of its own as it is.
     public static String headed(final String title, final String markdown) {
         if (NullSafe.isBlankString(markdown)) {
             return markdown;
@@ -68,9 +75,27 @@ public final class ShownHeadings {
                     : "\n\n" + shifted(rest, LEVEL + 1 - topLevel(rest)));
         }
         if (NullSafe.isBlankString(title)) {
-            return content;
+            return leadInHeaded(content, first);
         }
         return prefix() + title.strip() + "\n\n" + shifted(content, LEVEL + 1 - topLevel(content));
+    }
+
+    // The content with its first line, a lead-in ending in a colon followed by a blank line, made the heading; the
+    // content as it is where its first line is no such lead-in.
+    private static String leadInHeaded(final String content, final String first) {
+        final Matcher leadIn = LEAD_IN.matcher(first);
+        final int end = content.indexOf('\n');
+        final String rest = end < 0
+                ? ""
+                : content.substring(end + 1);
+        if (!leadIn.matches() || first.length() > MAX_LEAD_IN || !(rest.isEmpty() || rest.startsWith("\n")
+                                                                     || rest.startsWith("\r\n"))) {
+            return content;
+        }
+        final String body = rest.strip();
+        return prefix() + leadIn.group(1).strip() + (body.isEmpty()
+                ? ""
+                : "\n\n" + shifted(body, LEVEL + 1 - topLevel(body)));
     }
 
     // The heading's hashes and space, at LEVEL.

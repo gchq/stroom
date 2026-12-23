@@ -1836,10 +1836,10 @@ final class DocumentedTypes {
         final String question = question(DECIDE_QUESTION, pending);
         // The types listed in the chat before the form, its message short (form wording short, supporting detail in the
         // chat before the form).
-        final ShownAgain.Asking asking = asking(calling, question, DECIDE_SHOWN, listedBy(pending) + " "
+        final ShownAgain.Asking asking = asking(calling, question, DECIDE_SHOWN, "### " + listedBy(pending) + " "
                                                                                 + pending.size() + " event type(s) "
                                                                                 + "the build's sample has no record "
-                                                                                + "of" + paged + ":\n\n"
+                                                                                + "of" + paged + "\n\n"
                                                                                 + listed(lines),
                 listedBy(pending) + " " + pending.size() + " event type(s) the build's sample has no record of "
                 + "(listed above" + (page.paged()
@@ -2013,11 +2013,11 @@ final class DocumentedTypes {
                                + "catalogue?";
         final String question = question(SETTLE_QUESTION, searching);
         // The types and their near misses in the chat before the form, its message short.
-        final ShownAgain.Asking asking = asking(calling, question, SETTLE_SHOWN, searching.size() + " "
+        final ShownAgain.Asking asking = asking(calling, question, SETTLE_SHOWN, "### " + searching.size() + " "
                                                                                 + kindSaid(searching) + " not found "
                                                                                 + "in the feed ("
                                                                                 + progressSaid(search) + ")" + paged
-                                                                                + ":\n\n" + listed(lines),
+                                                                                + "\n\n" + listed(lines),
                 searching.size() + " " + kindSaid(searching) + " were not found in the feed (listed above" + (page
                         .paged()
                         ? "; " + page.said()

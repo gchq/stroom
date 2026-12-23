@@ -284,14 +284,14 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                          final List<AgentsConflicts.Conflict> conflicts) {
         final StringBuilder sb = new StringBuilder();
         if (!comparison.said().isEmpty()) {
-            sb.append("How build '").append(build).append("''s feeds differ:\n\n- ")
+            sb.append("### How build '").append(build).append("''s feeds differ\n\n- ")
                     .append(String.join("\n- ", comparison.said()));
         }
         if (!conflicts.isEmpty()) {
             if (!sb.isEmpty()) {
                 sb.append("\n\n");
             }
-            sb.append("The AGENTS rules their folders give differently:\n\n| Rule | Value | AGENTS doc in | For |\n"
+            sb.append("### The AGENTS rules their folders give differently\n\n| Rule | Value | AGENTS doc in | For |\n"
                       + "|---|---|---|---|\n");
             conflicts.forEach(conflict -> conflict.detailRows(feeds).forEach(row -> sb.append(row).append('\n')));
         }

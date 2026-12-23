@@ -386,9 +386,10 @@ class TestHandEditGate {
                 .endsWith(": edited by hand, and the proposed change differs (shown above). Keep your hand edit, or "
                           + "use the proposed field?")
                 .doesNotContain("EventSource/User/Name");
-        assertThat(world.chat).containsSubsequence("table: Fields of XSLT '" + NAME + "' edited by hand in Stroom "
-                                                   + "(by jane) that the proposed change changes too:",
-                "form: " + upfront, "table: XSLT '" + NAME + "', field user.name, edited by hand in Stroom (by jane):",
+        assertThat(world.chat).containsSubsequence("table: ### Fields of XSLT '" + NAME + "' edited by hand in "
+                                                   + "Stroom (by jane) that the proposed change changes too",
+                "form: " + upfront, "table: ### XSLT '" + NAME + "', field user.name, edited by hand in Stroom (by "
+                                    + "jane)",
                 "form: " + world.asked.get(1));
         assertThat(code()).contains("EventSource/User/Email");
     }

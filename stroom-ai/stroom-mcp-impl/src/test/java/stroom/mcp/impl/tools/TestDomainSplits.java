@@ -72,7 +72,7 @@ class TestDomainSplits {
         assertThat(DomainSplits.shortQuestion(List.of(BY_USER))).contains("(e.g. domain.com\\sam.lee: Id sam.lee, "
                                                                           + "Domain domain.com)");
         assertThat(DomainSplits.detail(List.of(upn, BY_USER), "")).isEqualTo("""
-                Users' Ids that carry a domain:
+                ### Users' Ids that carry a domain
 
                 | Field | Goes into | e.g. |
                 |---|---|---|

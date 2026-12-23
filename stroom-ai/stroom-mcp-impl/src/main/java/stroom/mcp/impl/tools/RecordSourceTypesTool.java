@@ -1143,8 +1143,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     /// @return The rows proposed as a Markdown table, in the order they are tried: each source type, what it matches,
     /// its records and values.
     static String rowsTable(final String feed, final String field, final SourceTypeRows.Proposal proposal) {
-        final StringBuilder sb = new StringBuilder("Source types proposed for '" + field + "' in feed '" + feed
-                                                   + "', in the order tried:\n\n| # | Source type | Matches | "
+        final StringBuilder sb = new StringBuilder("### Source types proposed for '" + field + "' in feed '" + feed
+                                                   + "', in the order tried\n\n| # | Source type | Matches | "
                                                    + "Records | Values |\n|---|---|---|---|---|\n");
         int n = 1;
         for (final SourceTypeRows.Proposed row : proposal.rows()) {

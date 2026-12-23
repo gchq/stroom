@@ -173,7 +173,7 @@ class TestFeedIndexSplit {
                                 + "is recommended. " + FeedIndexSplit.QUESTION;
         assertThat(user.shown()).containsExactly(question);
         assertThat(user.chat()).hasSize(2);
-        assertThat(user.chat().getFirst()).startsWith("table: Who may read each feed:\n\n| Feed | Who may read it |")
+        assertThat(user.chat().getFirst()).startsWith("table: ### Who may read each feed\n\n| Feed | Who may read it |")
                 .contains("| ACME-A | Site A analysts |", "| ACME-B | Site B analysts |");
         assertThat(user.chat().getLast()).isEqualTo("form: " + question);
     }

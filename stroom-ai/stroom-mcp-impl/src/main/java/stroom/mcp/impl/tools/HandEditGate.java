@@ -261,8 +261,8 @@ class HandEditGate {
         final Set<String> all = new HashSet<>();
         items.forEach(item -> all.add(item.toString()));
         clashes.values().forEach(clash -> clash.undone().forEach(item -> all.remove(item.toString())));
-        final StringBuilder sb = new StringBuilder("Fields of XSLT '" + doc.getName() + "' edited by hand in Stroom"
-                                                   + by + " that the proposed change changes too:\n");
+        final StringBuilder sb = new StringBuilder("### Fields of XSLT '" + doc.getName() + "' edited by hand in Stroom"
+                                                   + by + " that the proposed change changes too\n");
         clashes.forEach((label, clash) -> sb.append("\n- ").append(label).append(": ").append(edits(clash.undone())));
         if (!all.isEmpty()) {
             sb.append("\n\nThe edit changed ").append(all.size()).append(" other thing").append(plural(all.size()))
@@ -290,7 +290,7 @@ class HandEditGate {
                               final HandEdits.Collision clash) {
         final String old = oneLine(clash.had());
         final String proposed = oneLine(clash.proposes());
-        return "XSLT '" + doc.getName() + "', field " + label + ", edited by hand in Stroom" + by + ":\n\n"
+        return "### XSLT '" + doc.getName() + "', field " + label + ", edited by hand in Stroom" + by + "\n\n"
                + "- Your edit: " + edits(clash.undone()) + "\n"
                + "- Proposed: " + (NullSafe.isNonEmptyString(proposed)
                 ? proposed

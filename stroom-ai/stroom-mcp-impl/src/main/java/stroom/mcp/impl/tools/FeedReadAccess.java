@@ -129,7 +129,7 @@ class FeedReadAccess {
 
         /// @return Each feed and who may read it, as a Markdown table shown in the chat before a form.
         String table() {
-            final StringBuilder sb = new StringBuilder("Who may read each feed:\n\n| Feed | Who may read it |\n"
+            final StringBuilder sb = new StringBuilder("### Who may read each feed\n\n| Feed | Who may read it |\n"
                                                        + "|---|---|\n");
             readers.forEach((feed, who) -> sb.append("| ").append(CatalogueTables.cell(feed)).append(" | ")
                     .append(CatalogueTables.cell(who.isEmpty()

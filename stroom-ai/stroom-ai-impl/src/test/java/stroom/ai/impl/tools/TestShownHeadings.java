@@ -43,6 +43,29 @@ class TestShownHeadings {
     }
 
     @Test
+    void aSentenceEndingInAColonIsTheHeadingWhereNoTitleIsGiven() {
+        // Shown above a form with no title, "Values longer than ...:" stood in for a heading.
+        assertThat(ShownHeadings.headed(null, "Users' Ids that carry a domain:\n\n| Field |\n|---|"))
+                .isEqualTo("### Users' Ids that carry a domain\n\n| Field |\n|---|");
+        assertThat(ShownHeadings.headed(" ", "Values longer than the parser keeps (10,000 characters):\n\n| a |"))
+                .isEqualTo("### Values longer than the parser keeps (10,000 characters)\n\n| a |");
+        // The headings under it go under it.
+        assertThat(ShownHeadings.headed(null, "Where it goes:\n\n## Inheritance\n- a"))
+                .isEqualTo("### Where it goes\n\n#### Inheritance\n- a");
+        assertThat(ShownHeadings.headed(null, "Fields to check:")).isEqualTo("### Fields to check");
+    }
+
+    @Test
+    void aColonLineThatIsNoLeadInIsLeftAsItIs() {
+        // A list item, a table row, a line with text straight after it, or a long sentence aren't headings.
+        assertThat(ShownHeadings.headed(null, "- Fields:\n\n| a |")).isEqualTo("- Fields:\n\n| a |");
+        assertThat(ShownHeadings.headed(null, "| a | b: |\n\n| c |")).isEqualTo("| a | b: |\n\n| c |");
+        assertThat(ShownHeadings.headed(null, "Fields:\n- a")).isEqualTo("Fields:\n- a");
+        final String longLine = "x".repeat(201) + ":\n\n| a |";
+        assertThat(ShownHeadings.headed(null, longLine)).isEqualTo(longLine);
+    }
+
+    @Test
     void aBoldFirstLineBecomesTheHeading() {
         assertThat(ShownHeadings.headed("Title", "**Event types**\n\n| a |")).isEqualTo("### Event types\n\n| a |");
         assertThat(ShownHeadings.headed(null, "**Index template:**\n| a |")).isEqualTo("### Index template\n\n| a |");
