@@ -2308,7 +2308,6 @@
     margin-top: 4px;
 }
 
-/* A step's button, with anything said beside it (e.g. a drop's Done that found the index still there). */
 /* A steps card's title, with its dismiss cross at the top right. */
 .ai-user-actions-header {
     display: flex;
@@ -2353,6 +2352,7 @@
     color: var(--icon-colour__red);
 }
 
+/* A step's button, with anything said beside it (e.g. a drop's Done that found the index still there). */
 .ai-user-action-buttons {
     display: flex;
     align-items: center;
