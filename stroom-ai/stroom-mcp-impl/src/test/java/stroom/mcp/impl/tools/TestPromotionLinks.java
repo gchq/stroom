@@ -34,11 +34,12 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// What a promotion shows once done: its card only the steps before enabling a filter, and how to start processing
-/// in the chat, each document a plain link.
+/// What a promotion shows once done: its card only the steps before enabling a filter, and what to do next in the
+/// chat as one numbered list, each document linked with its kind.
 class TestPromotionLinks {
 
     private static final DocRef PIPELINE = new DocRef(PipelineDoc.TYPE, "ip-uuid", "ACME - Indexing");
+    private static final DocRef EVENTS = new DocRef(PipelineDoc.TYPE, "ev-uuid", "ACME - Events");
     private static final DocRef OLD = new DocRef(PipelineDoc.TYPE, "old-uuid", "ACME - Indexing V1");
     private static final DocRef INDEX = new DocRef(LuceneIndexDoc.TYPE, "idx-uuid", "ACME-INDEX");
     private static final DocRef NOTES = new DocRef(DocumentationDoc.TYPE, "notes-uuid", "ACME - Source notes");
@@ -67,39 +68,91 @@ class TestPromotionLinks {
     }
 
     @Test
-    void startingProcessingLinksTheExistingAndNewPipelinesWithEachNewFiltersIdAndState() {
-        final Map<String, Object> filter = new LinkedHashMap<>();
-        filter.put("filter_id", 186);
-        filter.put("pipeline", "ACME - Indexing");
-        filter.put("feed", null);
-        filter.put("stream_type", "Events");
-        filter.put("enabled", false);
-        filter.put("before_enabling", "drop 'ecs-acme-v2' first, so it starts fresh");
-        filter.put(PromotionProcessing.BUILD_FILTERS, List.of("filter 185, disabled"));
+    void whatToDoNextIsOneNumberedListInTheOrderToDoIt() {
+        final Map<String, Object> events = new LinkedHashMap<>();
+        events.put("filter_id", 191);
+        events.put("pipeline", "ACME - Events");
+        events.put("feed", "ACME");
+        events.put("stream_type", "Raw Events");
+        events.put("enabled", false);
+        final Map<String, Object> indexing = new LinkedHashMap<>();
+        indexing.put("filter_id", 192);
+        indexing.put("pipeline", "ACME - Indexing");
+        indexing.put("feed", null);
+        indexing.put("stream_type", "Events");
+        indexing.put("enabled", false);
+        indexing.put(PromotionProcessing.BEFORE, PromotionProcessing.DROP);
+        indexing.put(PromotionProcessing.INDEX, "ecs-acme-v2");
+        indexing.put(PromotionProcessing.WAITS_FOR, 191);
+        indexing.put(UserActionEntries.USER_ACTIONS, List.of(UserActionEntries.esRequest("drop-ecs-acme-v2",
+                "DELETE ecs-acme-v2", "Drop 'ecs-acme-v2' so it starts fresh", PIPELINE)));
+        final DocRef dashboard = new DocRef("Dashboard", "vd-uuid", "ACME-INDEX-VERIFY");
 
-        final String shown = PromotionLinks.startingProcessing(StroomLinks.CHAT, List.of(filter), List.of(),
-                List.of(new PromotionLinks.Artefact(PIPELINE, "its new processor filter 186, disabled"),
-                        new PromotionLinks.Artefact(OLD, "the earlier version: its processor filters are on its "
-                                                         + "Processors tab"),
+        // The indexing filter listed first, as the plan may give it: enabled after the translation filter all the same.
+        final String shown = PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(indexing, events), List.of(),
+                List.of(new PromotionLinks.Artefact(EVENTS, "promoted"),
+                        new PromotionLinks.Artefact(PIPELINE, "promoted"),
                         new PromotionLinks.Artefact(INDEX, "the promoted index"),
                         new PromotionLinks.Artefact(NOTES, "the promoted documentation")),
-                Set.of("ip-uuid", "idx-uuid", "notes-uuid"), List.of("1. 'ACME - Indexing V1' stays for the feeds "
-                                                                     + "this build doesn't move."));
+                Set.of("ev-uuid", "ip-uuid", "idx-uuid", "notes-uuid"),
+                Map.of("ACME - Events", "translation pipeline", "ACME - Indexing", "indexing pipeline"),
+                List.of(dashboard), List.of(), List.of());
 
-        assertThat(shown).startsWith(PromotionLinks.STARTING_PROCESSING + "\n\n");
-        // Each section a heading of its own, each document a plain link.
-        assertThat(shown).contains("#### Existing pipelines\n\n- [ACME - Indexing V1](" + link(OLD)
-                                   + "): the earlier version: its processor filters are on its Processors tab.")
-                .contains("#### New pipelines\n\n- [ACME - Indexing](" + link(PIPELINE) + "): filter 186, "
-                          + "disabled, reads Events. Drop 'ecs-acme-v2' first, so it starts fresh. The build's own: "
-                          + "filter 185, disabled.")
-                .contains("#### Indexes\n\n- [ACME-INDEX](" + link(INDEX) + "): the promoted index.\n\n")
-                .contains("#### Before and after enabling\n\n1. 'ACME - Indexing V1' stays")
-                .doesNotContain("**", "Source notes", "documentation");
+        assertThat(shown).isEqualTo(String.join("\n",
+                PromotionLinks.WHAT_TO_DO_NEXT,
+                "",
+                "The new processor filters are disabled. Enable them in this order, each on its pipeline's Processors "
+                + "tab. Once enabled, a filter processes all its streams, existing ones included. New data on the "
+                + "feed waits until the translation filter is enabled.",
+                "",
+                "1. Ask your cluster admin to empty the Elasticsearch index 'ecs-acme-v2' before you enable the "
+                + "indexing filter (step 3): in Kibana Dev Tools, run `DELETE ecs-acme-v2`. The request is also "
+                + "shown below, to copy. Stroom can't tell when it has been run, so check with them before you go on.",
+                "2. Enable filter 191 on the [translation pipeline ACME - Events](" + link(EVENTS) + "). It "
+                + "processes the Raw Events streams of feed 'ACME'.",
+                "3. Once filter 191 (step 2) has processed the build's streams, enable filter 192 on the [indexing "
+                + "pipeline ACME - Indexing](" + link(PIPELINE) + ").",
+                "4. Once the indexing filter has run, check the documents in the [Lucene index ACME-INDEX]("
+                + link(INDEX) + "): open the [dashboard ACME-INDEX-VERIFY](" + link(dashboard) + "), which searches "
+                + "every stream of the last 7 days.",
+                "5. To pause processing, disable a filter again on its pipeline's Processors tab. When you enable it "
+                + "again, it carries on from where it stopped."));
     }
 
     @Test
-    void aFilterIsSaidWithItsPipelineLinkedAndAnIndexingFiltersSourceLinkedToo() {
+    void aLuceneIndexIsEmptiedByTheUserAndAProductionIndexIsTheUsersToDecide() {
+        final Map<String, Object> lucene = new LinkedHashMap<>();
+        lucene.put("filter_id", 7);
+        lucene.put("pipeline", "ACME - Indexing");
+        lucene.put("enabled", false);
+        lucene.put(PromotionProcessing.BEFORE, PromotionProcessing.EMPTY);
+        lucene.put(PromotionProcessing.INDEX, "ACME-INDEX");
+        final Map<String, Object> production = new LinkedHashMap<>();
+        production.put("filter_id", 8);
+        production.put("pipeline", "ACME - Indexing V2");
+        production.put("enabled", false);
+        production.put(PromotionProcessing.BEFORE, PromotionProcessing.PRODUCTION);
+        production.put(PromotionProcessing.INDEX, "ecs-prod");
+        production.put("before_enabling", "'ecs-prod' is not dropped: it is a production index. Enabled, this "
+                                          + "filter indexes into it beside what it holds: you decide whether that "
+                                          + "is meant");
+
+        final String shown = PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(lucene, production), List.of(),
+                List.of(new PromotionLinks.Artefact(INDEX, "the promoted index")), Set.of("idx-uuid"), Map.of(),
+                List.of(), List.of(), List.of());
+
+        assertThat(shown).contains("1. Delete the shards of the [Lucene index ACME-INDEX](" + link(INDEX) + ") on "
+                                   + "its Shards tab, so it starts empty, before you enable the indexing filter "
+                                   + "(step 3).")
+                .contains("2. Before you enable the indexing filter (step 4): 'ecs-prod' is not dropped: it is a "
+                          + "production index.")
+                .contains("3. Enable filter 7 on the indexing pipeline 'ACME - Indexing'.")
+                // With no translation filter to enable, nothing is said of new data waiting for one.
+                .doesNotContain("New data on the feed");
+    }
+
+    @Test
+    void aFilterIsSaidWithItsPipelineLinkedAndAFollowOnsSourceLinkedToo() {
         final Map<String, Object> events = new LinkedHashMap<>();
         events.put("filter_id", 191);
         events.put("pipeline", "ACME - Events");
@@ -113,32 +166,47 @@ class TestPromotionLinks {
         followOn.put("enabled", false);
         followOn.put("reads", "ACME - Indexing V1");
 
-        assertThat(PromotionLinks.filterOn(events)).isEqualTo("filter 191 on [ACME - Events](?events)");
-        assertThat(PromotionLinks.filterOn(5, events)).isEqualTo("filter 5 on [ACME - Events](?events)");
+        assertThat(PromotionLinks.filterOn(events)).isEqualTo("filter 191 on [pipeline ACME - Events](?events)");
+        assertThat(PromotionLinks.filterOn(5, events)).isEqualTo("filter 5 on [pipeline ACME - Events](?events)");
         assertThat(PromotionLinks.filterOn(noLink)).isEqualTo("filter 7 on pipeline 'ACME - Old'");
-        // What a follow-on reads is linked where the promotion links that pipeline.
-        assertThat(PromotionLinks.startingProcessing(StroomLinks.CHAT, List.of(), List.of(followOn),
-                List.of(new PromotionLinks.Artefact(OLD, "the earlier version")), Set.of(), List.of()))
-                .contains("filter 190, disabled, reads the Events of [ACME - Indexing V1](" + link(OLD) + ").")
-                .doesNotContain("#### Indexes");
+        // What a follow-on reads is linked where the promotion links that pipeline, an earlier one listed after.
+        assertThat(PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(), List.of(followOn),
+                List.of(new PromotionLinks.Artefact(OLD, "the earlier version")), Set.of(), Map.of(), List.of(),
+                List.of(), List.of()))
+                .contains("1. Enable filter 190 on the pipeline 'ACME - Indexing'. It reads the Events of the "
+                          + "[translation pipeline ACME - Indexing V1](" + link(OLD) + ").")
+                .contains("#### Earlier and related pipelines\n\n- [pipeline ACME - Indexing V1](" + link(OLD)
+                          + "): the earlier version.");
     }
 
     @Test
-    void withNoExistingPipelinesTheirSectionIsLeftOut() {
-        final Map<String, Object> filter = new LinkedHashMap<>();
-        filter.put("filter_id", 7);
-        filter.put("pipeline", "ACME - Events");
-        filter.put("feed", "ACME");
-        filter.put("stream_type", "Raw Events");
-        filter.put("enabled", false);
-        filter.put("pipeline_link", "?action=open-doc&docType=Pipeline&docUuid=ev");
+    void withNothingToEnableNoOrderNorPauseIsSaid() {
+        final Map<String, Object> drop = UserActionEntries.esRequest("drop-ecs-acme-test", "DELETE ecs-acme-test",
+                "Drop the build's test index 'ecs-acme-test'", PIPELINE);
 
-        final String shown = PromotionLinks.startingProcessing(StroomLinks.CHAT, List.of(filter), List.of(),
-                List.of(), Set.of(), List.of());
+        final String shown = PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(), List.of(), List.of(),
+                Set.of(), Map.of(), List.of(), List.of("Keep 'ACME - Indexing V1' for the feeds this build doesn't "
+                                                       + "move: ACME-2."), List.of(drop));
 
-        assertThat(shown).doesNotContain("Existing pipelines").doesNotContain("Before and after")
-                .contains("- [ACME - Events](?action=open-doc&docType=Pipeline&docUuid=ev): filter 7, disabled, "
-                          + "reads Raw Events of feed 'ACME'.");
+        assertThat(shown).isEqualTo(String.join("\n",
+                PromotionLinks.WHAT_TO_DO_NEXT,
+                "",
+                "1. Keep 'ACME - Indexing V1' for the feeds this build doesn't move: ACME-2.",
+                "2. Your cluster admin can also run `DELETE ecs-acme-test` in Kibana Dev Tools: drop the build's "
+                + "test index 'ecs-acme-test'."));
+    }
+
+    @Test
+    void eachDocumentsKindIsSaidInWords() {
+        assertThat(PromotionLinks.kindOf(PipelineDoc.TYPE, "Events")).isEqualTo("translation pipeline");
+        assertThat(PromotionLinks.kindOf(PipelineDoc.TYPE, "Indexing")).isEqualTo("indexing pipeline");
+        assertThat(PromotionLinks.kindOf(PipelineDoc.TYPE, null)).isEqualTo("pipeline");
+        assertThat(PromotionLinks.kindOf("XSLT", "Events")).isEqualTo("translation XSLT");
+        assertThat(PromotionLinks.kindOf("XSLT", "Common")).isEqualTo("common XSLT module");
+        assertThat(PromotionLinks.kindOf("ElasticIndex", null)).isEqualTo("Elasticsearch index");
+        assertThat(PromotionLinks.kindOf(DocumentationDoc.TYPE, "Events")).isEqualTo("documentation");
+        assertThat(PromotionLinks.kindOf("Dashboard", null)).isEqualTo("dashboard");
+        assertThat(PromotionLinks.kindOf("Unknown", null)).isEqualTo("Unknown");
     }
 
     @Test

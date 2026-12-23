@@ -5056,32 +5056,37 @@ streams.
   role_locations?, follow_on_filters?, follow_on_filters_passed_over?, pipeline_changes?, index_changes?, changed_in_production?, not_promoted?, skipped_stage?, test_index_drops?,
   tidy_up?, hint}`. After approval: `status: promoted` (the promotion done; its layout and tidy-up are for the user
   to see as they are, so Stroom AI's chat gives the result whole up to 64,000 characters, not
-  stubbed without `layout` or `tidied_up` and read from the saved file), `build`,
-  `tidied_up` (per item: `document`, `streams_marked_deleted` or `shards_deleted`, `deleted`, and `failed` or
-  `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it), `table` (shown to the user as
-  it is: `### Promoted: build '...'`, the layout as a code block, `#### Folders` and `#### Updated in place` as plain
-  links, then `### Starting processing` (`PromotionLinks.startingProcessing`): `#### Existing pipelines` (each a
-  link, with what to do about its filters), `#### New pipelines` (each a link, with its new filter's id and state as
-  made, what it reads and, in a few words, what comes before enabling), `#### Indexes` (the promoted indexes only:
-  no Documentation doc, those being in the layout; left out when none) and `#### Before and after enabling`. Every
-  filter there, and in `before_enabling`, `disable_first` and `next_steps`, is said with its pipeline linked
-  (`filter 191 on [<pipeline>](link)`, `PromotionLinks.filterOn`), never a bare id or a quoted name. The hint says
-  the promotion is done (in Stroom AI's chat, that the table is shown already, not to be repeated) and asks for a
-  closing of a sentence or two of plain words pointing at it (`PromoteBuildTool.CLOSING`: no tool names, statuses,
-  counts, versions or filter ids beyond what it says); in the chat `next` says there is nothing more to retell; the
-  tidy-up is retold only where an item failed), `promoted` (what was done),
-  `promoted_with_warnings`,
-  `tidied_up` (per item: `document`, `streams_marked_deleted`, `shards_deleted` or `filters_deleted`, `deleted`, and `failed` or
-  `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it), `layout`,
-  `folders` (each with a link to open it), `updated_in_place`, `promoted` (what was done), `promoted_with_warnings`,
-  `processing_filters` (each with `pipeline_link`, and `before_enabling` for an index that must start fresh, or for a production index what the user decides instead) with a
-  `next` telling the user to review and enable them in Stroom, `follow_on_filters`, `follow_on_filters_passed_over`,
-  `next_steps` and `user_actions` (`PromotionLinks.card`: only the steps before enabling, an index's drop request
-  or a Lucene index's shards to delete; no processor filter button and no button only opening a document. The key
-  artefacts are plain links in `table` instead: each promoted pipeline (its new disabled filter on its Processors
-  tab), the earlier version's pipeline beside a new version's and any old pipeline whose filter selects the same
-  feeds, each follow-on pipeline, each promoted index doc (Elastic or Lucene) with the earlier version's
-  (`version_of`) beside it, and the promoted documentation).
+  stubbed without `table` or `tidied_up` and read from the saved file), `build`,
+  `table` (shown to the user as it is: `### Promoted: build '...'`; `#### Where the build's documents went`, the
+  layout as a nested Markdown list (`PromotionLayout.promotionList`: each folder in bold, linked where it exists, a
+  chain of folders each holding one folder merged into one item, e.g. `Events/V1.0`, new ones marked `(new)`, each
+  document as `<Kind>: <name>`, e.g. `Translation pipeline: ACME-V1.0-Events`; never a tree drawn in a code block,
+  which a screen reader reads as noise), then what is updated from working copies, left in the workspace or not
+  promoted, as sentences; the tidy-up in the past tense (`PromotionTidyUp.tidiedShown`: `#### Test data removed`, and
+  `#### Test data not removed, left in the workspace` with each failure or skip and why), or `#### Test data kept`
+  when the user unticked it; `#### Updated in place` (each a link); then `### What to do next`
+  (`PromotionLinks.whatToDoNext`): one numbered list in the order to do it: the build's own filters to disable
+  (`disable_first`); what each index needs before its indexing filter is enabled (the cluster admin's drop request,
+  in code, said to run before that filter's step, as Stroom can't tell when a request only to copy was run; a Lucene
+  index's shards to delete; a production index's choice); each new filter to enable, translation first, an indexing
+  filter "once filter N (step M) has processed the build's streams" (`waits_for`); checking the index (each promoted
+  `-VERIFY` dashboard and index linked); what the earlier versions keep (`laterSteps`); the cluster admin's other
+  requests (a test index left); how to pause. Above the list it says the new filters are disabled and, where a
+  translation filter is to be enabled, that new data on the feed waits until it is. Then `#### Earlier and related
+  pipelines` (each linked, with what is there). Every link's text names the document's kind
+  (`PromotionLinks.kindOf`: `[translation pipeline ACME-V1.0-Events](...)`, `[Elasticsearch index ...]`,
+  `[dashboard ...]`), and every filter is said with its pipeline linked (`filter 191 on [pipeline <name>](link)`,
+  `PromotionLinks.filterOn`), never a bare id or a quoted name), `hint` (the promotion is done, in Stroom AI's chat
+  that the table is shown already, not to be repeated, then one closing instruction, `PromoteBuildTool.CLOSING`: a
+  sentence or two of plain words saying the build is promoted and the table's list says what to do next; no
+  `next`, `next_steps` or "Say ..." hint), `promoted` (what was done), `promoted_with_warnings`,
+  `tidied_up` (per item: `document`, `streams_marked_deleted`, `shards_deleted` or `filters_deleted`, `deleted`, and
+  `failed` or `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it),
+  `processing_filters` (each with `pipeline_link`, and for an indexing filter `before_enabling`, `before` (`drop`,
+  `empty` or `production`), `index` and `waits_for`), `follow_on_filters`, `follow_on_filters_passed_over`, and
+  `user_actions` (`PromotionLinks.card`: only the steps before enabling, each index's drop request or a Lucene
+  index's shards to delete, then the cluster admin's other requests; no processor filter button, as the order lives
+  in the list and a request only to copy can't be waited on, and no button only opening a document).
 * **Follow-on filters** (`PromotionProcessing.followOns`, `createFollowOnFilters`): for
   each new events (or records) version promoted, every filter outside the build and every other build with a
   `Pipeline IS_DOC_REF <predecessor>` term (a CEF flattener's, an indexing pipeline's), not one selecting stream ids,
@@ -5096,10 +5101,9 @@ streams.
   production one both indexing the V1.1 Events into the group's index). Those are said in
   `follow_on_filters_passed_over`, in the review, the approval form and the result. The review lists the follow-ons
   made (`follow_on_filters`) and so does the approval form. The
-  result's `next_steps`: `1. Enable the new version's filters when ready: filter <id> ('<pipeline>'); ...` then `2.
-  Once the new version's output is right, the admin disables or removes the earlier version's filters (the tools
-  never do): '<old>': filter <ids>; '<follow-on>': filter <id> (reading the Events of '<old>').` The buttons that
-  disabled a predecessor's enabled filters are gone (that is the admin's).
+  table's `### What to do next` lists each follow-on filter to enable, then, once the new version's output is right,
+  which follow-ons reading only an earlier version that translates no other feed the user may end or disable (the
+  tools never do). No button disables a predecessor's filters (that is the user's).
 * **Refuses**: no `build`; a build with no documents; `destinations` that isn't an object; every document without a
   destination, named in one refusal with the destinations already placed (not one failed call
   per type); a blocking check (`Not promoted: ... once promoted, the pipeline's documentation can only change through a
@@ -5171,13 +5175,13 @@ build's is taken as covering the feed, so no old filter is said and both version
 each still enabled disabled at promotion (otherwise a sample's filter left enabled on the indexing
 pipeline promotion points at production is one `set_processor_filter_enabled` then refuses as no build's), or
 still enabled with no end time (made before a build's feed filters were bounded, or by hand), which `disable_first`
-says to disable before enabling the new filter, a step of `next_steps` of its own. Where old filters already select
+says to disable before enabling the new filter, a step of the table's `### What to do next` of its own. Where old filters already select
 any of the build's feeds (`PromotionSwitchOver`, read live through `PipelineFeeds`), they are said as facts, in the
 review (`old_filters`, the form's "old filters selecting the same feeds") and on each new filter (`old_filters`):
 which old filter selects which of its feeds (by feed term, or through a dictionary), whether it selects other feeds
-(or can't say, by wildcard), and that if both are enabled both process the same streams. `next_steps` says the same
-and that enabling, ending or splitting filters is the user's, in Stroom; there is no switch-over step or button (no
-end time, no in-flight task wait). The tools edit no old filter or dictionary. `next_steps` never advises
+(or can't say, by wildcard), and that if both are enabled both process the same streams. The table's list says the same on that filter's
+enable step; there is no switch-over step or button (no
+end time, no in-flight task wait). The tools edit no old filter or dictionary. The list never advises
 disabling a filter, pipeline or XSLT that still serves feeds outside the build ("stays for the feeds this build doesn't move"); old
 follow-on indexing filters likewise. The review states each feed's streams, size and first and last dates
 (`feed_streams`, from `FeedVolumes`; not part of the review digest). Feeds whose folders differ: a `folder` form

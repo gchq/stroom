@@ -30,7 +30,7 @@ class TestPromotionReview {
     void howEveryNewFilterReadsIsShownOnceWhereWhatEachPipelineProcessesSaysItAlready() {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("processing after promotion", List.of("ACME-Events: feed ACME (Raw Events)",
-                "Each new filter is " + PromotionProcessing.READS_EVERY_STREAM));
+                PromotionProcessing.READS_EVERY_STREAM));
         details.put("new filters", PromotionProcessing.READS_EVERY_STREAM);
 
         final String shown = PromotionReview.layoutShown("acme-v1.0", "System/Feeds/Acme", details);

@@ -80,6 +80,34 @@ class TestPromotionTidyUp {
     }
 
     @Test
+    void whatTheTidyUpDidIsSaidInThePastTenseWithWhatItCouldNotRemove() {
+        final String shown = PromotionTidyUp.tidiedShown(List.of(
+                Map.of("document", "feed 'A-MCP-TEST'", "streams_marked_deleted", 1L, "deleted", true),
+                Map.of("document", "Lucene index 'IX-MCP-TEST'", "shards_deleted", 3L, "deleted", true),
+                Map.of("document", "test processor filters 4, 5 of pipeline 'A-Events'", "streams_marked_deleted",
+                        2L, "filters_deleted", 2L),
+                Map.of("document", "feed 'A'", "streams_marked_deleted", 6L),
+                Map.of("document", "dashboard 'IX-VERIFY'", "deleted", false, "skipped", "left in the workspace: "
+                                                                                        + "the test index it "
+                                                                                        + "searches wasn't tidied "
+                                                                                        + "up"),
+                Map.of("document", "Elasticsearch index 'ES-MCP-TEST'", "deleted", false, "failed", "deleting it: no "
+                                                                                                    + "permission")));
+
+        assertThat(shown).isEqualTo("#### Test data removed\n\n"
+                                    + "- Deleted feed 'A-MCP-TEST', and marked its 1 stream deleted.\n"
+                                    + "- Deleted Lucene index 'IX-MCP-TEST', and deleted its 3 shards.\n"
+                                    + "- Deleted test processor filters 4, 5 of pipeline 'A-Events', and marked the 2 "
+                                    + "streams they made deleted.\n"
+                                    + "- Marked deleted the 6 streams of the build's sample on feed 'A', and what was "
+                                    + "made from them.\n\n"
+                                    + "#### Test data not removed, left in the workspace\n\n"
+                                    + "- Dashboard 'IX-VERIFY': the test index it searches wasn't tidied up.\n"
+                                    + "- Elasticsearch index 'ES-MCP-TEST': deleting it: no permission.");
+        assertThat(PromotionTidyUp.tidiedShown(List.of())).isEmpty();
+    }
+
+    @Test
     void theTestDocumentsAreTheNamedOrRecordedTestFeedsTheTestIndexesAndTheirDashboards() {
         inBuild(FeedDoc.TYPE, "ACME-MCP-TEST", "named");
         final DocRef recorded = inBuild(FeedDoc.TYPE, "ACME-OUT", "recorded");
@@ -236,7 +264,7 @@ class TestPromotionTidyUp {
 
         final List<Map<String, Object>> done = tidyUp.apply(BUILD, plan);
 
-        assertThat(done).containsExactly(Map.of("document", "Feed 'A-MCP-TEST'", "deleted", false, "skipped",
+        assertThat(done).containsExactly(Map.of("document", "feed 'A-MCP-TEST'", "deleted", false, "skipped",
                 "left in the workspace: used outside the build since it was promoted, by Pipeline 'ACME-Events'"));
         Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
         assertThat(world.nodes).containsKey("a");
@@ -262,7 +290,7 @@ class TestPromotionTidyUp {
 
         final List<Map<String, Object>> done = tidyUp.apply(BUILD, plan);
 
-        assertThat(done).containsExactly(Map.of("document", "Feed 'A-MCP-TEST'", "streams_marked_deleted", 2L,
+        assertThat(done).containsExactly(Map.of("document", "feed 'A-MCP-TEST'", "streams_marked_deleted", 2L,
                 "deleted", true));
     }
 
@@ -294,11 +322,12 @@ class TestPromotionTidyUp {
                 Set.of("tf"), false));
         final PromotionTidyUp.Plan plan = new PromotionTidyUp.Plan(true, List.of(feedItem, eventsItem, indexingItem),
                 List.of(), Set.of());
-        final Map<String, Object> feedDone = Map.of("document", "Feed 'ACME-MCP-TEST'", "streams_marked_deleted", 5L,
+        final Map<String, Object> feedDone = Map.of("document", "feed 'ACME-MCP-TEST'", "streams_marked_deleted", 5L,
                 "deleted", true);
-        final Map<String, Object> eventsDone = Map.of("document", "processor filter(s) 188 of Pipeline 'ACME-Events'",
-                "streams_marked_deleted", 0L, "filters_deleted", 1L);
-        final Map<String, Object> indexingDone = Map.of("document", "processor filter(s) 189 of Pipeline "
+        final Map<String, Object> eventsDone = Map.of("document", "test processor filter 188 of pipeline "
+                                                                  + "'ACME-Events'", "streams_marked_deleted", 0L,
+                "filters_deleted", 1L);
+        final Map<String, Object> indexingDone = Map.of("document", "test processor filter 189 of pipeline "
                                                                     + "'ACME-Indexing'", "streams_marked_deleted", 0L,
                 "filters_deleted", 1L);
 
@@ -307,10 +336,10 @@ class TestPromotionTidyUp {
         // Not done: nothing is gone.
         assertThat(PromotionTidyUp.eventsTidied(plan, List.of())).isEmpty();
         // The test feed's streams, where the build's Events went, couldn't be marked deleted.
-        assertThat(PromotionTidyUp.eventsTidied(plan, List.of(Map.of("document", "Feed 'ACME-MCP-TEST'", "deleted",
+        assertThat(PromotionTidyUp.eventsTidied(plan, List.of(Map.of("document", "feed 'ACME-MCP-TEST'", "deleted",
                 false, "failed", "marking its streams deleted: no"), eventsDone, indexingDone))).isEmpty();
         // The test feed was left, as something outside the build uses it.
-        assertThat(PromotionTidyUp.eventsTidied(plan, List.of(Map.of("document", "Feed 'ACME-MCP-TEST'", "deleted",
+        assertThat(PromotionTidyUp.eventsTidied(plan, List.of(Map.of("document", "feed 'ACME-MCP-TEST'", "deleted",
                 false, "skipped", "left in the workspace: used"), eventsDone, indexingDone))).isEmpty();
     }
 
@@ -333,11 +362,14 @@ class TestPromotionTidyUp {
         final List<Map<String, Object>> done = tidyUp.apply(BUILD, plan);
 
         assertThat(done).containsExactly(
-                Map.of("document", "Feed 'A-MCP-TEST'", "streams_marked_deleted", 4L, "deleted", true),
-                Map.of("document", "Index 'IX-MCP-TEST'", "deleted", false, "failed", "deleting its shards: You do "
-                       + "not have permission (its later steps were skipped; it is left in the workspace)"),
-                Map.of("document", "ElasticIndex 'ES-MCP-TEST'", "deleted", true),
-                Map.of("document", "Dashboard 'IX-MCP-TEST-VERIFY'", "deleted", false, "skipped", "left in the "
+                Map.of("document", "feed 'A-MCP-TEST'", "streams_marked_deleted", 4L, "deleted", true),
+                Map.of("document", "Lucene index 'IX-MCP-TEST'", "deleted", false, "failed", "deleting its shards: "
+                                                                                       + "You do not have permission "
+                                                                                       + "(its later steps were "
+                                                                                       + "skipped; it is left in the "
+                                                                                       + "workspace)"),
+                Map.of("document", "Elasticsearch index 'ES-MCP-TEST'", "deleted", true),
+                Map.of("document", "dashboard 'IX-MCP-TEST-VERIFY'", "deleted", false, "skipped", "left in the "
                        + "workspace: the test index it searches wasn't tidied up"));
         assertThat(world.nodes).containsKeys("ti", "vd").doesNotContainKeys("a", "es");
         Mockito.verify(indexResource, Mockito.never()).reset("es");
@@ -375,7 +407,7 @@ class TestPromotionTidyUp {
 
         assertThat(plan.said()).containsExactly("survey doc 'ACME - Survey': deleted (a later build of the feed "
                                                 + "surveys it afresh)");
-        assertThat(tidyUp.apply(BUILD, plan)).containsExactly(Map.of("document", "Documentation 'ACME - Survey'",
+        assertThat(tidyUp.apply(BUILD, plan)).containsExactly(Map.of("document", "documentation 'ACME - Survey'",
                 "deleted", true));
         assertThat(world.nodes).doesNotContainKey("sv").containsKey("other");
     }
@@ -445,7 +477,7 @@ class TestPromotionTidyUp {
 
         final List<Map<String, Object>> done = tidyUp.apply(BUILD, plan);
 
-        assertThat(done).contains(Map.of("document", "processor filter(s) 184, 185 of Pipeline 'ACME-Events'",
+        assertThat(done).contains(Map.of("document", "test processor filters 184, 185 of pipeline 'ACME-Events'",
                 "streams_marked_deleted", 3L, "filters_deleted", 2L));
         final ArgumentCaptor<FindMetaCriteria> deleted = ArgumentCaptor.forClass(FindMetaCriteria.class);
         Mockito.verify(metaService, Mockito.times(2)).updateStatus(deleted.capture(), Mockito.isNull(),
@@ -543,7 +575,7 @@ class TestPromotionTidyUp {
         assertThat(PromotionTidyUp.samplesTidied(plan, tidied)).containsExactly("ACME");
         // Not done, or failed: the samples are still there.
         assertThat(PromotionTidyUp.samplesTidied(plan, List.of())).isEmpty();
-        assertThat(PromotionTidyUp.samplesTidied(plan, List.of(Map.of("document", "Feed 'ACME'", "deleted", false,
+        assertThat(PromotionTidyUp.samplesTidied(plan, List.of(Map.of("document", "feed 'ACME'", "deleted", false,
                 "failed", "marking its sample streams deleted: no")))).isEmpty();
     }
 

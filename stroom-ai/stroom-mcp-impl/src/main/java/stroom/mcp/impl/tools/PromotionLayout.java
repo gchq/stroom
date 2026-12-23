@@ -561,6 +561,136 @@ class PromotionLayout {
         return out;
     }
 
+    /// The layout as the user is shown it: a nested Markdown list of the destination folders, each folder in bold (a
+    /// link that opens it where it exists), a chain of folders holding only one folder each merged into one item
+    /// (`Events/V1.0`), and each document named with its kind in words (`Translation pipeline: ACME-V1.0-Events`).
+    /// Screen readers announce the list's levels, where a tree drawn with box-drawing characters reads as noise. Then
+    /// what is updated in place, left in the workspace, or not promoted, as sentences.
+    ///
+    /// @param plan       The promotion's steps.
+    /// @param creating   The folders to create.
+    /// @param gone       The UUIDs of the documents deleted (or to be), none of them said to be left in the workspace.
+    /// @param folderLink The link that opens a folder, by its path from System, or null where it has none (one not made
+    ///                   yet).
+    /// @return The layout, as Markdown.
+    String promotionList(final List<Step> plan,
+                         final List<String> creating,
+                         final Set<String> gone,
+                         final Function<String, String> folderLink) {
+        final Map<String, List<String>> placed = new LinkedHashMap<>();
+        final List<String> written = new ArrayList<>();
+        final List<String> kept = new ArrayList<>();
+        final List<String> unused = new ArrayList<>();
+        for (final Step step : plan) {
+            final Map<String, Object> doc = step.doc();
+            final String type = String.valueOf(doc.get("type"));
+            final String name = String.valueOf(doc.get("name"));
+            final String kind = PromotionLinks.kindOf(type, roleOf(step));
+            switch (step.action()) {
+                case MOVE -> placed.computeIfAbsent(step.target(), ignored -> new ArrayList<>())
+                        .add(PromotionLinks.capitalised(kind) + ": " + name);
+                case WRITE_BACK -> {
+                    final Optional<DocRef> original = places.find(step.target());
+                    if (original.isPresent()) {
+                        placed.computeIfAbsent(places.folderOf(original.get()).orElse("(its folder)"),
+                                ignored -> new ArrayList<>()).add(PromotionLinks.capitalised(kind) + ": "
+                                                                   + original.get().getName() + " (updated from its "
+                                                                   + "working copy, backed up first)");
+                    } else {
+                        written.add(kind + " " + name);
+                    }
+                }
+                case KEEP -> {
+                    if (!gone.contains(String.valueOf(doc.get("uuid")))) {
+                        (NOT_USED.equals(step.target())
+                                ? unused
+                                : kept).add(kind + " " + name);
+                    }
+                }
+                default -> {
+                    // A discarded working copy isn't shown.
+                }
+            }
+        }
+        final Map<String, Object> tree = new LinkedHashMap<>();
+        placed.forEach((folder, items) -> {
+            Map<String, Object> node = tree;
+            for (final String part : folder.split("/", -1)) {
+                node = folderNode(node, part + "/");
+            }
+            final Map<String, Object> holder = node;
+            items.stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(item -> holder.put(item, null));
+        });
+        final List<String> lines = new ArrayList<>();
+        listed(tree, "", 0, creating, folderLink, lines);
+        final List<String> out = new ArrayList<>(List.of(String.join("\n", lines)));
+        if (!written.isEmpty()) {
+            out.add("Updated from working copies: " + String.join(", ", written) + ".");
+        }
+        if (!kept.isEmpty()) {
+            out.add("Left in the workspace: " + String.join(", ", kept) + ".");
+        }
+        if (!unused.isEmpty()) {
+            out.add("Not promoted, left in the build as nothing uses them: " + String.join(", ", unused) + ".");
+        }
+        return String.join("\n\n", out);
+    }
+
+    // The folders and documents of a node of the layout, as nested list items: a chain of folders each holding only
+    // one folder merged into one item.
+    private static void listed(final Map<String, Object> node,
+                               final String path,
+                               final int depth,
+                               final List<String> creating,
+                               final Function<String, String> folderLink,
+                               final List<String> lines) {
+        final String indent = "  ".repeat(depth);
+        for (final Map.Entry<String, Object> entry : node.entrySet()) {
+            if (!(entry.getValue() instanceof Map<?, ?>)) {
+                lines.add(indent + "- " + entry.getKey());
+                continue;
+            }
+            String merged = stripSlashes(entry.getKey());
+            String here = path + entry.getKey();
+            Map<String, Object> child = folder(entry.getValue());
+            while (child.size() == 1 && onlyValue(child) instanceof Map) {
+                final String key = child.keySet().iterator().next();
+                merged += "/" + stripSlashes(key);
+                here += key;
+                child = folder(child.get(key));
+            }
+            final String at = stripSlashes(here);
+            final String link = folderLink.apply(at);
+            lines.add(indent + "- **" + (NullSafe.isBlankString(link)
+                    ? merged
+                    : "[" + merged + "](" + link + ")") + "**" + (creating.contains(at)
+                    ? " (new)"
+                    : ""));
+            listed(child, here, depth + 1, creating, folderLink, lines);
+        }
+    }
+
+    /// @param step A step of the promotion.
+    /// @return The role its document has (the build's listing's, else the step's, else the role folder it goes in),
+    /// or null for none.
+    static String roleOf(final Step step) {
+        if (step.doc().get("role") instanceof final String role && isRoleFolder(role)) {
+            return role;
+        }
+        if (isRoleFolder(step.role())) {
+            return step.role();
+        }
+        if (step.target() != null) {
+            final String[] parts = step.target().split("/");
+            for (int n = parts.length - 1; n >= 0; n--) {
+                if (isRoleFolder(parts[n])) {
+                    return parts[n];
+                }
+            }
+        }
+        return null;
+    }
+
     /// @param name A document's name.
     /// @return The versions it names, e.g. `V1.1` in `ACME-V1.1-Events`, in order.
     static List<String> versions(final String name) {

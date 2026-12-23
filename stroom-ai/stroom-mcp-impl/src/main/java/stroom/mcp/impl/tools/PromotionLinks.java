@@ -16,13 +16,22 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.StroomLinks;
+import stroom.dashboard.shared.DashboardDoc;
+import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.feed.shared.FeedDoc;
+import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.TextConverterDoc;
+import stroom.pipeline.shared.XsltDoc;
+import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +49,9 @@ final class PromotionLinks {
     /// The most buttons a card shows, as Stroom AI's chat caps them.
     static final int MAX_CARD_ACTIONS = 20;
     /// The heading of the section saying how to start processing.
-    static final String STARTING_PROCESSING = "### Starting processing";
+    static final String WHAT_TO_DO_NEXT = "### What to do next";
+    // The kind of a translation pipeline, in words.
+    private static final String TRANSLATION = "translation pipeline";
 
     private PromotionLinks() {
         // Static only.
@@ -58,116 +69,340 @@ final class PromotionLinks {
                 .toList();
     }
 
-    /// The section saying how to start processing, as Markdown: the existing pipelines (if any) and what to do about
-    /// their filters, then the new pipelines with their new filters (their ids, disabled) and what comes first, then
-    /// the other promoted documents, each a plain link; then the steps to take, if any.
+    /// What to do once the build is promoted, as Markdown: one numbered list in the order to do it. First the build's
+    /// own filters to disable and what each index needs before it indexes (the cluster admin's request to copy, said
+    /// to run before the indexing filter is enabled: Stroom can't tell when it was run, so nothing waits on it but the
+    /// order said here), then each new filter to enable, its pipeline linked with its kind (translation first; an
+    /// indexing filter once the filter whose Events it reads has processed them), then checking the index, what the
+    /// earlier versions keep, other requests for the cluster admin, and how to pause. Then the earlier and related
+    /// pipelines, each linked.
     ///
-    /// @param links     How the caller links to Stroom.
-    /// @param filters   The filters promotion made for the promoted pipelines, in order.
-    /// @param followOns The filters it made for pipelines reading an earlier version's Events, in order.
-    /// @param artefacts The documents to link, each with what the user finds there.
-    /// @param promoted  The UUIDs of the documents the promotion moved out of the build.
-    /// @param steps     The steps to take before or after enabling, numbered, or none.
+    /// @param links      How the caller links to Stroom.
+    /// @param filters    The filters promotion made for the promoted pipelines, in order.
+    /// @param followOns  The filters it made for pipelines reading an earlier version's Events, in order.
+    /// @param artefacts  The documents to link, each with what the user finds there.
+    /// @param promoted   The UUIDs of the documents the promotion moved out of the build.
+    /// @param kinds      Each promoted pipeline's kind in words ([#kindOf]), by its name.
+    /// @param dashboards The verification dashboards promoted, each searching its index.
+    /// @param later      What else to know of the earlier versions, as sentences, or none.
+    /// @param otherDrops The cluster admin's other requests (a test index the build left), as the card's steps.
     /// @return The section.
-    static String startingProcessing(final StroomLinks links,
-                                     final List<Map<String, Object>> filters,
-                                     final List<Map<String, Object>> followOns,
-                                     final List<Artefact> artefacts,
-                                     final Set<String> promoted,
-                                     final List<String> steps) {
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static String whatToDoNext(final StroomLinks links,
+                               final List<Map<String, Object>> filters,
+                               final List<Map<String, Object>> followOns,
+                               final List<Artefact> artefacts,
+                               final Set<String> promoted,
+                               final Map<String, String> kinds,
+                               final List<DocRef> dashboards,
+                               final List<String> later,
+                               final List<Map<String, Object>> otherDrops) {
         final Map<String, DocRef> byName = new LinkedHashMap<>();
         artefacts.forEach(artefact -> byName.putIfAbsent(artefact.doc().getName(), artefact.doc()));
-        final List<String> existing = new ArrayList<>();
-        final List<String> others = new ArrayList<>();
-        for (final Artefact artefact : artefacts) {
-            final boolean pipeline = PipelineDoc.TYPE.equals(artefact.doc().getType());
-            if (pipeline && !promoted.contains(artefact.doc().getUuid())) {
-                existing.add("- " + link(links, artefact.doc()) + ": " + artefact.why() + ".");
-            } else if (!pipeline && !DocumentationDoc.TYPE.equals(artefact.doc().getType())) {
-                // The documentation is in the layout above: only what the user opens to check the result is linked.
-                others.add("- " + link(links, artefact.doc()) + ": " + artefact.why() + ".");
+        final List<Map<String, Object>> enabling = new ArrayList<>(filters.stream()
+                .filter(filter -> !Boolean.TRUE.equals(filter.get("enabled")))
+                .sorted(Comparator.comparingInt(filter -> enableOrder(filter, kinds)))
+                .toList());
+        followOns.stream().filter(filter -> !Boolean.TRUE.equals(filter.get("enabled"))).forEach(enabling::add);
+        final List<String> steps = new ArrayList<>();
+        filters.forEach(filter -> {
+            if (filter.get(PromotionProcessing.BUILD_FILTERS_RUNNING) != null) {
+                steps.add(sentence(String.valueOf(filter.get(PromotionProcessing.BUILD_FILTERS_RUNNING))));
+            }
+        });
+        // What comes before an indexing filter, then the filters to enable, numbered on from it.
+        final List<Map<String, Object>> indexing = filters.stream()
+                .filter(filter -> filter.get(PromotionProcessing.BEFORE) != null)
+                .toList();
+        final int enableFrom = steps.size() + indexing.size() + 1;
+        final Map<Object, Integer> stepOf = new LinkedHashMap<>();
+        for (int n = 0; n < enabling.size(); n++) {
+            stepOf.put(enabling.get(n).get("filter_id"), enableFrom + n);
+        }
+        indexing.forEach(filter -> steps.add(beforeIndexing(links, filter, byName,
+                stepOf.get(filter.get("filter_id")))));
+        enabling.forEach(filter -> steps.add(enable(links, filter, byName, kinds, stepOf)));
+        final String check = checkIndex(links, dashboards, artefacts);
+        if (check != null) {
+            steps.add(check);
+        }
+        later.forEach(said -> steps.add(sentence(said)));
+        for (final Map<String, Object> drop : otherDrops) {
+            if (drop != null && drop.get("request") != null) {
+                steps.add("Your cluster admin can also run `" + drop.get("request") + "` in Kibana Dev Tools: "
+                          + stop(lowerFirst(String.valueOf(drop.get("summary")))));
             }
         }
-        final List<String> made = new ArrayList<>();
-        filters.forEach(filter -> made.add(newFilter(links, filter, byName, null)));
-        followOns.forEach(filter -> made.add(newFilter(links, filter, byName, filter.get("reads"))));
-        final List<String> out = new ArrayList<>(List.of(STARTING_PROCESSING, "", "Each new filter is created "
-                                                                               + "disabled. Once enabled it reads "
-                                                                               + "every stream of its selection, "
-                                                                               + "existing streams included. "
-                                                                               + "Enabling, ending or splitting "
-                                                                               + "filters is yours, on each "
-                                                                               + "pipeline's Processors tab."));
+        if (!enabling.isEmpty()) {
+            steps.add("To pause processing, disable a filter again on its pipeline's Processors tab. When you "
+                      + "enable it again, it carries on from where it stopped.");
+        }
+        final List<String> out = new ArrayList<>(List.of(WHAT_TO_DO_NEXT, ""));
+        if (!enabling.isEmpty()) {
+            out.add("The new processor filters are disabled. Enable them in this order, each on its pipeline's "
+                    + "Processors tab. Once enabled, a filter processes all its streams, existing ones included."
+                    + (enabling.stream().anyMatch(filter -> TRANSLATION.equals(kinds.get(
+                    String.valueOf(filter.get("pipeline")))))
+                    ? " New data on the feed waits until the translation filter is enabled."
+                    : ""));
+            out.add("");
+        }
+        for (int n = 0; n < steps.size(); n++) {
+            out.add((n + 1) + ". " + steps.get(n));
+        }
+        final List<String> existing = new ArrayList<>();
+        for (final Artefact artefact : artefacts) {
+            if (PipelineDoc.TYPE.equals(artefact.doc().getType()) && !promoted.contains(artefact.doc().getUuid())) {
+                existing.add("- " + link(links, artefact.doc(), "pipeline") + ": " + stop(artefact.why()));
+            }
+        }
         if (!existing.isEmpty()) {
-            out.addAll(List.of("", "#### Existing pipelines", ""));
+            out.addAll(List.of("", "#### Earlier and related pipelines", ""));
             out.addAll(existing);
-        }
-        if (!made.isEmpty()) {
-            out.addAll(List.of("", "#### New pipelines", ""));
-            out.addAll(made);
-        }
-        if (!others.isEmpty()) {
-            out.addAll(List.of("", "#### Indexes", ""));
-            out.addAll(others);
-        }
-        if (!steps.isEmpty()) {
-            out.addAll(List.of("", "#### Before and after enabling", ""));
-            out.addAll(steps);
         }
         return String.join("\n", out);
     }
 
-    // A new filter's line: its pipeline linked, the filter's id and state, what it reads, and what comes first.
-    private static String newFilter(final StroomLinks links,
-                                    final Map<String, Object> filter,
-                                    final Map<String, DocRef> byName,
-                                    final Object reads) {
+    // The order new filters are enabled in: translation first, then the others, indexing last.
+    private static int enableOrder(final Map<String, Object> filter, final Map<String, String> kinds) {
+        final String kind = kinds.get(String.valueOf(filter.get("pipeline")));
+        if (TRANSLATION.equals(kind)) {
+            return 0;
+        }
+        return filter.get(PromotionProcessing.BEFORE) != null || filter.get(PromotionProcessing.WAITS_FOR) != null
+                ? 2
+                : 1;
+    }
+
+    // What an indexing filter's index needs before it is enabled, as a step.
+    private static String beforeIndexing(final StroomLinks links,
+                                         final Map<String, Object> filter,
+                                         final Map<String, DocRef> byName,
+                                         final Integer enableStep) {
+        final String index = String.valueOf(filter.get(PromotionProcessing.INDEX));
+        final String step = enableStep == null
+                ? "the indexing filter"
+                : "the indexing filter (step " + enableStep + ")";
+        final String before = String.valueOf(filter.get(PromotionProcessing.BEFORE));
+        if (PromotionProcessing.DROP.equals(before)) {
+            final List<Map<String, Object>> requests = requests(filter);
+            final String said;
+            if (requests.size() == 1) {
+                said = "run `" + requests.getFirst().get("request") + "`";
+            } else if (requests.size() > 1) {
+                said = "run `" + requests.get(0).get("request") + "` if it is a data stream, otherwise `"
+                       + requests.get(1).get("request") + "`";
+            } else {
+                said = "drop it";
+            }
+            return "Ask your cluster admin to empty the Elasticsearch index '" + index + "' before you enable " + step
+                   + ": in Kibana Dev Tools, " + said + ". The request is also shown below, to copy. Stroom can't "
+                   + "tell when it has been run, so check with them before you go on.";
+        }
+        if (PromotionProcessing.EMPTY.equals(before)) {
+            return "Delete the shards of " + linkOrName(links, byName, index, "Lucene index") + " on its Shards tab, "
+                   + "so it starts empty, before you enable " + step + ".";
+        }
+        return "Before you enable " + step + ": " + stop(lowerFirst(String.valueOf(
+                filter.get("before_enabling"))).replaceFirst("\\. Enable it after .*$", ""));
+    }
+
+    // The cluster admin's requests among a filter's steps.
+    private static List<Map<String, Object>> requests(final Map<String, Object> filter) {
+        if (!(filter.get(UserActionEntries.USER_ACTIONS) instanceof final List<?> actions)) {
+            return List.of();
+        }
+        return actions.stream()
+                .filter(Map.class::isInstance)
+                .map(action -> JsonValues.mapOrEmpty(action))
+                .filter(action -> action.get("request") != null)
+                .toList();
+    }
+
+    // A new filter to enable, as a step: its pipeline linked with its kind, what it processes, what goes first.
+    private static String enable(final StroomLinks links,
+                                 final Map<String, Object> filter,
+                                 final Map<String, DocRef> byName,
+                                 final Map<String, String> kinds,
+                                 final Map<Object, Integer> stepOf) {
         final String name = String.valueOf(filter.get("pipeline"));
+        final String kind = NullSafe.nonBlankStringElse(kinds.get(name), filter.get(PromotionProcessing.INDEX) != null
+                ? "indexing pipeline"
+                : "pipeline");
         final DocRef pipeline = byName.get(name);
         final String linked = pipeline != null
-                ? link(links, pipeline)
-                : filter.get("pipeline_link") instanceof final String target
-                        ? "[" + name + "](" + target + ")"
-                        : name;
-        final StringBuilder sb = new StringBuilder("- ").append(linked).append(": filter ")
-                .append(filter.get("filter_id")).append(", ").append(Boolean.TRUE.equals(filter.get("enabled"))
-                        ? "enabled"
-                        : "disabled");
-        if (reads != null) {
-            final DocRef read = byName.get(String.valueOf(reads));
-            sb.append(", reads the Events of ").append(read != null
-                    ? link(links, read)
-                    : "'" + reads + "'");
-        } else if (filter.get("stream_type") != null) {
-            sb.append(", reads ").append(filter.get("stream_type"));
-            if (filter.get("feed") != null) {
-                sb.append(" of feed '").append(filter.get("feed")).append("'");
-            } else if (filter.get("feeds") instanceof final List<?> feeds) {
-                sb.append(" of feeds ").append(String.join(", ", feeds.stream().map(String::valueOf).toList()));
-            }
+                ? link(links, pipeline, kind)
+                : filter.get("pipeline_link") instanceof final String target && !target.isBlank()
+                        ? "[" + kind + " " + name + "](" + target + ")"
+                        : kind + " '" + name + "'";
+        final StringBuilder sb = new StringBuilder();
+        final Object waitsFor = filter.get(PromotionProcessing.WAITS_FOR);
+        if (waitsFor != null) {
+            final Integer step = stepOf.get(waitsFor);
+            sb.append("Once filter ").append(waitsFor).append(step == null
+                    ? ""
+                    : " (step " + step + ")").append(" has processed the build's streams, enable filter ");
+        } else {
+            sb.append("Enable filter ");
         }
-        sb.append(".");
-        for (final String key : List.of(PromotionProcessing.BUILD_FILTERS_RUNNING, "before_enabling")) {
-            if (filter.get(key) != null) {
-                final String said = String.valueOf(filter.get(key)).strip();
-                sb.append(" ").append(Character.toUpperCase(said.charAt(0))).append(said.substring(1))
-                        .append(said.endsWith(".")
-                                ? ""
-                                : ".");
-            }
+        sb.append(filter.get("filter_id")).append(" on the ").append(linked).append(".");
+        if (filter.get("reads") != null) {
+            final DocRef read = byName.get(String.valueOf(filter.get("reads")));
+            sb.append(" It reads the Events of the ").append(read != null
+                    ? link(links, read, TRANSLATION)
+                    : TRANSLATION + " '" + filter.get("reads") + "'").append(".");
+        } else if (filter.get("feed") != null) {
+            sb.append(" It processes the ").append(streamsOf(filter)).append(" of feed '").append(filter.get("feed"))
+                    .append("'.");
+        } else if (filter.get("feeds") instanceof final List<?> feeds) {
+            sb.append(" It processes the ").append(streamsOf(filter)).append(" of feeds ")
+                    .append(String.join(", ", feeds.stream().map(feed -> "'" + feed + "'").toList())).append(".");
+        }
+        if (filter.get(PromotionSwitchOver.OLD_FILTERS) instanceof final List<?> old && !old.isEmpty()) {
+            sb.append(" Older filters select the same feeds: ")
+                    .append(String.join("; ", old.stream().map(String::valueOf).toList()))
+                    .append(". If both are enabled, both process the same streams.");
         }
         if (filter.get(PromotionProcessing.BUILD_FILTERS) instanceof final List<?> own && !own.isEmpty()) {
-            sb.append(" The build's own: ").append(String.join("; ", own.stream().map(String::valueOf).toList()))
-                    .append(".");
+            sb.append(" The build's own filters on it: ")
+                    .append(String.join("; ", own.stream().map(String::valueOf).toList())).append(".");
         }
         return sb.toString();
+    }
+
+    // The streams a filter processes, by their type where it is known, e.g. "Raw Events streams".
+    private static String streamsOf(final Map<String, Object> filter) {
+        return filter.get("stream_type") == null
+                ? "streams"
+                : filter.get("stream_type") + " streams";
+    }
+
+    // Checking the index, as a step: each verification dashboard linked, with each promoted index; null for none.
+    private static String checkIndex(final StroomLinks links,
+                                     final List<DocRef> dashboards,
+                                     final List<Artefact> artefacts) {
+        final List<String> indexes = artefacts.stream()
+                .map(Artefact::doc)
+                .filter(doc -> !PipelineDoc.TYPE.equals(doc.getType())
+                               && !DocumentationDoc.TYPE.equals(doc.getType()))
+                .map(doc -> link(links, doc, kindOf(doc.getType(), null)))
+                .toList();
+        if (dashboards.isEmpty() && indexes.isEmpty()) {
+            return null;
+        }
+        final String in = indexes.isEmpty()
+                ? ""
+                : " in the " + String.join(" and the ", indexes);
+        if (dashboards.isEmpty()) {
+            return "Once the indexing filter has run, check the documents" + in + ".";
+        }
+        return "Once the indexing filter has run, check the documents" + in + ": open the "
+               + String.join(" or the ", dashboards.stream().map(doc -> link(links, doc, "dashboard")).toList())
+               + ", which searches every stream of the last 7 days.";
+    }
+
+    // A document named with its kind, linked where it is among the artefacts.
+    private static String linkOrName(final StroomLinks links,
+                                     final Map<String, DocRef> byName,
+                                     final String name,
+                                     final String kind) {
+        final DocRef doc = byName.get(name);
+        return doc != null
+                ? "the " + link(links, doc, kind)
+                : "the " + kind + " '" + name + "'";
+    }
+
+    // Words as a sentence: a capital first and a full stop last.
+    private static String sentence(final String said) {
+        final String stripped = NullSafe.string(said).strip();
+        if (stripped.isEmpty()) {
+            return stripped;
+        }
+        return capitalised(stripped) + (stripped.endsWith(".")
+                ? ""
+                : ".");
+    }
+
+    // Words with a full stop last.
+    private static String stop(final String said) {
+        final String stripped = NullSafe.string(said).strip();
+        return stripped.isEmpty() || stripped.endsWith(".")
+                ? stripped
+                : stripped + ".";
+    }
+
+    // Words with their first letter in lower case.
+    private static String lowerFirst(final String said) {
+        return NullSafe.isBlankString(said)
+                ? NullSafe.string(said)
+                : Character.toLowerCase(said.charAt(0)) + said.substring(1);
+    }
+
+    /// A document's kind in words, as the user is shown it in a link's text or beside its name, so links to documents
+    /// of one name (a pipeline, its XSLT, its index, its documentation) are told apart out of context.
+    ///
+    /// @param type The document's type, e.g. `Pipeline`.
+    /// @param role Its role ([WriteGuard#ROLES], [PromotionLayout#MODULE_ROLES]), or null where it has none.
+    /// @return E.g. `translation pipeline`, `Elasticsearch index`, `documentation`.
+    static String kindOf(final String type, final String role) {
+        final String stage = stageWords(role);
+        return switch (NullSafe.string(type)) {
+            case PipelineDoc.TYPE -> stage == null
+                    ? "pipeline"
+                    : stage + " pipeline";
+            case XsltDoc.TYPE -> moduleOrStage(role, stage, "XSLT");
+            case ElasticIndexDoc.TYPE -> "Elasticsearch index";
+            case LuceneIndexDoc.TYPE -> "Lucene index";
+            case DashboardDoc.TYPE -> "dashboard";
+            case DocumentationDoc.TYPE -> "documentation";
+            case FeedDoc.TYPE -> "feed";
+            case TextConverterDoc.TYPE -> "text converter";
+            case DictionaryDoc.TYPE -> "dictionary";
+            default -> NullSafe.nonBlankStringElse(type, "document");
+        };
+    }
+
+    /// @param said Words, e.g. `translation pipeline`.
+    /// @return They with their first letter in capitals, e.g. `Translation pipeline`.
+    static String capitalised(final String said) {
+        return NullSafe.isBlankString(said)
+                ? NullSafe.string(said)
+                : Character.toUpperCase(said.charAt(0)) + said.substring(1);
+    }
+
+    // A role as the stage it does, in words; null for none.
+    private static String stageWords(final String role) {
+        if (role == null) {
+            return null;
+        }
+        return switch (role) {
+            case "Events" -> "translation";
+            case "Records" -> "records";
+            case "Indexing" -> "indexing";
+            case "CEF" -> "CEF";
+            case "Reference" -> "reference data";
+            default -> null;
+        };
+    }
+
+    // An XSLT's kind: a shared module's, else its stage's.
+    private static String moduleOrStage(final String role, final String stage, final String what) {
+        if ("Common".equals(role)) {
+            return "common " + what + " module";
+        }
+        if ("Helpers".equals(role)) {
+            return "helper " + what + " module";
+        }
+        return stage == null
+                ? what
+                : stage + " " + what;
     }
 
     /// A filter as the user is shown it: its id and its pipeline, linked where the link is known, never a bare id.
     ///
     /// @param filter What promotion made for a pipeline: its `filter_id`, `pipeline` and `pipeline_link`.
-    /// @return E.g. `filter 191 on [ACME-V1.0-Events](link)`, or `filter 191 on pipeline 'ACME-V1.0-Events'` with no
-    /// link.
+    /// @return E.g. `filter 191 on [pipeline ACME-V1.0-Events](link)`, or `filter 191 on pipeline
+    /// 'ACME-V1.0-Events'` with no link.
     static String filterOn(final Map<String, Object> filter) {
         return filterOn(filter.get("filter_id"), filter);
     }
@@ -179,14 +414,15 @@ final class PromotionLinks {
         final String name = String.valueOf(filter.get("pipeline"));
         return "filter " + filterId + " on " + (filter.get("pipeline_link") instanceof final String target
                                                  && !target.isBlank()
-                ? "[" + name + "](" + target + ")"
+                ? "[pipeline " + name + "](" + target + ")"
                 : "pipeline '" + name + "'");
     }
 
-    // A document as a plain Markdown link that opens it in Stroom.
-    private static String link(final StroomLinks links, final DocRef doc) {
-        return "[" + NullSafe.nonBlankStringElse(doc.getName(), doc.getUuid()) + "](" + links.documentTarget(doc)
-               + ")";
+    // A document linked, its kind in the link's text (e.g. `[translation pipeline ACME-V1.0-Events](...)`), so a
+    // screen reader's list of links tells documents of one name apart.
+    private static String link(final StroomLinks links, final DocRef doc, final String kind) {
+        return "[" + kind + " " + NullSafe.nonBlankStringElse(doc.getName(), doc.getUuid()) + "]("
+               + links.documentTarget(doc) + ")";
     }
 
 

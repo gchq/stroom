@@ -1016,11 +1016,75 @@ class PromotionTidyUp {
 
     // An item's document, as its tidy-up result names it.
     private static String document(final Item item) {
+        final String named = PromotionLinks.kindOf(item.doc().getType(), null) + " '" + item.doc().getName() + "'";
         if (item.kind() == Kind.TEST_PROCESSING && item.processing() != null) {
-            return "processor filter(s) " + Processing.ids(item.processing().filters()) + " of "
-                   + item.doc().getType() + " '" + item.doc().getName() + "'";
+            return (item.processing().filters().size() == 1
+                    ? "test processor filter "
+                    : "test processor filters ") + Processing.ids(item.processing().filters()) + " of " + named;
         }
-        return item.doc().getType() + " '" + item.doc().getName() + "'";
+        return named;
+    }
+
+    /// What the tidy-up did, as the user is shown it once the build is promoted: what it removed, in the past tense,
+    /// then what it couldn't remove, and why, each under its own heading.
+    ///
+    /// @param tidied What it did to each item ([#apply]).
+    /// @return The sections, as Markdown; empty for nothing tidied.
+    static String tidiedShown(final List<Map<String, Object>> tidied) {
+        final List<String> removed = new ArrayList<>();
+        final List<String> left = new ArrayList<>();
+        for (final Map<String, Object> item : NullSafe.list(tidied)) {
+            final String document = String.valueOf(item.get("document"));
+            final Object why = item.get("failed") != null
+                    ? item.get("failed")
+                    : item.get("skipped");
+            if (why != null) {
+                left.add("- " + PromotionLinks.capitalised(document) + ": "
+                         + String.valueOf(why).replaceFirst("^left in the workspace: ", "") + ".");
+                continue;
+            }
+            final long streams = count(item.get("streams_marked_deleted"));
+            final long shards = count(item.get("shards_deleted"));
+            final String line;
+            if (Boolean.TRUE.equals(item.get("deleted")) || item.get("filters_deleted") != null) {
+                final String whose = item.get("filters_deleted") != null
+                        ? "the " + counted(streams, "stream") + " they made"
+                        : "its " + counted(streams, "stream");
+                line = "Deleted " + document + (streams > 0
+                        ? ", and marked " + whose + " deleted"
+                        : "") + (shards > 0
+                        ? ", and deleted its " + counted(shards, "shard")
+                        : "");
+            } else if (streams > 0) {
+                line = "Marked deleted the " + counted(streams, "stream") + " of the build's sample on "
+                       + document + ", and what was made from them";
+            } else {
+                continue;
+            }
+            removed.add("- " + line + ".");
+        }
+        final List<String> out = new ArrayList<>();
+        if (!removed.isEmpty()) {
+            out.add("#### Test data removed\n\n" + String.join("\n", removed));
+        }
+        if (!left.isEmpty()) {
+            out.add("#### Test data not removed, left in the workspace\n\n" + String.join("\n", left));
+        }
+        return String.join("\n\n", out);
+    }
+
+    // A count in a tidy-up's result, 0 for none.
+    private static long count(final Object value) {
+        return value instanceof final Number number
+                ? number.longValue()
+                : 0L;
+    }
+
+    // A count with its noun, e.g. "1 stream", "12 streams".
+    private static String counted(final long count, final String noun) {
+        return count + " " + noun + (count == 1
+                ? ""
+                : "s");
     }
 
     private static DocRef ref(final Map<String, Object> doc) {
@@ -1271,10 +1335,6 @@ class PromotionTidyUp {
         void report(final Map<String, Object> result, final boolean done, final List<Map<String, Object>> tidied) {
             if (done) {
                 result.put("tidied_up", tidied);
-                if (tidied.stream().anyMatch(item -> item.get("failed") != null)) {
-                    result.put("hint", result.get("hint") + " Say in plain words what the tidy-up couldn't remove "
-                                       + "(tidied_up's failed): it is left in the workspace.");
-                }
             } else if (!items.isEmpty()) {
                 result.put("tidy_up", "not done, as the user chose: the build's test data stays in the workspace");
             }

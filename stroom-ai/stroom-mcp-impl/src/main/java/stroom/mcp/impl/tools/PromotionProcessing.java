@@ -55,10 +55,26 @@ class PromotionProcessing {
     static final String BUILD_FILTERS = "build_filters";
     /// The key of a promoted filter's result saying which of the build's own filters to disable before enabling it.
     static final String BUILD_FILTERS_RUNNING = "disable_first";
+    /// The key of a promoted indexing filter's result naming the filter, on the events pipeline promoted with it, to
+    /// let process the build's streams again before enabling it.
+    static final String WAITS_FOR = "waits_for";
+    /// The key of a promoted indexing filter's result saying what its index needs before it is enabled: [#DROP],
+    /// [#EMPTY] or [#PRODUCTION].
+    static final String BEFORE = "before";
+    /// [#BEFORE]: the cluster admin drops the Elasticsearch index, so it starts empty.
+    static final String DROP = "drop";
+    /// [#BEFORE]: the user deletes the Lucene index's shards, so it starts empty.
+    static final String EMPTY = "empty";
+    /// [#BEFORE]: a production index, never dropped: the user decides whether indexing into it is meant.
+    static final String PRODUCTION = "production";
+    /// The key of a promoted indexing filter's result naming its index.
+    static final String INDEX = "index";
+    /// The key of a promoted filter's result naming the pipelines whose Events it reads.
+    static final String READS_PIPELINES = "reads_pipelines";
     /// What every filter promotion makes reads once enabled, as the approval and the review say it.
-    static final String READS_EVERY_STREAM = "created disabled; once enabled, each reads every stream of its "
-                                             + "selection, existing streams included. Enabling, ending or splitting "
-                                             + "filters is yours, in Stroom";
+    static final String READS_EVERY_STREAM = "The new filters are turned off: you turn each on in Stroom, on its "
+                                             + "pipeline's Processors tab. Once on, a filter processes all matching "
+                                             + "streams, existing ones included.";
 
     private final ProcessorFilterWrites filterWrites;
     private final StreamProcessing streamProcessing;
@@ -715,6 +731,15 @@ class PromotionProcessing {
             }
             if (before.what() != null) {
                 result.put("before_enabling", before.what());
+                result.put(BEFORE, before.kind());
+                result.put(INDEX, before.index());
+            }
+            final List<String> reads = entry.extraTerms().stream()
+                    .filter(term -> "Pipeline".equals(term.getField()) && term.getDocRef() != null)
+                    .map(term -> NullSafe.nonBlankStringElse(term.getDocRef().getName(), term.getDocRef().getUuid()))
+                    .toList();
+            if (!reads.isEmpty()) {
+                result.put(READS_PIPELINES, reads);
             }
             result.put("pipeline_link", link);
             final List<Map<String, Object>> actions = before.actions().stream().filter(Objects::nonNull).toList();
@@ -779,6 +804,7 @@ class PromotionProcessing {
                 result.put("before_enabling", result.get("before_enabling") + ". Enable it after "
                                               + PromotionLinks.filterOn(first) + " has reprocessed the build's "
                                               + "streams");
+                result.put(WAITS_FOR, first.get("filter_id"));
             }
         }
     }
@@ -908,8 +934,8 @@ class PromotionProcessing {
                 return new BeforeEnabling("'" + index + "' is not dropped: it is a production index ("
                                           + String.join("; ", others.stream().map(ProductionIndexes.Claim::said)
                         .distinct().toList()) + "), never dropped for a promotion. Enabled, this filter indexes "
-                                          + "into it beside what it holds: the user decides whether that is meant",
-                        List.of());
+                                          + "into it beside what it holds: you decide whether that is meant",
+                        List.of(), PRODUCTION, index);
             }
             final PipelineDoc held = pipelineDocs.read(pipeline.getUuid());
             final String request = IndexingRuns.dropRequest(held, index);
@@ -917,19 +943,20 @@ class PromotionProcessing {
                     ", or ")
                     ? request
                     : "`" + request + "`"),
-                    IndexingRuns.dropActions("drop-" + index, held, index));
+                    IndexingRuns.dropActions("drop-" + index, held, index), DROP, index);
         }
         final Optional<DocRef> lucene = indexingRuns.luceneIndex(pipeline.getUuid());
         if (lucene.isPresent() && !promoted.contains(lucene.get().getUuid())) {
-            return new BeforeEnabling(productionLucene(lucene.get(), entry), List.of());
+            return new BeforeEnabling(productionLucene(lucene.get(), entry), List.of(), PRODUCTION,
+                    lucene.get().getName());
         }
         if (lucene.isPresent()) {
             return new BeforeEnabling("first delete the shards of index '" + lucene.get().getName() + "' (its "
                                       + "Shards tab) " + fresh,
                     List.of(UserActionEntries.openDocument(links, ProcessingApprovals.withIndexType(lucene.get()),
-                            "delete its shards on the Shards tab, so it starts fresh")));
+                            "delete its shards on the Shards tab, so it starts fresh")), EMPTY, lucene.get().getName());
         }
-        return new BeforeEnabling(null, List.of());
+        return new BeforeEnabling(null, List.of(), null, null);
     }
 
     /// What a promoted indexing pipeline's filter into a production Lucene index says before it is enabled, in place of
@@ -955,7 +982,7 @@ class PromotionProcessing {
                + "promotion (the build indexed only into its test index). Enabled, this filter indexes " + reads
                + " into it beside what it holds; none of those Events are in it yet. Where the new version's own "
                + "filter translates streams an earlier version translated and this index holds already (existing "
-               + "streams included), their events are indexed again beside the earlier ones: the user decides "
+               + "streams included), their events are indexed again beside the earlier ones: you decide "
                + "whether that is meant";
     }
 
@@ -1046,7 +1073,13 @@ class PromotionProcessing {
     }
 
     // What comes before enabling a promoted filter, and its button.
-    private record BeforeEnabling(String what, List<Map<String, Object>> actions) {
+    /// What a promoted indexing pipeline's index needs before its filter is enabled.
+    ///
+    /// @param what    What is said of it, or null for nothing.
+    /// @param actions The user's steps for it.
+    /// @param kind    [#DROP], [#EMPTY] or [#PRODUCTION], or null for nothing.
+    /// @param index   The index's name, or null for nothing.
+    private record BeforeEnabling(String what, List<Map<String, Object>> actions, String kind, String index) {
 
     }
 

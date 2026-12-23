@@ -93,9 +93,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     // The status of a finished promotion: its table shown to the user as it is (by Stroom AI's chat itself).
     private static final String PROMOTED = "promoted";
     // How the agent closes a promotion: plainly, pointing at the table, which says the rest.
-    static final String CLOSING = "Then tell the user, in a sentence or two of plain words, that the build is "
-                                  + "promoted and that the section above says how to start processing: no tool "
-                                  + "names, statuses, field counts, versions or filter ids beyond what it says.";
+    static final String CLOSING = "Then close with a sentence or two of plain words: the build is promoted, and the "
+                                  + "table's list says what to do next.";
     // The status of a repeat call on a build promoted with nothing new in it since.
     static final String ALREADY_PROMOTED = "already_promoted";
     // What the chat remembers of the latest layout shown for a build: its review id.
@@ -303,9 +302,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                              + "promoted they are tidied up as the review lists (on unless the user unticks it, or "
                              + "tidy_up=false): their streams marked deleted, shards deleted, then the test docs "
                              + "deleted. A -VERIFY dashboard is promoted with the index it searches, re-pointed at "
-                             + "the production index (every stream, the last 7 days). New documents are moved to their destination "
-                             + "folders (UUIDs are kept, so filters and references keep working), role first, then "
-                             + "version: "
+                             + "the production index (every stream, the last 7 days). New documents are moved to "
+                             + "their destination folders (UUIDs are kept, so filters and references keep "
+                             + "working), role first, then version: "
                              + "<root>/<feed>/<Role>/<version> (e.g. Feeds/App-Logs/Events/V1.0, the version from the "
                              + "pipeline's name), or <root>/<feed>/<version> for a role whose location is elsewhere "
                              + "(e.g. Elastic Indices/App-Logs/V1.0); a pipeline's XSLTs, converter, index, "
@@ -773,7 +772,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .count();
         final Map<String, Object> shortForm = new LinkedHashMap<>();
         shortForm.put("build", build);
-        shortForm.put("layout", promoting + " document(s)");
+        shortForm.put("layout", promoting + (promoting == 1
+                ? " document"
+                : " documents"));
         shortForm.put("folders", Consent.Listed.inline(new ArrayList<>(new TreeSet<>(moveTargets(plan)))));
         if (!changedSaid.isEmpty()) {
             // In full: what the user agrees to lose from production but for its backup.
@@ -971,11 +972,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // What the tidy-up deleted isn't left in the workspace (otherwise the test feed is listed as left, and as
         // deleted).
         final Set<String> tidiedAway = tidy.deleted(tidied);
-        final String asPromoted = tidiedAway.isEmpty()
-                ? tree
-                : layout.promotionTree(plan, creating, tidiedAway) + PromotionRoleRoots.rootsNote(roots)
-                  + PromotionLayout.warningsNote(layoutWarnings)
-                  + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, true);
+        final String asPromoted = layout.promotionList(plan, creating, tidiedAway, path -> folderLink(context,
+                folders, path)) + PromotionLayout.warningsNote(layoutWarnings);
+        final String tidiedSaid = tidying
+                ? PromotionTidyUp.tidiedShown(tidied)
+                : tidy.items().isEmpty()
+                        ? ""
+                        : "#### Test data kept\n\nAs you chose, the build's test data stays in its workspace.";
         final Set<String> leftSaid = plan.stream()
                 .filter(p -> PromotionLayout.KEEP.equals(p.action())
                              && tidiedAway.contains(String.valueOf(p.doc().get("uuid"))))
@@ -985,8 +988,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> drops = new ArrayList<>();
         leftIndexes.forEach(left -> drops.addAll(left.actions()));
         testIndexDrops.forEach(left -> drops.addAll(left.actions()));
-        final Map<String, Object> result = promoted(context, build, plan, folders, asPromoted, done, warnings,
-                filters, followOnFilters, keeps, !predecessors.isEmpty(), drops, artefacts, moved);
+        final Map<String, Object> result = promoted(context, build, plan, asPromoted + (tidiedSaid.isEmpty()
+                ? ""
+                : "\n\n" + tidiedSaid), done, warnings, filters, followOnFilters, keeps, drops, artefacts, moved);
         if (!skippedSaid.isEmpty()) {
             result.put(SKIPPED_STAGE, skippedSaid);
         }
@@ -1417,75 +1421,22 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         return out;
     }
 
-    /// What the user does once the build is promoted, in Stroom (no filter is enabled, ended or changed by the tools):
-    /// disable the build's own filters still running; for each new filter whose feeds old filters select, which they
-    /// are, as facts (both process the same streams if both are enabled); enable the new filters when ready; and of
-    /// the earlier versions, what stays (a filter serving feeds outside the build, a follow-on reading the Events of
-    /// an earlier version that still translates some): never advised to be disabled or removed. A follow-on reading
-    /// only the Events of an earlier version that translates no other feed may be ended or disabled by the user, once
-    /// the new version's output is right.
+    /// What else the user is to know once the build is promoted, of the earlier versions (the tools never enable, end
+    /// or change a filter): what each earlier version keeps (never to be disabled or removed while it serves them),
+    /// the follow-on filters that stay too, and those reading only an earlier version that translates no other feed,
+    /// which the user may end or disable once the new version's output is right.
     ///
-    /// @param filters         What promotion made for the build's pipelines.
     /// @param followOnFilters What promotion made for the pipelines reading an earlier version's Events.
     /// @param keeps           What each earlier version keeps, by its name (none listed: it keeps nothing; not given:
     ///                        not known, and nothing is said of what reads its Events).
-    /// @param newVersion      True if the build promotes a new version of a promoted pipeline.
-    /// @return The steps, numbered.
-    static List<String> nextSteps(final List<Map<String, Object>> filters,
-                                  final List<Map<String, Object>> followOnFilters,
-                                  final Map<String, List<String>> keeps,
-                                  final boolean newVersion) {
-        return nextSteps(filters, followOnFilters, keeps, newVersion, true);
-    }
-
-    /// As [#nextSteps(List, List, Map, boolean)], the step enabling the new filters left out where it is said with
-    /// each filter (how to start processing, shown to the user).
-    ///
-    /// @param filters         What promotion made for the build's pipelines.
-    /// @param followOnFilters What promotion made for the pipelines reading an earlier version's Events.
-    /// @param keeps           What each earlier version keeps, by its name.
-    /// @param newVersion      True if the build promotes a new version of a promoted pipeline.
-    /// @param withEnabling    True to say the step enabling the new filters.
-    /// @return The steps, numbered.
-    static List<String> nextSteps(final List<Map<String, Object>> filters,
-                                  final List<Map<String, Object>> followOnFilters,
-                                  final Map<String, List<String>> keeps,
-                                  final boolean newVersion,
-                                  final boolean withEnabling) {
+    /// @return The sentences, in order.
+    static List<String> laterSteps(final List<Map<String, Object>> followOnFilters,
+                                   final Map<String, List<String>> keeps) {
         final List<String> steps = new ArrayList<>();
-        // A build's own filter still running with no end.
-        for (final Map<String, Object> filter : filters) {
-            if (filter.get(PromotionProcessing.BUILD_FILTERS_RUNNING) != null) {
-                steps.add((steps.size() + 1) + ". " + filter.get(PromotionProcessing.BUILD_FILTERS_RUNNING) + ".");
-            }
-        }
-        boolean overlapping = false;
-        for (final Map<String, Object> filter : filters) {
-            if (filter.get(PromotionSwitchOver.OLD_FILTERS) instanceof final List<?> old && !old.isEmpty()) {
-                overlapping = true;
-                steps.add((steps.size() + 1) + ". The new " + PromotionLinks.filterOn(filter)
-                          + " selects feeds old filters select too: "
-                          + String.join("; ", old.stream().map(String::valueOf).toList()) + ". If both are enabled, "
-                          + "both process the same streams: enabling, ending or splitting filters is the user's, in "
-                          + "Stroom (the tools change no old filter or dictionary).");
-            }
-        }
-        final List<String> enable = new ArrayList<>();
-        filters.stream()
-                .filter(filter -> !Boolean.TRUE.equals(filter.get("enabled")))
-                .forEach(filter -> enable.add(PromotionLinks.filterOn(filter)));
-        followOnFilters.stream()
-                .filter(filter -> !Boolean.TRUE.equals(filter.get("enabled")))
-                .forEach(filter -> enable.add(PromotionLinks.filterOn(filter) + " (reading the Events of '"
-                                              + filter.get("reads") + "')"));
-        if (withEnabling && !enable.isEmpty() && (overlapping || newVersion)) {
-            steps.add((steps.size() + 1) + ". Enable the new filters in Stroom when ready (each reads every stream of "
-                      + "its selection, existing streams included): " + String.join("; ", enable) + ".");
-        }
         keeps.forEach((name, kept) -> {
             if (!kept.isEmpty()) {
-                steps.add((steps.size() + 1) + ". '" + name + "' stays for the feeds this build doesn't move: "
-                          + String.join("; ", kept) + ". Never disable or remove it while it serves them.");
+                steps.add("Keep '" + name + "' for the feeds this build doesn't move: " + String.join("; ", kept)
+                          + ". Don't disable or remove it while it serves them.");
             }
         });
         final List<String> following = new ArrayList<>();
@@ -1501,13 +1452,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             }
         }
         if (!following.isEmpty()) {
-            steps.add((steps.size() + 1) + ". These stay too, as the earlier version they read still translates "
-                      + "feeds: " + String.join("; ", following) + ".");
+            steps.add("Keep these too, as the earlier version they read still translates feeds: "
+                      + String.join("; ", following) + ".");
         }
         if (!retiring.isEmpty()) {
-            steps.add((steps.size() + 1) + ". Once the new version's output is right, the user may end or disable "
-                      + "these in Stroom (the tools never do): they read the Events of an earlier version that "
-                      + "translates no other feed: " + String.join("; ", retiring) + ".");
+            steps.add("Once the new version's output is right, you may end or disable these in Stroom: they read the "
+                      + "Events of an earlier version that translates no other feed: " + String.join("; ", retiring)
+                      + ".");
         }
         return steps;
     }
@@ -2140,7 +2091,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             }
         }
         if (!said.isEmpty()) {
-            said.add("Each new filter is " + PromotionProcessing.READS_EVERY_STREAM);
+            said.add(PromotionProcessing.READS_EVERY_STREAM);
         }
         return said;
     }
@@ -2230,58 +2181,64 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
     }
 
-    // The layout the user approved, as promoted, with a link to open each folder in Stroom.
+    // The link that opens a folder of the layout, by its path from System; null for one not known.
+    private static String folderLink(final ToolCallContext context,
+                                     final Map<String, WriteGuard.Folder> folders,
+                                     final String path) {
+        final WriteGuard.Folder folder = folders.get(path);
+        return folder == null || folder.uuid() == null
+                ? null
+                : context.links().documentTarget(new DocRef(ExplorerConstants.FOLDER_TYPE, folder.uuid()));
+    }
+
+    // The layout the user approved, as promoted, then what to do next.
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Map<String, Object> promoted(final ToolCallContext context,
                                          final String build,
                                          final List<PromotionLayout.Step> plan,
-                                         final Map<String, WriteGuard.Folder> folders,
-                                         final String tree,
+                                         final String layoutSaid,
                                          final List<String> done,
                                          final List<String> warnings,
                                          final List<Map<String, Object>> filters,
                                          final List<Map<String, Object>> followOnFilters,
                                          final Map<String, List<String>> keeps,
-                                         final boolean newVersion,
                                          final List<Map<String, Object>> drops,
                                          final List<PromotionLinks.Artefact> artefacts,
                                          final Set<String> moved) {
-        final List<Map<String, Object>> links = new ArrayList<>();
-        for (final String path : new TreeSet<>(moveTargets(plan))) {
-            final WriteGuard.Folder folder = folders.get(path);
-            if (folder != null && folder.uuid() != null) {
-                final Map<String, Object> link = new LinkedHashMap<>();
-                link.put("folder", path);
-                link.put("link", context.links().documentTarget(new DocRef(ExplorerConstants.FOLDER_TYPE,
-                        folder.uuid())));
-                links.add(link);
+        final List<String> updated = new ArrayList<>();
+        final Map<String, String> kinds = new LinkedHashMap<>();
+        final List<DocRef> dashboards = new ArrayList<>();
+        for (final PromotionLayout.Step step : plan) {
+            final String type = String.valueOf(step.doc().get("type"));
+            final String kind = PromotionLinks.kindOf(type, PromotionLayout.roleOf(step));
+            if (PromotionLayout.WRITE_BACK.equals(step.action())) {
+                updated.add("- [" + kind + " " + step.doc().get("name") + "](" + context.links().documentTarget(
+                        new DocRef(type, step.target())) + ")");
+            } else if (PromotionLayout.MOVE.equals(step.action())) {
+                if (PipelineDoc.TYPE.equals(type)) {
+                    kinds.put(String.valueOf(step.doc().get("name")), kind);
+                } else if (PromotionWrites.isVerificationDashboard(step.doc())) {
+                    dashboards.add(ref(step.doc()));
+                }
             }
         }
-        final List<Map<String, Object>> updated = new ArrayList<>();
-        plan.stream().filter(p -> PromotionLayout.WRITE_BACK.equals(p.action())).forEach(p -> {
-            final Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("document", p.doc().get("name") + " (" + p.doc().get("type") + ")");
-            entry.put("link", context.links().documentTarget(new DocRef(String.valueOf(p.doc().get("type")),
-                    p.target())));
-            updated.add(entry);
-        });
         final Map<String, Object> result = new LinkedHashMap<>();
         // Content the user is to see as it is (the layout as promoted, what the tidy-up did), with no id to send back:
         // Stroom AI's chat gives its model such a result whole up to a higher limit than other results (otherwise a
         // result of 9,856 characters is stubbed without its layout or tidied_up, and read from the saved result).
-        // The layout as promoted, its folders' links, and how to start processing: shown to the user as they are (in
-        // Stroom AI's chat, by the chat itself), so no agent guesses a filter's state in its own words. Its status says
-        // the promotion is done: needs_showing was read as an approval still open.
+        // The layout as promoted and what to do next: shown to the user as they are (in Stroom AI's chat, by the chat
+        // itself), so no agent guesses a filter's state in its own words. Its status says the promotion is done:
+        // needs_showing was read as an approval still open.
         result.put("status", PROMOTED);
         result.put("build", build);
-        result.put("table", promotedShown(context.links(), build, tree, links, updated, filters, followOnFilters,
-                artefacts, moved, nextSteps(filters, followOnFilters, keeps, newVersion, false)));
+        result.put("table", promotedShown(build, layoutSaid, updated, PromotionLinks.whatToDoNext(context.links(),
+                filters, followOnFilters, artefacts, moved, kinds, dashboards, laterSteps(followOnFilters, keeps),
+                drops)));
         result.put("promoted", done);
         result.put("hint", (context.session().isChat()
-                ? "The promotion is done. Its table (the layout as promoted, each folder's link, and how to start "
-                  + "processing) is shown to the user in the chat already: don't repeat or restyle it."
-                : "The promotion is done. Show the user the table exactly as it is: the layout as promoted, each "
-                  + "folder's link, and how to start processing (the existing and new pipelines, each new filter "
-                  + "and its state).") + " " + CLOSING);
+                ? "The promotion is done. Its table is shown to the user in the chat already: don't repeat or restyle "
+                  + "it."
+                : "The promotion is done. Show the user the table exactly as it is.") + " " + CLOSING);
         if (!warnings.isEmpty()) {
             result.put("promoted_with_warnings", warnings);
         }
@@ -2295,9 +2252,10 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                                 + "offer if it finds none, or if the folder's AGENTS doc says them "
                                                 + "already.");
         }
-        // The card: the steps before enabling a new filter first (an index's drop), then the key artefacts linked. No
-        // button enables, disables or ends a filter: managing the transition is the user's, in Stroom.
-        final List<Map<String, Object>> first = new ArrayList<>(drops);
+        // The card: the steps before enabling a new filter first (an index's drop), then the other requests (a test
+        // index left). No button enables, disables or ends a filter: managing the transition is the user's, in
+        // Stroom, in the order the table's list says (a request only to copy can't be waited on).
+        final List<Map<String, Object>> first = new ArrayList<>();
         for (final Map<String, Object> filter : Stream.concat(filters.stream(), followOnFilters.stream()).toList()) {
             final Object actions = filter.remove(UserActionEntries.USER_ACTIONS);
             if (actions instanceof final List<?> list) {
@@ -2307,6 +2265,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                         .forEach(first::add);
             }
         }
+        first.addAll(drops);
         final List<Map<String, Object>> buttons = PromotionLinks.card(first);
         if (!buttons.isEmpty()) {
             result.put(UserActionEntries.USER_ACTIONS, buttons);
@@ -2314,58 +2273,25 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (!followOnFilters.isEmpty()) {
             result.put("follow_on_filters", followOnFilters);
         }
-        final List<String> nextSteps = nextSteps(filters, followOnFilters, keeps, newVersion);
-        if (!nextSteps.isEmpty()) {
-            result.put("next_steps", nextSteps);
-        }
         if (!filters.isEmpty()) {
             result.put("processing_filters", filters);
-            final String retold = "Tell the user each promoted pipeline has a processing filter, created disabled: "
-                                  + "once enabled it reads every stream of its selection, existing streams included. "
-                                  + "Enabling, ending or splitting filters is theirs, in Stroom (the tools change no "
-                                  + "old filter or dictionary): the table links the pipelines (their filters on the "
-                                  + "Processors tab) and the indexes. Give them the next_steps as they are; where old "
-                                  + "filters select a new filter's feeds (its old_filters), both process the same "
-                                  + "streams if both are enabled; what the earlier version keeps stays."
-                                  + (filters.stream().anyMatch(f -> f.get("before_enabling") != null)
-                    ? " Give the user each filter's before_enabling as it is: an index the build made is emptied or "
-                      + "dropped first, as it says (left as it is, it holds the build's sample beside what is "
-                      + "indexed again); a production index never is, and it says what the user decides instead."
-                    : "");
-            // In Stroom AI's chat the table shown says it all: retold, it came out technical.
-            result.put("next", context.session().isChat()
-                    ? "Nothing more to retell: the table shown says how to start processing, each new filter "
-                      + "created disabled for the user to enable in Stroom."
-                    : retold);
         }
         return result;
     }
 
-    // The promotion as the user sees it once done: the layout as promoted in a code block (links in it would be neither
-    // valid nor clickable), each folder's and each document updated in place's link, then how to start processing.
-    @SuppressWarnings("checkstyle:ParameterNumber")
-    private static String promotedShown(final StroomLinks links,
-                                        final String build,
-                                        final String tree,
-                                        final List<Map<String, Object>> folders,
-                                        final List<Map<String, Object>> updated,
-                                        final List<Map<String, Object>> filters,
-                                        final List<Map<String, Object>> followOnFilters,
-                                        final List<PromotionLinks.Artefact> artefacts,
-                                        final Set<String> moved,
-                                        final List<String> steps) {
-        final List<String> lines = new ArrayList<>(List.of("### Promoted: build '" + build + "'", "", "```",
-                tree.strip(), "```"));
-        if (!folders.isEmpty()) {
-            lines.addAll(List.of("", "#### Folders", ""));
-            folders.forEach(folder -> lines.add("- [" + folder.get("folder") + "](" + folder.get("link") + ")"));
-        }
+    // The promotion as the user sees it once done: where the build's documents went, as a nested list with each
+    // folder linked, what the tidy-up did, each document updated in place linked, then what to do next.
+    private static String promotedShown(final String build,
+                                        final String layoutSaid,
+                                        final List<String> updated,
+                                        final String next) {
+        final List<String> lines = new ArrayList<>(List.of("### Promoted: build '" + build + "'", "",
+                "#### Where the build's documents went", "", layoutSaid.strip()));
         if (!updated.isEmpty()) {
             lines.addAll(List.of("", "#### Updated in place", ""));
-            updated.forEach(doc -> lines.add("- [" + doc.get("document") + "](" + doc.get("link") + ")"));
+            lines.addAll(updated);
         }
-        lines.addAll(List.of("", PromotionLinks.startingProcessing(links, filters, followOnFilters, artefacts, moved,
-                steps)));
+        lines.addAll(List.of("", next));
         return String.join("\n", lines);
     }
 

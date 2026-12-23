@@ -515,7 +515,7 @@ class TestPromotionProcessing {
         assertThat(String.valueOf(production.getFirst().get("before_enabling")))
                 .contains("'ACME-INDEX' is not emptied: it is a production index",
                         "indexes the Events of 'Acme-V1.1-Events' into it beside what it holds",
-                        "none of those Events are in it yet", "the user decides whether that is meant")
+                        "none of those Events are in it yet", "you decide whether that is meant")
                 .doesNotContain("delete the shards");
         assertThat(production.getFirst()).doesNotContainKey("user_actions");
 
@@ -657,8 +657,12 @@ class TestPromotionProcessing {
         assertThat(made.get(1)).doesNotContainKey("reads_from");
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
                 .contains("the cluster admin drops the index so it starts fresh: `DELETE ecs-acme-v2`",
-                        "Enable it after filter 31 on [" + ProcessingWorld.EV.getName() + "](")
+                        "Enable it after filter 31 on [pipeline " + ProcessingWorld.EV.getName() + "](")
                 .contains("has reprocessed the build's streams");
+        // What the chat's list is built from: the filter to wait for, and what the index needs first.
+        assertThat(made.get(1)).containsEntry(PromotionProcessing.WAITS_FOR, 31)
+                .containsEntry(PromotionProcessing.BEFORE, PromotionProcessing.DROP)
+                .containsEntry(PromotionProcessing.INDEX, "ecs-acme-v2");
         assertThat(made.getFirst()).doesNotContainKeys("before_enabling", "user_actions");
         assertThat(TestCreateProcessorFilterTool.actions(made.get(1)))
                 .extracting(action -> action.get("id"))
@@ -725,7 +729,7 @@ class TestPromotionProcessing {
                 Set.of(), Set.of(), Set.of());
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("Enable it after filter 31 on [" + ProcessingWorld.EV.getName() + "](")
+                .contains("Enable it after filter 31 on [pipeline " + ProcessingWorld.EV.getName() + "](")
                 .doesNotContain("without the build's documents");
     }
 
@@ -747,7 +751,7 @@ class TestPromotionProcessing {
                 Set.of(), Set.of("ACME"));
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("Enable it after filter 31 on [" + ProcessingWorld.EV.getName() + "](");
+                .contains("Enable it after filter 31 on [pipeline " + ProcessingWorld.EV.getName() + "](");
     }
 
     @Test

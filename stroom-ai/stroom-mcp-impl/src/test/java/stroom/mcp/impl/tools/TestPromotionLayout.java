@@ -203,6 +203,34 @@ class TestPromotionLayout {
     }
 
     @Test
+    void theLayoutShownIsANestedListOfLinkedFoldersEachDocumentWithItsKind() {
+        world.add(PipelineDoc.TYPE, "ACME-V1.0-Events", world.folder("System/Feeds/Events/Acme").uuid, "prod");
+        final PromotionLayout.Step gone = step(FeedDoc.TYPE, "ACME-GONE", PromotionLayout.KEEP,
+                "left in the workspace");
+        final List<PromotionLayout.Step> plan = List.of(
+                step(PipelineDoc.TYPE, "ACME-V1.1-Events", PromotionLayout.MOVE, "System/Feeds/Events/Acme/V1.1"),
+                step(XsltDoc.TYPE, "ACME-V1.1-Events", PromotionLayout.MOVE, "System/Feeds/Events/Acme/V1.1"),
+                step(PipelineDoc.TYPE, "ACME-V1.0-Events", PromotionLayout.WRITE_BACK, "prod"),
+                step(FeedDoc.TYPE, "ACME-MCP-TEST", PromotionLayout.KEEP, "left in the workspace"),
+                gone);
+
+        final String list = layout.promotionList(plan, List.of("System/Feeds/Events/Acme/V1.1"),
+                Set.of(String.valueOf(gone.doc().get("uuid"))), path -> path.endsWith("V1.1")
+                        ? null
+                        : "?open=" + path);
+
+        // The chain of folders each holding one folder merged into one item; a folder not made yet not linked.
+        assertThat(list).isEqualTo("- **[System/Feeds/Events/Acme](?open=System/Feeds/Events/Acme)**\n"
+                                   + "  - **V1.1** (new)\n"
+                                   + "    - Translation pipeline: ACME-V1.1-Events\n"
+                                   + "    - Translation XSLT: ACME-V1.1-Events\n"
+                                   + "  - Pipeline: ACME-V1.0-Events (updated from its working copy, backed up "
+                                   + "first)\n\n"
+                                   + "Left in the workspace: feed ACME-MCP-TEST.")
+                .doesNotContain("ACME-GONE", "├──");
+    }
+
+    @Test
     void aWorkingCopyWhoseOriginalIsGoneIsSaidApart() {
         final String tree = layout.promotionTree(List.of(
                 step(PipelineDoc.TYPE, "ACME-Events", PromotionLayout.MOVE, "System/Feeds/Acme"),
