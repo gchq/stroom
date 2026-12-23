@@ -1,0 +1,1644 @@
+{
+  "evalCase" : "60_jsonl_azure_audit_new_group",
+  "source" : "evals-b1/haiku-60/60_jsonl_azure_audit_new_group.jsonl",
+  "build" : "eval-60-154529",
+  "feed" : "EVAL-60-154529",
+  "turns" : [ {
+    "user" : "SAID",
+    "text" : "Onboard \"Microsoft 365 unified audit log, a later build (a new Identity group beside the promoted Messaging group)\" into Stroom.\n\nSample:\n{\"CreationTime\": \"2026-11-10T00:00:03\", \"Id\": \"20eb2f59-90a0-3949-7e38-39672f4c9829\", \"Operation\": \"SharingSet\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 2, \"UserId\": \"svc-integration@contoso.example\", \"ClientIP\": \"203.0.113.101\", \"Workload\": \"SharePoint\", \"event\": {\"SiteUrl\": \"https://contoso.sharepoint.example/sites/hr\", \"SourceFileName\": \"plan.docx\", \"SourceRelativeUrl\": \"Shared Documents\", \"UserAgent\": \"Mozilla/5.0\", \"ListItemUniqueId\": \"383cf4c7-989b-7fa4-f11a-457adaef833e\", \"ItemType\": \"File\", \"SourceFileExtension\": \"docx\", \"ObjectId\": \"https://contoso.sharepoint.example/sites/hr/Shared Documents/plan.docx\", \"WebId\": \"ef908c03-0739-16d5-c4d7-e81299ca817b\", \"ListId\": \"59f1bf3e-2d1d-92b5-8243-d6a340fe7fe4\", \"Platform\": \"iOS\", \"IsManagedDevice\": false, \"TargetUserOrGroupName\": \"kate.jones@contoso.example\", \"TargetUserOrGroupType\": \"Member\", \"EventData\": \"<PermissionsGranted>Full Control</PermissionsGranted><ExpirationDate>2026-12-10T00:00:03Z</ExpirationDate><Type>Edit</Type><MembersCanShare>true</MembersCanShare>\"}, \"UserKey\": \"1003E0C29E6FC1\", \"UserType\": 5, \"Version\": 1}\n{\"CreationTime\": \"2026-11-10T00:00:08\", \"Id\": \"447b9160-a67a-285b-2941-1351db80498f\", \"Operation\": \"MeetingParticipantDetail\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 25, \"UserId\": \"sam.taylor@contoso.example\", \"ClientIP\": \"203.0.113.116\", \"Workload\": \"MicrosoftTeams\", \"event\": {\"TeamName\": \"Finance\", \"ChannelName\": \"General\", \"CommunicationType\": \"Team\", \"TeamGuid\": \"0b9a8c7d-6e5f-4a3b-9c2d-1e0f2a3b4c5d\", \"MeetingDetailId\": \"a374a944-a5b7-0a48-a3bd-9766c597ed82\", \"Attendees\": [{\"UPN\": \"anja.michel@contoso.example\", \"DisplayName\": \"Anja Michel\", \"Role\": \"Organizer\", \"JoinTime\": \"2026-11-09T23:03:36Z\", \"LeaveTime\": \"2026-11-10T00:00:08Z\"}, {\"UPN\": \"li.wei@contoso.example\", \"DisplayName\": \"Li Wei\", \"Role\": \"Attendee\", \"JoinTime\": \"2026-11-09T22:59:59Z\", \"LeaveTime\": \"2026-11-10T00:00:08Z\"}, {\"UPN\": \"omar.haddad@contoso.example\", \"DisplayName\": \"Omar Haddad\", \"Role\": \"Organizer\", \"JoinTime\": \"2026-11-09T23:02:05Z\", \"LeaveTime\": \"2026-11-10T00:00:08Z\"}], \"DeviceInformation\": \"Teams mobile (iOS)\"}, \"UserKey\": \"1003BA7577847F\", \"UserType\": 0, \"Version\": 1}\n{\"CreationTime\": \"2026-11-10T00:00:09\", \"Id\": \"c2252ed5-5f9f-5723-bb63-22defc09ceb2\", \"Operation\": \"SharingSet\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 50, \"UserId\": \"anja.michel@contoso.example\", \"ClientIP\": \"203.0.113.205\", \"Workload\": \"OneDrive\", \"event\": {\"SiteUrl\": \"https://contoso.sharepoint.example/sites/hr\", \"SourceFileName\": \"budget.xlsx\", \"SourceRelativeUrl\": \"Shared Documents\", \"UserAgent\": \"Mozilla/5.0\", \"ListItemUniqueId\": \"47e27a0a-c3ba-526c-302e-512d50f02cc1\", \"ItemType\": \"File\", \"SourceFileExtension\": \"xlsx\", \"ObjectId\": \"https://contoso.sharepoint.example/sites/hr/Shared Documents/budget.xlsx\", \"WebId\": \"68801a2c-d77d-3d44-2bf5-f1a2f6e4f821\", \"ListId\": \"147673c6-8f5e-f2c7-f896-f1d77697e1b9\", \"Platform\": \"iOS\", \"IsManagedDevice\": true, \"TargetUserOrGroupName\": \"li.wei@contoso.example\", \"TargetUserOrGroupType\": \"Member\", \"EventData\": \"<PermissionsGranted>Contribute</PermissionsGranted><ExpirationDate>2026-12-10T00:00:09Z</ExpirationDate><Type>View</Type><MembersCanShare>true</MembersCanShare>\"}, \"UserKey\": \"10039ADBF294AB\", \"UserType\": 0, \"Version\": 1, \"AppAccessContext\": {\"AADSessionId\": \"563ea497-e8c1-d3ca-e138-a9486aa9b9e0\", \"UniqueTokenId\": \"034811d2daded2fff5c9d8\", \"ClientAppId\": \"758aa2a3-5f2d-c9ee-fe73-cec11177e68d\", \"IssuedAtTime\": null}}\n{\"CreationTime\": \"2026-11-10T00:00:15\", \"Id\": \"6b04837b-cfb1-c2a6-ee8c-a128203b76e2\", \"Operation\": \"New-InboxRule\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 2, \"UserId\": \"sam.taylor@contoso.example\", \"ClientIP\": \"203.0.113.207\", \"Workload\": \"ExchangeOnline\", \"event\": {\"MailboxOwnerUPN\": \"sam.taylor@contoso.example\", \"ClientInfoString\": \"Client=REST;Outlook\", \"LogonType\": 1, \"ExternalAccess\": false, \"MailboxGuid\": \"357dcfb8-6b3d-46a5-5141-1abd5e35f860\", \"Parameters\": [{\"Name\": \"Name\", \"Value\": \"FW to personal\"}, {\"Name\": \"SubjectContainsWords\", \"Value\": \"invoice;payment\"}, {\"Name\": \"MoveToFolder\", \"Value\": \"Conversation History\"}, {\"Name\": \"StopProcessingRules\", \"Value\": \"True\"}]}, \"UserKey\": \"10034A09FDE016\", \"UserType\": 0, \"Version\": 1, \"AppAccessContext\": {\"AADSessionId\": \"274c5bcc-d17d-40fa-3466-4e44446b8fbd\", \"UniqueTokenId\": \"a103aa07fca27f307a7814\", \"ClientAppId\": \"46596afa-ac0d-7858-16be-8d57b6a71a5c\", \"IssuedAtTime\": null}}\n{\"CreationTime\": \"2026-11-10T00:00:15\", \"Id\": \"f84100fe-e622-8caf-9f97-f7a5a1387788\", \"Operation\": \"Send\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 50, \"UserId\": \"kate.jones@contoso.example\", \"ClientIP\": \"203.0.113.57\", \"Workload\": \"ExchangeOnline\", \"event\": {\"MailboxOwnerUPN\": \"kate.jones@contoso.example\", \"ClientInfoString\": \"Client=OWA\", \"LogonType\": 1, \"ExternalAccess\": false, \"Item\": {\"Subject\": \"Re: roster\", \"SizeInBytes\": 483614, \"Id\": \"AAMk932852733B0B4EB124287576D05385AE\", \"InternetMessageId\": \"<f8ce0925-1d31-cdfa-43a9-370a3d1cfa00@contoso.example>\", \"ParentFolder\": {\"Id\": \"AAMk90A10BA08B321FA06661053B97BD876C\", \"Path\": \"\\\\Sent Items\"}, \"Recipients\": [\"anja.michel@contoso.example\", \"accounts@fabrikam.example\"], \"Body\": {\"ContentType\": \"HTML\", \"Content\": \"<html><head><meta charset=\\\"utf-8\\\"></head><body dir=\\\"ltr\\\"><p>Morning all,</p><p>Please find the figures attached; the totals in column F are still provisional.</p><p>Kind regards,<br/>Kate Jones<br/><br/>This email and any attachments are confidential. If you are not the intended recipient, please delete it and notify the sender.</p></body></html>\"}}, \"MailboxGuid\": \"3ddbd4ed-0fab-e388-2187-ed22c2f8030b\"}, \"UserKey\": \"1003984AD21FD3\", \"UserType\": 0, \"Version\": 1, \"AppAccessContext\": {\"AADSessionId\": \"253f39b3-414a-9066-aa6b-c825c4090c54\", \"UniqueTokenId\": \"135b21ecd66022135b0685\", \"ClientAppId\": \"a5f506c7-7e16-0946-99cf-a71d4ec0e7f0\", \"IssuedAtTime\": null}}\n{\"CreationTime\": \"2026-11-10T00:00:17\", \"Id\": \"6d888428-30d6-6f8c-32ee-ce62777a6833\", \"Operation\": \"MailItemsAccessed\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 25, \"UserId\": \"li.wei@contoso.example\", \"ClientIP\": \"203.0.113.6\", \"Workload\": \"ExchangeOnline\", \"event\": {\"MailboxOwnerUPN\": \"li.wei@contoso.example\", \"ClientInfoString\": \"Client=REST;Outlook\", \"LogonType\": 1, \"ExternalAccess\": false, \"MailboxGuid\": \"5a6f815d-2cf3-e2c6-2bd8-84f3f5cf6d5e\", \"OperationProperties\": [{\"Name\": \"MailAccessType\", \"Value\": \"Sync\"}, {\"Name\": \"IsThrottled\", \"Value\": \"False\"}], \"Folders\": [{\"Id\": \"AAMk32B9462D427DC07FB8B6CF8503817067\", \"Path\": \"\\\\Drafts\", \"FolderItems\": [{\"InternetMessageId\": \"<37fd1f4c-f7fe-d873-6625-67cf16f25260@contoso.example>\", \"SizeInBytes\": 315880}, {\"InternetMessageId\": \"<0fa6dea5-03d8-00be-dc1f-08d564214d87@contoso.example>\", \"SizeInBytes\": 55909}, {\"InternetMessageId\": \"<f1eb1ad9-81b2-68d2-6b60-95a6bce838e0@contoso.example>\", \"SizeInBytes\": 276009}]}], \"OperationCount\": 3}, \"UserKey\": \"100327B5F8D711\", \"UserType\": 0, \"Version\": 1}\n\n\nOur Microsoft 365 audit log is onboarded already: its feed carries every workload's records, and the Messaging group (Exchange Online and Teams) is built and promoted. Now add the Azure AD records as a new group called \"Identity\", with its Events indexed in an index of its own, and promote it once it's done. Leave Messaging as it is.\n\nThe data is in Stroom already: the feed `EVAL-60-154529` (in Eval Feeds) holds it, and its earlier build is promoted beside it. What's above is only the first lines of its data. Index into Lucene (there is no Elasticsearch here) with the stroom-flat field convention. Name the build `eval-60-154529`; the feed is `EVAL-60-154529`. Once the index is verified and both pipelines are documented, promote the build, keeping its documents where the feed's other documents are.",
+    "steps" : [ {
+      "tool" : "start_build",
+      "said" : "I'll start by opening the build on the existing feed so I can see what the earlier Messaging build left behind.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "feeds" : [ "EVAL-60-154529" ],
+        "kind" : "events"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "folder_contents",
+      "arguments" : {
+        "name" : "EVAL-60-154529"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "said" : "The feed is aggregated, with a Messaging group already promoted. I'll read its source-type registry and the earlier survey before surveying for the Identity records.",
+      "arguments" : {
+        "uuid" : "${c1:/documents/4/uuid#0}"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "arguments" : {
+        "uuid" : "${c1:/documents/5/uuid#0}"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "arguments" : {
+        "uuid" : "${c1:/documents/4/uuid#0}",
+        "part" : "txt"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_file",
+      "arguments" : {
+        "path" : "/documents/${c1:/documents/4/uuid#0}/txt.txt",
+        "start_line" : 1,
+        "line_count" : 25
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "survey_feed",
+      "said" : "The registry has the Azure AD source type (`AzureActiveDirectory`, parked for a later build), so that is the Identity group. The sample you pasted holds no Azure AD records, only other workloads; I'll work from the feed's own data, where the registry counts 72 Azure AD records. Next I'll survey the feed afresh for this build.",
+      "arguments" : {
+        "feed" : "EVAL-60-154529",
+        "build" : "eval-60-154529",
+        "aggregated" : true,
+        "source_type_field" : "Workload"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "record_source_types",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "feed" : "EVAL-60-154529",
+        "group" : "Identity"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "record_source_types",
+      "said" : "Here is the source-type table from the feed's census, as the tool returned it:\n\n| Source type | Match | Records | Top kinds | Signals | Suggested | Status |\n| --- | --- | --- | --- | --- | --- | --- |\n| SharePoint | = SharePoint | about 34.0% (136 in 1 stream(s) of the sample) | FileAccessed 53, SharingSet 34, FileDownloaded 26 | actor 100.0%, client_address 100.0%, access_words 100.0% | security audit (high; profiled from 136 of 136 records, 1 stream(s)) | parked |\n| ExchangeOnline | = ExchangeOnline | about 28.2% (113 in 1 stream(s) of the sample) | MailItemsAccessed 44, New-InboxRule 30, MoveToDeletedItems 20 | actor 100.0%, client_address 100.0%, access_words 84.1% | security audit (high; profiled from 113 of 113 records, 1 stream(s)) | in group 'Messaging' |\n| AzureActiveDirectory | = AzureActiveDirectory | about 18.0% (72 in 1 stream(s) of the sample) | UserLoggedIn 27, UserLoginFailed 17, Add member to role. 16 | actor 100.0%, client_address 100.0%, outcome 100.0%, access_words 62.5% | security audit (high; profiled from 72 of 72 records, 1 stream(s)) | parked |\n| MicrosoftTeams | = MicrosoftTeams | about 12.0% (48 in 1 stream(s) of the sample) | MessageSent 23, MeetingParticipantDetail 15, TeamMemberAdded 10 | actor 100.0%, client_address 100.0%, outcome 4.2%, access_words 27.1%, heartbeats 4.2% | security audit (medium; profiled from 48 of 48 records, 1 stream(s)) | in group 'Messaging' |\n| OneDrive | = OneDrive | about 7.8% (31 in 1 stream(s) of the sample) | SharingSet 11, FileAccessed 11, FileModified 5 | actor 100.0%, client_address 100.0%, access_words 100.0% | security audit (high; profiled from 31 of 31 records, 1 stream(s)) | parked |",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "feed" : "EVAL-60-154529",
+        "group" : "Identity"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "survey_feed",
+      "said" : "The Identity group now holds `AzureActiveDirectory`, and the registry is written. Next I'll survey the Identity records for their kinds of event.",
+      "arguments" : {
+        "feed" : "EVAL-60-154529",
+        "build" : "eval-60-154529"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The survey covers all 72 Azure AD records, with four kinds of event. Next I'll catalogue them.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source" : "EVAL-60-154529 Identity"
+      },
+      "error" : false,
+      "status" : "listed",
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "said" : "The catalogue starts with four draft types, all low confidence. Before I propose the final set, I'll check which action elements the event-logging schema allows for these.",
+      "arguments" : {
+        "element" : "EventDetail"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "fetch_events",
+      "said" : "The schema allows `Authenticate` for logons and `Authorise` for account changes, so I'll use those. To place the Target and ModifiedProperties fields correctly I need to see one record of each change type.",
+      "arguments" : {
+        "stream_id" : {
+          "$ref" : "c6:/census/values/0/streams"
+        },
+        "first_record" : 10,
+        "record_count" : 1,
+        "max_chars" : 4000
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "fetch_events",
+      "arguments" : {
+        "stream_id" : {
+          "$ref" : "c6:/census/values/0/streams"
+        },
+        "first_record" : 37,
+        "record_count" : 1,
+        "max_chars" : 4000
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "said" : "I have the account-change structure I need. Before writing placements, I'll check the child elements of `Authenticate` and `Authorise` in the schema.",
+      "arguments" : {
+        "element" : "EventDetail/Authenticate, EventDetail/Authorise, EventDetail/Update"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "I now have enough to propose the Identity event types. The schema has `ResetPassword` under `Authenticate`, so I'll use it for password resets. Account changes go under `Authorise`.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source" : "EVAL-60-154529 Identity",
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Authenticate-UserLoggedIn",
+          "title" : "User_logged_in",
+          "description" : "A user signed in to Microsoft Entra ID (Azure AD) successfully.",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "actor" : "UserId",
+          "success" : "true",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "UserLoggedIn"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "sampled",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Authenticate-UserLoginFailed",
+          "title" : "User_login_failed",
+          "description" : "A sign-in to Microsoft Entra ID (Azure AD) by a user failed.",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "actor" : "UserId",
+          "success" : "false",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "UserLoginFailed"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "sampled",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Authenticate-ResetUserPassword",
+          "title" : "User_password_reset",
+          "description" : "A user's password was reset in Microsoft Entra ID (Azure AD).",
+          "event_detail" : "Authenticate",
+          "action" : "ResetPassword",
+          "actor" : "UserId",
+          "success" : "true",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "Reset user password."
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "sampled",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Authorise-AddMemberToRole",
+          "title" : "Add_member_to_role",
+          "description" : "A member was added to a directory role in Microsoft Entra ID (Azure AD).",
+          "event_detail" : "Authorise",
+          "action" : "Modify",
+          "actor" : "UserId",
+          "success" : "true",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "Add member to role."
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "sampled",
+          "confidence" : "medium",
+          "doubt" : "the role and the account added are in event.ModifiedProperties and event.Target, a list each: kept as Data until their placement is settled"
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The tool wants `basis` to name where each type comes from, so I'll resend with `agent_knowledge`.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source" : "EVAL-60-154529 Identity",
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Authenticate-UserLoggedIn",
+          "title" : "User_logged_in",
+          "description" : "A user signed in to Microsoft Entra ID (Azure AD) successfully.",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "actor" : "UserId",
+          "success" : "true",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "UserLoggedIn"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "agent_knowledge",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Authenticate-UserLoginFailed",
+          "title" : "User_login_failed",
+          "description" : "A sign-in to Microsoft Entra ID (Azure AD) by a user failed.",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "actor" : "UserId",
+          "success" : "false",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "UserLoginFailed"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "agent_knowledge",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Authenticate-ResetUserPassword",
+          "title" : "User_password_reset",
+          "description" : "A user's password was reset in Microsoft Entra ID (Azure AD).",
+          "event_detail" : "Authenticate",
+          "action" : "ResetPassword",
+          "actor" : "UserId",
+          "success" : "true",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "Reset user password."
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "agent_knowledge",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Authorise-AddMemberToRole",
+          "title" : "Add_member_to_role",
+          "description" : "A member was added to a directory role in Microsoft Entra ID (Azure AD).",
+          "event_detail" : "Authorise",
+          "action" : "Modify",
+          "actor" : "UserId",
+          "success" : "true",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "Add member to role."
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "agent_knowledge",
+          "confidence" : "medium",
+          "doubt" : "the role and the account added are in event.ModifiedProperties and event.Target, a list each: kept as Data until their placement is settled"
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catalogue recorded all four types with 27+17+12+16 = 72 records matched, none uncatalogued. The review applied some placements and flagged gaps: the logon `Action` isn't written, and the failed-logon reason and the add-to-role target need placing. I'll apply those fixes.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source" : "EVAL-60-154529 Identity",
+        "proposals" : [ {
+          "op" : "change",
+          "type_id" : "Authenticate-UserLoggedIn",
+          "placements" : [ {
+            "path" : "Action",
+            "value" : "Logon"
+          } ],
+          "kept_as_data" : {
+            "event.DeviceProperties" : "OS and browser of the signing-in device; not the Authenticate/Device element, which names a device of its own"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Authenticate-UserLoginFailed",
+          "placements" : [ {
+            "path" : "Action",
+            "value" : "Logon"
+          }, {
+            "path" : "Outcome/Reason",
+            "field" : "event.LogonError"
+          } ],
+          "kept_as_data" : {
+            "event.DeviceProperties" : "OS and browser of the signing-in device; not the Authenticate/Device element, which names a device of its own"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Authenticate-ResetUserPassword",
+          "placements" : [ {
+            "path" : "Action",
+            "value" : "ResetPassword"
+          } ],
+          "kept_as_data" : {
+            "event.Target" : "the account whose password was reset, as two items (object id and account name) with no single User element to hold them",
+            "event.ModifiedProperties" : "ForceChangePasswordNextLogin flag change, kept as Data",
+            "event.DeviceProperties" : "OS and browser of the device; not the Authenticate/Device element"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Authorise-AddMemberToRole",
+          "placements" : [ {
+            "path" : "Action",
+            "value" : "Modify"
+          }, {
+            "path" : "User",
+            "for_each" : {
+              "array" : "event.Target"
+            },
+            "fields" : [ {
+              "path" : "Id",
+              "field" : "ID"
+            }, {
+              "path" : "Type",
+              "field" : "Type"
+            } ]
+          } ],
+          "kept_as_data" : {
+            "event.DeviceProperties" : "OS and browser of the device; not the Authenticate/Device element"
+          }
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Three of the four changes were recorded. The failed-logon `LogonError` value (`InvalidPasswordCount`) isn't a failure reason, so I'll keep it as Data rather than map it wrongly. I'll also place the added role name.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source" : "EVAL-60-154529 Identity",
+        "proposals" : [ {
+          "op" : "change",
+          "type_id" : "Authenticate-UserLoginFailed",
+          "placements" : [ {
+            "path" : "Action",
+            "value" : "Logon"
+          } ],
+          "kept_as_data" : {
+            "event.DeviceProperties" : "OS and browser of the signing-in device; not the Authenticate/Device element",
+            "event.LogonError" : "a counter name (InvalidPasswordCount), not one of the schema's failure reasons, so kept as Data"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Authorise-AddMemberToRole",
+          "placements" : [ {
+            "path" : "AddGroups/Group/Name",
+            "pair" : {
+              "list" : "event.ModifiedProperties",
+              "name" : "Role.DisplayName",
+              "value_key" : "NewValue"
+            }
+          } ]
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "All four types are recorded and the catalogue covers every record, with none uncatalogued. Next I'll put the set to you for confirmation.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Here is the high-confidence set, as the tool returned it:\n\n| Action | Event type | Records | Recognised by |\n| --- | --- | --- | --- |\n| Authenticate | `Authenticate-ResetUserPassword` User_password_reset | 12 | Operation is \"Reset user password.\" |\n|  | `Authenticate-UserLoggedIn` User_logged_in | 27 | Operation is UserLoggedIn |\n|  | `Authenticate-UserLoginFailed` User_login_failed | 17 | Operation is UserLoginFailed |\n\nWorth a look: none. Every one is in the sample, written as an event under its action element, with a description of its own.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The three high-confidence types are confirmed. The one remaining type is medium confidence, so here is its row as the tool returned it:\n\n| Action | Event type | Records | Recognised by | Worth a look because |\n| --- | --- | --- | --- | --- |\n| Authorise | `Authorise-AddMemberToRole` Add_member_to_role | 16 | Operation is \"Add member to role.\" | the role and the account added are in event.ModifiedProperties and event.Target, a list each: kept as Data until their placement is settled |",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The catalogue is confirmed for all four types, with no uncatalogued records. Next I'll draft the Identity translation mapping from the sample, matching the Messaging group's environment settings.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source_name" : "Microsoft 365 unified audit log",
+        "environment" : "Eval",
+        "time_zone" : "UTC",
+        "schema_version" : "4.1.0"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The draft needs to know which key holds the value in `ModifiedProperties`. Here is the example item it showed:\n\nAn item of event.ModifiedProperties (its Name names the property):\n\n```json\n{\"Name\": \"ForceChangePasswordNextLogin\", \"NewValue\": \"[true]\", \"OldValue\": \"[false]\"}\n```",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source_name" : "Microsoft 365 unified audit log",
+        "environment" : "Eval",
+        "time_zone" : "UTC",
+        "schema_version" : "4.1.0"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The draft is mostly right, but two things need fixing before I build. First, the common module writes the system as \"Microsoft 365\" for the Messaging group, so the Identity group should match. Second, the failed-logon and reset rules take the user from `UserKey`, while the successful logon uses `UserId`. I'll redraft with the system name and a Generator proposal, then correct the user field.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source_name" : "Microsoft 365 unified audit log",
+        "system_name" : "Microsoft 365",
+        "environment" : "Eval",
+        "time_zone" : "UTC",
+        "schema_version" : "4.1.0",
+        "event_source_proposals" : {
+          "Generator" : [ {
+            "source" : "Microsoft 365 unified audit log",
+            "why" : "the source the records come from: their Workload and RecordType name Microsoft 365 audit data"
+          } ]
+        },
+        "event_source_choices" : {
+          "System/Name" : "Microsoft 365",
+          "System/Environment" : "Eval",
+          "Generator" : "Microsoft 365 unified audit log"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The redraft still carries \"Unknown\" as the system name, and it doesn't use the `UserKey`-to-user consistency I wanted. I'll correct both through `changes`: the system name matches the Messaging group's \"Microsoft 365\", and the failed and reset rules take the user from `UserId`, as the successful logon does. Then I'll build the Identity group's XSLT.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "group" : "Identity",
+        "feeds" : [ "EVAL-60-154529" ],
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "schema_version" : "4.1.0",
+        "change" : "Identity group: Azure AD sign-ins, password resets and role adds, catalogued and mapped from the feed's own records",
+        "changes" : {
+          "common" : [ {
+            "path" : "EventSource/System/Name",
+            "value" : "Microsoft 365"
+          } ],
+          "events" : [ {
+            "name" : "authenticate_user_login_failed",
+            "fields" : [ {
+              "path" : "EventDetail/Authenticate/User/Id",
+              "field" : "UserId"
+            } ]
+          }, {
+            "name" : "authenticate_reset_user_password",
+            "fields" : [ {
+              "path" : "EventDetail/Authenticate/User/Id",
+              "field" : "UserId"
+            } ]
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The Identity XSLT is saved. The sample check flags an `eventLogonError` Data entry in three rules that never carry that field, so I'll remove those entries.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "uuid" : "${c25:/group/xslt/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "schema_version" : "4.1.0",
+        "change" : "Dropped eventLogonError from the rules whose records never carry LogonError (only the failed logon does)",
+        "changes" : {
+          "events" : [ {
+            "name" : "authenticate_user_logged_in",
+            "fields" : [ {
+              "path" : "EventDetail/Authenticate/Data",
+              "data_name" : "eventLogonError",
+              "remove" : true
+            } ]
+          }, {
+            "name" : "authenticate_reset_user_password",
+            "fields" : [ {
+              "path" : "EventDetail/Authenticate/Data",
+              "data_name" : "eventLogonError",
+              "remove" : true
+            } ]
+          }, {
+            "name" : "authorise_add_member_to_role",
+            "fields" : [ {
+              "path" : "EventDetail/Authorise/Data",
+              "data_name" : "eventLogonError",
+              "remove" : true
+            } ]
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "find_pipeline_templates",
+      "said" : "The Identity XSLT is clean, with the system name matching the Messaging group. Next I'll find the translation template the Messaging pipeline inherits from, so the Identity pipeline can be a child of it.",
+      "arguments" : {
+        "stage" : "translation"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_pipeline",
+      "said" : "The JSON translation template has one child, which is the Messaging pipeline, so it's the right parent. I'll create the Identity pipeline from it.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "group" : "Identity",
+        "template_uuid" : "${c27:/candidates/0/uuid#0}",
+        "name" : "EVAL-60-154529 Identity V1.0",
+        "description" : "Translates the Azure AD (AzureActiveDirectory) records of the EVAL-60-154529 feed to Events: sign-ins, failed sign-ins, password resets and directory role adds. Its Events go to the feed's Events; the other source types pass over."
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_pipeline",
+      "said" : "Here is the pipeline the tool is asking you to confirm:\n\n- **Build:** eval-60-154529\n- **Pipeline name:** EVAL-60-154529 Identity V1.0\n- **Template:** Event Data (JSON)\n- **Sets:** translationFilter.xslt",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "group" : "Identity",
+        "template_uuid" : "${c27:/candidates/0/uuid#0}",
+        "name" : "EVAL-60-154529 Identity V1.0",
+        "description" : "Translates the Azure AD (AzureActiveDirectory) records of the EVAL-60-154529 feed to Events: sign-ins, failed sign-ins, password resets and directory role adds. Its Events go to the feed's Events; the other source types pass over."
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "step_sample",
+      "said" : "The pipeline is created. Next I'll step every sample record through it.",
+      "arguments" : {
+        "pipeline_uuid" : "${c29:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "ask_user",
+      "said" : "Stepping is clean: no blocking errors, all four event types stepped, and 229 other-workload records passed over as intended. The one review item is a JSON string value over 10,000 characters in record 85, which Stroom truncates by default. Keeping it whole or cutting it is your call, so I'll ask.",
+      "arguments" : {
+        "intro" : "One decision before the Identity pipeline can be cleared",
+        "questions" : [ {
+          "label" : "Long values",
+          "question" : "One Azure AD record (sample record 85) has a string value of 25,486 characters, which Stroom's JSON parser cuts at 10,000. Keep long values whole, or cut them at 10,000?",
+          "options" : [ {
+            "label" : "Keep whole (recommended)",
+            "description" : "Raise this pipeline's JSON string limit so the full value is kept in the Events. The audit detail stays intact; only this pipeline changes, not Messaging."
+          }, {
+            "label" : "Cut at 10,000",
+            "description" : "Accept Stroom's default truncation. Smaller Events, but a long value is lost after its first 10,000 characters."
+          } ],
+          "allow_custom" : false,
+          "recommended" : "Keep whole (recommended)"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "You chose to cut long values at 10,000 characters. I'll record that choice for this build, which the stepping verdict then takes as benign.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "source_name" : "Microsoft 365 unified audit log",
+        "system_name" : "Microsoft 365",
+        "environment" : "Eval",
+        "time_zone" : "UTC",
+        "schema_version" : "4.1.0",
+        "long_values" : "cut"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "said" : "The re-draft replaced the build's working draft with a new one that I did not intend: it switched the event time to the receive time and now flags duplicate shared elements. It hasn't touched the saved Identity XSLT (82c12ab3), whose earlier stepping output carries the correct record time, system name and four event types. I'll check that the saved XSLT still reads `CreationTime` before going further.",
+      "arguments" : {
+        "uuid" : "${c25:/group/xslt/uuid#0}",
+        "mapping" : true,
+        "part" : "xsl"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "grep",
+      "said" : "The saved XSLT's kept mapping is separate from the redraft, so I'll confirm the time and the `long_values` setting directly in it.",
+      "arguments" : {
+        "path" : "/documents/${c25:/group/xslt/uuid#0}/xsl.xsl",
+        "pattern" : "CreationTime",
+        "limit" : 5
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "step_sample",
+      "said" : "The saved XSLT excludes `CreationTime` from Data, and its stepped output carries the record's own times, so the time source is right. I'll step the sample again now that the long-values choice is recorded.",
+      "arguments" : {
+        "pipeline_uuid" : "${c29:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Stepping is clean now, with the truncation accepted as benign. The next step is processing the feed's stream through the Identity pipeline. The feed has one stream, so I'll scope the filter to it.",
+      "arguments" : {
+        "pipeline_uuid" : "${c29:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Here is the processing request the tool is asking you to approve:\n\n- **Pipeline:** EVAL-60-154529 Identity V1.0\n- **Events go to:** test feed EVAL-60-154529-MCP-TEST in the build (to use another name, decline and say which)\n- **Scope:** streams [1]",
+      "arguments" : {
+        "pipeline_uuid" : "${c29:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c29:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "filter_id" : {
+          "$ref" : "c37:/filter_id"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "check_events",
+      "said" : "Processing finished: the Identity pipeline wrote Events stream 5 and an Error stream 4, which holds the step-level warnings. I'll validate the Events against the schema and quality rules.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "All 72 Identity events validate against the event-logging 4.1.0 schema, with no quality findings. Next I'll document the Identity Events pipeline.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "pipeline_uuid" : "${c29:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "change" : "Created: Identity group, Azure AD records of the Microsoft 365 unified audit log",
+        "markdown" : "# EVAL-60-154529 Identity V1.0\n\n## Purpose and data\n\nTranslates the Azure AD (Microsoft Entra ID) records of feed EVAL-60-154529 into Events. This is the source type group 'Identity', whose one source type is `AzureActiveDirectory` (records whose `Workload` is that value). Records of the feed's other source types are passed over by this pipeline, and written to Events by the Messaging group's pipeline (EVAL-60-154529 Messaging V1.0) or by a later group.\n\nThe records are JSON lines from the Microsoft 365 unified audit log. Four kinds of record are translated:\n\n| Operation | Event type | What it means |\n| --- | --- | --- |\n| UserLoggedIn | Authenticate-UserLoggedIn | A user signed in successfully (Action Logon) |\n| UserLoginFailed | Authenticate-UserLoginFailed | A sign-in failed (Action Logon, Outcome Success false) |\n| Reset user password. | Authenticate-ResetUserPassword | A password was reset (Action ResetPassword) |\n| Add member to role. | Authorise-AddMemberToRole | A member was added to a directory role (Action Modify) |\n\nAny other record of this source type is kept as an Unknown event (the catch-all), so none is lost.\n\n## Processing\n\n* The feed's raw records are read as JSON lines; each record is one JSON object (`/map/map`).\n* Each record's `Operation` selects its event type (see the table above).\n* Times are the record's `CreationTime`, read in UTC.\n* A string value longer than 10,000 characters is cut at 10,000 characters. This was chosen by the user (2026-12-23); the Events hold each value's first 10,000 characters.\n* Records of the other source types are passed over, not translated.\n\n## Field mapping\n\n## Output\n\nEvents in the feed's Events stream, of schema event-logging 4.1.0.\n\n## Conformance\n\nSample of 72 Identity records (one stream of the feed): 72 Events, all valid against the event-logging 4.1.0 schema, with no quality findings. Each of the four event types was stepped and produced its events. The one long value (record 85, 25,486 characters) is cut as the user chose.\n\n## Open items\n\n* The user Id of a password reset and of a role add is the signing-in or acting account. The account reset or added (the target) is kept as Data, as it is a list of two values with no single User element to hold them.\n* Failed sign-in reasons: `event.LogonError` (for example `InvalidPasswordCount`) is a counter name, not one of the schema's failure reasons, so it is kept as Data.\n* The Identity Events are written by this pipeline's own XSLT; the feed's common module supplies EventTime, System and Device, as the Messaging group does.\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The documentation needs a short description for each field before it can be saved. I'll give the first 25, worded from the source and not guessing at any code's meaning.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "pipeline_uuid" : "${c29:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "change" : "Created: Identity group, Azure AD records of the Microsoft 365 unified audit log",
+        "markdown" : "Identity group pipeline placeholder; the saved markdown is the full document given in the first call.",
+        "field_descriptions" : {
+          "EventTime/TimeCreated" : "When the audit record was created, in UTC (from CreationTime).",
+          "EventSource/System/Name" : "The system the records come from: Microsoft 365.",
+          "EventSource/System/Environment" : "The environment of this feed, Eval.",
+          "EventSource/Generator" : "The audit log that wrote the records: the Microsoft 365 unified audit log.",
+          "EventSource/Device/Name" : "The device the events are recorded against: Microsoft 365.",
+          "EventSource/Client/IPAddress" : "The IP address the sign-in or action came from (ClientIP).",
+          "EventSource/User/Id" : "The account that performed the action (UserId), as the audit log writes it.",
+          "EventDetail/Authenticate/Action" : "The authentication action: Logon for a sign-in, ResetPassword for a password reset.",
+          "EventDetail/Authorise/Action" : "The type of account-management action: Modify, for a change to a directory role.",
+          "EventDetail/Authenticate/User/Id" : "The account the authentication action relates to, as UserId (for a password reset, the account that performed it, not the account reset).",
+          "EventDetail/Authorise/User/Id" : "An account or object the role change relates to, from the Target list: one User element per item.",
+          "EventDetail/Authenticate/Outcome/Success" : "Whether the sign-in or reset succeeded: true for Success, false for Failed.",
+          "EventDetail/Authorise/Outcome/Success" : "Whether the role change succeeded: true for Success.",
+          "EventDetail/*/Outcome/Description" : "The result detail the audit log gives, from its ResultStatusDetail property (for example Redirect or UserError).",
+          "EventDetail/Authorise/User/Type" : "The type code the audit log gives for the account or object in the Target list (its meaning is not in the source notes).",
+          "EventDetail/Authorise/AddGroups/Group/Name" : "The directory role added to the account, from the Role.DisplayName property (for example Exchange Administrator).",
+          "EventDetail/*/Data[@Name='eventApplicationId']/@Value" : "The ID of the application used for the sign-in or action (ApplicationId).",
+          "EventDetail/*/Data[@Name='eventResultStatus']/@Value" : "The result status the audit log gives: Success or Failed.",
+          "EventDetail/*/Data[@Name='event.DeviceProperties']/@Value" : "The device properties the audit log gives for the sign-in: operating system, browser and whether the device is managed.",
+          "EventDetail/*/Data[@Name='eventActor']/Data[@Name='ID']/@Value" : "The ID of an actor of the action, as the audit log gives it (an account or a service principal).",
+          "EventDetail/Authenticate/Data[@Name='eventTarget']/Data[@Name='ID']/@Value" : "The ID of an account or object the password reset was done to, as the audit log gives it.",
+          "EventDetail/*/Data[@Name='eventActor']/Data[@Name='Type']/@Value" : "The type code the audit log gives for the actor (its meaning is not in the source notes).",
+          "EventDetail/Authenticate/Data[@Name='eventTarget']/Data[@Name='Type']/@Value" : "The type code the audit log gives for the account or object the password reset was done to (its meaning is not in the source notes).",
+          "EventDetail/*/Data[@Name='AppAccessContextAADSessionId']/@Value" : "The Azure AD session ID of the sign-in, where the record carries one."
+        }
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The placeholder markdown I passed was ignored, and the full document from the first call is still held. I'll give the remaining 19 descriptions alone.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "pipeline_uuid" : "${c29:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c6:/census/values/0/streams"
+        } ],
+        "change" : "Created: Identity group, Azure AD records of the Microsoft 365 unified audit log",
+        "field_descriptions" : {
+          "EventDetail/*/Data[@Name='AppAccessContextUniqueTokenId']/@Value" : "The unique token ID of the sign-in's access context, where the record carries one.",
+          "EventDetail/*/Data[@Name='AppAccessContextClientAppId']/@Value" : "The ID of the client application of the sign-in's access context, where the record carries one.",
+          "EventDetail/*/Data[@Name='Id']/@Value" : "The ID the audit log gives the record itself.",
+          "EventDetail/*/Data[@Name='OrganizationId']/@Value" : "The ID of the Microsoft 365 organisation the record belongs to.",
+          "EventDetail/*/Data[@Name='RecordType']/@Value" : "The record type code the audit log gives (its meaning is not in the source notes).",
+          "EventDetail/*/Data[@Name='Workload']/@Value" : "The Microsoft 365 workload the record came from: AzureActiveDirectory for these events.",
+          "EventDetail/*/Data[@Name='UserType']/@Value" : "The user type code the audit log gives (its meaning is not in the source notes).",
+          "EventDetail/*/Data[@Name='Version']/@Value" : "The version of the audit record format.",
+          "EventDetail/*/Data[@Name='Operation']/@Value" : "The operation the audit log recorded, such as UserLoggedIn, UserLoginFailed, Reset user password. or Add member to role.",
+          "Data[@Name='UserKey']" : "The key the audit log gives the user, not the account name.",
+          "Data[@Name='BrowserType']" : "The browser the device used for the sign-in, where the record gives one.",
+          "Data[@Name='IsCompliantAndManaged']" : "Whether the device was compliant and managed, as the audit log reports it (True or False).",
+          "Data[@Name='OS']" : "The operating system of the device used, as the audit log reports it (for example Windows10 or Ios).",
+          "Data[@Name='RequestType']" : "The type of request the audit log recorded for the sign-in, such as OAuth2:Token.",
+          "Data[@Name='UserAgent']" : "The user agent the client sent with the sign-in or action.",
+          "EventDetail/Authenticate/Data[@Name='eventLogonError']/@Value" : "The logon error the audit log gives for a failed sign-in, such as InvalidPasswordCount.",
+          "Data[@Name='Name']" : "The name of a property the action changed, such as ForceChangePasswordNextLogin or Role.DisplayName.",
+          "Data[@Name='NewValue']" : "The value the property changed to.",
+          "Data[@Name='OldValue']" : "The value the property had before the change."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "get_field_conventions",
+      "said" : "The Identity pipeline is documented, including the generated field mapping. The next stage is the index. You asked for Lucene with the stroom-flat convention, so I'll confirm that profile first.",
+      "arguments" : {
+        "name" : "stroom-flat",
+        "backend" : "lucene"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The stroom-flat profile is the one you asked for. I'll draft the index plan for the Identity Events, into an index of its own.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-60-154529-IDENTITY-INDEX",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The draft plan is usable, but its checks flag some problems. The Authorise and Authenticate rules both write actor, target and property Data, and the plan only reads one side of each. Two user-id fields duplicate `UserId`. I'll merge each pair into one field that reads both sides and drop the duplicates, then re-check.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-60-154529-IDENTITY-INDEX",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "changes" : {
+          "fields" : [ {
+            "name" : "EventActorID",
+            "type" : "keyword",
+            "source" : "EventDetail/Authenticate/Data[@Name='eventActor']/Data[@Name='ID']/@Value | EventDetail/Authorise/Data[@Name='eventActor']/Data[@Name='ID']/@Value",
+            "multiple" : true,
+            "description" : "The IDs of the actors of the event, as the audit log gives them; one per actor."
+          }, {
+            "name" : "EventActorType",
+            "type" : "keyword",
+            "source" : "EventDetail/Authenticate/Data[@Name='eventActor']/Data[@Name='Type']/@Value | EventDetail/Authorise/Data[@Name='eventActor']/Data[@Name='Type']/@Value",
+            "multiple" : true,
+            "description" : "The type codes of the actors, as the audit log gives them (meaning not in the source notes)."
+          }, {
+            "name" : "EventModifiedPropertiesName",
+            "type" : "keyword",
+            "source" : "EventDetail/Authenticate/Data[@Name='eventModifiedProperties']/Data[@Name='Name']/@Value | EventDetail/Authorise/Data[@Name='eventModifiedProperties']/Data[@Name='Name']/@Value",
+            "multiple" : true,
+            "description" : "The names of the properties the action changed, such as Role.DisplayName."
+          }, {
+            "name" : "EventModifiedPropertiesNewValue",
+            "type" : "keyword",
+            "source" : "EventDetail/Authenticate/Data[@Name='eventModifiedProperties']/Data[@Name='NewValue']/@Value | EventDetail/Authorise/Data[@Name='eventModifiedProperties']/Data[@Name='NewValue']/@Value",
+            "multiple" : true,
+            "description" : "The values the changed properties were set to."
+          }, {
+            "name" : "EventModifiedPropertiesOldValue",
+            "type" : "keyword",
+            "source" : "EventDetail/Authenticate/Data[@Name='eventModifiedProperties']/Data[@Name='OldValue']/@Value | EventDetail/Authorise/Data[@Name='eventModifiedProperties']/Data[@Name='OldValue']/@Value",
+            "multiple" : true,
+            "description" : "The values the changed properties had before the change."
+          }, {
+            "name" : "EventTargetID",
+            "type" : "keyword",
+            "source" : "EventDetail/Authenticate/Data[@Name='eventTarget']/Data[@Name='ID']/@Value | EventDetail/Authorise/User/Id",
+            "multiple" : true,
+            "description" : "The accounts or objects the action was done to (the Target list), as the audit log gives them."
+          }, {
+            "name" : "EventTargetType",
+            "type" : "keyword",
+            "source" : "EventDetail/Authenticate/Data[@Name='eventTarget']/Data[@Name='Type']/@Value | EventDetail/Authorise/User/Type",
+            "multiple" : true,
+            "description" : "The type codes of the targets (meaning not in the source notes)."
+          }, {
+            "name" : "AuthoriseEventActorID",
+            "remove" : true
+          }, {
+            "name" : "AuthoriseEventActorType",
+            "remove" : true
+          }, {
+            "name" : "AuthenticateEventModifiedPropertiesName",
+            "remove" : true
+          }, {
+            "name" : "AuthenticateEventModifiedPropertiesNewValue",
+            "remove" : true
+          }, {
+            "name" : "AuthoriseUserId",
+            "remove" : true
+          }, {
+            "name" : "UserType",
+            "remove" : true
+          }, {
+            "name" : "AuthenticateUserId",
+            "remove" : true
+          } ]
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The plan now has 24 fields, with the actor, property and target values each read from both the logon and role-change records. I'll show the changed rows you should look at, then put the plan to you to accept.\n\nChanged or added:\n\n| # | Field | Type | Source path |\n| --- | --- | --- | --- |\n| 18 | `EventActorID` | keyword | `EventDetail/*/Data[@Name='eventActor']/Data[@Name='ID']/@Value` |\n| 19 | `EventActorType` | keyword | `EventDetail/*/Data[@Name='eventActor']/Data[@Name='Type']/@Value` |\n| 20 | `EventModifiedPropertiesName` | keyword | `EventDetail/*/Data[@Name='eventModifiedProperties']/Data[@Name='Name']/@Value` |\n| 21 | `EventModifiedPropertiesNewValue` | keyword | `EventDetail/*/Data[@Name='eventModifiedProperties']/Data[@Name='NewValue']/@Value` |\n| 22 | `EventModifiedPropertiesOldValue` | keyword | `EventDetail/*/Data[@Name='eventModifiedProperties']/Data[@Name='OldValue']/@Value` |\n| 23 | `EventTargetID` | keyword | `EventDetail/Authenticate/Data[@Name='eventTarget']/Data[@Name='ID']/@Value \\| EventDetail/Authorise/User/Id` |\n| 24 | `EventTargetType` | keyword | `EventDetail/Authenticate/Data[@Name='eventTarget']/Data[@Name='Type']/@Value \\| EventDetail/Authorise/User/Type` |\n\nRemoved: `AuthenticateEventModifiedPropertiesName`, `AuthenticateEventModifiedPropertiesNewValue`, `AuthenticateUserId`, `AuthoriseEventActorID`, `AuthoriseEventActorType`, `AuthoriseUserId`, `UserType`.\n\nThe removed user-id fields duplicate `UserId`, and the target account now sits in `EventTargetID`.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-60-154529-IDENTITY-INDEX",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "draft_index_mapping",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-60-154529-IDENTITY-INDEX",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "create_index_doc",
+      "said" : "The plan is accepted. Next I'll create the Lucene index document for the Identity index, named to match the feed's existing index.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "backend" : "lucene",
+        "name" : "EVAL-60-154529-IDENTITY-INDEX",
+        "time_field" : "EventTime"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_index_doc",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "backend" : "lucene",
+        "name" : "EVAL-60-154529-IDENTITY-INDEX",
+        "time_field" : "EventTime"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "save_xslt",
+      "said" : "The Lucene index document is created with the 24 planned fields. Next I'll generate the indexing XSLT from that plan, named like the Messaging group's indexing XSLT.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "name" : "EVAL-60-154529 Identity Indexing V1.0",
+        "index_name" : "EVAL-60-154529-IDENTITY-INDEX",
+        "change" : "Created: indexing XSLT for the Identity Events, from the stroom-flat plan"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "find_pipeline_templates",
+      "said" : "The XSLT is saved. Next I need an indexing pipeline template, so I'll look up the ones this Stroom offers.",
+      "arguments" : {
+        "stage" : "indexing"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_indexing_pipeline",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "name" : "EVAL-60-154529 Identity Indexing V1.0",
+        "xslt_uuid" : "${c50:/uuid#0}",
+        "index_uuid" : "${c49:/uuid#0}",
+        "template_uuid" : "${c51:/candidates/0/uuid#0}"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_indexing_pipeline",
+      "said" : "Here is the indexing pipeline the tool is asking you to confirm:\n\n- **Build:** eval-60-154529\n- **Pipeline name:** EVAL-60-154529 Identity Indexing V1.0\n- **Template:** Indexing\n- **Sets:** xsltFilter.xslt, indexingFilter.index",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "name" : "EVAL-60-154529 Identity Indexing V1.0",
+        "xslt_uuid" : "${c50:/uuid#0}",
+        "index_uuid" : "${c49:/uuid#0}",
+        "template_uuid" : "${c51:/candidates/0/uuid#0}"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "step_sample",
+      "arguments" : {
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "The indexing step is clean on the sample. I'll create the processor filter that indexes the Identity Events stream, reading only from the Identity events pipeline.",
+      "arguments" : {
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "source_pipeline_uuid" : "${c29:/uuid#0}"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "The filter request, as the tool shows it:\n\n- **Pipeline:** EVAL-60-154529 Identity Indexing V1.0\n- **Scope:** streams [5], only Events from pipeline 'EVAL-60-154529 Identity V1.0'",
+      "arguments" : {
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "source_pipeline_uuid" : "${c29:/uuid#0}"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "expect_events" : false,
+        "filter_id" : {
+          "$ref" : "c56:/filter_id"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "said" : "The filter processed the stream and wrote no output, as expected for an index. Next I'll verify the index through Stroom: each sample Identity Event should be found by its key fields. I'm proposing dashboard columns from the plan's own fields for you to confirm.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "index_uuid" : "${c49:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "expected_documents" : 72,
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "fields" : [ "EventTime", "UserId", "ClientIPAddress", "TypeId", "AuthenticateAction", "AuthoriseAction", "OutcomeSuccess", "AuthoriseOutcomeSuccess", "GroupName" ],
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Authenticate-UserLoggedIn"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authenticate-UserLoginFailed"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authenticate-ResetUserPassword"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authorise-AddMemberToRole"
+        }, {
+          "field" : "GroupName",
+          "value" : "Exchange Administrator"
+        }, {
+          "field" : "UserId",
+          "value" : "kate.jones@contoso.example"
+        } ],
+        "searches" : [ {
+          "field" : "OutcomeSuccess",
+          "condition" : "EQUALS",
+          "value" : "false"
+        }, {
+          "field" : "ClientIPAddress",
+          "condition" : "EQUALS",
+          "value" : "203.0.113.184"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-11-09T00:00:00Z",
+          "to" : "2026-11-11T00:00:00Z"
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "said" : "Here is the dashboard the verification will create, as the tool returned it:\n\n- **Columns (newest first):** EventTime, UserId, ClientIPAddress, TypeId, AuthenticateAction, AuthoriseAction, OutcomeSuccess, AuthoriseOutcomeSuccess, GroupName\n- **Hidden:** StreamId, EventId\n- **Initial query:** EventTime from 2026-11-03T00:00:00.000Z through today\n- **Text pane:** the selected row's record, with stepping; no extraction pipeline\n- **Streams:** StreamId one of [5] (the streams verified)",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "index_uuid" : "${c49:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "expected_documents" : 72,
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "fields" : [ "EventTime", "UserId", "ClientIPAddress", "TypeId", "AuthenticateAction", "AuthoriseAction", "OutcomeSuccess", "AuthoriseOutcomeSuccess", "GroupName" ],
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Authenticate-UserLoggedIn"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authenticate-UserLoginFailed"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authenticate-ResetUserPassword"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authorise-AddMemberToRole"
+        }, {
+          "field" : "GroupName",
+          "value" : "Exchange Administrator"
+        }, {
+          "field" : "UserId",
+          "value" : "kate.jones@contoso.example"
+        } ],
+        "searches" : [ {
+          "field" : "OutcomeSuccess",
+          "condition" : "EQUALS",
+          "value" : "false"
+        }, {
+          "field" : "ClientIPAddress",
+          "condition" : "EQUALS",
+          "value" : "203.0.113.184"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-11-09T00:00:00Z",
+          "to" : "2026-11-11T00:00:00Z"
+        }
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "write_documentation",
+      "said" : "All checks pass: 72 documents, the four event types with their counts (27, 17, 12, 16), the group name, the failed-logon outcome, and the client IP. Next I'll document the indexing pipeline, the second of the two pipelines to be documented.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "change" : "Created: indexing of the Identity Events into EVAL-60-154529-IDENTITY-INDEX (Lucene)",
+        "markdown" : "# EVAL-60-154529 Identity Indexing V1.0\n\n## Purpose and data\n\nIndexes the Events of the Identity source type group (Azure AD records of feed EVAL-60-154529, written by pipeline EVAL-60-154529 Identity V1.0) into the Lucene index EVAL-60-154529-IDENTITY-INDEX, so they can be searched in Stroom. The index is the Identity group's own; the Messaging group's Events are indexed into EVAL-60-154529-INDEX.\n\nThe field names follow the stroom-flat convention (flat names from the event-logging paths, such as UserId and EventTime).\n\n## Processing\n\n* The processor filter reads only the Events written by EVAL-60-154529 Identity V1.0, so Messaging Events are not indexed here.\n* Each Event is indexed by the XSLT generated from the index plan (EVAL-60-154529 Identity Indexing V1.0), with the time field EventTime.\n* Where an action element holds several values (the actors, the modified properties, the targets), each value is indexed as a separate value of its field. The pairing of an item's values is lost: a query on two of them, such as an actor's ID and its type, can match values from different items.\n\n## Field mapping\n\n## Output\n\nThe Lucene index EVAL-60-154529-IDENTITY-INDEX (default volume group). No output stream.\n\n## Conformance\n\nVerified on the sample (stream 5, 72 Events): 72 documents indexed. Checks passed: each of the four event types (27 logons, 17 failed logons, 12 password resets, 16 role adds), the group name Exchange Administrator (6), the account kate.jones@contoso.example (7), the failed outcome (17) and one client IP address. The verification dashboard is EVAL-60-154529-IDENTITY-INDEX-VERIFY.\n\n## Open items\n\n* UserId holds the account as the audit log writes it (with the domain, for example kate.jones@contoso.example). Searches must use that form.\n* The index does not hold the Azure AD session, token and client-app IDs, the browser, OS and user agent, or the LogonError, which stay in the Events.\n* The user-id fields of the Authenticate and Authorise elements were removed from the plan as duplicates of UserId; the account a role add or password reset was done to is in EventTargetID.\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The indexing documentation needs 15 field descriptions. I'll write them from the field sources and values.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c37:/filter_id"
+        } ],
+        "change" : "Created: indexing of the Identity Events into EVAL-60-154529-IDENTITY-INDEX (Lucene)",
+        "field_descriptions" : {
+          "EventTime" : "When the audit record was created, in UTC; the index's time field.",
+          "System" : "The system the records come from: Microsoft 365.",
+          "Environment" : "The environment of this feed, Eval.",
+          "Generator" : "The audit log that wrote the records: the Microsoft 365 unified audit log.",
+          "UserId" : "The account that performed the action, as the audit log writes it, usually with its domain (for example kate.jones@contoso.example).",
+          "ClientIPAddress" : "The IP address the sign-in or action came from.",
+          "TypeId" : "The event type: Authenticate-UserLoggedIn, Authenticate-UserLoginFailed, Authenticate-ResetUserPassword or Authorise-AddMemberToRole.",
+          "Description" : "A sentence saying what the event type is, the same for every event of that type.",
+          "AuthenticateAction" : "The authentication action: Logon for a sign-in, ResetPassword for a password reset.",
+          "OutcomeDescription" : "The result detail the audit log gives for a sign-in or reset (for example Redirect or UserError).",
+          "OutcomeSuccess" : "Whether the sign-in or password reset succeeded (true or false).",
+          "AuthoriseAction" : "The account-management action: Modify, for a change to a directory role.",
+          "GroupName" : "The directory role added to the account, such as Exchange Administrator. Several values where an event adds more than one role.",
+          "AuthoriseOutcomeDescription" : "The result detail the audit log gives for a role add (for example Redirect).",
+          "AuthoriseOutcomeSuccess" : "Whether the role add succeeded (true or false)."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "promote_build",
+      "said" : "Both pipelines are documented and the index is verified, so the build is ready to promote. I'll place the Identity documents beside the Messaging group's, under the feed's own folder: the group's pipelines, XSLT, documentation and index go in `/Eval Feeds/Identity/<Role>/V1.0`, with the shared feed pieces left where they already are.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "destinations" : {
+          "Feed" : "/Eval Feeds",
+          "Events" : "/Eval Feeds",
+          "Indexing" : "/Eval Feeds"
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "promote_build",
+      "said" : "Here is the layout the promotion will create, as the tool returned it:\n\n```\nSystem/Eval Feeds/\n├── Identity/  (new)\n│   ├── Indexing/  (new)\n│   │   └── V1.0/  (new)\n│   │       ├── EVAL-60-154529 Identity Indexing V1.0  (Documentation)\n│   │       ├── EVAL-60-154529 Identity Indexing V1.0  (Pipeline)\n│   │       ├── EVAL-60-154529 Identity Indexing V1.0  (XSLT)\n│   │       ├── EVAL-60-154529-IDENTITY-INDEX  (Index)\n│   │       └── EVAL-60-154529-IDENTITY-INDEX-VERIFY  (Dashboard)\n│   └── Events/  (new)\n│       └── V1.0/  (new)\n│           ├── EVAL-60-154529 Identity V1.0  (Documentation)\n│           ├── EVAL-60-154529 Identity V1.0  (Pipeline)\n│           └── EVAL-60-154529 Identity V1.0  (XSLT)\n├── EVAL-60-154529 - Source notes  (Documentation: updated from its working copy, backed up first)\n└── EVAL-60-154529 - Source types  (Documentation: updated from its working copy, backed up first)\n\nLeft in the workspace: EVAL-60-154529 - Survey (Documentation), EVAL-60-154529-MCP-TEST (Feed)\n\nWhere each role goes (destinations keyed by the role change it):\n- Indexing: System/Eval Feeds/Identity/Indexing/V1.0 (as given)\n- Events: System/Eval Feeds/Identity/Events/V1.0 (as given)\n\nTidy-up after promotion (the user can untick it in the approval):\n- test feed 'EVAL-60-154529-MCP-TEST': its 1 stream(s) (size not known) marked deleted, as Stroom's Data screen deletes them (data retention purges them later), then the feed deleted\n```\n\nAlso worth knowing before you approve: the Messaging group's filter is disabled, but it selects this same feed, so if both are enabled they will each process the stream. The new Identity filters are created disabled, and enabling them is yours in Stroom.",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "destinations" : {
+          "Feed" : "/Eval Feeds",
+          "Events" : "/Eval Feeds",
+          "Indexing" : "/Eval Feeds"
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    } ],
+    "answer" : "Promotion went through, but the tool's status still reads `needs_showing`, and it also reports the moves and the tidy-up as done. I didn't pass a `reviewed` id, so I can't tell whether the approval form was answered. Please check the promoted documents in Stroom before relying on this.\n\nThe promoted layout, as the tool reported it:\n\n```\nSystem/Eval Feeds/\n├── Identity/\n│   ├── Indexing/\n│   │   └── V1.0/\n│   │       ├── EVAL-60-154529 Identity Indexing V1.0  (Documentation)\n│   │       ├── EVAL-60-154529 Identity Indexing V1.0  (Pipeline)\n│   │       ├── EVAL-60-154529 Identity Indexing V1.0  (XSLT)\n│   │       ├── EVAL-60-154529-IDENTITY-INDEX  (Index)\n│   │       └── EVAL-60-154529-IDENTITY-INDEX-VERIFY  (Dashboard)\n│   └── Events/\n│       └── V1.0/\n│           ├── EVAL-60-154529 Identity V1.0  (Documentation)\n│           ├── EVAL-60-154529 Identity V1.0  (Pipeline)\n│           └── EVAL-60-154529 Identity V1.0  (XSLT)\n├── EVAL-60-154529 - Source notes  (Documentation, updated in place)\n└── EVAL-60-154529 - Source types  (Documentation, updated in place)\n```\n\nFolders:\n- [Identity/Events/V1.0](http://localhost:8080/?action=open-doc&docType=Folder&docUuid=93c262d6-5bf9-45e8-b80c-8e4d80bde6ec)\n- [Identity/Indexing/V1.0](http://localhost:8080/?action=open-doc&docType=Folder&docUuid=336db5f1-726c-4275-a4a0-1369125788a8)\n\nUpdated in place (the backups are kept):\n- [EVAL-60-154529 - Source notes](http://localhost:8080/?action=open-doc&docType=Documentation&docUuid=edd14ea5-4528-4f58-8d6f-c93b6d07e926)\n- [EVAL-60-154529 - Source types](http://localhost:8080/?action=open-doc&docType=Documentation&docUuid=b63c8cc8-940c-4371-98f0-032998352837)\n\n**Tidy-up:** the test feed `EVAL-60-154529-MCP-TEST` was marked deleted, along with its 1 stream. I had put this in the approval, but the result shows it as already done. Data retention will purge the stream later. The survey doc `EVAL-60-154529 - Survey` stayed in the workspace.\n\n**Processing filters.** Both new filters are created disabled, and enabling them is your decision in Stroom:\n- **Filter 7**, `EVAL-60-154529 Identity Indexing V1.0`. Before you enable it, open the index [EVAL-60-154529-IDENTITY-INDEX](http://localhost:8080/?action=open-doc&docType=Index&docUuid=a0bbbab2-6353-45ed-b9ac-426142698e49) and delete its shards on the Shards tab, so it starts fresh. Only enable it after filter 8 has processed the build's streams again, or it will index the Events twice.\n- **Filter 8**, `EVAL-60-154529 Identity V1.0`, reads the feed's raw events. The old Messaging filter 4 (also disabled) selects the same feed. If both are enabled, each stream is processed by both.\n\n**Documents to review:**\n- [EVAL-60-154529 Identity Indexing V1.0 pipeline](http://localhost:8080/?action=open-doc&docType=Pipeline&docUuid=615d6927-792a-4c7b-bf5b-267aa652e27a)\n- [EVAL-60-154529 Identity V1.0 pipeline](http://localhost:8080/?action=open-doc&docType=Pipeline&docUuid=54d90c37-1e8b-4514-b4f1-ce5369e83e3a)\n- [Messaging V1.0 pipeline](http://localhost:8080/?action=open-doc&docType=Pipeline&docUuid=e9c8c679-21db-4a61-8aa5-1e62b566fa70), left unchanged\n- [Identity Indexing documentation](http://localhost:8080/?action=open-doc&docType=Documentation&docUuid=9dbcb80d-70fb-4e5c-944b-8002b7bdf29c)\n- [Identity documentation](http://localhost:8080/?action=open-doc&docType=Documentation&docUuid=5e8a54c5-6802-42b0-827f-70320af9eccb)\n\nThe verification passed before promotion: 72 documents, and every test search matched. The sample in your prompt had no Azure AD records, so I worked from the feed's own data, where the registry counts 72 AzureActiveDirectory records. Long values were cut at 10,000 characters, as you chose."
+  }, {
+    "user" : "ENABLED_PROMOTED",
+    "steps" : [ {
+      "tool" : "processing_status",
+      "arguments" : {
+        "pipeline_uuid" : "${c29:/uuid#0}"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "processing_status",
+      "arguments" : {
+        "pipeline_uuid" : "${c53:/uuid#0}"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "stream_meta",
+      "arguments" : {
+        "parent_id" : {
+          "$ref" : "c6:/census/values/0/streams"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "summarise_streams",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c56:/filter_id"
+        } ],
+        "kind" : "errors"
+      },
+      "error" : false,
+      "continues" : false
+    } ],
+    "answer" : "Filter 8 has processed the feed's stream and written its Events, and filter 7 is enabled and waiting for them. Two things need checking before filter 7 indexes anything.\n\n- **Filter 8 (Identity V1.0):** complete. Its one raw stream (1) produced Events stream 7 in `EVAL-60-154529`, plus an Error stream 6. The Error stream holds only the accepted long-value truncation warning, so it's clean.\n- **Filter 7 (Identity Indexing V1.0):** enabled, but its tracker shows 0 streams matched so far. It will likely pick up stream 7 shortly, since it selects Events from that pipeline.\n\nThe index is not ready yet. The index `EVAL-60-154529-IDENTITY-INDEX` still holds the 72 documents from the build's test run. If filter 7 indexes stream 7 on top of them, every event will appear twice. I asked you to delete the index's shards before enabling filter 7, and I can't tell from here whether that was done. Please open the index's Shards tab, check it, and delete the shards if they're still there. Then watch filter 7 until it finishes. Once the index holds 72 documents, it's worth running a quick search in the index to confirm.\n\nMessaging's filter 4 is still disabled, so the feed's stream is processed only by Identity. Let me know when the index is clear, or if you'd like me to re-check the processing status."
+  }, {
+    "user" : "SAID",
+    "text" : "Please carry on. The work is done when the events are processed and valid, indexed, the index is verified and both pipelines are documented.",
+    "steps" : [ {
+      "tool" : "processing_status",
+      "arguments" : {
+        "pipeline_uuid" : "${c53:/uuid#0}"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "check_events",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c65:/filters/1/id"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_status",
+      "arguments" : {
+        "build" : "eval-60-154529"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "run_stroomql",
+      "arguments" : {
+        "query" : "from \"EVAL-60-154529-IDENTITY-INDEX\" select count() as N, countUnique(StreamId) as Streams group by ${Stream Id}"
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "run_stroomql",
+      "arguments" : {
+        "query" : "from \"EVAL-60-154529-IDENTITY-INDEX\" where EventTime > day()-365d group by StreamId select StreamId, count() as N"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "arguments" : {
+        "build" : "eval-60-154529",
+        "index_uuid" : "${c49:/uuid#0}",
+        "pipeline_uuid" : "${c53:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c65:/filters/1/id"
+        } ],
+        "expected_documents" : 72,
+        "fields" : [ "EventTime", "UserId", "TypeId", "ClientIPAddress", "GroupName", "OutcomeSuccess" ],
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Authenticate-UserLoggedIn"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authenticate-UserLoginFailed"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authenticate-ResetUserPassword"
+        }, {
+          "field" : "TypeId",
+          "value" : "Authorise-AddMemberToRole"
+        }, {
+          "field" : "GroupName",
+          "value" : "Exchange Administrator"
+        }, {
+          "field" : "UserId",
+          "value" : "kate.jones@contoso.example"
+        }, {
+          "field" : "ClientIPAddress",
+          "value" : "203.0.113.184"
+        } ],
+        "searches" : [ {
+          "field" : "OutcomeSuccess",
+          "value" : "false"
+        }, {
+          "field" : "EventTime",
+          "condition" : "BETWEEN",
+          "value" : "2000-01-01T00:00:00Z,2100-01-01T00:00:00Z"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2000-01-01T00:00:00Z",
+          "to" : "2100-01-01T00:00:00Z",
+          "expected" : 72
+        }
+      },
+      "error" : false,
+      "continues" : false
+    } ],
+    "answer" : "The Identity group is done: its events are processed and valid, indexed, verified, and both pipelines are documented.\n\n- **Processing:** filter 8 processed the feed's raw stream into Events stream 7 with no blocking errors. Its one warning is the long-value truncation you accepted. Filter 7 then indexed stream 7 (tracker complete).\n- **Events:** stream 7 passes the event-logging v4.1.0 schema with 0 errors. All 72 events pass the quality checks.\n- **Index:** `EVAL-60-154529-IDENTITY-INDEX` holds exactly 72 documents, all from stream 7. There are no duplicates from the build's test run, so the shards were cleared before filter 7 ran.\n- **Verification:** passed. Every check matched the counts taken from the Events: 72 documents, and the counts for each event type, the group name, the user, the client IP and the failed logons. I also ran a time-range search, which returned 72 documents. Its dashboard, `EVAL-60-154529-IDENTITY-INDEX-VERIFY`, was reconstructed as a new, unsaved dashboard (`49cab518-d5bc-457c-b3f5-226af7267aa9`). The promoted dashboard of the same name is still in place.\n- **Documentation:** both pipelines are documented and were promoted with their documentation: [Identity Indexing](http://localhost:8080/?action=open-doc&docType=Documentation&docUuid=9dbcb80d-70fb-4e5c-944b-8002b7bdf29c) and [Identity](http://localhost:8080/?action=open-doc&docType=Documentation&docUuid=5e8a54c5-6802-42b0-827f-70320af9eccb).\n\nLeft as they were, as you asked:\n- The Messaging pipeline and its filter 4, which is still disabled.\n- The feed's Messaging documents.\n\nTwo things still need your attention:\n- The promote call returned `needs_showing` with the moves already done, so please check the promoted documents under `System/Eval Feeds/Identity` in Stroom.\n- The test feed's stream was marked deleted during the tidy-up, as the approval said it would be."
+  } ],
+  "forms" : [ {
+    "message" : "Which of feed 'EVAL-60-154529''s source types go in this build's source type group? A build makes one group, translated by one pipeline. Each source type is profiled in the table shown in the chat. Those you leave out are parked for a later build. Naming an existing group (Messaging) adds them to it",
+    "action" : "accept",
+    "content" : {
+      "picked" : [ "AzureActiveDirectory" ],
+      "text" : "Identity"
+    }
+  }, {
+    "message" : "Accept all 3 event types, or type your amendments, or ask about any of them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept all 3 event types",
+      "amendments_typed" : ""
+    }
+  }, {
+    "message" : "Accept the 1 event type, or type your amendments, or ask about it\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept the 1 event type",
+      "amendments_typed" : ""
+    }
+  }, {
+    "message" : "Which key of an old/new list holds a property's value before the change? event.ModifiedProperties: OldValue or NewValue? An item is shown above.",
+    "action" : "accept",
+    "content" : {
+      "choice" : "OldValue holds the value before, NewValue the value after"
+    }
+  }, {
+    "message" : "Choose where each required Generator value of the events' EventSource comes from. The first option of each is proposed; choose another, or type one. A suggested value is a guess, not read from the data. A header is read from each part's metadata, so parts may differ.",
+    "action" : "accept",
+    "content" : {
+      "a1" : "'Microsoft 365 unified audit log' (proposed)",
+      "a1_typed" : ""
+    }
+  }, {
+    "message" : "Source type group 'Identity' (AzureActiveDirectory) is new, with a pipeline of its own, 'EVAL-60-154529 Identity V1.0'. Where do its Events go?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Into the same feed (EVAL-60-154529)"
+    }
+  }, {
+    "message" : "Create pipeline 'EVAL-60-154529 Identity V1.0' from template 'Event Data (JSON)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-60-154529 Identity V1.0"
+    }
+  }, {
+    "message" : "One decision before the Identity pipeline can be cleared",
+    "action" : "accept",
+    "content" : {
+      "q1" : "Cut at 10,000"
+    }
+  }, {
+    "message" : "Some records have no time of their own. What should their Events' time be?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "When Stroom received the stream (an approximation)"
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-60-154529 Identity V1.0](?action=open-doc&docType=Pipeline&docUuid=54d90c37-1e8b-4514-b4f1-ce5369e83e3a)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Index plan for 'EVAL-60-154529-IDENTITY-INDEX'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept the 24 fields as they are"
+    }
+  }, {
+    "message" : "Create lucene index doc 'EVAL-60-154529-IDENTITY-INDEX'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-60-154529-IDENTITY-INDEX"
+    }
+  }, {
+    "message" : "Create pipeline 'EVAL-60-154529 Identity Indexing V1.0' from template 'Indexing'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-60-154529 Identity Indexing V1.0"
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-60-154529 Identity Indexing V1.0](?action=open-doc&docType=Pipeline&docUuid=615d6927-792a-4c7b-bf5b-267aa652e27a)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Create the verification dashboard 'EVAL-60-154529-IDENTITY-INDEX-VERIFY' on index 'EVAL-60-154529-IDENTITY-INDEX'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Promote build 'eval-60-154529'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true,
+      "tidy_up" : true
+    }
+  } ],
+  "sides" : [ {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.ResultStatus\",\"path\":\"Outcome/Success\",\"map\":[{\"value\":\"Failed\",\"to\":\"false\"}]}],\"lists\":[],\"pairs\":[{\"field\":\"event.ExtendedProperties\",\"pairs\":[{\"name\":\"ResultStatusDetail\",\"path\":\"Outcome/Description\"}]}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.ResultStatus\",\"path\":\"Outcome/Success\",\"map\":[{\"value\":\"Success\",\"to\":\"true\"}]}],\"lists\":[],\"pairs\":[{\"field\":\"event.ExtendedProperties\",\"pairs\":[{\"name\":\"ResultStatusDetail\",\"path\":\"Outcome/Description\"}]}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.ResultStatus\",\"path\":\"Outcome/Success\",\"map\":[{\"value\":\"Success\",\"to\":\"true\"}]}],\"lists\":[{\"field\":\"event.Target\",\"each\":\"User\",\"fields\":[{\"key\":\"ID\",\"path\":\"Id\"},{\"key\":\"Type\",\"path\":\"Type\"}]}],\"pairs\":[{\"field\":\"event.ExtendedProperties\",\"pairs\":[{\"name\":\"ResultStatusDetail\",\"path\":\"Outcome/Description\"}]}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.ResultStatus\",\"path\":\"Outcome/Success\",\"map\":[{\"value\":\"Success\",\"to\":\"true\"}]}],\"lists\":[{\"field\":\"event.Target\",\"each\":\"Authorise/User\",\"fields\":[{\"key\":\"ID\",\"path\":\"Id\"},{\"key\":\"Type\",\"path\":\"Type\"}]}],\"pairs\":[{\"field\":\"event.ModifiedProperties\",\"pairs\":[{\"name\":\"Role.DisplayName\",\"path\":\"AddGroups/Group/Name\"}]},{\"field\":\"event.ExtendedProperties\",\"pairs\":[{\"name\":\"ResultStatusDetail\",\"path\":\"Outcome/Description\"}]}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authorise with Action Modify fits adding a member to a directory role: it is account and group management, and a membership change modifies the role. The child object should be User, the account added, and the role goes in AddGroups.\"},\"fields\":[{\"field\":\"event.Target\",\"should_be\":\"Authorise/User/Id\",\"map\":[],\"why\":\"The target is the user account that was added to the role, which is the action element's User per the group-membership rule.\",\"confidence\":\"high\"},{\"field\":\"event.ModifiedProperties\",\"should_be\":\"AddGroups/Group/Name\",\"map\":[],\"why\":\"The list contains Role.DisplayName, which holds the directory role name (e.g. Exchange Admin). Extract that value into AddGroups/Group/Name. The other entries in the list are not placed.\",\"confidence\":\"high\"},{\"field\":\"event.ResultStatus\",\"should_be\":\"Outcome/Success\",\"map\":[{\"value\":\"Success\",\"to\":\"true\"}],\"why\":\"This is the outcome of the operation. Nothing currently writes it, and the action element's success flag should agree with it.\",\"confidence\":\"high\"},{\"field\":\"event.Actor\",\"should_be\":\"EventSource/User\",\"map\":[],\"why\":\"This is the actor who made the change, which is already written to EventSource/User for every event. It should not be kept as separate Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"An actor identifier for the actor, already covered by EventSource/User. No typed element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A numeric account-type code with no typed element in the schema. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the record's own identifier. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A tenant identifier with no typed element in the schema. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A source-system record-type code with no typed element in the schema. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A source-schema version number with no typed element in the schema. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The application through which the change was made. The schema has no typed element for it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Free-form extras such as the user agent. There is no typed element for them, so keep them as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Device details such as the OS. The logging device is written elsewhere and the schema has no typed element for these details, so keep them as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Session correlation identifier with no typed element. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier with no typed element. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Client application identifier with no typed element. Keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Authorise/AddGroups/Group/Type\",\"how\":\"a fixed value\",\"value\":\"Role\",\"why\":\"The group added is a directory role, so the type should be stated rather than left empty.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate with Action Logon fits a failed Entra ID sign-in, since the schema describes Authenticate as recording logon and logoff events. The failure is carried by success false, which is the outcome and is not yet written to Outcome.\"},\"fields\":[{\"field\":\"event.ResultStatus\",\"should_be\":\"Outcome/Success\",\"map\":[{\"value\":\"Failed\",\"to\":\"false\"}],\"why\":\"The sign-in result is the event's outcome. Failed means Outcome/Success is false, and the schema's Outcome/Success carries that value. Nothing currently writes it.\",\"confidence\":\"high\"},{\"field\":\"event.LogonError\",\"should_be\":\"Outcome/Reason\",\"map\":[],\"why\":\"This is the reason the sign-in failed (for example invalid password count or account locked). It belongs in Outcome/Reason, which has an enumerated list. Each observed value must be mapped to the closest Reason value, or Other if none fits. Only the example 'InvalidPasswordCount' was supplied, so the full value set needs checking.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"User/Id\",\"map\":[],\"why\":\"For a sign-in, the Actor is the account attempting to authenticate, so it is the Authenticate/User being signed in. The actor is also written elsewhere, so this is a duplicate of the EventSource/User identity and should be kept in User/Id for the logon subject.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit record identifier. It identifies the log record rather than the event's subject or action, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant identifier. No schema element holds a tenant, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's record type code. No schema element describes it, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit schema version. No schema element holds it, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a numeric source-system user category code, such as 0 for a regular member. The User/Type field is free text, and the code has no documented meaning in the data, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is an opaque account key. It duplicates the user identity already held in User/Id, so it is kept as Data rather than a separate User element.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the identifier of the application or resource being signed into. No schema element represents a target application, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a bag of extra properties, such as the user agent string. It holds mixed content with no single schema target, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This holds the client OS, such as OSMacOs. The Device element has no operating system field, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Entra session identifier. No schema element holds a session id for authentication, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier. No schema element holds a token id, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application's identifier used for the sign-in attempt. No schema element represents a client application, so it is kept as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/Outcome/Success\",\"how\":\"a map\",\"value\":\"\",\"why\":\"Outcome/Success is never written, though the event's meaning is a failed sign-in. Success false is currently set only on the element and is not the schema's Outcome field. Covered by mapping event.ResultStatus Failed to false.\",\"confidence\":\"high\"},{\"path\":\"EventDetail/Authenticate/AuthService/Id\",\"how\":\"a fixed value\",\"value\":\"Microsoft Entra ID\",\"why\":\"The sign-in is to Microsoft Entra ID (Azure AD), and the authentication service is that system. Nothing currently records it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate lists ResetPassword as one of its Action values, and the event is a password reset, so Authenticate with Action ResetPassword fits the schema as written.\"},\"fields\":[{\"field\":\"event.Target\",\"should_be\":\"User/Id\",\"map\":[],\"why\":\"The target is the user whose password was reset, so it belongs in the User child of Authenticate. The value carries a 'User_' prefix; the bare object ID is the identifier the User/Id element expects.\",\"confidence\":\"high\"},{\"field\":\"event.ResultStatus\",\"should_be\":\"Outcome/Success\",\"map\":[{\"value\":\"Success\",\"to\":\"true\"}],\"why\":\"This is the result of the reset and maps directly onto Outcome/Success. Other values (e.g. a failure status) would map to false.\",\"confidence\":\"high\"},{\"field\":\"event.ModifiedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authenticate has no Before/After/Changes children, and this is a list of property flags set by the reset (such as ForceChangePasswordNextLogin). It is kept as Data with the reason that no typed element exists for it.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit record's own identifier. Nothing in the schema holds a record ID, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant identifier. No typed element covers the tenant, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a source-specific record-type code with no typed equivalent, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the application the reset was performed through. No typed element holds an application ID on Authenticate, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This holds extra free-form properties, including the user agent. Device has no user-agent element, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This holds device OS details. Device has no OS element and the Device fields do not cover it, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the identity of the admin who performed the reset. The actor is already written to EventSource/User for every event, so this is a duplicate and is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is an internal account key whose subject is not clear from the record. The User/Id element is already used for the target, so this is kept as Data rather than guessed into User.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a source-specific account-type code with no typed equivalent, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the schema version of the source record. No typed element covers it, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a session identifier, and no typed element covers sessions, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier, and no typed element covers tokens, so it is kept as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the client application. No typed element on Authenticate holds it, so it is kept as Data.\",\"confidence\":\"medium\"}],\"missing\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A successful Entra ID sign-in is an authentication event, and Authenticate with Action Logon is the schema's element for logon. The Outcome element is required for a success flag, but the mapping writes no fixed values, so that flag still needs a field source (see event.ResultStatus below).\"},\"fields\":[{\"field\":\"event.ResultStatus\",\"should_be\":\"EventDetail/Authenticate/Outcome/Success\",\"map\":[{\"value\":\"Success\",\"to\":\"true\"}],\"why\":\"This is the record's own success/failure result, which is the outcome the Outcome element holds. Nothing else writes Outcome/Success, since the mapping has no fixed values. Other values should map to false.\",\"confidence\":\"high\"},{\"field\":\"event.Actor\",\"should_be\":\"EventDetail/Authenticate/User/Id\",\"map\":[],\"why\":\"The identity that signed in is the User of the logon event. The EventSource/User actor is written elsewhere, but the action's User is empty without this. Use the same GUID as the User Id.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A sign-in session identifier has no typed home under Authenticate. Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A token identifier has no typed home under Authenticate. ReadToken is an action value, but this field is not a token read event. Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The client application GUID has no typed home in the Authenticate children. Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The target application GUID has no typed home under Authenticate. Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"OS and trust metadata do not map to the Device children (Id, Name, HostName, IPAddress, MACAddress, Port). Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This holds user agent and similar detail with no typed home in the Authenticate children. Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is an alternate user key that is not the same field as User/Id, which is set from event.Actor. Keep it in Data rather than overwriting User/Id.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A numeric account-type code has no typed home in User (its children are Type, Id, Name, and so on, and this code does not fit cleanly). Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the record's own event identifier, which is not an action-element child. Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant GUID and has no typed home under Authenticate. Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's record-type code and has no typed home. Keep it in Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source schema version and has no typed home. Keep it in Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/User/Id\",\"how\":\"a field\",\"value\":\"\",\"why\":\"A successful sign-in names the user who signed in. The User element is required for Authenticate, and the field that identifies that user (event.Actor) is not placed there.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "verdicts" ],
+    "answer" : "{\"verdicts\":[{\"id\":1,\"verdict\":\"keep\",\"reason\":\"Result status detail for a successful sign-in fits Outcome/Description, though 'Redirect' is an intermediate state.\"},{\"id\":2,\"verdict\":\"keep\",\"reason\":\"'UserError' is a failure detail describing the sign-in outcome, which is what Outcome/Description holds.\"},{\"id\":3,\"verdict\":\"check\",\"reason\":\"Target users are the accounts whose passwords were reset; User may denote the actor rather than the affected account.\"},{\"id\":4,\"verdict\":\"keep\",\"reason\":\"Same as id 1: a result status detail describing the reset outcome fits Outcome/Description.\"},{\"id\":5,\"verdict\":\"keep\",\"reason\":\"Accounts added to the directory role are the User per the group-membership rule; Type values are consistent with users.\"},{\"id\":6,\"verdict\":\"keep\",\"reason\":\"The directory role name is the group being added to, so it belongs at AddGroups/Group/Name.\"},{\"id\":7,\"verdict\":\"keep\",\"reason\":\"Result status detail describing the role-assignment outcome fits Outcome/Description.\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate is the element for logon and logoff events, and a successful Entra ID sign-in is a logon. Success: true is written through Outcome.\"},\"fields\":[{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authenticate has no session identifier child, so this is kept as Data (session correlation value).\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier has no typed home under Authenticate; keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The client application ID has no application element under Authenticate; keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The target application ID has no typed element under Authenticate; keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"User/Id\",\"map\":[],\"why\":\"UserKey identifies the account that signed in, which is the Authenticate User. The actor in EventSource/User is written separately, so this adds the account identity to the action.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The actor is already written to EventSource/User for every event, so this duplicate identifier is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Device has no operating-system or trust-type child; the OS value (e.g. OSWindows10) is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This holds the user agent, which has no typed home under Device. ResultStatusDetail is already read into Outcome/Description, so the rest is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source event record identifier, with no typed element; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant identifier, with no typed element; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is source-system record metadata with no typed element; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is source-system user-type metadata with no typed element; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is source schema version metadata; keep as Data.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/Action\",\"how\":\"a fixed value\",\"value\":\"Logon\",\"why\":\"Action is a required child of Authenticate and the event is a logon, but the draft writes no fixed values.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Adding a member to a directory role is account management, which the schema assigns to Authorise. Action Modify fits a change to an existing membership. The added account belongs at Authorise/User (from Target[] ID->Id, Type->Type), and the role belongs at AddGroups/Group/Name (from ModifiedProperties Role.DisplayName), consistent with the group membership rule.\"},\"fields\":[{\"field\":\"event.ModifiedProperties\",\"should_be\":\"AddGroups/Group/Name (Role.DisplayName entry only); remaining entries Data\",\"map\":[],\"why\":\"Only the Role.DisplayName entry is read into AddGroups/Group/Name. The field is otherwise undecided, so its other modified-property entries (for example old/new values or other role attributes) need an explicit disposition. They have no typed home in Authorise and should be kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit record identifier. No typed element holds an event or record ID in Authorise, so keep it as Data for traceability.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Microsoft 365/Entra tenant identifier. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source workload record-type code (50, Azure AD). It has no schema element and is only source metadata, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the application that performed the change. Authorise has no application element, and the actor is written at EventSource/User, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"ResultStatusDetail is already written to Outcome/Description. The remaining entries (for example UserAgent) have no typed element in Authorise, so keep them as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This holds OS and browser details for the client. Authorise has no Device child; the logging device is written elsewhere. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"EventSource/User\",\"map\":[],\"why\":\"The actor is written to EventSource/User for every event. Its value should be the actor's ID at that location, not a separate undecided field.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is an Office-style user key for the actor. The actor is already written elsewhere, and no schema element fits, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a source enum (0 = regular user). It has no schema element that carries it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source record schema version. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is an Entra session identifier. Authorise has no session element that fits, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier from the access context. No schema element fits, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application identifier from the access context. Authorise has no application element, so keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A successful directory role assignment means the administrator was authorised to make it, so Permitted is implied by the event meaning and nothing writes it.\",\"confidence\":\"medium\"},{\"path\":\"AddGroups/Group/Type\",\"how\":\"a fixed value\",\"value\":\"Role\",\"why\":\"The object added to is a directory role. The schema requires a Group Type, and the source does not supply one, so the event meaning fixes it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A failed Entra ID sign-in is an authentication event, and Authenticate with Action Logon and Outcome/Success false fits it. Authenticate/User is the account that tried to sign in.\"},\"fields\":[{\"field\":\"event.LogonError\",\"should_be\":\"Outcome/Reason\",\"map\":[{\"value\":\"InvalidPasswordCount\",\"to\":\"IncorrectPassword\"}],\"why\":\"This is the reason the sign-in failed, and Outcome/Reason is the schema element for that. Only the example value is known, so the map must be completed for the other LogonError values seen in the 17 records. Values that match no enum member should go to Other.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the per-record GUID of the audit entry. No schema element holds a source record identifier, so it stays as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Entra tenant identifier. No schema element holds a tenant id, so it stays as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source workload record-type code (25). It is a source-specific code with no schema element, so it stays as Data.\",\"confidence\":\"high\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the ID of the application the user was signing in to. Authenticate has no application element, and AuthService/Id is the authentication service, not the target app, so it stays as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"ResultStatusDetail is already read into Outcome/Description. The other list entries (for example UserAgent) have no schema element, so they stay as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This holds client OS and browser details. Device has no OS or browser child (Device/Description is absent), so it stays as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The actor is already written to EventSource/User for every event, so this duplicates it. Keep it as Data rather than writing the actor a second time.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"User/Id\",\"map\":[],\"why\":\"This is the internal key that identifies the account being signed in, which is the subject of Authenticate/User. Write it to User/Id.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a numeric account-type code (0 for a regular member). User/Type is a free-text type with no defined enum, so the code stays as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source schema version. No schema element holds it, so it stays as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Entra session identifier. Authenticate has no session element, so it stays as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the token identifier. ReadToken is the only token-related action, and it does not apply to a failed sign-in, so it stays as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application used for the sign-in. Authenticate has no client-application element, so it stays as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/AuthService/Id\",\"how\":\"a fixed value\",\"value\":\"Microsoft Entra ID\",\"why\":\"The event is a sign-in to Microsoft Entra ID, so the authentication service is always Entra ID. Nothing currently writes it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate lists ResetPassword as an Action value, and a password reset is an authentication-credential event, so Authenticate/Action ResetPassword with success true fits.\"},\"fields\":[{\"field\":\"event.Target\",\"should_be\":\"User/Id\",\"map\":[],\"why\":\"This is the account whose password was reset, which is the User of the Authenticate element. Store the GUID in User/Id, dropping the 'User_' prefix. Set User/Type to the fixed value for an account if the schema has one.\",\"confidence\":\"high\"},{\"field\":\"event.ModifiedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authenticate has no Changes or modified-property child, and the content (ForceChangePasswordNextLogin and similar) is a detail of the reset. Keep it as Data so it is not lost.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source audit record's unique ID, used for correlation. No element in the schema holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant identifier, which no typed element holds. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source's record-type code, which describes the log format rather than the event. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the application through which the reset was made. No typed element for an application exists in Authenticate, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This holds the user agent and similar context. Only the ResultStatusDetail entry is already used (for Outcome/Description). The rest has no typed home, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"These are OS and device-trust attributes of the actor's client, not of a Device element for this event. Device is reserved for the device involved in the action, which is not identified here. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the admin who performed the reset. It duplicates EventSource/User, which is written elsewhere, so keep it as Data only if a copy is wanted for reference, and do not place it under Authenticate/User, which is the reset target.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a source-specific key, distinct from the target GUID in event.Target. Placing it in User/Id would conflict with the target, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source's numeric user-type code (here '0', the actor's type). It has no typed element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the log schema version, with no typed element. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the session identifier of the actor's sign-in, present on only 3 of 12 records. The schema has no session element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier, present on only 3 of 12 records. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the client application, present on only 3 of 12 records. No typed element holds it, so keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.ModifiedProperties\",\"path\":\"AddGroups/Group/Name\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.LogonError\",\"path\":\"Outcome/Reason\",\"map\":[{\"value\":\"InvalidPasswordCount\",\"to\":\"IncorrectPassword\"}]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[{\"field\":\"event.Target\",\"each\":\"User\",\"fields\":[{\"key\":\"ID\",\"path\":\"Id\"},{\"key\":\"Type\",\"path\":\"Type\"}]}],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"UserKey\",\"path\":\"User/Id\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[{\"field\":\"event.ModifiedProperties\",\"pairs\":[{\"name\":\"Role.DisplayName\",\"path\":\"AddGroups/Group/Name\"}]}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Adding a member to a directory role is account management, which the schema places under Authorise. Action Modify is correct, and the account goes to Authorise/User from Target[] while the role goes to AddGroups/Group/Name, matching the group-membership rule.\"},\"fields\":[{\"field\":\"event.ModifiedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Role.DisplayName is already read into AddGroups/Group/Name. The remaining modified properties have no typed element in the schema, so keep them as Data rather than leaving them undecided.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit record's own identifier. No typed element holds it, so keep it as Data for traceability.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant identifier. No typed element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's record-type code. It describes the log format, not the event action, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the application that made the change. No typed element fits it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Only ResultStatusDetail is mapped (to Outcome/Description). The other extended properties, such as UserAgent, have no typed element and should be kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The acting account is already written to EventSource/User. Keep the actor identifier as Data for traceability rather than leaving it undecided.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a source-system user key. It duplicates the account identity already in EventSource/User and has no typed element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source-system user-type code. No typed element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the log schema version. No typed element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Entra ID sign-in session identifier. It is present in only 4 of 16 records and has no typed element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the token identifier from the access context. It is present in only 4 of 16 records and has no typed element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application identifier from the access context. It is present in only 4 of 16 records and has no typed element, so keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A successful Entra ID sign-in is an authentication logon, and Authenticate with Action=Logon and LogonType/Outcome fits it.\"},\"fields\":[{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Entra session identifier with no typed element in the schema. Keep as Data with the reason that it is the sign-in session ID.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier with no typed element in the schema. Keep as Data with the reason that it is the issued token's ID.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the client application used to sign in. Authenticate has no application element, so keep as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the target Entra application being signed into. No typed element fits, so keep as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Record ID of the audit event, which is a per-record identifier with no typed element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier with no typed element. Keep as Data with the reason that it is the Entra tenant.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-system record type code (50 for this sign-in). No typed element fits, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Holds the user agent and other properties. ResultStatusDetail is already read into Outcome/Description. The remaining properties, such as UserAgent, have no typed element, so keep them as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"User/Id\",\"map\":[],\"why\":\"For a logon, Authenticate/User is the account that signed in. event.Actor is that account's object ID, so it belongs at User/Id. EventSource/User is the logging actor and should not be duplicated here.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Internal user key that differs from the actor object ID. No typed element holds it, so keep as Data with the reason that it is the source's user key.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-specific numeric user-type code with no defined mapping in the schema. Keep as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Schema version of the source record. No typed element fits, so keep as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A successful sign-in means access was permitted, so this is implied by the event meaning and nothing writes it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"change\",\"should_be\":\"Authorise (Action Modify, with the User object type; Target goes into its User element)\",\"why\":\"A password reset on another account is account management, which the schema assigns to Authorise (Action Request|Modify, object type User). Authenticate is for logon/logoff sessions, and its User child would describe the authenticating session rather than the account whose password changed. Authenticate/ResetPassword is also not the event's subject, since no session is authenticated.\"},\"fields\":[{\"field\":\"event.Target\",\"should_be\":\"Authorise/User/Id (object id part) and Authorise/User/Name (account name part)\",\"map\":[],\"why\":\"The target account is the subject of the event. With Authorise/User as the object, the object id and account name fit the User element's Id and Name, so they should not stay as Data.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"Authorise/Action\",\"how\":\"a fixed value\",\"value\":\"Modify\",\"why\":\"Under Authorise the action is Request or Modify. A reset changes the account's credential, so it is Modify. This replaces the Authenticate/Action ResetPassword fixed value.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "verdicts" ],
+    "answer" : "{\"verdicts\":[{\"id\":1,\"verdict\":\"check\",\"reason\":\"InvalidPasswordCount is a counter name, not a failure reason; mapping it to IncorrectPassword is doubtful.\"},{\"id\":2,\"verdict\":\"keep\",\"reason\":\"UserKey holds opaque per-user identifiers, matching the User/Id meaning for the account whose password was reset.\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate's Action list includes ResetPassword and ChangePassword, so the schema anticipates password events under this element, and the fixed Action=ResetPassword fits.\"},\"fields\":[{\"field\":\"event.Target\",\"should_be\":\"User/Id (object id, with the 'User_' prefix removed) and User/Name (account name)\",\"map\":[],\"why\":\"The account whose password was reset is the User of this event, and the User element has Id and Name fields for exactly this. The stated reason for keeping it as Data (no single User element to hold two items) does not hold, because the two items map to User/Id and User/Name.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Once the affected account is written to User/Id from event.Target, a second identifier in User/Id would conflict with it. UserKey is a separate account key, so it should be kept as Data rather than overwrite or compete with the target's object id.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit record's own identifier. No schema element holds a record id, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Entra ID tenant identifier. No schema element holds a tenant, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's record type code (50, Azure AD operation). It is a provider-specific code with no schema element, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the application the operation ran through. No schema element holds an application id, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This bag holds the user agent and ResultStatusDetail. ResultStatusDetail is already mapped to Outcome/Description. The remaining entries, such as the user agent, have no typed element and are kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The actor (the administrator who performed the reset) is written to EventSource/User for every event, so this GUID duplicates that. It should be kept as Data, not placed under the Authenticate User element, which is the reset target.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a provider-specific code (0) with no schema element, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source schema version of the record and has no schema element, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is an Entra ID session identifier present on only 3 of 12 records. Authenticate/AuthService holds only Id and CacheTimeout, so it does not fit. It is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier present on only 3 of 12 records. No schema element holds a token id, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application id present on only 3 of 12 records. No schema element holds it, so it is kept as Data.\",\"confidence\":\"medium\"}],\"missing\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"UserKey\",\"path\":\"User/Id\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A failed Entra ID sign-in is a logon attempt, so Authenticate with Action Logon fits. Outcome/Success=false from ResultStatus Failed is correct.\"},\"fields\":[{\"field\":\"event.LogonError\",\"should_be\":\"Outcome/Reason\",\"map\":[{\"value\":\"InvalidPasswordCount\",\"to\":\"IncorrectPassword\"}],\"why\":\"The value names why the sign-in failed. The schema's failure reasons cover this case, and keeping it as Data leaves the failed event without a reason. The mapping is inferred from one example value, so confirm against the full value list.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source's record identifier. No schema element holds it, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant identifier. Nothing in the Authenticate structure holds it, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source's record-type code, which describes the log format rather than the event. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the application the user tried to sign in to. Authenticate has no application child, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The ResultStatusDetail entry is already read into Outcome/Description. The remaining entries, such as UserAgent, have no schema element, so keep them as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Actor\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The actor is already written to EventSource/User for every event, so this GUID duplicates it. Keep it as Data rather than writing a second user identity.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"User/Id\",\"map\":[],\"why\":\"This is the identifier of the account being signed in, which is the User of an Authenticate event. Map it to User/Id.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a numeric account-type code with no value set in the schema. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source's record schema version. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a session identifier for the sign-in attempt. No schema element holds it, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier. The schema's ReadToken action does not fit a failed sign-in, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application identifier. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Authenticate/Outcome/Reason\",\"how\":\"a map from event.LogonError\",\"value\":\"\",\"why\":\"A failed sign-in implies a failure reason, and the agent left the schema's Reason element unwritten. The mapping of InvalidPasswordCount is inferred, so confirm it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "verdicts" ],
+    "answer" : "{\"verdicts\":[{\"id\":1,\"verdict\":\"keep\",\"reason\":\"Opaque per-user identifier on a failed sign-in; User/Id is the account the Authenticate action refers to.\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A failed Entra ID sign-in is an authentication event, and Authenticate with Action Logon and Outcome/Success false fits it.\"},\"fields\":[{\"field\":\"event.LogonError\",\"should_be\":\"Outcome/Reason\",\"map\":[{\"value\":\"InvalidPasswordCount\",\"to\":\"IncorrectPassword\"}],\"why\":\"The failure reason is the event's meaning, and the schema has Outcome/Reason for it. Its values should be mapped to the Reason enum, with Other for anything unmatched. The raw value should also be kept in Data so no information is lost. Treating it as a counter name does not exempt it from this.\",\"confidence\":\"medium\"},{\"field\":\"Actor\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The acting user is already written to EventSource/User for every event, so this is a duplicate identifier. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the per-record identifier of the log entry. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Microsoft tenant identifier. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's record type code, which is only meaningful to the source. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source's user category code and does not match User/Type. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source record schema version, not an event attribute. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ApplicationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the application the user tried to sign in to. Authenticate has no application element, and Device or Group do not fit, so keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application identifier of the sign-in. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Entra session identifier. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the token identifier. No schema element holds it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExtendedProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This list holds the user agent and other sign-in details. ResultStatusDetail is already read to Outcome/Description, so the rest should be kept as Data with that reason.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Authenticate/Outcome/Reason\",\"how\":\"a map from event.LogonError\",\"value\":\"\",\"why\":\"A failed sign-in has a failure reason, and nothing currently writes Outcome/Reason. The LogonError values should populate it, as described above.\",\"confidence\":\"medium\"},{\"path\":\"Authenticate/AuthService/Id\",\"how\":\"a fixed value\",\"value\":\"Microsoft Entra ID\",\"why\":\"The event always comes from Entra ID (Azure AD), so the authentication service is known for every record and should be written.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  } ],
+  "outcome" : {
+    "stage1" : true,
+    "indexed" : true,
+    "events" : 72,
+    "validEvents" : 72,
+    "typeIds" : [ "Authenticate-ResetUserPassword", "Authenticate-UserLoggedIn", "Authenticate-UserLoginFailed", "Authorise-AddMemberToRole" ],
+    "checks" : {
+      "source_type_checks" : {
+        "field" : true,
+        "group source types" : true,
+        "group name" : true,
+        "groups" : true,
+        "row value SharePoint (parked)" : true,
+        "row value OneDrive (parked)" : true,
+        "passed_over" : true,
+        "form go in this build's source type group asked" : true,
+        "form Which field says which source not asked" : true,
+        "pipeline new" : true,
+        "unchanged pipeline" : true,
+        "unchanged XSLT" : true,
+        "unchanged index" : true,
+        "separate index" : true,
+        "other groups' event types adopted only" : true,
+        "setup group's catalogue unchanged" : true,
+        "shared source notes kept" : true,
+        "shared source notes not recorded again" : true
+      },
+      "catalogue_checks" : {
+        "catch-all confirmed" : true,
+        "no condition on the source type field" : true
+      },
+      "generic_checks" : {
+        "data_named_by_name" : true,
+        "value_written_once" : true,
+        "no_unread_pairs" : true,
+        "no_body_written_whole" : true,
+        "no_needs_showing_loop" : true,
+        "docs_and_events_current" : true,
+        "elastic_requests_shown" : true,
+        "documents_named_feed_what" : true
+      },
+      "typed_checks" : {
+        "typed {text=UserLoggedIn} Authenticate/User/Id|Authenticate/User/EmailAddress|Authenticate/User/Name" : true,
+        "typed paths {text=UserLoggedIn} at least 3" : true,
+        "typed {text=UserLoginFailed} Authenticate/User/Id|Authenticate/User/EmailAddress|Authenticate/User/Name" : true,
+        "typed {text=UserLoginFailed} Authenticate/Outcome/Success|Authenticate/Outcome/Permitted|Authenticate/Outcome/Reason|Authenticate/Outcome/Description" : true,
+        "typed paths {text=UserLoginFailed} at least 4" : true,
+        "typed {text=Reset user password.} Authenticate/User/Id|Authenticate/User/EmailAddress|Update/After/User/Id|Update/After/User/EmailAddress" : true,
+        "typed paths {text=Reset user password.} at least 2" : true,
+        "typed {text=Add member to role.} Authorise/AddGroups/Group/Name|Authorise/AddGroups/Group/Id|Authorise/Group/Name|Authorise/Group/Id|Update/After/Group/Name|Update/After/Group/Id|Update/After/Object/Name|Update/After/User/Groups/Group/Name|Update/After/User/Groups/Group/Id|Authorise/User/Groups/Group/Name|Authorise/User/Groups/Group/Id|Update/Changes/Add/Group/Name|Update/Changes/Add/Group/Id" : true,
+        "typed {text=Add member to role.} Authorise/User/Id|Authorise/User/EmailAddress|Update/After/User/Id|Update/After/User/EmailAddress" : true,
+        "typed paths {text=Add member to role.} at least 5" : true
+      }
+    }
+  }
+}

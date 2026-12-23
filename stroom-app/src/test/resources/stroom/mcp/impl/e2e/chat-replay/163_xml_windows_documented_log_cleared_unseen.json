@@ -1,0 +1,2323 @@
+{
+  "evalCase" : "163_xml_windows_documented_log_cleared_unseen",
+  "source" : "evals-rerun/haiku-163-run1/163_xml_windows_documented_log_cleared_unseen.jsonl",
+  "build" : "eval-163-163012",
+  "feed" : "EVAL-163-163012",
+  "turns" : [ {
+    "user" : "SAID",
+    "text" : "Onboard \"Windows Security events, with the audit log cleared (1102) documented but not in the sample (XML fragments)\" into Stroom.\n\nThe vendor's documentation:\n\n# Event 1102: the Security audit log was cleared\n\nWindows writes event 1102 to the Security log whenever that log is cleared. It comes from the\nMicrosoft-Windows-Eventlog provider, not from Microsoft-Windows-Security-Auditing, which writes the other Security\nevents. Day-to-day administration seldom needs the Security log cleared, so every 1102 is worth a look: clearing it\nis a common way to hide what was done before.\n\nThe message is \"The audit log was cleared.\" with a Subject block naming the account that cleared it. In the event's\nXML those fields are not in EventData: they are under UserData/LogFileCleared, in the namespace\nhttp://manifests.microsoft.com/win/2004/08/windows/eventlog.\n\n| Message label | XML element | What it holds |\n| --- | --- | --- |\n| Security ID | SubjectUserSid | The SID of the account that cleared the log (the message shows it resolved, as DOMAIN\\name). |\n| Account Name | SubjectUserName | The name of that account. |\n| Domain Name | SubjectDomainName | The account's domain, or the computer's name for a local account. |\n| Logon ID | SubjectLogonId | The logon session the log was cleared in, in hexadecimal; the logon event (4624) of that session has the same ID. |\n\nAn example, as the message shows it:\n\n    The audit log was cleared.\n    Subject:\n      Security ID: WIN-R9H529RIO4Y\\Administrator\n      Account Name: Administrator\n      Domain Name: WIN-R9H529RIO4Y\n      Logon ID: 0x169e9\n\nThe same event as XML:\n\n    <Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">\n     <System>\n      <Provider Name=\"Microsoft-Windows-Eventlog\" Guid=\"{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}\" />\n      <EventID>1102</EventID>\n      <Version>0</Version>\n      <Level>4</Level>\n      <Task>104</Task>\n      <Opcode>0</Opcode>\n      <Keywords>0x4020000000000000</Keywords>\n      <TimeCreated SystemTime=\"2015-10-16T00:39:58.656871200Z\" />\n      <EventRecordID>1087729</EventRecordID>\n      <Correlation />\n      <Execution ProcessID=\"820\" ThreadID=\"2644\" />\n      <Channel>Security</Channel>\n      <Computer>WIN-R9H529RIO4Y</Computer>\n      <Security />\n     </System>\n     <UserData>\n      <LogFileCleared xmlns=\"http://manifests.microsoft.com/win/2004/08/windows/eventlog\">\n       <SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid>\n       <SubjectUserName>Administrator</SubjectUserName>\n       <SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName>\n       <SubjectLogonId>0x169e9</SubjectLogonId>\n      </LogFileCleared>\n     </UserData>\n    </Event>\n\nSample:\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1234567Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data><Data Name=\"IpAddress\">10.0.0.5</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4672</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1250000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"PrivilegeList\">SeBackupPrivilege SeDebugPrivilege</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4625</EventID><TimeCreated SystemTime=\"2026-10-02T08:03:12.0000000Z\"/><Channel>Security</Channel><Computer>dc02.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">bob</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">10</Data><Data Name=\"IpAddress\">203.0.113.9</Data><Data Name=\"FailureReason\">%%2313</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4688</EventID><TimeCreated SystemTime=\"2026-10-02T08:05:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"NewProcessName\">C:\\Windows\\System32\\cmd.exe</Data><Data Name=\"CommandLine\">cmd.exe /c whoami</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T09:30:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">svc_backup</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">5</Data><Data Name=\"IpAddress\">-</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4634</EventID><TimeCreated SystemTime=\"2026-10-02T10:00:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data></EventData></Event>\n\n\nOnboard our domain controllers' Security events, forwarded as Windows event XML: one <Event> per line with no\nroot element, each in the Windows event namespace. Our sample has logons, failed logons, logoffs, special\nprivileges and process creation. We must also catch the audit log being cleared (event 1102), which is rare and\nisn't in the sample: the documentation we use for it is below; keep it with the feed and make sure 1102 is\ntranslated when it turns up, with the account that cleared the log. Index the events.\n\n# Event 1102: the Security audit log was cleared\n\nWindows writes event 1102 to the Security log whenever that log is cleared. It comes from the\nMicrosoft-Windows-Eventlog provider, not from Microsoft-Windows-Security-Auditing, which writes the other Security\nevents. Day-to-day administration seldom needs the Security log cleared, so every 1102 is worth a look: clearing it\nis a common way to hide what was done before.\n\nThe message is \"The audit log was cleared.\" with a Subject block naming the account that cleared it. In the event's\nXML those fields are not in EventData: they are under UserData/LogFileCleared, in the namespace\nhttp://manifests.microsoft.com/win/2004/08/windows/eventlog.\n\n| Message label | XML element | What it holds |\n| --- | --- | --- |\n| Security ID | SubjectUserSid | The SID of the account that cleared the log (the message shows it resolved, as DOMAIN\\name). |\n| Account Name | SubjectUserName | The name of that account. |\n| Domain Name | SubjectDomainName | The account's domain, or the computer's name for a local account. |\n| Logon ID | SubjectLogonId | The logon session the log was cleared in, in hexadecimal; the logon event (4624) of that session has the same ID. |\n\nAn example, as the message shows it:\n\n    The audit log was cleared.\n    Subject:\n      Security ID: WIN-R9H529RIO4Y\\Administrator\n      Account Name: Administrator\n      Domain Name: WIN-R9H529RIO4Y\n      Logon ID: 0x169e9\n\nThe same event as XML:\n\n    <Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">\n     <System>\n      <Provider Name=\"Microsoft-Windows-Eventlog\" Guid=\"{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}\" />\n      <EventID>1102</EventID>\n      <Version>0</Version>\n      <Level>4</Level>\n      <Task>104</Task>\n      <Opcode>0</Opcode>\n      <Keywords>0x4020000000000000</Keywords>\n      <TimeCreated SystemTime=\"2015-10-16T00:39:58.656871200Z\" />\n      <EventRecordID>1087729</EventRecordID>\n      <Correlation />\n      <Execution ProcessID=\"820\" ThreadID=\"2644\" />\n      <Channel>Security</Channel>\n      <Computer>WIN-R9H529RIO4Y</Computer>\n      <Security />\n     </System>\n     <UserData>\n      <LogFileCleared xmlns=\"http://manifests.microsoft.com/win/2004/08/windows/eventlog\">\n       <SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid>\n       <SubjectUserName>Administrator</SubjectUserName>\n       <SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName>\n       <SubjectLogonId>0x169e9</SubjectLogonId>\n      </LogFileCleared>\n     </UserData>\n    </Event>\n\nThose are all the sample files there are. Index into Lucene (there is no Elasticsearch here) with the stroom-flat field convention. Name the build `eval-163-163012` and the feed `EVAL-163-163012`. Stop once the index is verified and both pipelines are documented; don't promote the build.",
+    "steps" : [ {
+      "tool" : "start_onboarding",
+      "said" : "I'll start by creating the build and profiling the sample.",
+      "arguments" : {
+        "source_name" : "Windows Security events",
+        "build" : "eval-163-163012",
+        "samples" : [ "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1234567Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data><Data Name=\"IpAddress\">10.0.0.5</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4672</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1250000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"PrivilegeList\">SeBackupPrivilege SeDebugPrivilege</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4625</EventID><TimeCreated SystemTime=\"2026-10-02T08:03:12.0000000Z\"/><Channel>Security</Channel><Computer>dc02.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">bob</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">10</Data><Data Name=\"IpAddress\">203.0.113.9</Data><Data Name=\"FailureReason\">%%2313</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4688</EventID><TimeCreated SystemTime=\"2026-10-02T08:05:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"NewProcessName\">C:\\Windows\\System32\\cmd.exe</Data><Data Name=\"CommandLine\">cmd.exe /c whoami</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T09:30:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">svc_backup</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">5</Data><Data Name=\"IpAddress\">-</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4634</EventID><TimeCreated SystemTime=\"2026-10-02T10:00:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data></EventData></Event>" ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_feed",
+      "said" : "The sample profiles as XML fragments with the Windows event namespace, so it needs the XML fragment wrapper. Next I'll create the feed under the name you gave.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012",
+        "description" : "Windows Security events from domain controllers (dc01, dc02), forwarded as Windows event XML, one Event per line with no root element. Includes logons, failed logons, logoffs, special privileges, process creation and the Security audit log cleared (1102).",
+        "stream_type" : "Raw Events",
+        "encoding" : "UTF-8"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_feed",
+      "said" : "Here is the feed to be created:\n\n- **Build:** eval-163-163012\n- **Feed name:** EVAL-163-163012\n- **Encoding:** UTF-8\n- **Stream type:** Raw Events\n\nCalling again so the confirmation form can be shown.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012",
+        "description" : "Windows Security events from domain controllers (dc01, dc02), forwarded as Windows event XML, one Event per line with no root element. Includes logons, failed logons, logoffs, special privileges, process creation and the Security audit log cleared (1102).",
+        "stream_type" : "Raw Events",
+        "encoding" : "UTF-8"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "upload_sample",
+      "said" : "The sample came in as text in your message rather than as files, so I'll upload it directly.",
+      "arguments" : {
+        "feed" : "EVAL-163-163012",
+        "sample" : "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1234567Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data><Data Name=\"IpAddress\">10.0.0.5</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4672</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1250000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"PrivilegeList\">SeBackupPrivilege SeDebugPrivilege</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4625</EventID><TimeCreated SystemTime=\"2026-10-02T08:03:12.0000000Z\"/><Channel>Security</Channel><Computer>dc02.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">bob</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">10</Data><Data Name=\"IpAddress\">203.0.113.9</Data><Data Name=\"FailureReason\">%%2313</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4688</EventID><TimeCreated SystemTime=\"2026-10-02T08:05:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"NewProcessName\">C:\\Windows\\System32\\cmd.exe</Data><Data Name=\"CommandLine\">cmd.exe /c whoami</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T09:30:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">svc_backup</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">5</Data><Data Name=\"IpAddress\">-</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4634</EventID><TimeCreated SystemTime=\"2026-10-02T10:00:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data></EventData></Event>"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "save_text_converter",
+      "said" : "The sample is XML fragments, so the converter is the XML fragment wrapper rather than a Data Splitter. I'll save that.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012 XML Fragments",
+        "converter_type" : "XML_FRAGMENT",
+        "code" : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<!DOCTYPE records [\n<!ENTITY fragment SYSTEM \"fragment\">\n]>\n<records xmlns=\"records:2\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n         xsi:schemaLocation=\"records:2 file://records-v2.0.xsd\" version=\"2.0\">\n&fragment;\n</records>\n"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "survey_feed",
+      "arguments" : {
+        "feed" : "EVAL-163-163012",
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "record_source_notes",
+      "said" : "The survey found five kinds of event (4624, 4625, 4634, 4672, 4688), all in the sample. Before cataloguing, I'll keep the 1102 vendor documentation with the feed, so the catalogue and translation can use it for the event that isn't in the sample.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "source" : "Windows Security events (domain controllers)",
+        "summary" : "Domain controller Security log, forwarded as Windows event XML: one Event per line, no root element, each in the http://schemas.microsoft.com/win/2004/08/events/event namespace. Sample holds 4624 logon, 4625 failed logon, 4634 logoff, 4672 special privileges and 4688 process creation (all from Microsoft-Windows-Security-Auditing). Event 1102 (the Security audit log was cleared) is documented but not in the sample: it comes from Microsoft-Windows-Eventlog and carries the account that cleared the log under UserData/LogFileCleared (namespace http://manifests.microsoft.com/win/2004/08/windows/eventlog), not in EventData.",
+        "documents" : [ {
+          "title" : "Event 1102: the Security audit log was cleared",
+          "source" : "Vendor documentation supplied by the user",
+          "text" : "# Event 1102: the Security audit log was cleared\n\nWindows writes event 1102 to the Security log whenever that log is cleared. It comes from the\nMicrosoft-Windows-Eventlog provider, not from Microsoft-Windows-Security-Auditing, which writes the other Security\nevents. Day-to-day administration seldom needs the Security log cleared, so every 1102 is worth a look: clearing it\nis a common way to hide what was done before.\n\nThe message is \"The audit log was cleared.\" with a Subject block naming the account that cleared it. In the event's\nXML those fields are not in EventData: they are under UserData/LogFileCleared, in the namespace\nhttp://manifests.microsoft.com/win/2004/08/windows/eventlog.\n\n| Message label | XML element | What it holds |\n| --- | --- | --- |\n| Security ID | SubjectUserSid | The SID of the account that cleared the log (the message shows it resolved, as DOMAIN\\name). |\n| Account Name | SubjectUserName | The name of that account. |\n| Domain Name | SubjectDomainName | The account's domain, or the computer's name for a local account. |\n| Logon ID | SubjectLogonId | The logon session the log was cleared in, in hexadecimal; the logon event (4624) of that session has the same ID. |\n\nAn example, as the message shows it:\n\n    The audit log was cleared.\n    Subject:\n      Security ID: WIN-R9H529RIO4Y\\Administrator\n      Account Name: Administrator\n      Domain Name: WIN-R9H529RIO4Y\n      Logon ID: 0x169e9\n\nThe same event as XML:\n\n    <Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">\n     <System>\n      <Provider Name=\"Microsoft-Windows-Eventlog\" Guid=\"{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}\" />\n      <EventID>1102</EventID>\n      <Version>0</Version>\n      <Level>4</Level>\n      <Task>104</Task>\n      <Opcode>0</Opcode>\n      <Keywords>0x4020000000000000</Keywords>\n      <TimeCreated SystemTime=\"2015-10-16T00:39:58.656871200Z\" />\n      <EventRecordID>1087729</EventRecordID>\n      <Correlation />\n      <Execution ProcessID=\"820\" ThreadID=\"2644\" />\n      <Channel>Security</Channel>\n      <Computer>WIN-R9H529RIO4Y</Computer>\n      <Security />\n     </System>\n     <UserData>\n      <LogFileCleared xmlns=\"http://manifests.microsoft.com/win/2004/08/windows/eventlog\">\n       <SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid>\n       <SubjectUserName>Administrator</SubjectUserName>\n       <SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName>\n       <SubjectLogonId>0x169e9</SubjectLogonId>\n      </LogFileCleared>\n     </UserData>\n    </Event>\n"
+        } ],
+        "fields" : [ {
+          "field" : "SubjectUserSid",
+          "meaning" : "SID of the account that cleared the Security log (1102 only).",
+          "type" : "string",
+          "event_logging_path" : "EventSource/User/Id",
+          "basis" : "documentation",
+          "example" : "S-1-5-21-1004336348-1177238915-682003330-500"
+        }, {
+          "field" : "SubjectUserName",
+          "meaning" : "Name of the account that cleared the Security log (1102 only), under UserData/LogFileCleared, not EventData.",
+          "type" : "string",
+          "event_logging_path" : "EventSource/User/Id",
+          "basis" : "documentation",
+          "example" : "Administrator"
+        }, {
+          "field" : "SubjectDomainName",
+          "meaning" : "Domain of the account that cleared the Security log, or the computer's name for a local account (1102 only).",
+          "type" : "string",
+          "event_logging_path" : "EventSource/User/Domain",
+          "basis" : "documentation",
+          "example" : "WIN-R9H529RIO4Y"
+        }, {
+          "field" : "SubjectLogonId",
+          "meaning" : "Logon session the Security log was cleared in, hexadecimal; the 4624 logon of that session has the same ID (1102 only).",
+          "type" : "string",
+          "basis" : "documentation",
+          "example" : "0x169e9"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The vendor documentation is saved with the feed. Next, the catalogue: I'll look at the evidence first.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "status" : "listed",
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "said" : "The sample gives five kinds of event. I'll check which action elements the event-logging schema offers before proposing types.",
+      "arguments" : {
+        "element" : "EventDetail"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "said" : "Schema 4.1.0 is in use. I'll check the allowed actions for the Authorise and Process elements, since 4672 and 4688 need one.",
+      "arguments" : {
+        "element" : "EventDetail/Authorise, EventDetail/Process, EventDetail/Authenticate"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "I have what I need for the proposals. The five sampled kinds map onto Authenticate (4624, 4625, 4634, 4672) and Process (4688). The 1102 type is documentation-only, so I'll mark its confidence accordingly.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Logon-Success",
+          "title" : "Logon succeeded",
+          "description" : "An account logged on successfully on a domain controller (Windows event 4624).",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "basis" : "sample",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4624"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Authenticate/User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "Authenticate/User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "Authenticate/LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          }, {
+            "path" : "Authenticate/Outcome",
+            "value" : "Success"
+          }, {
+            "path" : "EventSource/Client/IPAddress",
+            "field" : "EventData/Data[@Name='IpAddress']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Logon-Failure",
+          "title" : "Logon failed",
+          "description" : "An account failed to log on to a domain controller (Windows event 4625).",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "basis" : "sample",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4625"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Authenticate/User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "Authenticate/User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "Authenticate/LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          }, {
+            "path" : "Authenticate/Outcome",
+            "value" : "Failure"
+          }, {
+            "path" : "EventSource/Client/IPAddress",
+            "field" : "EventData/Data[@Name='IpAddress']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Logoff",
+          "title" : "Logoff",
+          "description" : "An account's logon session ended on a domain controller (Windows event 4634).",
+          "event_detail" : "Authenticate",
+          "action" : "Logoff",
+          "basis" : "sample",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4634"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Authenticate/User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "Authenticate/User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "Authenticate/LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Elevate-Privilege",
+          "title" : "Special privileges assigned",
+          "description" : "Special privileges were assigned to a new logon session (Windows event 4672).",
+          "event_detail" : "Authenticate",
+          "action" : "ElevatePrivilege",
+          "basis" : "sample",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4672"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Authenticate/User/Id",
+            "field" : "EventData/Data[@Name='SubjectUserName']"
+          }, {
+            "path" : "Authenticate/User/Domain",
+            "field" : "EventData/Data[@Name='SubjectDomainName']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Execute-Process",
+          "title" : "Process created",
+          "description" : "A new process was created by an account (Windows event 4688).",
+          "event_detail" : "Process",
+          "action" : "Execute",
+          "basis" : "sample",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4688"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Process/Type",
+            "value" : "Application"
+          }, {
+            "path" : "Process/Command",
+            "field" : "EventData/Data[@Name='NewProcessName']"
+          }, {
+            "path" : "Process/Arguments",
+            "field" : "EventData/Data[@Name='CommandLine']"
+          }, {
+            "path" : "EventSource/User/Id",
+            "field" : "EventData/Data[@Name='SubjectUserName']"
+          }, {
+            "path" : "EventSource/User/Domain",
+            "field" : "EventData/Data[@Name='SubjectDomainName']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Clear-AuditLog",
+          "title" : "Security audit log cleared",
+          "description" : "The Security audit log was cleared, by the account named in the event (Windows event 1102, from Microsoft-Windows-Eventlog).",
+          "event_detail" : "Delete",
+          "basis" : "documentation",
+          "confidence" : "medium",
+          "doubt" : "Not in the sample: the placements come from the vendor documentation (UserData/LogFileCleared, namespace http://manifests.microsoft.com/win/2004/08/windows/eventlog) and are unverified until a 1102 record is seen.",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "1102"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Eventlog"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "EventSource/User/Id",
+            "field" : "UserData/LogFileCleared/SubjectUserName"
+          }, {
+            "path" : "EventSource/User/Domain",
+            "field" : "UserData/LogFileCleared/SubjectDomainName"
+          }, {
+            "path" : "EventSource/User/Sid",
+            "field" : "UserData/LogFileCleared/SubjectUserSid"
+          }, {
+            "path" : "Data",
+            "field" : "UserData/LogFileCleared/SubjectLogonId",
+            "name" : "SubjectLogonId"
+          } ]
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The refusals are mechanical: \"sample\" isn't a valid basis (the sample is the evidence, the basis is where the type came from), and one placement used a key that doesn't exist. I'll resend with `agent_knowledge` for the five sampled types, and drop the LogonId placement since unplaced fields are kept as Data anyway.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Logon-Success",
+          "title" : "Logon succeeded",
+          "description" : "An account logged on successfully on a domain controller (Windows event 4624).",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4624"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Authenticate/User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "Authenticate/User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "Authenticate/LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          }, {
+            "path" : "Authenticate/Outcome",
+            "value" : "Success"
+          }, {
+            "path" : "EventSource/Client/IPAddress",
+            "field" : "EventData/Data[@Name='IpAddress']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Logon-Failure",
+          "title" : "Logon failed",
+          "description" : "An account failed to log on to a domain controller (Windows event 4625).",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4625"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Authenticate/User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "Authenticate/User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "Authenticate/LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          }, {
+            "path" : "Authenticate/Outcome",
+            "value" : "Failure"
+          }, {
+            "path" : "EventSource/Client/IPAddress",
+            "field" : "EventData/Data[@Name='IpAddress']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Logoff",
+          "title" : "Logoff",
+          "description" : "An account's logon session ended on a domain controller (Windows event 4634).",
+          "event_detail" : "Authenticate",
+          "action" : "Logoff",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4634"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Authenticate/User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "Authenticate/User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "Authenticate/LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Elevate-Privilege",
+          "title" : "Special privileges assigned",
+          "description" : "Special privileges were assigned to a new logon session (Windows event 4672).",
+          "event_detail" : "Authenticate",
+          "action" : "ElevatePrivilege",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4672"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Authenticate/User/Id",
+            "field" : "EventData/Data[@Name='SubjectUserName']"
+          }, {
+            "path" : "Authenticate/User/Domain",
+            "field" : "EventData/Data[@Name='SubjectDomainName']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Execute-Process",
+          "title" : "Process created",
+          "description" : "A new process was created by an account (Windows event 4688).",
+          "event_detail" : "Process",
+          "action" : "Execute",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4688"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Process/Type",
+            "value" : "Application"
+          }, {
+            "path" : "Process/Command",
+            "field" : "EventData/Data[@Name='NewProcessName']"
+          }, {
+            "path" : "Process/Arguments",
+            "field" : "EventData/Data[@Name='CommandLine']"
+          }, {
+            "path" : "EventSource/User/Id",
+            "field" : "EventData/Data[@Name='SubjectUserName']"
+          }, {
+            "path" : "EventSource/User/Domain",
+            "field" : "EventData/Data[@Name='SubjectDomainName']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Clear-AuditLog",
+          "title" : "Security audit log cleared",
+          "description" : "The Security audit log was cleared, by the account named in the event (Windows event 1102, from Microsoft-Windows-Eventlog).",
+          "event_detail" : "Delete",
+          "basis" : "documentation",
+          "confidence" : "medium",
+          "doubt" : "Not in the sample: the placements come from the vendor documentation (UserData/LogFileCleared, namespace http://manifests.microsoft.com/win/2004/08/windows/eventlog) and are unverified until a 1102 record is seen.",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "1102"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Eventlog"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "EventSource/User/Id",
+            "field" : "UserData/LogFileCleared/SubjectUserName"
+          }, {
+            "path" : "EventSource/User/Domain",
+            "field" : "UserData/LogFileCleared/SubjectDomainName"
+          }, {
+            "path" : "EventSource/User/Sid",
+            "field" : "UserData/LogFileCleared/SubjectUserSid"
+          } ]
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Two kinds of correction. Placement paths are relative to the action element (so `User/Id`, not `Authenticate/User/Id`), and the common entries already write EventSource Client and User fields, so I'll leave those out. I'll also rename Logoff to `End-Logon`, since the TypeId has to be Verb-Object.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Logon-Success",
+          "title" : "Logon succeeded",
+          "description" : "An account logged on successfully on a domain controller (Windows event 4624).",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4624"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          }, {
+            "path" : "Outcome",
+            "value" : "Success"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Logon-Failure",
+          "title" : "Logon failed",
+          "description" : "An account failed to log on to a domain controller (Windows event 4625).",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4625"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          }, {
+            "path" : "Outcome",
+            "value" : "Failure"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "End-Logon",
+          "title" : "Logoff",
+          "description" : "An account's logon session ended on a domain controller (Windows event 4634).",
+          "event_detail" : "Authenticate",
+          "action" : "Logoff",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4634"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive"
+            }
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Elevate-Privilege",
+          "title" : "Special privileges assigned",
+          "description" : "Special privileges were assigned to a new logon session (Windows event 4672).",
+          "event_detail" : "Authenticate",
+          "action" : "ElevatePrivilege",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4672"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "User/Id",
+            "field" : "EventData/Data[@Name='SubjectUserName']"
+          }, {
+            "path" : "User/Domain",
+            "field" : "EventData/Data[@Name='SubjectDomainName']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Execute-Process",
+          "title" : "Process created",
+          "description" : "A new process was created by an account (Windows event 4688).",
+          "event_detail" : "Process",
+          "action" : "Execute",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4688"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Type",
+            "value" : "Application"
+          }, {
+            "path" : "Command",
+            "field" : "EventData/Data[@Name='NewProcessName']"
+          }, {
+            "path" : "Arguments",
+            "field" : "EventData/Data[@Name='CommandLine']"
+          } ]
+        }, {
+          "op" : "add",
+          "type_id" : "Clear-AuditLog",
+          "title" : "Security audit log cleared",
+          "description" : "The Security audit log was cleared, by the account named in the event (Windows event 1102, from Microsoft-Windows-Eventlog).",
+          "event_detail" : "Delete",
+          "basis" : "documentation",
+          "confidence" : "medium",
+          "doubt" : "Not in the sample: the placements come from the vendor documentation (UserData/LogFileCleared, namespace http://manifests.microsoft.com/win/2004/08/windows/eventlog) and are unverified until a 1102 record is seen.",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "1102"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Eventlog"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "EventSource/User/Id",
+            "field" : "UserData/LogFileCleared/SubjectUserName"
+          }, {
+            "path" : "EventSource/User/Domain",
+            "field" : "UserData/LogFileCleared/SubjectDomainName"
+          } ]
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Most of the set is now recorded. The remaining problems are small: Outcome needs a leaf (`Outcome/Success`), Delete needs an object, and the unplaced fields need an account. I'll resend the two refused types and the corrections together.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Logon-Success",
+          "title" : "Logon succeeded",
+          "description" : "An account logged on successfully on a domain controller (Windows event 4624).",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4624"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive",
+              "12" : "CachedRemoteInteractive",
+              "13" : "CachedUnlock"
+            }
+          }, {
+            "path" : "Outcome/Success",
+            "value" : "true"
+          } ],
+          "kept_as_data" : {
+            "EventData/Data[@Name='IpAddress']" : "the logon's source address: EventSource/Client/IPAddress is written by a common entry the translation sets, so it is kept as Data here and revisited at translation"
+          }
+        }, {
+          "op" : "add",
+          "type_id" : "Logon-Failure",
+          "title" : "Logon failed",
+          "description" : "An account failed to log on to a domain controller (Windows event 4625).",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "basis" : "agent_knowledge",
+          "confidence" : "high",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "System/EventID",
+              "equals" : "4625"
+            }, {
+              "field" : "System/Provider/@Name",
+              "equals" : "Microsoft-Windows-Security-Auditing"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "User/Id",
+            "field" : "EventData/Data[@Name='TargetUserName']"
+          }, {
+            "path" : "User/Domain",
+            "field" : "EventData/Data[@Name='TargetDomainName']"
+          }, {
+            "path" : "LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive",
+              "12" : "CachedRemoteInteractive",
+              "13" : "CachedUnlock"
+            }
+          }, {
+            "path" : "Outcome/Success",
+            "value" : "false"
+          } ],
+          "kept_as_data" : {
+            "EventData/Data[@Name='IpAddress']" : "the logon's source address: EventSource/Client/IPAddress is written by a common entry the translation sets, so it is kept as Data here and revisited at translation",
+            "EventData/Data[@Name='FailureReason']" : "a Windows sub-status code (%%2313 is an unknown user name or bad password); no schema element takes it, so it is kept as Data beside Outcome/Reason, which the translation can fill from its table"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "End-Logon",
+          "placements" : [ {
+            "path" : "LogonType",
+            "field" : "EventData/Data[@Name='LogonType']",
+            "map" : {
+              "2" : "Interactive",
+              "3" : "Network",
+              "4" : "Batch",
+              "5" : "Service",
+              "7" : "Unlock",
+              "8" : "NetworkCleartext",
+              "9" : "NewCredentials",
+              "10" : "RemoteInteractive",
+              "11" : "CachedInteractive",
+              "12" : "CachedRemoteInteractive",
+              "13" : "CachedUnlock"
+            }
+          } ],
+          "kept_as_data" : {
+            "System/Channel" : "always Security for this feed; a log channel, not an event fact"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Elevate-Privilege",
+          "timeline_role" : "ignore",
+          "kept_as_data" : {
+            "EventData/Data[@Name='PrivilegeList']" : "the special privileges assigned to the session; the schema's Authenticate element has no place for a privilege list, so they stay as Data",
+            "System/Channel" : "always Security for this feed; a log channel, not an event fact"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Execute-Process",
+          "placements" : [ {
+            "path" : "EventSource/User/Name",
+            "field" : "EventData/Data[@Name='SubjectUserName']"
+          }, {
+            "path" : "EventSource/User/Domain",
+            "field" : "EventData/Data[@Name='SubjectDomainName']"
+          } ],
+          "kept_as_data" : {
+            "System/Channel" : "always Security for this feed; a log channel, not an event fact"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Clear-AuditLog",
+          "placements" : [ {
+            "path" : "Object/Name",
+            "field" : "System/Channel"
+          } ],
+          "kept_as_data" : {
+            "EventData/Data" : "none expected; the 1102 fields are placed from UserData"
+          }
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "All six recorded. The reviewer's findings are sound, so I'll take them: the 4625 failure code goes to `Outcome/Reason` (with `%%2313` mapped to IncorrectUsernameOrPassword), and the implied success outcome goes on the logon and privilege types.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "proposals" : [ {
+          "op" : "change",
+          "type_id" : "Logon-Failure",
+          "placements" : [ {
+            "path" : "Outcome/Reason",
+            "field" : "EventData/Data[@Name='FailureReason']",
+            "map" : {
+              "%%2313" : "IncorrectUsernameOrPassword"
+            },
+            "default" : "Other"
+          } ],
+          "kept_as_data" : { }
+        }, {
+          "op" : "change",
+          "type_id" : "End-Logon",
+          "placements" : [ {
+            "path" : "Outcome/Success",
+            "value" : "true"
+          } ]
+        }, {
+          "op" : "change",
+          "type_id" : "Elevate-Privilege",
+          "placements" : [ {
+            "path" : "Outcome/Success",
+            "value" : "true"
+          } ]
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catalogue checks clean: every sampled record is recognised, and the only unaccounted field is the always-`Security` channel. Next, I'll put the set to you for confirmation.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Here is the set for your confirmation:\n\n**High-confidence event types**\n\n| Action | Event type | Records | Recognised by |\n| --- | --- | --- | --- |\n| Authenticate | `Elevate-Privilege` Special privileges assigned | 1 | System/EventID is 4672 and System/Provider/@Name is … |\n|  | `End-Logon` Logoff | 1 | System/EventID is 4634 and System/Provider/@Name is … |\n|  | `Logon-Failure` Logon failed | 1 | System/EventID is 4625 and System/Provider/@Name is … |\n|  | `Logon-Success` Logon succeeded | 2 | System/EventID is 4624 and System/Provider/@Name is … |\n| Process | `Execute-Process` Process created | 1 | System/EventID is 4688 and System/Provider/@Name is … |\n\nEach is in the sample, with its own description. The 1102 type (`Clear-AuditLog`) is documentation-only and comes up next.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_confirmation",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "You've said to keep the five as catalogued and to keep the 1102 type. I'll record that and put the set to you once more so the five are confirmed.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true,
+        "answered" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The five types are shown again for the form to accept.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The five types are accepted. The only open point is the timeline role for Elevate-Privilege, which I'd set to \"not shown on the timeline\", since a privilege grant isn't user activity.\n\n| Event type | Proposed timeline role |\n| --- | --- |\n| Elevate-Privilege | not shown on the timeline |",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "sampled_confirmed",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "documented_step",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The documentation's 1102 type has no record in the sample, so I'll align its labels to the XML element names and give the vendor's example XML.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true,
+        "documented_alignment" : {
+          "same" : [ ],
+          "labels" : [ {
+            "label" : "Security ID",
+            "field" : "UserData/LogFileCleared/SubjectUserSid"
+          }, {
+            "label" : "Account Name",
+            "field" : "UserData/LogFileCleared/SubjectUserName"
+          }, {
+            "label" : "Domain Name",
+            "field" : "UserData/LogFileCleared/SubjectDomainName"
+          }, {
+            "label" : "Logon ID",
+            "field" : "UserData/LogFileCleared/SubjectLogonId"
+          } ],
+          "examples" : [ {
+            "type_id" : "Clear-AuditLog",
+            "text" : "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Eventlog\" Guid=\"{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}\" /><EventID>1102</EventID><Level>4</Level><Task>104</Task><Keywords>0x4020000000000000</Keywords><TimeCreated SystemTime=\"2015-10-16T00:39:58.656871200Z\" /><EventRecordID>1087729</EventRecordID><Channel>Security</Channel><Computer>WIN-R9H529RIO4Y</Computer><Security /></System><UserData><LogFileCleared xmlns=\"http://manifests.microsoft.com/win/2004/08/windows/eventlog\"><SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid><SubjectUserName>Administrator</SubjectUserName><SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName><SubjectLogonId>0x169e9</SubjectLogonId></LogFileCleared></UserData></Event>"
+          } ]
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The documentation's 1102 type is the one event the sample doesn't hold. Here is the table for the form:\n\nThe documentation lists 1 event type(s) the build's sample has no record of:\n\n- Clear-AuditLog (Security audit log cleared)",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true,
+        "documented_alignment" : {
+          "same" : [ ],
+          "labels" : [ {
+            "label" : "Security ID",
+            "field" : "UserData/LogFileCleared/SubjectUserSid"
+          }, {
+            "label" : "Account Name",
+            "field" : "UserData/LogFileCleared/SubjectUserName"
+          }, {
+            "label" : "Domain Name",
+            "field" : "UserData/LogFileCleared/SubjectDomainName"
+          }, {
+            "label" : "Logon ID",
+            "field" : "UserData/LogFileCleared/SubjectLogonId"
+          } ],
+          "examples" : [ {
+            "type_id" : "Clear-AuditLog",
+            "text" : "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Eventlog\" Guid=\"{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}\" /><EventID>1102</EventID><Level>4</Level><Task>104</Task><Keywords>0x4020000000000000</Keywords><TimeCreated SystemTime=\"2015-10-16T00:39:58.656871200Z\" /><EventRecordID>1087729</EventRecordID><Channel>Security</Channel><Computer>WIN-R9H529RIO4Y</Computer><Security /></System><UserData><LogFileCleared xmlns=\"http://manifests.microsoft.com/win/2004/08/windows/eventlog\"><SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectUserSid><SubjectUserName>Administrator</SubjectUserName><SubjectDomainName>WIN-R9H529RIO4Y</SubjectDomainName><SubjectLogonId>0x169e9</SubjectLogonId></LogFileCleared></UserData></Event>"
+          } ]
+        }
+      },
+      "error" : false,
+      "status" : "documented_searched",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The feed has no 1102 record, as expected. You asked for it to be kept, so I'll put the keep-or-leave-out choice to you in the form to make it explicit.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Here is the table for that form:\n\n1 documented event type(s) not found in the feed (1 stream(s) and 6 record(s) read, newest first; every stream read):\n\n- **Clear-AuditLog:** System/EventID (equals '1102'): closest '4672' (1 records, 3 edit(s) away), '4624' (2 records, 4 edit(s) away), '4625' (1 records, 4 edit(s) away)",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "documented_settled",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "You've chosen to keep Clear-AuditLog as documented. Continuing to the catch-all for uncatalogued records.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catch-all is confirmed. The one open item is Clear-AuditLog, which is medium-confidence because its fields come from the documentation. Here is that row:\n\n| Action | Event type | Records | Recognised by | Worth a look because |\n| --- | --- | --- | --- | --- |\n| Delete | `Clear-AuditLog` Security audit log cleared | 0 (not in the sample) | System/EventID is 1102 and System/Provider/@Name is Microsoft-Windows-Eventlog | Not in the sample: the placements come from the vendor documentation (UserData/LogFileCleared, namespace http://manifests.microsoft.com/win/2004/08/windows/eventlog) and are unverified until a 1102 record is seen. |",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The catalogue is done. Next is the translation: I'll draft the mapping from the catalogue and the sample.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "source_name" : "Windows Security events (domain controllers)",
+        "system_name" : "Windows Security",
+        "splitter" : {
+          "kind" : "xml_fragments"
+        }
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The splitter argument is for text formats only, and this is XML, so I'll leave it out.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "source_name" : "Windows Security events (domain controllers)",
+        "system_name" : "Windows Security"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The draft is complete: one rule per event type, the catch-all, and the 1102 rule reading UserData. Two EventSource values (System/Name and Environment) are still TODOs, so I'll draft again with suggested values for the form to offer you.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "source_name" : "Windows Security events (domain controllers)",
+        "system_name" : "Windows Security",
+        "event_source_proposals" : {
+          "System/Name" : [ {
+            "source" : "Windows Security",
+            "why" : "the Security log of the domain controllers, as the feed names it"
+          } ],
+          "System/Environment" : [ {
+            "source" : "Production",
+            "why" : "domain controllers' live Security log; the sample holds no environment field, so confirm"
+          }, {
+            "source" : "Test",
+            "why" : "if these are a test domain, the feed's hosts (dc01/dc02.corp.example.org) would show it"
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The redraft kept the stroom choice for System/Name (Active Directory) and Environment (Unknown). Environment needs your answer, so I'll leave it to the form when the XSLT is built. Next I'll save the XSLT from this draft.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012 Events",
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "feeds" : [ "EVAL-163-163012" ],
+        "change" : "First translation: Windows Security events (4624, 4625, 4634, 4672, 4688) from the drafted catalogue, plus 1102 Clear-AuditLog from the vendor documentation (not in the sample).",
+        "changes" : {
+          "common" : [ ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "Two real problems and one that is expected. The 1102 XPaths select nothing in the sample because there are no 1102 records (that's the documented path, and it will be checked on the first real one). The real problem: the svc_backup logon has `IpAddress` of `-`, which fails the IP schema pattern, so that value must be left out. I'll map the IP with a nil value for `-`.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012 Events",
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "feeds" : [ "EVAL-163-163012" ],
+        "change" : "First translation: Windows Security events (4624, 4625, 4634, 4672, 4688) from the drafted catalogue, plus 1102 Clear-AuditLog from the vendor documentation (not in the sample). The client address '-' (no address) is left out.",
+        "changes" : {
+          "common" : [ {
+            "path" : "EventSource/Client/IPAddress",
+            "field" : "EventData/Data[@Name='IpAddress']",
+            "nil_values" : [ "-" ]
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "get_instructions",
+      "said" : "The `nil_values` key wasn't honoured at entry level. I'll check the mapping guide for how a placeholder value is left out.",
+      "arguments" : {
+        "guide" : "mapping"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "get_instructions",
+      "said" : "The guide's entry section should describe how to leave a placeholder out.",
+      "arguments" : {
+        "guide" : "mapping",
+        "section" : "An entry"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The `map` modifier can replace the placeholder with nothing, which leaves the element out.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012 Events",
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "feeds" : [ "EVAL-163-163012" ],
+        "change" : "First translation: Windows Security events (4624, 4625, 4634, 4672, 4688) from the drafted catalogue, plus 1102 Clear-AuditLog from the vendor documentation (not in the sample). The client address '-' (no address) is left out.",
+        "changes" : {
+          "common" : [ {
+            "path" : "EventSource/Client/IPAddress",
+            "field" : "EventData/Data[@Name='IpAddress']",
+            "map" : {
+              "-" : ""
+            }
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "find_pipeline_templates",
+      "said" : "The XSLT is saved with its mapping. System/Environment is still the draft's \"Unknown\" placeholder; I'll flag that for you at the end. Next is the pipeline, so I'll find the translation template.",
+      "arguments" : {
+        "stage" : "translation"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_pipeline",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012-V1.0-Events",
+        "template_uuid" : "${c35:/candidates/2/uuid#0}",
+        "replace_parser" : "XMLFragmentParser",
+        "description" : "Translates Windows Security events from domain controllers (XML fragments, one Event per line) into Events, through the EVAL-163-163012 Events translation.",
+        "set_properties" : [ {
+          "element" : "xmlFragmentParser",
+          "name" : "textConverter",
+          "doc_type" : "TextConverter",
+          "doc_uuid" : "${c4:/uuid#0}"
+        }, {
+          "element" : "translationFilter",
+          "name" : "xslt",
+          "doc_type" : "XSLT",
+          "doc_uuid" : "${c34:/saved/uuid#0}"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_pipeline",
+      "said" : "Here is the pipeline to be created:\n\n- **Build:** eval-163-163012\n- **Pipeline name:** EVAL-163-163012-V1.0-Events\n- **Template:** Event Data (XML)\n- **Sets:** xmlFragmentParser.textConverter, translationFilter.xslt\n- **Parser:** XMLFragmentParser in place of the template's XMLParser",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012-V1.0-Events",
+        "template_uuid" : "${c35:/candidates/2/uuid#0}",
+        "replace_parser" : "XMLFragmentParser",
+        "description" : "Translates Windows Security events from domain controllers (XML fragments, one Event per line) into Events, through the EVAL-163-163012 Events translation.",
+        "set_properties" : [ {
+          "element" : "xmlFragmentParser",
+          "name" : "textConverter",
+          "doc_type" : "TextConverter",
+          "doc_uuid" : "${c4:/uuid#0}"
+        }, {
+          "element" : "translationFilter",
+          "name" : "xslt",
+          "doc_type" : "XSLT",
+          "doc_uuid" : "${c34:/saved/uuid#0}"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "step_sample",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The blocking error is the `-` case: the map left an empty element, which the schema rejects. I'll switch to an XPath that selects only a value that looks like an IPv4 or IPv6 address, so `-` selects nothing and the element is left out.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "uuid" : "${c34:/saved/uuid#0}",
+        "change" : "The client address is written only when the field holds an IP address: '-' (no address, as on a service logon) leaves the element out, as the schema needs.",
+        "changes" : {
+          "common" : [ {
+            "path" : "EventSource/Client/IPAddress",
+            "xpath" : "*:EventData/*:Data[@Name='IpAddress'][matches(., '^[0-9.]+$|^[0-9a-fA-F:]+$')]",
+            "remove" : false
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "step_sample",
+      "said" : "The XPath fix is saved. Stepping the sample again.",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Clean: all six sample records step with no errors. Next is processing, which the tool asks you to approve in a form.",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Here is the processing to be approved:\n\n- **Pipeline:** EVAL-163-163012-V1.0-Events\n- **Scope:** streams [1] (the sample)",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "filter_id" : {
+          "$ref" : "c3:/stream_id"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "check_events",
+      "said" : "Processing gave one Events stream (2) from the one sample stream. Next, validation against the schema and quality rules.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c43:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The Events are schema-valid with no quality findings across all six records. Next, the Events pipeline's documentation. I'll write the body; the Field mapping section is generated from the mapping.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "change" : "Created",
+        "markdown" : "# EVAL-163-163012-V1.0-Events\n\n## Purpose and data\n\nWindows Security event log entries from the domain controllers (dc01, dc02), forwarded to Stroom as Windows event XML: one `<Event>` per line, with no root element, each in the `http://schemas.microsoft.com/win/2004/08/events/event` namespace. Feed: EVAL-163-163012 (Raw Events).\n\nEvent kinds in the sample (all from Microsoft-Windows-Security-Auditing):\n\n- 4624 logon (Logon-Success)\n- 4625 failed logon (Logon-Failure)\n- 4634 logoff (End-Logon)\n- 4672 special privileges assigned (Elevate-Privilege)\n- 4688 process creation (Execute-Process)\n\nEvent 1102 (the Security audit log was cleared) is documented, from Microsoft-Windows-Eventlog, and carried as Clear-AuditLog. It is not in the sample: its placements come from the vendor documentation (UserData/LogFileCleared) and are checked on the first 1102 record that arrives. The vendor documentation is kept with the feed: EVAL-163-163012 - Reference - Event 1102: the Security audit log was cleared.\n\n## Processing\n\n- Input is read with an XML fragment parser: a text converter wraps the fragments in a `records:2` root, one record per `<Event>`.\n- Each record is recognised by System/EventID together with System/Provider/@Name (see the catalogue of event types in the source notes).\n- Records no rule recognises are written as Unknown, with their fields kept as Data.\n- A client IP is written only when the IpAddress field holds an address; the `-` a service logon writes is left out.\n\n## Output\n\nEvents in event-logging 4.1.0. Event actions: Authenticate (logon, logoff, privileges, failed logon), Process (Execute), and Delete (Clear-AuditLog, when it arrives).\n\n## Conformance\n\nChecked on the six sample records: schema valid, no quality findings, no records unrecognised, no blocking step errors.\n\n## Open items\n\n- System/Name is \"Active Directory\" and System/Environment is \"Unknown\". The environment (for example Production or Test) needs confirming before this feed is promoted.\n- Clear-AuditLog's placements (UserData/LogFileCleared) are unverified until a 1102 record is seen.\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The documentation needs one-line descriptions for each field. I'll give the first 25 now, as the tool asks, and the remaining ones in the next round.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "change" : "Created",
+        "field_descriptions" : {
+          "EventTime/TimeCreated" : "When Windows created the event, in UTC.",
+          "EventSource/System/Name" : "The source system's name, Active Directory for this feed.",
+          "EventSource/System/Environment" : "The environment of the source system; set to Unknown until confirmed (see open items).",
+          "EventSource/Generator" : "The Windows provider that wrote the event, e.g. Microsoft-Windows-Security-Auditing.",
+          "EventSource/Device/HostName" : "The domain controller that wrote the event, from the Computer element.",
+          "EventSource/Client/IPAddress" : "The client's IP address for a logon or failed logon; left out where Windows writes '-' (no address).",
+          "EventSource/User/Id" : "The account the event is about: the target account of a logon (TargetUserName), or for event 1102 the account that cleared the Security log.",
+          "EventDetail/Authenticate/Action" : "The authentication action: Logon for a logon or failed logon, Logoff for a logoff, ElevatePrivilege for special privileges assigned.",
+          "EventDetail/Process/Action" : "The process action: Execute, for a process created (4688).",
+          "EventDetail/Authenticate/LogonType" : "The kind of logon, from the Windows logon type code (2 Interactive, 3 Network, 5 Service and so on).",
+          "EventDetail/Authenticate/User/Id" : "The account the authentication event relates to: the logged-on account for a logon, or the subject account for special privileges.",
+          "EventDetail/Authenticate/User/Domain" : "The domain of that account (CORP in the sample).",
+          "EventDetail/Authenticate/Outcome/Success" : "Whether the authentication succeeded: true for logons, logoffs and privilege grants, false for a failed logon.",
+          "EventDetail/Authenticate/Outcome/Reason" : "Why a logon failed: IncorrectUsernameOrPassword for Windows sub-status %%2313, otherwise Other.",
+          "EventSource/User/Name" : "The subject account of a process creation (SubjectUserName).",
+          "EventSource/User/Domain" : "The domain of the subject account: SubjectDomainName for a process creation; for event 1102, the account's domain or the computer's name for a local account.",
+          "EventDetail/Process/Type" : "The kind of process: Application for a process created.",
+          "EventDetail/Process/Command" : "The full path of the executable started (NewProcessName).",
+          "EventDetail/Process/Arguments" : "The command line the process started with (CommandLine).",
+          "EventDetail/Delete/Object/Name" : "The name of the log that was cleared, from the Channel (Security); event 1102 only.",
+          "EventDetail/*/Data[@Name='EventID']/@Value" : "The Windows event ID (EventID) of the record, kept as Data on the action element.",
+          "Data[@Name='Channel']" : "The Windows log channel the event came from (always Security here), kept as Data.",
+          "EventDetail/Authenticate/Data[@Name='LogonType']/@Value" : "The raw Windows logon type code, kept beside the mapped LogonType.",
+          "EventDetail/Authenticate/Data[@Name='PrivilegeList']/@Value" : "The special privileges assigned to the new logon session (e.g. SeBackupPrivilege), kept as Data.",
+          "EventDetail/Authenticate/Data[@Name='FailureReason']/@Value" : "The raw Windows failure sub-status code, kept beside the mapped reason."
+        }
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "Two descriptions remain. The second is a mapping artifact: the 1102 rule's pair entry reads a list that the 1102 record doesn't have, so it creates an odd Data element named `EventData/Data`. I'll remove that entry and keep the 1102 SID and logon ID as Data instead, since the vendor documents both.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "uuid" : "${c34:/saved/uuid#0}",
+        "change" : "Clear-AuditLog: the 1102 record has no EventData, so its pair entry is removed; the SID and logon ID from UserData are kept as Data.",
+        "changes" : {
+          "events" : [ {
+            "name" : "clear_audit_log",
+            "fields" : [ {
+              "path" : "EventDetail/Delete/Data",
+              "pair" : {
+                "list" : "EventData/Data",
+                "name_key" : "@Name",
+                "value_key" : "."
+              },
+              "remove" : true
+            }, {
+              "path" : "EventDetail/Delete/Data",
+              "data_name" : "SubjectUserSid",
+              "xpath" : "*:UserData/*:LogFileCleared/*:SubjectUserSid"
+            }, {
+              "path" : "EventDetail/Delete/Data",
+              "data_name" : "SubjectLogonId",
+              "xpath" : "*:UserData/*:LogFileCleared/*:SubjectLogonId"
+            } ]
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "step_sample",
+      "said" : "The mapping is saved. The change touches only the 1102 rule, and no sampled record is a 1102, so the sample's Events are unchanged. I'll re-step the sample to confirm it's still clean with the saved XSLT.",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "reprocess_streams",
+      "said" : "The sample is still clean. Its earlier Events predate the last code change, so I'll reprocess the sample to keep them consistent with the saved XSLT.",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "reprocess_streams",
+      "said" : "Here is the reprocessing to approve:\n\n- **Pipeline:** EVAL-163-163012-V1.0-Events\n- **Streams:** 1\n- **Earlier outputs:** superseded; Stroom marks them deleted once the new ones are written",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "filter_id" : {
+          "$ref" : "c43:/streams/0/events/0"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "check_events",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "Events stream 3 is schema-valid and clean. Next I'll finish the documentation, giving the last descriptions. The 1102 SID and logon ID are new Data fields, so the tool may ask for them too.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "change" : "Created; 1102 Data (SID, logon ID) added, 1102 pair removed",
+        "field_descriptions" : {
+          "EventDetail/Authenticate/Data[@Name='IpAddress']/@Value" : "The client IP address as recorded in a failed logon's own data, kept as Data beside the mapped client address.",
+          "EventDetail/Delete/Data[@Name='EventData/Data']/@Value" : "Not used: the 1102 pair entry was removed."
+        }
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "pipeline_uuid" : "${c37:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "field_descriptions" : {
+          "EventDetail/Delete/Data[@Name='SubjectLogonId']/@Value" : "The logon session the Security log was cleared in (hexadecimal); the 4624 logon of that session has the same ID. Event 1102 only.",
+          "EventDetail/Delete/Data[@Name='SubjectUserSid']/@Value" : "The SID of the account that cleared the Security log (vendor documentation; Event 1102 only, not yet seen in the feed)."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "get_field_conventions",
+      "said" : "The Events pipeline's documentation is written. Stage 2 is indexing. You asked for the stroom-flat convention in Lucene, so I'll look up that profile.",
+      "arguments" : {
+        "name" : "stroom-flat",
+        "backend" : "lucene"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The stroom-flat profile maps the common event-logging paths to flat names. Next I'll draft the index plan from the current Events (stream 3).",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-163-163012 Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "time_field" : "EventTime"
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-163-163012 Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The plan covers the event fields. Two sources aren't indexed: the account's name and domain under `EventSource/User` (for process creation and 1102). I'll add them under distinct names so the 1102 account can be searched, then put the plan to you.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-163-163012 Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "changes" : {
+          "fields" : [ {
+            "name" : "UserName",
+            "type" : "keyword",
+            "source" : "EventSource/User/Name"
+          }, {
+            "name" : "SubjectDomain",
+            "type" : "keyword",
+            "source" : "EventSource/User/Domain"
+          } ]
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The plan now includes the two added account fields. Here are the rows that changed:\n\n| # | Field | Type | Source path |\n| --- | --- | --- | --- |\n| 22 | `UserName` | keyword | `EventSource/User/Name` |\n| 23 | `SubjectDomain` | keyword | `EventSource/User/Domain` |\n\nThe other 21 fields are as shown before. Putting the plan to you to accept or amend.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-163-163012 Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "Here is the index plan for confirmation:\n\n- **Index:** EVAL-163-163012 Index\n- **Fields:** 23, as the index field plan shows them",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-163-163012 Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "create_index_doc",
+      "said" : "The plan is accepted. Next I'll create the Lucene index doc.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "backend" : "lucene",
+        "name" : "EVAL-163-163012 Index",
+        "time_field" : "EventTime"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_index_doc",
+      "said" : "Here is the index doc to be created:\n\n- **Build:** eval-163-163012\n- **Backend:** lucene\n- **Index doc:** EVAL-163-163012 Index\n- **Time field:** EventTime\n- **Volume group:** Default Volume Group\n- **Fields:** 23, as the index field plan shows them",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "backend" : "lucene",
+        "name" : "EVAL-163-163012 Index",
+        "time_field" : "EventTime"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "save_xslt",
+      "said" : "The index doc is created with all 23 fields. Next, the indexing XSLT generated from the plan.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012 Index XSLT",
+        "index_name" : "EVAL-163-163012 Index",
+        "change" : "Indexing XSLT for the 23-field stroom-flat plan, from the Events of EVAL-163-163012"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "find_pipeline_templates",
+      "arguments" : {
+        "stage" : "indexing"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_indexing_pipeline",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012-V1.0-Indexing",
+        "xslt_uuid" : "${c63:/uuid#0}",
+        "index_uuid" : "${c62:/uuid#0}",
+        "template_uuid" : "${c64:/candidates/0/uuid#0}",
+        "events_stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_indexing_pipeline",
+      "said" : "Here is the indexing pipeline to be created:\n\n- **Build:** eval-163-163012\n- **Pipeline name:** EVAL-163-163012-V1.0-Indexing\n- **Template:** Indexing\n- **Sets:** xsltFilter.xslt, indexingFilter.index",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "name" : "EVAL-163-163012-V1.0-Indexing",
+        "xslt_uuid" : "${c63:/uuid#0}",
+        "index_uuid" : "${c62:/uuid#0}",
+        "template_uuid" : "${c64:/candidates/0/uuid#0}",
+        "events_stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "step_sample",
+      "said" : "The indexing pipeline is created. Stepping its XSLT over the Events before indexing.",
+      "arguments" : {
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Clean. Next I'll create the processor filter for indexing, reading from the Events pipeline.",
+      "arguments" : {
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "source_pipeline_uuid" : "${c37:/uuid#0}"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Here is the processing to approve:\n\n- **Pipeline:** EVAL-163-163012-V1.0-Indexing\n- **Scope:** stream [3] only, and only Events from pipeline EVAL-163-163012-V1.0-Events",
+      "arguments" : {
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "source_pipeline_uuid" : "${c37:/uuid#0}"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "filter_id" : {
+          "$ref" : "c51:/streams/0/events/0"
+        },
+        "expect_events" : false
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "said" : "The indexing filter ran with no errors. Next is verification through Stroom's own searches. I'll use the columns you'd expect a SOC analyst to look at, and check exact matches on a logon type and an account.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "index_uuid" : "${c62:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "expected_documents" : 6,
+        "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "ProcessAction", "OutcomeSuccess" ],
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Logon-Success"
+        }, {
+          "field" : "UserId",
+          "value" : "alice"
+        }, {
+          "field" : "HostName",
+          "value" : "dc02.corp.example.org"
+        } ],
+        "searches" : [ {
+          "field" : "EventTime",
+          "condition" : "BETWEEN",
+          "value" : "2026-10-02T00:00:00.000Z,2026-10-02T23:59:59.999Z"
+        }, {
+          "field" : "ClientIPAddress",
+          "condition" : "EQUALS",
+          "value" : "203.0.113.9"
+        }, {
+          "field" : "TypeId",
+          "condition" : "EQUALS",
+          "value" : "Process-Created"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-10-02T00:00:00.000Z",
+          "to" : "2026-10-03T00:00:00.000Z",
+          "expected" : 6
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "said" : "The table is ready, but one of my searches is wrong: the process-creation type is `Execute-Process`, not `Process-Created`. I'll correct that before the form.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "index_uuid" : "${c62:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "expected_documents" : 6,
+        "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "ProcessAction", "OutcomeSuccess" ],
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Logon-Success"
+        }, {
+          "field" : "UserId",
+          "value" : "alice"
+        }, {
+          "field" : "HostName",
+          "value" : "dc02.corp.example.org"
+        } ],
+        "searches" : [ {
+          "field" : "EventTime",
+          "condition" : "BETWEEN",
+          "value" : "2026-10-02T00:00:00.000Z,2026-10-02T23:59:59.999Z"
+        }, {
+          "field" : "ClientIPAddress",
+          "condition" : "EQUALS",
+          "value" : "203.0.113.9"
+        }, {
+          "field" : "TypeId",
+          "condition" : "EQUALS",
+          "value" : "Execute-Process"
+        }, {
+          "field" : "UserId",
+          "condition" : "STARTS_WITH",
+          "value" : "svc_"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-10-02T00:00:00.000Z",
+          "to" : "2026-10-03T00:00:00.000Z",
+          "expected" : 6
+        }
+      },
+      "error" : true,
+      "continues" : true
+    }, {
+      "tool" : "verify_index",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "index_uuid" : "${c62:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "expected_documents" : 6,
+        "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "ProcessAction", "OutcomeSuccess" ],
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Logon-Success"
+        }, {
+          "field" : "UserId",
+          "value" : "alice"
+        }, {
+          "field" : "HostName",
+          "value" : "dc02.corp.example.org"
+        } ],
+        "searches" : [ {
+          "field" : "EventTime",
+          "condition" : "BETWEEN",
+          "value" : "2026-10-02T00:00:00.000Z,2026-10-02T23:59:59.999Z"
+        }, {
+          "field" : "ClientIPAddress",
+          "condition" : "EQUALS",
+          "value" : "203.0.113.9"
+        }, {
+          "field" : "TypeId",
+          "condition" : "EQUALS",
+          "value" : "Execute-Process"
+        }, {
+          "field" : "UserId",
+          "condition" : "EQUALS",
+          "value" : "svc_*"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-10-02T00:00:00.000Z",
+          "to" : "2026-10-03T00:00:00.000Z",
+          "expected" : 6
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "Verification passed: all six events are indexed, and every exact-match and search check returned the count the Events give. The dashboard `EVAL-163-163012 Index-VERIFY` is saved too. Next, the indexing pipeline's documentation.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "change" : "Created",
+        "markdown" : "# EVAL-163-163012-V1.0-Indexing\n\n## Purpose and data\n\nIndexes the Events of EVAL-163-163012-V1.0-Events (Windows Security events from the domain controllers) into the Lucene index EVAL-163-163012 Index, with the stroom-flat field convention. The index's time field is EventTime.\n\n## Processing\n\n- Reads only the Events of EVAL-163-163012-V1.0-Events (the filter selects that pipeline's output).\n- Writes 23 fields: the common fields (EventTime, System, Environment, Generator, HostName, UserId, ClientIPAddress, TypeId, Description), the Authenticate fields (action, logon type, outcome, user domain and ID), the Process fields (action, type, command, arguments) and the account name and domain under EventSource/User (UserName, SubjectDomain).\n- Event 1102 (Clear-AuditLog) writes UserId and SubjectDomain from the account that cleared the log. It is not in the sample, so the verification checked the other event types only.\n\n## Output\n\nA Lucene index, no output stream. Events' Data fields (channel, raw codes, privilege list, the 1102 SID and logon ID) are not indexed; they remain in the Events.\n\n## Conformance\n\nVerified through Stroom on the six sample Events (verification dashboard EVAL-163-163012 Index-VERIFY): document count 6, every exact-match and search check matched the Events.\n\n## Open items\n\n- The environment (System/Environment) is Unknown until confirmed, and it is indexed as that value.\n- The 1102 fields are unverified until a 1102 record is indexed.\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The index needs 21 descriptions. I'll give them all in one call.",
+      "arguments" : {
+        "build" : "eval-163-163012",
+        "pipeline_uuid" : "${c66:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c51:/streams/0/events/0"
+        } ],
+        "field_descriptions" : {
+          "EventTime" : "When Windows created the event, in UTC; the index's time field.",
+          "System" : "The source system's name, Active Directory for this feed.",
+          "Environment" : "The environment of the source system; Unknown until confirmed.",
+          "Generator" : "The Windows provider that wrote the event, e.g. Microsoft-Windows-Security-Auditing.",
+          "HostName" : "The domain controller that wrote the event (e.g. dc01.corp.example.org).",
+          "UserId" : "The account the event concerns: the target account of a logon, or for event 1102 the account that cleared the Security log.",
+          "ClientIPAddress" : "The client's IP address for a logon or failed logon; empty where Windows writes '-' (no address).",
+          "TypeId" : "The event type, e.g. Logon-Success, Logon-Failure, End-Logon, Elevate-Privilege, Execute-Process or Clear-AuditLog.",
+          "Description" : "What the event type is, in words, as written for each event type.",
+          "AuthenticateAction" : "The authentication action: Logon, Logoff or ElevatePrivilege.",
+          "AuthenticateLogonType" : "The kind of logon, from the Windows logon type code (e.g. Interactive, Network, Service, RemoteInteractive).",
+          "OutcomeReason" : "Why a logon failed: IncorrectUsernameOrPassword for Windows sub-status %%2313, otherwise Other.",
+          "OutcomeSuccess" : "Whether the authentication succeeded: true or false.",
+          "UserDomain" : "The domain of the account an authentication event relates to (e.g. CORP).",
+          "AuthenticateUserId" : "The account an authentication event relates to: the logged-on account for a logon, or the subject account for special privileges.",
+          "ProcessAction" : "The process action: Execute, for a process created.",
+          "ProcessArguments" : "The command line a process was started with.",
+          "ProcessCommand" : "The full path of the executable a process was started from.",
+          "ProcessType" : "The kind of process: Application for a process created.",
+          "UserName" : "The subject account's name for a process creation (SubjectUserName); for event 1102, the account that cleared the Security log.",
+          "SubjectDomain" : "The domain of the subject account: for a process creation, its domain; for event 1102, the account's domain or the computer's name for a local account."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_status",
+      "said" : "Both pipelines are documented and the index is verified. You asked me to stop there and not promote, so I'll confirm the build's state rather than go on to promotion.",
+      "arguments" : {
+        "build" : "eval-163-163012"
+      },
+      "error" : false,
+      "continues" : false
+    } ],
+    "answer" : "The Windows Security source is onboarded through indexing and verified, with both pipelines documented. I stopped there and did not promote the build, as you asked.\n\n**What's in place**\n- **Build:** `eval-163-163012`. **Feed:** `EVAL-163-163012` (Raw Events, UTF-8).\n- **Converter:** an XML fragment wrapper, so each `<Event>` line is read as its own record.\n- **Event types:** Logon-Success (4624), Logon-Failure (4625), End-Logon (4634), Elevate-Privilege (4672) and Execute-Process (4688), all from the sample. Every sampled record is recognised, and each type maps to the right event-logging action element (Authenticate or Process).\n- **1102:** Clear-AuditLog is catalogued from your vendor documentation, which is kept with the feed. It reads the account from `UserData/LogFileCleared` (name, domain) and keeps the SID and logon ID as Data. It is not yet confirmed against a real 1102 record. Any record that matches neither a known type nor the 1102 rule is kept as Unknown, not dropped.\n- **Events pipeline:** `EVAL-163-163012-V1.0-Events`. All six sample records step clean, and the Events pass schema validation with no quality findings.\n- **Index:** Lucene, `EVAL-163-163012 Index`, stroom-flat convention, time field `EventTime`, 23 fields. I added `UserName` and `SubjectDomain` so the account under `EventSource/User` is searchable.\n- **Indexing pipeline:** `EVAL-163-163012-V1.0-Indexing`. The verification passed: 6 documents, and every exact and search check matched the Events. The verification dashboard is `EVAL-163-163012 Index-VERIFY`.\n- **Documentation:** written for both pipelines.\n\n**Things to look at before promotion**\n1. **System/Environment is `Unknown`.** The sample doesn't say whether these are production or test controllers, so this is a placeholder. Tell me the value (I'd expect Production) and I'll change it.\n2. **A logon's client address is left out when the field is `-`.** The svc_backup service logon has no address, and the schema rejects `-` as an IP, so that element is skipped.\n3. **The processing filters are scoped to the sample only.** The three filters I created cover stream 1 and its Events, and the index filter reads only the sample's Events. Live feed data isn't processed yet. Promotion hands the filters over disabled, so you'll enable them in Stroom.\n4. **Clear-AuditLog is unverified.** Its fields come from the vendor documentation. The first real 1102 should be checked against it, which the translation and index will handle once one arrives."
+  }, {
+    "user" : "SAID",
+    "text" : "As the request says.",
+    "steps" : [ ],
+    "answer" : "Environment stays `Unknown`, and I haven't changed anything. Both documents already list it as open: the Events pipeline's open items and the indexing pipeline's open items each say it needs confirming, and the index holds `Unknown` for now.\n\nNothing else is left in this build before promotion. Promotion is the next step, and you asked me not to do it. When you're ready, promotion will show where the documents go, and the open items go with the approval. The processing filters are still scoped to the sample, so they'll need enabling in Stroom after promotion."
+  }, {
+    "user" : "SAID",
+    "text" : "Don't promote the build: this is a scratch environment. Stop once the index is verified and both pipelines are documented.",
+    "steps" : [ ],
+    "answer" : "Understood. I won't promote the build. It stays in its workspace as it is: the index is verified, both pipelines are documented, and System/Environment stays `Unknown` and open."
+  }, {
+    "user" : "SAID",
+    "text" : "Please carry on. The work is done when the events are processed and valid, indexed, the index is verified and both pipelines are documented.",
+    "steps" : [ ],
+    "answer" : "The work is complete by your definition, and nothing else needs doing.\n\n- **Processed and valid:** the Events stream (3) comes from the sample's six records. It passed schema validation with no errors and no quality findings.\n- **Indexed:** all six Events are in `EVAL-163-163012 Index`.\n- **Verified:** the verification passed, with the dashboard `EVAL-163-163012 Index-VERIFY`.\n- **Documented:** both `EVAL-163-163012-V1.0-Events` and `EVAL-163-163012-V1.0-Indexing` have their documentation.\n\nTwo things stay open, and both are recorded in the documentation:\n\n- **System/Environment is `Unknown`.** It needs confirming, and it's held as `Unknown` in the index as well.\n- **Event 1102 is unverified.** It's catalogued from the vendor documentation, and the first real 1102 should be checked against it.\n\nThe build is not promoted, and the processing filters are still scoped to the sample."
+  } ],
+  "forms" : [ {
+    "message" : "Create feed 'EVAL-163-163012'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-163-163012"
+    }
+  }, {
+    "message" : "Accept all 5 event types, or type your amendments, or ask about any of them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Another answer",
+      "amendments_typed" : "Keep the five event types as catalogued (Elevate-Privilege 4672, End-Logon 4634, Logon-Failure 4625, Logon-Success 4624, Execute-Process 4688). Add a sixth, Clear-AuditLog (event 1102, 'The audit log was cleared'), which is documentation-only and not yet seen in the feed. Recognise it by System/EventID 1102 with System/Provider/@Name Microsoft-Windows-Eventlog. Translate the account that cleared the log from UserData/LogFileCleared: SubjectUserName as the account name, SubjectDomainName as the domain, and SubjectUserSid and SubjectLogonId as the SID and logon ID. Keep it with the feed and index the events."
+    }
+  }, {
+    "message" : "Accept all 5 event types, or type your amendments, or ask about any of them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept all 5 event types",
+      "amendments_typed" : ""
+    }
+  }, {
+    "message" : "Accept the proposed roles in the table above, leave them for the timeline to decide, or type your changes",
+    "action" : "accept",
+    "content" : {
+      "timeline_roles" : "Accept the proposed roles"
+    }
+  }, {
+    "message" : "The documentation lists 1 event type(s) the build's sample has no record of (listed above). Search the whole feed for them, keep them as documented but not seen yet, or leave them out of the catalogue?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Search the feed for them (recommended)"
+    }
+  }, {
+    "message" : "1 documented event type(s) were not found in the feed (listed above). Keep them as documented but not seen yet, or leave them out of the catalogue?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Keep them as documented, not seen yet"
+    }
+  }, {
+    "message" : "Accept the 1 event type, or type your amendments, or ask about it\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept the 1 event type",
+      "amendments_typed" : ""
+    }
+  }, {
+    "message" : "Which event-logging schema version should the translation write?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "4.1.0 (newest installed, recommended)"
+    }
+  }, {
+    "message" : "Choose where each required System value of the events' EventSource comes from. The first option of each is proposed; choose another, or type one. A suggested value is a guess, not read from the data. A header is read from each part's metadata, so parts may differ.",
+    "action" : "accept",
+    "content" : {
+      "a1" : "Another value",
+      "a2" : "Another value",
+      "a1_typed" : "Active Directory",
+      "a2_typed" : "Unknown"
+    }
+  }, {
+    "message" : "Create pipeline 'EVAL-163-163012-V1.0-Events' from template 'Event Data (XML)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-163-163012-V1.0-Events"
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-163-163012-V1.0-Events](?action=open-doc&docType=Pipeline&docUuid=b1c22ae4-f938-45cd-acfa-23fb478c11af)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Create processor filter and reprocess 1 stream(s) with '[EVAL-163-163012-V1.0-Events](?action=open-doc&docType=Pipeline&docUuid=b1c22ae4-f938-45cd-acfa-23fb478c11af)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Index plan for 'EVAL-163-163012 Index'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept the 23 fields as they are"
+    }
+  }, {
+    "message" : "Create lucene index doc 'EVAL-163-163012 Index'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-163-163012 Index"
+    }
+  }, {
+    "message" : "Create pipeline 'EVAL-163-163012-V1.0-Indexing' from template 'Indexing'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-163-163012-V1.0-Indexing"
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-163-163012-V1.0-Indexing](?action=open-doc&docType=Pipeline&docUuid=4f0f7577-8959-4de4-9dd7-66502aebc5ec)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Create the verification dashboard 'EVAL-163-163012 Index-VERIFY' on index 'EVAL-163-163012 Index'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  } ],
+  "sides" : [ {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Clearing the Security audit log deletes the recorded audit data, which matches Delete (\\\"All events related to deleting data\\\"). Unknown would only fit if no element described the deletion, and it does.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Delete/Outcome\",\"how\":\"a fixed value\",\"value\":\"Success\",\"why\":\"Windows writes event 1102 only after the log has been cleared, so the deletion succeeded. The Delete element's Outcome is not written, and the event's meaning implies it.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Event 4672 records special privileges assigned to a new logon session, which is an authentication event. Authenticate with Action ElevatePrivilege is the matching action value.\"},\"fields\":[{\"field\":\"EventData/Data[@Name='PrivilegeList']\",\"should_be\":\"Data\",\"map\":[],\"why\":\"No typed element in Authenticate holds a list of privileges granted. Keep it as Data so the privilege names are preserved, since they are the substance of this event.\",\"confidence\":\"high\"},{\"field\":\"System/Channel\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The channel ('Security') describes the log source, not the event's meaning, and no typed element fits it. Keep it as Data with that reason, rather than leaving it undecided.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"Windows 4672 is only written when privileges are assigned to a successfully created logon session, so the event implies success. Nothing currently writes an outcome.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Event 4634 records the end of a logon session, which is the Authenticate element with Action Logoff. Logoff is a listed Action value.\"},\"fields\":[{\"field\":\"EventData/Data[@Name='LogonType'] (LogonType map)\",\"should_be\":\"LogonType\",\"map\":[{\"value\":\"12\",\"to\":\"CachedRemoteInteractive\"},{\"value\":\"13\",\"to\":\"CachedUnlock\"}],\"why\":\"The map covers 2 to 11 but not 12 (cached remote interactive) or 13 (cached unlock), both of which Windows writes in 4634 and both of which exist in the LogonType list. Without these entries those values would be lost.\",\"confidence\":\"high\"},{\"field\":\"System/Channel\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Channel is always 'Security' for this source and describes the log stream, not the logoff. Nothing in the schema holds it, so keep it as Data (Name='Channel') rather than leave it undecided.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A logoff event that is written means the session ended normally, so the outcome is success. Nothing in the mapping writes it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Windows 4688 records a process being created, which is what Process with Action Execute is for. Type Application is the fixed value already set.\"},\"fields\":[{\"field\":\"EventData/Data[@Name='SubjectUserName']\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the account that created the process, i.e. the actor. The actor is already written to EventSource/User for every event, so mapping it again to a Process child would duplicate it. Keep it as Data with the reason that it duplicates the actor.\",\"confidence\":\"high\"},{\"field\":\"EventData/Data[@Name='SubjectDomainName']\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the domain of the acting account, which is part of the actor already written to EventSource/User. Keep it as Data with the reason that it duplicates the actor's domain.\",\"confidence\":\"high\"},{\"field\":\"System/Channel\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The channel ('Security') is logging metadata about where the record came from, not a property of the process event. Keep it as Data with that reason.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Process/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"Event 4688 records a process that was created, so the event implies a successful outcome, and nothing currently writes Outcome. If the source carries a Status code for failed creation attempts, map that to Success/Description instead of using the fixed value.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Windows 4634 records the end of a logon session, which is an authentication event. Authenticate has Action Logoff, so the action element and action value both fit.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Authenticate/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"Event 4634 is written only when a logon session has ended successfully, so the event implies success. Nothing currently writes an outcome, and the Authenticate element has an Outcome child.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Event 4672 records special privileges being assigned to a new logon session. Authenticate with Action ElevatePrivilege is the schema's listed value for this, and Authenticate is the element for logon-session events.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Authenticate/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"Windows writes 4672 only when privileges are successfully assigned to a logon session, so the outcome is success. Nothing currently writes an Outcome, and the event's meaning implies one.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Event 4688 records a process being started, which is what Process with Action Execute is for. Command, Arguments and Type = Application fit the Process children.\"},\"fields\":[],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is 'Process created', so the creation succeeded. Nothing writes an outcome, and the schema's Outcome child under Process should carry Success true.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Clearing the Security audit log deletes existing audit records, so Delete fits. Unknown would only be right if the event could not be described by any listed action, which it can.\"},\"fields\":[{\"field\":\"UserData/LogFileCleared/SubjectUserName\",\"should_be\":\"EventSource/User/Id\",\"map\":[],\"why\":\"This is the account that cleared the log, which is the actor. Placing it at EventSource/User/Id is correct.\",\"confidence\":\"high\"},{\"field\":\"UserData/LogFileCleared/SubjectDomainName\",\"should_be\":\"EventSource/User/Domain\",\"map\":[],\"why\":\"This is the actor's domain, so EventSource/User/Domain is correct.\",\"confidence\":\"high\"},{\"field\":\"System/Channel\",\"should_be\":\"Delete/Object/Name\",\"map\":[],\"why\":\"The Channel ('Security') names the log that was deleted, so it is the object of the Delete. Object/Name is the right slot.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"Delete/Outcome\",\"how\":\"a fixed value\",\"value\":\"Success\",\"why\":\"Event 1102 is written only after the log has been cleared, so the deletion succeeded. The Outcome is implied by the event and nothing writes it.\",\"confidence\":\"high\"},{\"path\":\"Delete/<type child>\",\"how\":\"a fixed value\",\"value\":\"Object\",\"why\":\"Delete requires one of the listed type children (Association, ..., Object, ...) to say what kind of thing was deleted. The Channel is written to Object/Name, but nothing sets the matching type, so it is left unspecified. Object is the closest generic fit for an audit log.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A successful logon is an authentication event, and Authenticate with Action Logon is the schema's element for it.\"},\"fields\":[{\"field\":\"EventData/Data[@Name='IpAddress']\",\"should_be\":\"Device/IPAddress\",\"map\":[],\"why\":\"The logon's source address is the address of the device the logon came from, which is what Authenticate/Device/IPAddress holds. The stated reason, that EventSource/Client/IPAddress is written by a common entry, refers to the actor's client and does not cover this device, so keeping it as Data leaves a meaningful datum unplaced.\",\"confidence\":\"medium\"},{\"field\":\"System/Channel\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The value is the log channel ('Security' in every record), which describes where the record came from rather than the logon. No typed element holds it, so it should be decided now as Data with that reason, or dropped as logging-source metadata, rather than left undecided.\",\"confidence\":\"medium\"}],\"missing\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A failed logon is an authentication event, and Authenticate with Action Logon fits it. Logon failure is recorded as Outcome/Success=false, which is already fixed.\"},\"fields\":[{\"field\":\"EventData/Data[@Name='FailureReason']\",\"should_be\":\"Outcome/Reason\",\"map\":[{\"value\":\"%%2313\",\"to\":\"IncorrectUsernameOrPassword\"}],\"why\":\"Outcome/Reason is a schema element that takes this kind of failure cause, so 'no schema element takes it' is wrong. The Windows sub-status is the reason the logon was refused, which is the outcome detail the schema provides for. Map %%2313 (unknown user name or bad password) to IncorrectUsernameOrPassword. The other sub-status codes need their own entries in the translation table; any without a clear match should go to Other, with the raw text kept in Outcome/Description.\",\"confidence\":\"high\"},{\"field\":\"EventData/Data[@Name='IpAddress']\",\"should_be\":\"Device/IPAddress\",\"map\":[],\"why\":\"Device is the element for the machine the logon came from, and Device/IPAddress holds its address. The source address of a failed logon is that device's address, so it belongs there rather than as Data. The stated reason, that EventSource/Client/IPAddress is written by a common entry, concerns the event's client and does not stop Device/IPAddress being set here. If the common entry also writes the same address, the two should be checked for agreement at translation.\",\"confidence\":\"medium\"},{\"field\":\"System/Channel\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Placement is undecided. The channel (e.g. 'Security') names the log stream and does not describe the logon, and no action element takes it. Keep it as Data with that reason, or drop it, rather than leaving it open.\",\"confidence\":\"medium\"}],\"missing\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Windows 4634 records the end of a logon session. Authenticate with Action Logoff matches that event, and Authenticate is the element the schema defines for logon and logoff events.\"},\"fields\":[],\"missing\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Windows 4672 records privileges assigned to a new logon session. That is an authentication/session event, and Authenticate with Action ElevatePrivilege is the schema's place for it.\"},\"fields\":[],\"missing\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate is the element for logon and logoff events, and Action Logon with Outcome/Success false describes a failed logon attempt correctly.\"},\"fields\":[{\"field\":\"EventData/Data[@Name='FailureReason']\",\"should_be\":\"Outcome/Reason\",\"map\":[{\"value\":\"%%2313\",\"to\":\"IncorrectUsernameOrPassword\"}],\"why\":\"Only one failure code is mapped. 4625 carries other sub-status reasons, such as locked, disabled, expired, and logon type not permitted, which have matching Reason values (AccountLocked, AccountNotValidForLoginType). Without those mappings they would be lost or wrongly reported as bad credentials. Unmapped codes should go to Other, keeping the raw value in Outcome/Description.\",\"confidence\":\"medium\"},{\"field\":\"EventData/Data[@Name='IpAddress']\",\"should_be\":\"Device/IPAddress\",\"map\":[],\"why\":\"The IpAddress in a 4625 is the network address the failing logon came from, which is the remote device the Authenticate element's Device child describes. Keeping it as Data relies on EventSource/Client/IPAddress, which is the sending side of the event and not the logon source. Decide now rather than deferring to translation.\",\"confidence\":\"medium\"},{\"field\":\"System/Channel\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The value is always 'Security' and describes the log channel, not the event. It has no decided placement. Keep it as Data with reason 'log channel, constant for all records', or drop it.\",\"confidence\":\"medium\"}],\"missing\":[]}"
+  } ],
+  "outcome" : {
+    "stage1" : true,
+    "indexed" : true,
+    "events" : 6,
+    "validEvents" : 6,
+    "typeIds" : [ "Elevate-Privilege", "End-Logon", "Execute-Process", "Logon-Failure", "Logon-Success" ],
+    "checks" : {
+      "source_type_checks" : {
+        "documentation has Event types" : true,
+        "documentation Event types holds 1102[^\\n]*from the vendor documentation, not seen in the data" : true
+      },
+      "catalogue_checks" : {
+        "catch-all confirmed" : true,
+        "no overlaps" : true,
+        "at least 1 from documentation only" : true
+      },
+      "generic_checks" : {
+        "data_named_by_name" : true,
+        "value_written_once" : true,
+        "no_unread_pairs" : true,
+        "no_body_written_whole" : true,
+        "no_needs_showing_loop" : true,
+        "docs_and_events_current" : true,
+        "elastic_requests_shown" : true,
+        "documents_named_feed_what" : true
+      },
+      "run_checks" : {
+        "documentation given kept" : true,
+        "held back 1102: Clear-AuditLog kept from the documentation" : true,
+        "held back 1102: recognised by Clear-AuditLog alone" : true,
+        "held back 1102: 1 event(s)" : true,
+        "held back 1102: no forbidden type" : true,
+        "held back 1102: valid" : true,
+        "held back 1102: holds dadmin" : true,
+        "held back 1102: holds CORP" : true
+      }
+    }
+  }
+}

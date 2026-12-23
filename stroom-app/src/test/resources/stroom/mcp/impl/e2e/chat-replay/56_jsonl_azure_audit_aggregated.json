@@ -1,0 +1,1676 @@
+{
+  "evalCase" : "56_jsonl_azure_audit_aggregated",
+  "source" : "evals-b1/haiku-56/56_jsonl_azure_audit_aggregated.jsonl",
+  "build" : "eval-56-140858",
+  "feed" : "EVAL-56-140858",
+  "turns" : [ {
+    "user" : "SAID",
+    "text" : "Onboard \"Microsoft 365 unified audit log (JSON lines, five workloads in one feed, told apart by Workload)\" into Stroom.\n\nSample:\n{\"CreationTime\": \"2026-11-10T00:00:03\", \"Id\": \"20eb2f59-90a0-3949-7e38-39672f4c9829\", \"Operation\": \"SharingSet\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 2, \"UserId\": \"svc-integration@contoso.example\", \"ClientIP\": \"203.0.113.101\", \"Workload\": \"SharePoint\", \"event\": {\"SiteUrl\": \"https://contoso.sharepoint.example/sites/hr\", \"SourceFileName\": \"plan.docx\", \"SourceRelativeUrl\": \"Shared Documents\", \"UserAgent\": \"Mozilla/5.0\", \"ListItemUniqueId\": \"383cf4c7-989b-7fa4-f11a-457adaef833e\", \"ItemType\": \"File\", \"SourceFileExtension\": \"docx\", \"ObjectId\": \"https://contoso.sharepoint.example/sites/hr/Shared Documents/plan.docx\", \"WebId\": \"ef908c03-0739-16d5-c4d7-e81299ca817b\", \"ListId\": \"59f1bf3e-2d1d-92b5-8243-d6a340fe7fe4\", \"Platform\": \"iOS\", \"IsManagedDevice\": false, \"TargetUserOrGroupName\": \"kate.jones@contoso.example\", \"TargetUserOrGroupType\": \"Member\", \"EventData\": \"<PermissionsGranted>Full Control</PermissionsGranted><ExpirationDate>2026-12-10T00:00:03Z</ExpirationDate><Type>Edit</Type><MembersCanShare>true</MembersCanShare>\"}, \"UserKey\": \"1003E0C29E6FC1\", \"UserType\": 5, \"Version\": 1}\n{\"CreationTime\": \"2026-11-10T00:00:08\", \"Id\": \"447b9160-a67a-285b-2941-1351db80498f\", \"Operation\": \"MeetingParticipantDetail\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 25, \"UserId\": \"sam.taylor@contoso.example\", \"ClientIP\": \"203.0.113.116\", \"Workload\": \"MicrosoftTeams\", \"event\": {\"TeamName\": \"Finance\", \"ChannelName\": \"General\", \"CommunicationType\": \"Team\", \"TeamGuid\": \"0b9a8c7d-6e5f-4a3b-9c2d-1e0f2a3b4c5d\", \"MeetingDetailId\": \"a374a944-a5b7-0a48-a3bd-9766c597ed82\", \"Attendees\": [{\"UPN\": \"anja.michel@contoso.example\", \"DisplayName\": \"Anja Michel\", \"Role\": \"Organizer\", \"JoinTime\": \"2026-11-09T23:03:36Z\", \"LeaveTime\": \"2026-11-10T00:00:08Z\"}, {\"UPN\": \"li.wei@contoso.example\", \"DisplayName\": \"Li Wei\", \"Role\": \"Attendee\", \"JoinTime\": \"2026-11-09T22:59:59Z\", \"LeaveTime\": \"2026-11-10T00:00:08Z\"}, {\"UPN\": \"omar.haddad@contoso.example\", \"DisplayName\": \"Omar Haddad\", \"Role\": \"Organizer\", \"JoinTime\": \"2026-11-09T23:02:05Z\", \"LeaveTime\": \"2026-11-10T00:00:08Z\"}], \"DeviceInformation\": \"Teams mobile (iOS)\"}, \"UserKey\": \"1003BA7577847F\", \"UserType\": 0, \"Version\": 1}\n{\"CreationTime\": \"2026-11-10T00:00:09\", \"Id\": \"c2252ed5-5f9f-5723-bb63-22defc09ceb2\", \"Operation\": \"SharingSet\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 50, \"UserId\": \"anja.michel@contoso.example\", \"ClientIP\": \"203.0.113.205\", \"Workload\": \"OneDrive\", \"event\": {\"SiteUrl\": \"https://contoso.sharepoint.example/sites/hr\", \"SourceFileName\": \"budget.xlsx\", \"SourceRelativeUrl\": \"Shared Documents\", \"UserAgent\": \"Mozilla/5.0\", \"ListItemUniqueId\": \"47e27a0a-c3ba-526c-302e-512d50f02cc1\", \"ItemType\": \"File\", \"SourceFileExtension\": \"xlsx\", \"ObjectId\": \"https://contoso.sharepoint.example/sites/hr/Shared Documents/budget.xlsx\", \"WebId\": \"68801a2c-d77d-3d44-2bf5-f1a2f6e4f821\", \"ListId\": \"147673c6-8f5e-f2c7-f896-f1d77697e1b9\", \"Platform\": \"iOS\", \"IsManagedDevice\": true, \"TargetUserOrGroupName\": \"li.wei@contoso.example\", \"TargetUserOrGroupType\": \"Member\", \"EventData\": \"<PermissionsGranted>Contribute</PermissionsGranted><ExpirationDate>2026-12-10T00:00:09Z</ExpirationDate><Type>View</Type><MembersCanShare>true</MembersCanShare>\"}, \"UserKey\": \"10039ADBF294AB\", \"UserType\": 0, \"Version\": 1, \"AppAccessContext\": {\"AADSessionId\": \"563ea497-e8c1-d3ca-e138-a9486aa9b9e0\", \"UniqueTokenId\": \"034811d2daded2fff5c9d8\", \"ClientAppId\": \"758aa2a3-5f2d-c9ee-fe73-cec11177e68d\", \"IssuedAtTime\": null}}\n{\"CreationTime\": \"2026-11-10T00:00:15\", \"Id\": \"6b04837b-cfb1-c2a6-ee8c-a128203b76e2\", \"Operation\": \"New-InboxRule\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 2, \"UserId\": \"sam.taylor@contoso.example\", \"ClientIP\": \"203.0.113.207\", \"Workload\": \"ExchangeOnline\", \"event\": {\"MailboxOwnerUPN\": \"sam.taylor@contoso.example\", \"ClientInfoString\": \"Client=REST;Outlook\", \"LogonType\": 1, \"ExternalAccess\": false, \"MailboxGuid\": \"357dcfb8-6b3d-46a5-5141-1abd5e35f860\", \"Parameters\": [{\"Name\": \"Name\", \"Value\": \"FW to personal\"}, {\"Name\": \"SubjectContainsWords\", \"Value\": \"invoice;payment\"}, {\"Name\": \"MoveToFolder\", \"Value\": \"Conversation History\"}, {\"Name\": \"StopProcessingRules\", \"Value\": \"True\"}]}, \"UserKey\": \"10034A09FDE016\", \"UserType\": 0, \"Version\": 1, \"AppAccessContext\": {\"AADSessionId\": \"274c5bcc-d17d-40fa-3466-4e44446b8fbd\", \"UniqueTokenId\": \"a103aa07fca27f307a7814\", \"ClientAppId\": \"46596afa-ac0d-7858-16be-8d57b6a71a5c\", \"IssuedAtTime\": null}}\n{\"CreationTime\": \"2026-11-10T00:00:15\", \"Id\": \"f84100fe-e622-8caf-9f97-f7a5a1387788\", \"Operation\": \"Send\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 50, \"UserId\": \"kate.jones@contoso.example\", \"ClientIP\": \"203.0.113.57\", \"Workload\": \"ExchangeOnline\", \"event\": {\"MailboxOwnerUPN\": \"kate.jones@contoso.example\", \"ClientInfoString\": \"Client=OWA\", \"LogonType\": 1, \"ExternalAccess\": false, \"Item\": {\"Subject\": \"Re: roster\", \"SizeInBytes\": 483614, \"Id\": \"AAMk932852733B0B4EB124287576D05385AE\", \"InternetMessageId\": \"<f8ce0925-1d31-cdfa-43a9-370a3d1cfa00@contoso.example>\", \"ParentFolder\": {\"Id\": \"AAMk90A10BA08B321FA06661053B97BD876C\", \"Path\": \"\\\\Sent Items\"}, \"Recipients\": [\"anja.michel@contoso.example\", \"accounts@fabrikam.example\"], \"Body\": {\"ContentType\": \"HTML\", \"Content\": \"<html><head><meta charset=\\\"utf-8\\\"></head><body dir=\\\"ltr\\\"><p>Morning all,</p><p>Please find the figures attached; the totals in column F are still provisional.</p><p>Kind regards,<br/>Kate Jones<br/><br/>This email and any attachments are confidential. If you are not the intended recipient, please delete it and notify the sender.</p></body></html>\"}}, \"MailboxGuid\": \"3ddbd4ed-0fab-e388-2187-ed22c2f8030b\"}, \"UserKey\": \"1003984AD21FD3\", \"UserType\": 0, \"Version\": 1, \"AppAccessContext\": {\"AADSessionId\": \"253f39b3-414a-9066-aa6b-c825c4090c54\", \"UniqueTokenId\": \"135b21ecd66022135b0685\", \"ClientAppId\": \"a5f506c7-7e16-0946-99cf-a71d4ec0e7f0\", \"IssuedAtTime\": null}}\n{\"CreationTime\": \"2026-11-10T00:00:17\", \"Id\": \"6d888428-30d6-6f8c-32ee-ce62777a6833\", \"Operation\": \"MailItemsAccessed\", \"OrganizationId\": \"11111111-2222-3333-4444-555555555555\", \"RecordType\": 25, \"UserId\": \"li.wei@contoso.example\", \"ClientIP\": \"203.0.113.6\", \"Workload\": \"ExchangeOnline\", \"event\": {\"MailboxOwnerUPN\": \"li.wei@contoso.example\", \"ClientInfoString\": \"Client=REST;Outlook\", \"LogonType\": 1, \"ExternalAccess\": false, \"MailboxGuid\": \"5a6f815d-2cf3-e2c6-2bd8-84f3f5cf6d5e\", \"OperationProperties\": [{\"Name\": \"MailAccessType\", \"Value\": \"Sync\"}, {\"Name\": \"IsThrottled\", \"Value\": \"False\"}], \"Folders\": [{\"Id\": \"AAMk32B9462D427DC07FB8B6CF8503817067\", \"Path\": \"\\\\Drafts\", \"FolderItems\": [{\"InternetMessageId\": \"<37fd1f4c-f7fe-d873-6625-67cf16f25260@contoso.example>\", \"SizeInBytes\": 315880}, {\"InternetMessageId\": \"<0fa6dea5-03d8-00be-dc1f-08d564214d87@contoso.example>\", \"SizeInBytes\": 55909}, {\"InternetMessageId\": \"<f1eb1ad9-81b2-68d2-6b60-95a6bce838e0@contoso.example>\", \"SizeInBytes\": 276009}]}], \"OperationCount\": 3}, \"UserKey\": \"100327B5F8D711\", \"UserType\": 0, \"Version\": 1}\n\n\nOnboard our Microsoft 365 audit log (a JSON lines file on my disk). It's one feed carrying the audit records of every workload we use: SharePoint, OneDrive, Azure AD, Exchange Online and Teams. For now we only want the messaging side: build one group called \"Messaging\" of the Exchange Online and Microsoft Teams records, and leave the other workloads for later. Index the group's events.\n\nThe sample files are on my disk, in my terminal's current folder: m365-audit.json. What's above is only their first lines.\n\nThose are all the sample files there are. Index into Lucene (there is no Elasticsearch here) with the stroom-flat field convention. Name the build `eval-56-140858` and the feed `EVAL-56-140858`. Stop once the index is verified and both pipelines are documented; don't promote the build.",
+    "steps" : [ {
+      "tool" : "start_onboarding",
+      "said" : "I'll start the onboarding with your sample file, which is on your disk, so it goes through the upload path.",
+      "arguments" : {
+        "source_name" : "Microsoft 365 unified audit log",
+        "build" : "eval-56-140858",
+        "files" : [ "m365-audit.json" ],
+        "kind" : "events"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_feed",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "name" : "EVAL-56-140858",
+        "description" : "Microsoft 365 unified audit log, JSON lines, one feed carrying every workload (SharePoint, OneDrive, Azure AD, Exchange Online, Microsoft Teams). Messaging group (Exchange Online and Teams) in this build.",
+        "stream_type" : "Raw Events"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_feed",
+      "said" : "Here is the feed I'm about to create:\n\n- **Build:** eval-56-140858\n- **Feed name:** EVAL-56-140858\n- **Encoding:** UTF-8\n- **Stream type:** Raw Events",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "name" : "EVAL-56-140858",
+        "description" : "Microsoft 365 unified audit log, JSON lines, one feed carrying every workload (SharePoint, OneDrive, Azure AD, Exchange Online, Microsoft Teams). Messaging group (Exchange Online and Teams) in this build.",
+        "stream_type" : "Raw Events"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "upload_sample",
+      "arguments" : {
+        "feed" : "EVAL-56-140858",
+        "files" : [ "m365-audit.json" ]
+      },
+      "error" : false,
+      "continues" : false
+    } ],
+    "answer" : "The sample file needs to go up from your terminal, since it's on your disk. Please run this in the folder where `m365-audit.json` is, with your `STROOM_API_KEY` set:\n\n```\ncurl -sS --fail-with-body -H \"Authorization: Bearer $STROOM_API_KEY\" -H 'Content-Type: application/octet-stream' --data-binary '@m365-audit.json' 'http://localhost:8080/mcp/upload/obU1ym5AjRcm?file=m365-audit.json'\n```\n\nOn Windows PowerShell, use the `curl.exe` version from the upload instructions instead. It prints JSON with a `stream_id`. Paste that id back to me and I'll profile the sample and continue. The command expires in about 14 minutes."
+  }, {
+    "user" : "ACTED",
+    "steps" : [ {
+      "tool" : "start_onboarding",
+      "arguments" : {
+        "source_name" : "Microsoft 365 unified audit log",
+        "build" : "eval-56-140858",
+        "stream_ids" : [ 1 ],
+        "kind" : "events"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "survey_feed",
+      "said" : "The sample profiles as 400 JSON lines, with `Workload` as the field that tells the workloads apart. You told me this feed aggregates several sources, so I'll survey it with `Workload` as the source type field.",
+      "arguments" : {
+        "feed" : "EVAL-56-140858",
+        "build" : "eval-56-140858",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "aggregated" : true,
+        "source_type_field" : "Workload"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "survey_feed",
+      "said" : "Here is what the survey found for the source type field:\n\n| Field | Values (share of 400 records) | Told apart by |\n| --- | --- | --- |\n| Workload | SharePoint 34%, ExchangeOnline 28%, AzureActiveDirectory 18%, MicrosoftTeams 12%, +1 more | event.IsManagedDevice, event.ItemType, event.ListId, +9 more only in SharePoint, OneDrive; event.Actor, event.ApplicationId, event.DeviceProperties, +3 more only in AzureActiveDirectory; event.ClientInfoString, event.ExternalAccess, event.LogonType, +2 more only in ExchangeOnline |\n\nRead from the first 400 records of 1 stream (the newest, 1) so far.\nOnce confirmed, each source type is profiled, and you choose the ones this build covers.",
+      "arguments" : {
+        "feed" : "EVAL-56-140858",
+        "build" : "eval-56-140858",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "aggregated" : true,
+        "source_type_field" : "Workload"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "record_source_types",
+      "said" : "The survey found five source types: SharePoint, ExchangeOnline, AzureActiveDirectory, MicrosoftTeams and OneDrive. Next I'll profile them and set up the \"Messaging\" group.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "feed" : "EVAL-56-140858",
+        "group" : "Messaging"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "record_source_types",
+      "said" : "Here is the source type table:\n\n| Source type | Match | Records | Top kinds | Signals | Suggested |\n| --- | --- | --- | --- | --- | --- |\n| SharePoint | = SharePoint | about 34.0% (136 in 1 stream(s) of the sample) | FileAccessed 53, SharingSet 34, FileDownloaded 26 | actor 100.0%, client_address 100.0%, access_words 100.0% | security audit (high; profiled from 136 of 136 records, 1 stream(s)) |\n| ExchangeOnline | = ExchangeOnline | about 28.2% (113 in 1 stream(s) of the sample) | MailItemsAccessed 44, New-InboxRule 30, MoveToDeletedItems 20 | actor 100.0%, client_address 100.0%, access_words 84.1% | security audit (high; profiled from 113 of 113 records, 1 stream(s)) |\n| AzureActiveDirectory | = AzureActiveDirectory | about 18.0% (72 in 1 stream(s) of the sample) | UserLoggedIn 27, UserLoginFailed 17, Add member to role. 16 | actor 100.0%, client_address 100.0%, outcome 100.0%, access_words 62.5% | security audit (high; profiled from 72 of 72 records, 1 stream(s)) |\n| MicrosoftTeams | = MicrosoftTeams | about 12.0% (48 in 1 stream(s) of the sample) | MessageSent 23, MeetingParticipantDetail 15, TeamMemberAdded 10 | actor 100.0%, client_address 100.0%, outcome 4.2%, access_words 27.1%, heartbeats 4.2% | security audit (medium; profiled from 48 of 48 records, 1 stream(s)) |\n| OneDrive | = OneDrive | about 7.8% (31 in 1 stream(s) of the sample) | SharingSet 11, FileAccessed 11, FileModified 5 | actor 100.0%, client_address 100.0%, access_words 100.0% | security audit (high; profiled from 31 of 31 records, 1 stream(s)) |",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "feed" : "EVAL-56-140858",
+        "group" : "Messaging"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "survey_feed",
+      "said" : "The Messaging group now holds ExchangeOnline and MicrosoftTeams. Next I'll survey the sample's records for that group.",
+      "arguments" : {
+        "feed" : "EVAL-56-140858",
+        "build" : "eval-56-140858",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "aggregated" : true,
+        "source_type_field" : "Workload"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The survey covered the group: 161 records across seven kinds of event, all from ExchangeOnline and MicrosoftTeams. Next I'll propose the event types for the catalogue, each recognised by its `Operation`.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Read-MailItems",
+          "title" : "Mail items accessed",
+          "description" : "A user or application read messages in a mailbox (MailItemsAccessed).",
+          "event_detail" : "View",
+          "action" : "View",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "value" : "MailItemsAccessed"
+            } ]
+          } ],
+          "basis" : "user_named",
+          "confidence" : "high",
+          "one_type_because" : "Operation MailItemsAccessed only"
+        }, {
+          "op" : "add",
+          "type_id" : "Create-InboxRule",
+          "title" : "Inbox rule created",
+          "description" : "A mailbox rule was created (New-InboxRule), which can move or forward mail automatically.",
+          "event_detail" : "Create",
+          "action" : "Create",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "value" : "New-InboxRule"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation New-InboxRule only"
+        }, {
+          "op" : "add",
+          "type_id" : "Move-ToDeletedItems",
+          "title" : "Mail moved to Deleted Items",
+          "description" : "Messages were moved to the Deleted Items folder (MoveToDeletedItems).",
+          "event_detail" : "Move",
+          "action" : "Move",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "value" : "MoveToDeletedItems"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation MoveToDeletedItems only"
+        }, {
+          "op" : "add",
+          "type_id" : "Send-Mail",
+          "title" : "Mail sent",
+          "description" : "A message was sent from a mailbox (Send).",
+          "event_detail" : "Send",
+          "action" : "Send",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "value" : "Send"
+            }, {
+              "field" : "Workload",
+              "value" : "ExchangeOnline"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation Send in ExchangeOnline"
+        }, {
+          "op" : "add",
+          "type_id" : "Send-TeamsMessage",
+          "title" : "Teams message sent",
+          "description" : "A chat or channel message was posted in Microsoft Teams (MessageSent).",
+          "event_detail" : "Send",
+          "action" : "Send",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "value" : "MessageSent"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation MessageSent only"
+        }, {
+          "op" : "add",
+          "type_id" : "View-MeetingParticipants",
+          "title" : "Teams meeting participants recorded",
+          "description" : "Participant details of a Teams meeting were recorded (MeetingParticipantDetail): who attended, their roles and join and leave times.",
+          "event_detail" : "View",
+          "action" : "View",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "value" : "MeetingParticipantDetail"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation MeetingParticipantDetail only"
+        }, {
+          "op" : "add",
+          "type_id" : "Modify-TeamMembership",
+          "title" : "Team member added",
+          "description" : "A member was added to a Teams team (TeamMemberAdded).",
+          "event_detail" : "Modify",
+          "action" : "Modify",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "value" : "TeamMemberAdded"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation TeamMemberAdded only"
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The proposals were refused on the condition key: it should be `equals`, not `value`. The `action` fields also aren't needed for these action elements, so I've dropped them. Resending with those corrections.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Read-MailItems",
+          "title" : "Mail items accessed",
+          "description" : "A user or application read messages in a mailbox (MailItemsAccessed).",
+          "event_detail" : "View",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "MailItemsAccessed"
+            } ]
+          } ],
+          "basis" : "user_named",
+          "confidence" : "high",
+          "one_type_because" : "Operation MailItemsAccessed only"
+        }, {
+          "op" : "add",
+          "type_id" : "Create-InboxRule",
+          "title" : "Inbox rule created",
+          "description" : "A mailbox rule was created (New-InboxRule), which can move or forward mail automatically.",
+          "event_detail" : "Create",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "New-InboxRule"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation New-InboxRule only"
+        }, {
+          "op" : "add",
+          "type_id" : "Move-ToDeletedItems",
+          "title" : "Mail moved to Deleted Items",
+          "description" : "Messages were moved to the Deleted Items folder (MoveToDeletedItems).",
+          "event_detail" : "Move",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "MoveToDeletedItems"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation MoveToDeletedItems only"
+        }, {
+          "op" : "add",
+          "type_id" : "Send-Mail",
+          "title" : "Mail sent",
+          "description" : "A message was sent from a mailbox (Send).",
+          "event_detail" : "Send",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "Send"
+            }, {
+              "field" : "Workload",
+              "equals" : "ExchangeOnline"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation Send in ExchangeOnline"
+        }, {
+          "op" : "add",
+          "type_id" : "Send-TeamsMessage",
+          "title" : "Teams message sent",
+          "description" : "A chat or channel message was posted in Microsoft Teams (MessageSent).",
+          "event_detail" : "Send",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "MessageSent"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation MessageSent only"
+        }, {
+          "op" : "add",
+          "type_id" : "View-MeetingParticipants",
+          "title" : "Teams meeting participants recorded",
+          "description" : "Participant details of a Teams meeting were recorded (MeetingParticipantDetail): who attended, their roles and join and leave times.",
+          "event_detail" : "View",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "MeetingParticipantDetail"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation MeetingParticipantDetail only"
+        }, {
+          "op" : "add",
+          "type_id" : "Modify-TeamMembership",
+          "title" : "Team member added",
+          "description" : "A member was added to a Teams team (TeamMemberAdded).",
+          "event_detail" : "Modify",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "TeamMemberAdded"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation TeamMemberAdded only"
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Most of the catalogue is in, but three things still need fixing. `Modify` isn't a valid action element, so the team-member event becomes a `Create`. The `Send` and `View` events need the required Source, Destination and object placements. I'll send those corrections in one go.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Create-TeamMembership",
+          "title" : "Team member added",
+          "description" : "A member was added to a Teams team (TeamMemberAdded).",
+          "event_detail" : "Create",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "Operation",
+              "equals" : "TeamMemberAdded"
+            } ]
+          } ],
+          "confidence" : "high",
+          "one_type_because" : "Operation TeamMemberAdded only"
+        }, {
+          "op" : "change",
+          "type_id" : "Send-Mail",
+          "placements" : [ {
+            "path" : "Source/User/EmailAddress",
+            "field" : "event.MailboxOwnerUPN"
+          }, {
+            "path" : "Destination/User/EmailAddress",
+            "field" : "event.Item.Recipients",
+            "repeat" : true
+          } ],
+          "kept_as_data" : {
+            "event.MailboxGuid" : "a mailbox GUID, not a user id: kept as Data"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Send-TeamsMessage",
+          "placements" : [ {
+            "path" : "Source/User/EmailAddress",
+            "field" : "UserId"
+          }, {
+            "path" : "Destination/User/EmailAddress",
+            "field" : "event.Recipients",
+            "repeat" : true
+          } ]
+        }, {
+          "op" : "change",
+          "type_id" : "View-MeetingParticipants",
+          "placements" : [ {
+            "path" : "Group/Name",
+            "field" : "event.TeamName"
+          }, {
+            "path" : "Group/Id",
+            "field" : "event.TeamGuid"
+          } ],
+          "kept_as_data" : {
+            "event.Attendees" : "meeting attendees are the recorded subjects, not the actor: kept as Data"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Create-InboxRule",
+          "kept_as_data" : {
+            "event.MailboxOwnerUPN" : "the mailbox the rule is on, not necessarily the actor: kept as Data"
+          }
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The review says a team-membership change belongs under `Authorise`, with the member as the user and the team under `AddGroups`. I'll switch that event over and add the two remaining placements.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "proposals" : [ {
+          "op" : "change",
+          "type_id" : "Create-TeamMembership",
+          "event_detail" : "Authorise",
+          "placements" : [ {
+            "path" : "AddGroups/Group/Name",
+            "field" : "event.TeamName"
+          }, {
+            "path" : "AddGroups/Group/Id",
+            "field" : "event.TeamGuid"
+          } ],
+          "kept_as_data" : {
+            "event.ChannelName" : "the channel is the team's default; kept as Data",
+            "event.CommunicationType" : "kept as Data"
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Send-Mail",
+          "placements" : [ {
+            "path" : "Payload/Email/Id",
+            "field" : "event.Item.InternetMessageId"
+          } ]
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catalogue checks clean now: every record is recognised by one event type, with no overlaps and nothing left uncatalogued. Next I'll put the event types to you for confirmation.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Here is the event type set for you to accept:\n\n**High-confidence event types**\n\n| Action | Event type | Records | Recognised by |\n| --- | --- | --- | --- |\n| Create | `Create-InboxRule` Inbox rule created | 30 | Operation is New-InboxRule |\n| Move | `Move-ToDeletedItems` Mail moved to Deleted Items | 20 | Operation is MoveToDeletedItems |\n| Send | `Send-Mail` Mail sent | 19 | Operation is Send |\n|  | `Send-TeamsMessage` Teams message sent | 23 | Operation is MessageSent |\n| View | `Read-MailItems` Mail items accessed | 44 | Operation is MailItemsAccessed |\n|  | `View-MeetingParticipants` Teams meeting participants recorded | 15 | Operation is MeetingParticipantDetail |\n\n**Worth a look** (1 high-confidence event type):\n\n| Action | Event type | Records | Recognised by | Worth a look because |\n| --- | --- | --- | --- | --- |\n| Authorise | `Create-TeamMembership` Team member added | 10 | Operation is TeamMemberAdded | named Create, written as Authorise: accept, or type 'Create-TeamMembership as Create' |",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "You accepted the event type set, including `Create-TeamMembership`. Two placements were doubted by the check and are still unapplied. Here they are:\n\n**Suggested placements not applied** (2): each was doubted when checked, so its field is still Data.\n\n| Event type | Field | Suggested element | Why it's doubtful |\n| --- | --- | --- | --- |\n| `Read-MailItems` | event.MailboxOwnerUPN | User/EmailAddress | MailboxOwnerUPN is the mailbox accessed, not necessarily the actor; svc-batch suggests the accessor differs. |\n| `Move-ToDeletedItems` | event.MailboxOwnerUPN | Source/User/EmailAddress | Mailbox owner is whose mail was moved, arguably the affected user, but Source/User is doubtful; confirm placement. |",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The catalogue is confirmed and both placements applied. Next is the translation mapping, drafted from the sample.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "build" : "eval-56-140858",
+        "source_name" : "Microsoft 365 unified audit log",
+        "system_name" : "Microsoft 365"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "Here is the naming question the draft raised:\n\nData element names for the fields inside 'event':\n\nIf 'event' only wraps the source's own fields, its fields' Data elements are named without 'event'. These names also become the index's field names, so they are hard to change once the feed is promoted.\n\n| Field | Name without 'event' | Follows original |\n|---|---|---|\n| event.Item.Subject | ItemSubject | eventItemSubject |\n| event.TeamName | TeamName | eventTeamName |",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "build" : "eval-56-140858",
+        "source_name" : "Microsoft 365 unified audit log",
+        "system_name" : "Microsoft 365"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "Here is the long-values question:\n\nValues longer than Stroom's JSON parser keeps (10,000 characters):\n\n| Field | Sample records | If cut |\n|---|---|---|\n| event.Item.Body.Content | 2 | free text: cut, only its end is lost. |\n\nRecommended: cut them, as nothing reads inside them or past the cut.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "build" : "eval-56-140858",
+        "source_name" : "Microsoft 365 unified audit log",
+        "system_name" : "Microsoft 365"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The draft is ready except for the EventSource values, which the schema requires: System/Name, Environment, Generator and Device. The data doesn't settle the environment, so I'll offer alternatives and let the form ask you.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "build" : "eval-56-140858",
+        "source_name" : "Microsoft 365 unified audit log",
+        "system_name" : {
+          "ExchangeOnline" : "Exchange Online",
+          "MicrosoftTeams" : "Microsoft Teams"
+        },
+        "event_source_proposals" : {
+          "System/Name" : [ {
+            "source" : "ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams",
+            "why" : "each source type's own product name, as the Workload field names them (ExchangeOnline and MicrosoftTeams in this group)"
+          }, {
+            "source" : "Microsoft 365",
+            "why" : "one name for the whole audit feed, if the user prefers a single system"
+          } ],
+          "System/Environment" : [ {
+            "source" : "Production",
+            "why" : "a live tenant's audit log (organisation 11111111-...): the default for a real audit feed, to confirm"
+          }, {
+            "source" : "Test",
+            "why" : "if this sample is from a test tenant rather than live"
+          } ],
+          "Device/Name" : [ {
+            "source" : "Microsoft 365",
+            "why" : "the cloud service the records describe; Device names a service, not a host, as the records have no host field"
+          } ],
+          "Generator" : [ {
+            "source" : "Microsoft 365 unified audit log",
+            "why" : "the audit log feed itself, as it was received"
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "ask_user",
+      "said" : "The schema check passes. The EventSource values came back as `System/Name = Messaging` and `Environment = Unknown`, which I didn't choose and don't think are right. I'll ask you for them directly.",
+      "arguments" : {
+        "intro" : "Three EventSource values for the translation",
+        "questions" : [ {
+          "label" : "Environment",
+          "question" : "What is EventSource/System/Environment for this audit log?",
+          "options" : [ {
+            "label" : "Production",
+            "description" : "a live tenant's audit log (the default for a real feed)"
+          }, {
+            "label" : "Test",
+            "description" : "the sample is from a test tenant"
+          } ],
+          "allow_custom" : true,
+          "recommended" : "Production"
+        }, {
+          "label" : "System name",
+          "question" : "What should EventSource/System/Name be? The draft wrote 'Messaging', which is the group's name, not the product's.",
+          "options" : [ {
+            "label" : "ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams",
+            "description" : "each source type's product name, as the Workload field names them"
+          }, {
+            "label" : "Microsoft 365",
+            "description" : "one name for the whole audit feed"
+          } ],
+          "allow_custom" : true,
+          "recommended" : "ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "You chose Production, and the product names per source type. I'll redraft with those values.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "build" : "eval-56-140858",
+        "source_name" : "Microsoft 365 unified audit log",
+        "system_name" : {
+          "ExchangeOnline" : "Exchange Online",
+          "MicrosoftTeams" : "Microsoft Teams"
+        },
+        "environment" : "Production",
+        "event_source_choices" : {
+          "System/Environment" : "Production",
+          "System/Name" : "ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams"
+        }
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The build already holds the earlier values, so I'll redraft with `user_changed` set to record the new ones.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "build" : "eval-56-140858",
+        "source_name" : "Microsoft 365 unified audit log",
+        "system_name" : {
+          "ExchangeOnline" : "Exchange Online",
+          "MicrosoftTeams" : "Microsoft Teams"
+        },
+        "environment" : "Production",
+        "user_changed" : true,
+        "event_source_choices" : {
+          "System/Environment" : "Production",
+          "System/Name" : "ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The draft is complete and the EventSource values are set: System/Name is taken per record from `Workload`, Environment is Production. Next I'll build and save the translation as the Messaging group's XSLT, with the mapping kept on it.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "group" : "Messaging",
+        "name" : "EVAL-56-140858 Messaging V1.0",
+        "changes" : { },
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "feeds" : [ "EVAL-56-140858" ],
+        "change" : "First translation of the Messaging group (Exchange Online and Teams)"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "Here is the user-ID question the translation raised:\n\nUsers' Ids that carry a domain:\n\n| Field | Goes into | e.g. |\n|---|---|---|\n| UserId | EventSource/User/Id | sam.taylor@contoso.example |",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "group" : "Messaging",
+        "name" : "EVAL-56-140858 Messaging V1.0",
+        "changes" : { },
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "feeds" : [ "EVAL-56-140858" ],
+        "change" : "First translation of the Messaging group (Exchange Online and Teams)"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "ask_user",
+      "said" : "The translation is saved. The sample shows one remaining question: `UserId` carries a domain (for example `sam.taylor@contoso.example`). I'll ask you whether to split it.",
+      "arguments" : {
+        "intro" : "One decision on the user IDs before the pipeline",
+        "questions" : [ {
+          "label" : "User Id domain",
+          "question" : "UserId holds the account as an email (sam.taylor@contoso.example). Split the domain off into the Domain beside the Id, so Id is the account name alone (sam.taylor), or keep the whole value as is?",
+          "options" : [ {
+            "label" : "Split",
+            "description" : "EventSource/User/Id = sam.taylor, the domain in EventSource/User/Domain (recommended: the index then matches the account name)"
+          }, {
+            "label" : "Keep as is",
+            "description" : "EventSource/User/Id stays sam.taylor@contoso.example"
+          } ],
+          "allow_custom" : false,
+          "recommended" : "Split"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "You chose to keep the user IDs as they are. I'll record that on the translation so it isn't asked again.",
+      "arguments" : {
+        "uuid" : "${c25:/group/xslt/uuid#0}",
+        "build" : "eval-56-140858",
+        "group" : "Messaging",
+        "domain_split" : "Keep as is",
+        "changes" : { },
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "feeds" : [ "EVAL-56-140858" ],
+        "change" : "User Id kept whole with its domain, as the user chose"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "find_pipeline_templates",
+      "said" : "The Messaging XSLT is saved with the mapping and the domain choice recorded. Next is the group's pipeline, so I'll look for the translation template.",
+      "arguments" : {
+        "stage" : "translation"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_pipeline",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "group" : "Messaging",
+        "name" : "EVAL-56-140858 Messaging V1.0",
+        "template_uuid" : "${c28:/candidates/0/uuid#0}",
+        "description" : "Translates the Messaging group (Exchange Online and Microsoft Teams records) of the Microsoft 365 unified audit log feed into Events. Other workloads pass over."
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_pipeline",
+      "said" : "Here is the pipeline I'm about to create:\n\n- **Build:** eval-56-140858\n- **Pipeline name:** EVAL-56-140858 Messaging V1.0\n- **Template:** Event Data (JSON)\n- **Sets:** translationFilter.xslt",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "group" : "Messaging",
+        "name" : "EVAL-56-140858 Messaging V1.0",
+        "template_uuid" : "${c28:/candidates/0/uuid#0}",
+        "description" : "Translates the Messaging group (Exchange Online and Microsoft Teams records) of the Microsoft 365 unified audit log feed into Events. Other workloads pass over."
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "step_sample",
+      "arguments" : {
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "The step is clean: 116 records stepped, no blocking or review issues. The one warning is the long-value cut you already accepted. Next I'll set up processing of the sample stream into Events.",
+      "arguments" : {
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Here is the processing I'd like to start:\n\nProcess 1 sample stream(s).\n\n- **Pipeline:** EVAL-56-140858 Messaging V1.0\n- **Scope:** streams [1]",
+      "arguments" : {
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "filter_id" : {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "check_events",
+      "said" : "Processing finished, and the Events stream is 3. Next I'll validate those Events against the schema and the quality rules.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "All 161 Events are schema-valid and pass the quality rules. The one unmapped field, `AppAccessContext.IssuedAtTime`, is empty in every sampled record, so I'm leaving it out. Next I'll document the pipeline.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "change" : "Created",
+        "markdown" : "# EVAL-56-140858 Messaging V1.0\n\n## Purpose and data\n\nTranslates the Messaging group of the Microsoft 365 unified audit log (feed EVAL-56-140858, JSON lines) into Events. The feed carries the audit records of every workload (SharePoint, OneDrive, Azure Active Directory, Exchange Online, Microsoft Teams). This group takes the Exchange Online and Microsoft Teams records, told apart by the Workload field. The other workloads pass over this pipeline and are left to later builds.\n\nTimes are read from CreationTime in UTC. The user IDs are kept as they are, with their domain (for example sam.taylor@contoso.example), as the user chose.\n\n## Processing\n\nOne record of the feed is one JSON object per line. Each record is recognised by its Operation:\n\n- Send, MessageSent, MailItemsAccessed, New-InboxRule, MoveToDeletedItems, MeetingParticipantDetail and TeamMemberAdded become the event types listed under Field mapping.\n- Any other record is written as Unknown.\n- Long message bodies are cut at the parser's 10,000 character limit (the user's choice).\n\n## Field mapping\n\n(generated)\n\n## Output\n\nEvents in the event-logging 4.1.0 schema, written to the feed's Events stream.\n\n## Conformance\n\n- The sample of 161 Exchange Online and Teams records validates against the 4.1.0 schema, with no quality findings.\n- The one parser warning (a message body over 10,000 characters, cut) was accepted as benign by the user.\n\n## Open items\n\n- AppAccessContext.IssuedAtTime is empty in every sampled record and is left out.\n- Operation values not yet seen in the sample are not covered; they would appear as Unknown events.\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The documentation needs a description for each field. I'll write the first 25 now.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "change" : "Created",
+        "field_descriptions" : {
+          "EventTime/TimeCreated" : "When the audit record was created, in UTC (CreationTime).",
+          "EventSource/EventId" : "The audit record's own Id, unique within the audit log.",
+          "EventSource/System/Name" : "The Microsoft product the record is from: Exchange Online or Microsoft Teams.",
+          "EventSource/System/Environment" : "The environment of the tenant the records come from: Production.",
+          "EventSource/Generator" : "The audit log feed that the record was received from.",
+          "EventSource/Device/Name" : "The cloud service the record describes: Microsoft 365, as the records have no host.",
+          "EventSource/Client/IPAddress" : "The IP address the request came from (ClientIP).",
+          "EventSource/User/Id" : "The account that performed the action, as its user ID with the domain (UserId).",
+          "EventDetail/*/Source/User/EmailAddress" : "The mailbox owner whose mail was sent, moved or otherwise acted on.",
+          "EventDetail/Send/Destination/User/EmailAddress" : "A recipient of the message, one per address.",
+          "EventDetail/Send/Payload/Document/Title" : "The name of an attachment on the message.",
+          "EventDetail/Send/Payload/Document/Size" : "The size of an attachment in bytes.",
+          "EventDetail/Send/Payload/Email/Id" : "The message's internet message ID, as its mail headers carry it.",
+          "EventDetail/Send/Payload/Email/Subject" : "The subject line of the message.",
+          "EventDetail/Send/Payload/Email/Content" : "The body of the message, cut at 10,000 characters.",
+          "EventDetail/Send/Payload/Email/MimeType" : "The format of the message body, such as HTML or Text.",
+          "EventDetail/Send/Payload/Folder/Id" : "The ID of the mail folder the message sits in.",
+          "EventDetail/Send/Payload/Folder/Path" : "The path of the mail folder the message sits in, such as \\Sent Items.",
+          "EventDetail/View/Folder/Id" : "The ID of a mail folder whose items were read.",
+          "EventDetail/View/Folder/Path" : "The path of a mail folder whose items were read, such as \\Inbox.",
+          "EventDetail/View/User/EmailAddress" : "The mailbox whose items were read (MailboxOwnerUPN), which may differ from the account that read them.",
+          "EventDetail/Authorise/User/EmailAddress" : "A member added to a Teams team.",
+          "EventDetail/Create/Configuration/Name" : "The name given to an inbox rule.",
+          "EventDetail/Move/Source/Email/Id" : "The ID of a message moved to Deleted Items.",
+          "EventDetail/Move/Source/Email/Subject" : "The subject line of a message moved to Deleted Items."
+        }
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "Here are the next 25 field descriptions.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "change" : "Created",
+        "field_descriptions" : {
+          "EventDetail/Move/Source/Folder/Id" : "The ID of the folder the messages were moved from.",
+          "EventDetail/Move/Source/Folder/Path" : "The path of the folder the messages were moved from, such as \\Inbox.",
+          "EventDetail/Move/Destination/Folder/Id" : "The ID of the folder the messages were moved to.",
+          "EventDetail/Move/Destination/Folder/Path" : "The path of the folder the messages were moved to, such as \\Deleted Items.",
+          "EventDetail/Send/Source/User/EmailAddress" : "The account that sent the Teams message (UserId).",
+          "EventDetail/Send/Payload/Chat/SessionId" : "The ID of the Teams chat thread the message was posted to.",
+          "EventDetail/Send/Payload/Chat/Room" : "The name of the Teams channel the message was posted to, such as General.",
+          "EventDetail/Send/Payload/Chat/Content" : "The HTML body of the Teams message, cut at 10,000 characters.",
+          "EventDetail/Send/Payload/Group/Id" : "The GUID of the Teams team the message was posted in.",
+          "EventDetail/Send/Payload/Group/Name" : "The name of the Teams team the message was posted in.",
+          "EventDetail/Send/Payload/Resource/URL" : "A link included in the Teams message.",
+          "EventDetail/View/Group/Id" : "The GUID of the Teams team whose meeting the participants belong to.",
+          "EventDetail/View/Group/Name" : "The name of the Teams team whose meeting the participants belong to.",
+          "EventDetail/Authorise/User/Name" : "The display name of a member added to a Teams team.",
+          "EventDetail/Authorise/AddGroups/Group/Id" : "The GUID of the Teams team a member was added to.",
+          "EventDetail/Authorise/AddGroups/Group/Name" : "The name of the Teams team a member was added to.",
+          "EventDetail/*/Data[@Name='AppAccessContextAADSessionId']/@Value" : "The Azure AD session ID of the sign-in, where the record carries one.",
+          "EventDetail/*/Data[@Name='AppAccessContextUniqueTokenId']/@Value" : "The unique token ID of the sign-in, where the record carries one.",
+          "EventDetail/*/Data[@Name='AppAccessContextClientAppId']/@Value" : "The ID of the client application used for the sign-in, where the record carries one.",
+          "EventDetail/*/Data[@Name='OrganizationId']/@Value" : "The ID of the Microsoft 365 organisation (tenant) the record belongs to.",
+          "EventDetail/*/Data[@Name='RecordType']/@Value" : "The audit record type number from Microsoft 365, kept as the source gives it.",
+          "EventDetail/*/Data[@Name='Workload']/@Value" : "The Microsoft 365 workload the record is from: ExchangeOnline or MicrosoftTeams.",
+          "EventDetail/*/Data[@Name='UserKey']/@Value" : "The source's internal key for the account that performed the action.",
+          "EventDetail/*/Data[@Name='UserType']/@Value" : "The source's numeric account type, kept as the source gives it.",
+          "EventDetail/*/Data[@Name='Version']/@Value" : "The version of the audit record format, as the source gives it."
+        }
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "change" : "Created",
+        "field_descriptions" : {
+          "EventDetail/*/Data[@Name='Operation']/@Value" : "The audit operation the record describes, such as Send, MailItemsAccessed or New-InboxRule.",
+          "EventDetail/Send/Payload/Document/Data[@Name='ContentType']/@Value" : "The MIME content type of an attachment, such as text/csv.",
+          "Data[@Name='ClientInfoString']" : "The client the mailbox was accessed or changed from, such as Client=OWA or Client=REST;Outlook.",
+          "Data[@Name='ExternalAccess']" : "Whether the access came from outside the organisation, as the source flags it (true or false).",
+          "EventDetail/Send/Data[@Name='ItemAttachments']/@Value" : "A list of the attachments on the message, with their sizes in bytes.",
+          "EventDetail/Send/Data[@Name='ItemId']/@Value" : "The Exchange ID of the message, as the source gives it.",
+          "EventDetail/Send/Data[@Name='ItemSizeInBytes']/@Value" : "The size of the message in bytes.",
+          "Data[@Name='LogonType']" : "The numeric logon type the source gives for the session; kept as it is.",
+          "Data[@Name='MailboxGuid']" : "The GUID of the mailbox the record concerns.",
+          "EventDetail/View/Folder/Data[@Name='FolderItems']/Data[@Name='InternetMessageId']/@Value" : "The internet message ID of an item in the folder that was read.",
+          "EventDetail/Move/Source/Email/Data[@Name='InternetMessageId']/@Value" : "The internet message ID of a message moved to Deleted Items.",
+          "EventDetail/View/Folder/Data[@Name='FolderItems']/Data[@Name='SizeInBytes']/@Value" : "The size in bytes of an item in the folder that was read.",
+          "EventDetail/View/Data[@Name='OperationCount']/@Value" : "How many items the read covered, as the source counts them.",
+          "EventDetail/View/Data[@Name='IsThrottled']/@Value" : "Whether the access was throttled, as the source flags it (True or False).",
+          "EventDetail/View/Data[@Name='MailAccessType']/@Value" : "The kind of mail access, as the source names it, such as Sync or Bind.",
+          "EventDetail/Create/Data[@Name='MailboxOwnerUPN']/@Value" : "The mailbox the inbox rule was created on.",
+          "EventDetail/Create/Data[@Name='MoveToFolder']/@Value" : "The folder an inbox rule moves matching mail to, such as Archive.",
+          "EventDetail/Create/Data[@Name='StopProcessingRules']/@Value" : "Whether the inbox rule stops later rules from running (True or False).",
+          "EventDetail/Create/Data[@Name='SubjectContainsWords']/@Value" : "The words an inbox rule looks for in the subject of mail, separated by semicolons.",
+          "EventDetail/Move/Source/Email/Data[@Name='ParentFolderId']/@Value" : "The ID of the folder a moved message was in before it moved.",
+          "EventDetail/Move/Source/Email/Data[@Name='ParentFolderPath']/@Value" : "The path of the folder a moved message was in before it moved.",
+          "EventDetail/Send/Data[@Name='BodyContentType']/@Value" : "The format of the Teams message body, as the source gives it (html).",
+          "Data[@Name='CommunicationType']" : "Whether the Teams conversation is a team or a chat, as the source gives it (Team).",
+          "EventDetail/Send/Data[@Name='BodyMentions']/Data[@Name='DisplayName']/@Value" : "The display name of a person @mentioned in a Teams message.",
+          "EventDetail/View/Data[@Name='Attendees']/Data[@Name='DisplayName']/@Value" : "The display name of a person who attended the Teams meeting."
+        }
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "pipeline_uuid" : "${c30:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+        } ],
+        "change" : "Created",
+        "field_descriptions" : {
+          "EventDetail/Send/Data[@Name='BodyMentions']/Data[@Name='MentionedUser']/@Value" : "The account of a person @mentioned in a Teams message.",
+          "EventDetail/Send/Data[@Name='MessageId']/@Value" : "The ID of the Teams message, as the source gives it.",
+          "Data[@Name='ChannelName']" : "The name of the Teams channel the activity was in, such as General.",
+          "EventDetail/View/Data[@Name='DeviceInformation']/@Value" : "The device the Teams meeting participant joined from, as the source describes it (for example Teams mobile (iOS)).",
+          "EventDetail/View/Data[@Name='Attendees']/Data[@Name='JoinTime']/@Value" : "When an attendee joined the Teams meeting, in UTC.",
+          "EventDetail/View/Data[@Name='Attendees']/Data[@Name='LeaveTime']/@Value" : "When an attendee left the Teams meeting, in UTC.",
+          "EventDetail/View/Data[@Name='MeetingDetailId']/@Value" : "The ID of the Teams meeting the participants belong to.",
+          "EventDetail/View/Data[@Name='Attendees']/Data[@Name='Role']/@Value" : "The attendee's role in the meeting, as the source names it, such as Organizer or Attendee.",
+          "EventDetail/Authorise/User/Data[@Name='Role']/@Value" : "The numeric role the source gives a member added to a team, kept as it is.",
+          "EventDetail/View/Data[@Name='Attendees']/Data[@Name='UPN']/@Value" : "The account (user principal name) of an attendee of the Teams meeting."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "get_field_conventions",
+      "said" : "The Events pipeline is documented. Next is the indexing stage. You asked for the stroom-flat convention on Lucene, so I'll load that profile.",
+      "arguments" : {
+        "name" : "stroom-flat",
+        "backend" : "lucene"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The stroom-flat profile maps each event-logging path to a flat field name. Next I'll draft the index field plan from the Events stream.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-56-140858 Messaging V1.0",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The index field plan is drafted. Here is the field table for you to review:\n\n## Index fields planned for 'EVAL-56-140858 Messaging V1.0'\n\n| # | Field | Type | Source path |\n| --- | --- | --- | --- |\n| 1 | `StreamId` | id | `@StreamId` |\n| 2 | `EventId` | id | `@EventId` |\n| 3 | `EventTime` | date | `EventTime/TimeCreated` |\n| 4 | `System` | keyword | `EventSource/System/Name` |\n| 5 | `Environment` | keyword | `EventSource/System/Environment` |\n| 6 | `Generator` | keyword | `EventSource/Generator` |\n| 7 | `UserId` | keyword | `EventSource/User/Id` |\n| 8 | `ClientIPAddress` | ip | `EventSource/Client/IPAddress` |\n| 9 | `TypeId` | keyword | `EventDetail/TypeId` |\n| 10 | `Description` | text | `EventDetail/Description` |\n| 11 | `GroupId` | keyword | `EventDetail/Authorise/AddGroups/Group/Id` |\n| 12 | `GroupName` | keyword | `EventDetail/Authorise/AddGroups/Group/Name` |\n| 13 | `UserEmailAddress` | keyword | `EventDetail/Authorise/User/EmailAddress` |\n| 14 | `UserName` | keyword | `EventDetail/Authorise/User/Name` |\n| 15 | `ConfigurationName` | keyword | `EventDetail/Create/Configuration/Name` |\n| 16 | `FolderId` | keyword | `EventDetail/Move/Destination/Folder/Id` |\n| 17 | `FolderPath` | keyword | `EventDetail/Move/Destination/Folder/Path` |\n| 18 | `EmailId` | keyword | `EventDetail/Move/Source/Email/Id` |\n| 19 | `EmailSubject` | keyword | `EventDetail/Move/Source/Email/Subject` |\n| 20 | `SourceFolderId` | keyword | `EventDetail/Move/Source/Folder/Id` |\n| 21 | `SourceFolderPath` | keyword | `EventDetail/Move/Source/Folder/Path` |\n| 22 | `SourceUserEmailAddress` | keyword | `EventDetail/Move/Source/User/EmailAddress` |\n| 23 | `DestinationUserEmailAddress` | keyword | `EventDetail/Send/Destination/User/EmailAddress` |\n| 24 | `ChatContent` | text | `EventDetail/Send/Payload/Chat/Content` |\n| 25 | `ChatRoom` | keyword | `EventDetail/Send/Payload/Chat/Room` |\n| 26 | `ChatSessionId` | keyword | `EventDetail/Send/Payload/Chat/SessionId` |\n| 27 | `DocumentSize` | long | `EventDetail/Send/Payload/Document/Size` |\n| 28 | `DocumentTitle` | keyword | `EventDetail/Send/Payload/Document/Title` |\n| 29 | `EmailContent` | text | `EventDetail/Send/Payload/Email/Content` |\n| 30 | `PayloadEmailId` | keyword | `EventDetail/Send/Payload/Email/Id` |\n| 31 | `FolderItemsInternetMessageId` | keyword | `EventDetail/View/Folder/Data[@Name='FolderItems']/Data[@Name='InternetMessageId']/@Value` |\n| 32 | `FolderItemsSizeInBytes` | long | `EventDetail/View/Folder/Data[@Name='FolderItems']/Data[@Name='SizeInBytes']/@Value` |\n| 33 | `AttendeesDisplayName` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='DisplayName']/@Value` |\n| 34 | `AttendeesJoinTime` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='JoinTime']/@Value` |\n| 35 | `AttendeesLeaveTime` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='LeaveTime']/@Value` |\n| 36 | `AttendeesRole` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='Role']/@Value` |\n| 37 | `AttendeesUPN` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='UPN']/@Value` |\n| 38 | `BodyMentionsDisplayName` | keyword | `EventDetail/Send/Data[@Name='BodyMentions']/Data[@Name='DisplayName']/@Value` |\n| 39 | `BodyMentionsMentionedUser` | keyword | `EventDetail/Send/Data[@Name='BodyMentions']/Data[@Name='MentionedUser']/@Value` |\n\nThe plan leaves out some populated paths (the Data values of the action elements, and the group and folder elements of the messages). Those are listed as not indexed, so a search won't find them. I'll put the plan to you for acceptance.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-56-140858 Messaging V1.0",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "draft_index_mapping",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-56-140858 Messaging V1.0",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "create_index_doc",
+      "said" : "You accepted the plan. Next I'll create the Lucene index document.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "backend" : "lucene",
+        "name" : "EVAL-56-140858 Messaging V1.0",
+        "time_field" : "EventTime",
+        "index_split" : "shared"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_index_doc",
+      "said" : "Here is the index document to be created:\n\n- **Build:** eval-56-140858\n- **Backend:** lucene\n- **Index doc:** EVAL-56-140858 Messaging V1.0\n- **Time field:** EventTime\n- **Volume group:** Default Volume Group\n- **Fields:** 39 field(s), as the index field plan the agent showed you lists them",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "backend" : "lucene",
+        "name" : "EVAL-56-140858 Messaging V1.0",
+        "time_field" : "EventTime",
+        "index_split" : "shared"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "save_xslt",
+      "said" : "The index document is created with all 39 fields. Next I'll generate the indexing XSLT from the plan.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "name" : "EVAL-56-140858 Messaging V1.0-XSLT",
+        "change" : "Indexing XSLT generated from the stroom-flat plan for the Messaging group",
+        "index_name" : "EVAL-56-140858 Messaging V1.0"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "find_pipeline_templates",
+      "arguments" : {
+        "stage" : "indexing"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_indexing_pipeline",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "name" : "EVAL-56-140858 Messaging Indexing V1.0",
+        "xslt_uuid" : "${c47:/uuid#0}",
+        "index_uuid" : "${c46:/uuid#0}",
+        "template_uuid" : "${c48:/candidates/0/uuid#0}",
+        "events_stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_indexing_pipeline",
+      "said" : "Here is the indexing pipeline to be created:\n\n- **Build:** eval-56-140858\n- **Pipeline name:** EVAL-56-140858 Messaging Indexing V1.0\n- **Template:** Indexing\n- **Sets:** xsltFilter.xslt, indexingFilter.index",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "name" : "EVAL-56-140858 Messaging Indexing V1.0",
+        "xslt_uuid" : "${c47:/uuid#0}",
+        "index_uuid" : "${c46:/uuid#0}",
+        "template_uuid" : "${c48:/candidates/0/uuid#0}",
+        "events_stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "step_sample",
+      "arguments" : {
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "The indexing step is clean across 50 records. Next I'll set up the indexing filter, reading the Events from the Messaging pipeline.",
+      "arguments" : {
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "source_pipeline_uuid" : "${c30:/uuid#0}"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Here is the processing to approve:\n\nProcess 1 sample stream(s).\n\n- **Pipeline:** EVAL-56-140858 Messaging Indexing V1.0\n- **Scope:** streams [3], only Events from pipeline 'EVAL-56-140858 Messaging V1.0'",
+      "arguments" : {
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "source_pipeline_uuid" : "${c30:/uuid#0}"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "filter_id" : {
+          "$ref" : "c53:/filter_id"
+        },
+        "expect_events" : false
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "said" : "Indexing finished cleanly. Next I'll verify the index through Stroom's own searches. The sample holds 161 Events records. I'll use the four suggested columns, with exact-match checks on a user and an event type.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "index_uuid" : "${c46:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "expected_documents" : 161,
+        "fields" : [ "EventTime", "UserId", "ClientIPAddress", "TypeId" ],
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "exact" : [ {
+          "field" : "UserId",
+          "value" : "sam.taylor@contoso.example"
+        }, {
+          "field" : "TypeId",
+          "value" : "Send-TeamsMessage"
+        } ],
+        "searches" : [ {
+          "field" : "TypeId",
+          "condition" : "EQUALS",
+          "value" : "Read-MailItems"
+        }, {
+          "field" : "System",
+          "condition" : "EQUALS",
+          "value" : "Exchange Online"
+        }, {
+          "field" : "Description",
+          "condition" : "CONTAINS",
+          "value" : "meeting"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-11-09T00:00:00Z",
+          "to" : "2026-11-11T00:00:00Z",
+          "expected" : 161
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "said" : "Here is the verification dashboard the check will create:\n\n- **Columns (newest first):** EventTime, UserId, ClientIPAddress, TypeId\n- **Hidden:** StreamId, EventId\n- **Initial query:** EventTime from 2026-11-03T00:00:00.000Z through today\n- **Text pane:** the selected row's record, with stepping; no extraction pipeline\n- **Streams:** StreamId one of [3] (the streams verified)",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "index_uuid" : "${c46:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "expected_documents" : 161,
+        "fields" : [ "EventTime", "UserId", "ClientIPAddress", "TypeId" ],
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "exact" : [ {
+          "field" : "UserId",
+          "value" : "sam.taylor@contoso.example"
+        }, {
+          "field" : "TypeId",
+          "value" : "Send-TeamsMessage"
+        } ],
+        "searches" : [ {
+          "field" : "TypeId",
+          "condition" : "EQUALS",
+          "value" : "Read-MailItems"
+        }, {
+          "field" : "System",
+          "condition" : "EQUALS",
+          "value" : "Exchange Online"
+        }, {
+          "field" : "Description",
+          "condition" : "CONTAINS",
+          "value" : "meeting"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-11-09T00:00:00Z",
+          "to" : "2026-11-11T00:00:00Z",
+          "expected" : 161
+        }
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "write_documentation",
+      "said" : "Verification passed: all 161 documents are in the index, and every exact-match and search check returned the count the Events give. The dashboard is saved as `EVAL-56-140858 Messaging V1.0-VERIFY`. Next I'll document the indexing pipeline.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "change" : "Created",
+        "markdown" : "# EVAL-56-140858 Messaging Indexing V1.0\n\n## Purpose and data\n\nIndexes the Events of the Messaging group (Exchange Online and Microsoft Teams records of the Microsoft 365 unified audit log, feed EVAL-56-140858) into the Lucene index EVAL-56-140858 Messaging V1.0. It reads only the Events that the group's translation pipeline (EVAL-56-140858 Messaging V1.0) wrote.\n\n## Processing\n\nThe pipeline takes each Event and writes it to the index with the stroom-flat field names, using the time field EventTime. Its processor filter selects only Events from the Messaging translation pipeline, so other groups' Events are not indexed here.\n\n## Field mapping\n\n(generated)\n\n## Output\n\nA Lucene index, EVAL-56-140858 Messaging V1.0, in the Default Volume Group. Each document is one Event, identified by StreamId and EventId.\n\n## Conformance\n\n- Verified through Stroom on the sample Events (stream 3, 161 events): all 161 documents are indexed, and the exact-match and search checks (UserId, TypeId, System, time range) returned the counts the Events give. The verification dashboard is EVAL-56-140858 Messaging V1.0-VERIFY.\n\n## Open items\n\n- Values held in the Events' Data (action-element details such as mailbox GUIDs, client applications, rule settings and the sign-in session IDs) are not in the index; the Events streams still hold them.\n- Documents indexed before a later change to the index plan do not get new fields (forward only).\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "Most of these fields were already described in the Events documentation, so I'll reuse those wordings.",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "change" : "Created",
+        "field_descriptions" : {
+          "EventTime" : "When the audit record was created, in UTC.",
+          "System" : "The Microsoft product the record is from: Exchange Online or Microsoft Teams.",
+          "Environment" : "The environment of the tenant the records come from: Production.",
+          "Generator" : "The audit log feed that the record was received from.",
+          "UserId" : "The account that performed the action, as its user ID with the domain.",
+          "ClientIPAddress" : "The IP address the request came from.",
+          "TypeId" : "The event type, such as Send-Mail, Read-MailItems or Create-TeamMembership.",
+          "Description" : "What the event type means, in a sentence.",
+          "GroupId" : "The GUID of the Teams team a member was added to.",
+          "GroupName" : "The name of the Teams team a member was added to.",
+          "UserEmailAddress" : "The email address of a member added to a Teams team.",
+          "UserName" : "The display name of a member added to a Teams team.",
+          "ConfigurationName" : "The name given to an inbox rule.",
+          "FolderId" : "The ID of the folder that messages were moved to.",
+          "FolderPath" : "The path of the folder that messages were moved to, such as \\Deleted Items.",
+          "EmailId" : "The ID of a message that was moved to Deleted Items.",
+          "EmailSubject" : "The subject line of a message that was moved to Deleted Items.",
+          "SourceFolderId" : "The ID of the folder that messages were moved from.",
+          "SourceFolderPath" : "The path of the folder that messages were moved from, such as \\Inbox.",
+          "SourceUserEmailAddress" : "The mailbox owner whose messages were moved.",
+          "DestinationUserEmailAddress" : "A recipient of a sent message, one per address.",
+          "ChatContent" : "The HTML body of a Teams message, cut at 10,000 characters.",
+          "ChatRoom" : "The name of the Teams channel a message was posted to, such as General.",
+          "ChatSessionId" : "The ID of the Teams chat thread a message was posted to.",
+          "DocumentSize" : "The size of an attachment on a sent message, in bytes."
+        }
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "arguments" : {
+        "build" : "eval-56-140858",
+        "pipeline_uuid" : "${c50:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c34:/streams/0/events/0"
+        } ],
+        "change" : "Created",
+        "field_descriptions" : {
+          "DocumentTitle" : "The name of an attachment on a sent message, such as export.csv.",
+          "EmailContent" : "The HTML body of a sent message, cut at 10,000 characters.",
+          "PayloadEmailId" : "The internet message ID of a sent message, as its mail headers carry it.",
+          "FolderItemsInternetMessageId" : "The internet message ID of an item in a mail folder that was read.",
+          "FolderItemsSizeInBytes" : "The size in bytes of an item in a mail folder that was read.",
+          "AttendeesDisplayName" : "The display name of a person who attended a Teams meeting.",
+          "AttendeesJoinTime" : "When an attendee joined a Teams meeting, in UTC.",
+          "AttendeesLeaveTime" : "When an attendee left a Teams meeting, in UTC.",
+          "AttendeesRole" : "An attendee's role in the meeting, as the source names it, such as Organizer or Attendee.",
+          "AttendeesUPN" : "The account of an attendee of a Teams meeting.",
+          "BodyMentionsDisplayName" : "The display name of a person @mentioned in a Teams message.",
+          "BodyMentionsMentionedUser" : "The account of a person @mentioned in a Teams message."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_status",
+      "said" : "Both pipelines are documented. I'll check the build status before wrapping up, to confirm nothing is left open short of promotion.",
+      "arguments" : {
+        "build" : "eval-56-140858"
+      },
+      "error" : false,
+      "continues" : false
+    } ],
+    "answer" : "The Messaging group is translated and indexed, and both pipelines are documented. The build is not promoted.\n\n**What's in place**\n- **Build** `eval-56-140858`, **feed** `EVAL-56-140858` (Raw Events, UTF-8).\n- **Group \"Messaging\"** covers ExchangeOnline and MicrosoftTeams: 161 of the 400 sample records. The other 239 (SharePoint, OneDrive, Azure AD) pass over this pipeline and are left for later builds.\n- **Events pipeline** `EVAL-56-140858 Messaging V1.0`: seven event types, all recognised by `Operation`. All 161 Events are schema-valid with no quality findings. The one parser warning (a message body over 10,000 characters, cut) is accepted as benign.\n- **Index** `EVAL-56-140858 Messaging V1.0`: Lucene, stroom-flat names, 39 fields, time field `EventTime`. Indexing pipeline `EVAL-56-140858 Messaging Indexing V1.0`.\n- **Verification:** all 161 documents are indexed. The exact-match and search checks (user, event type, system, time range) returned the counts the Events give. The dashboard is `EVAL-56-140858 Messaging V1.0-VERIFY`.\n- **Documentation:** both pipelines are documented, with their Field mapping generated.\n\n**Choices made from your answers or the form**\n- Environment `Production`. System name per record from `Workload`, so records read \"Exchange Online\" or \"Microsoft Teams\". Device is \"Microsoft 365\".\n- `Team member added` is written under Authorise, as the schema's element for a team-membership change. You accepted it as is.\n- User IDs kept whole, with the domain (`sam.taylor@contoso.example`).\n- Long message bodies cut at 10,000 characters.\n\n**Things to check**\n- **Processing filters are enabled.** Both the events filter (1) and the indexing filter (2) are running in this workspace. Promotion hands them over disabled, but until then they process whatever arrives on this feed.\n- **Unmapped field I decided myself:** `AppAccessContext.IssuedAtTime` is empty in every sampled record, so I left it out. Say if you want it mapped.\n- **Required elements with no default:** Move/Source (for mail moved to Deleted Items) and System/Name (for the uncatalogued catch-all) are required by the schema. They are filled only when their source fields are present. A live record missing one would fail validation, so you may want defaults.\n- **Not indexed:** the action-element Data (mailbox GUIDs, client app IDs, rule settings, sign-in session IDs) is in the Events but not the index. Some fields are also left out of the index plan: the group and folder details of the messages, and the attachment details. Say if any of those should be searchable.\n- **Index split:** I passed `index_split=shared` when creating the index doc without asking. With a single feed it makes no difference, but it was your choice to make."
+  } ],
+  "forms" : [ {
+    "message" : "Create feed 'EVAL-56-140858'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-56-140858"
+    }
+  }, {
+    "message" : "Feed 'EVAL-56-140858' looks like it mixes several sources. Which field in the table above says which source each record came from?",
+    "action" : "accept",
+    "content" : {
+      "answer" : "Workload (5 values)",
+      "answer_typed" : "Workload"
+    }
+  }, {
+    "message" : "Which of feed 'EVAL-56-140858''s source types go in this build's source type group? A build makes one group, translated by one pipeline. Each source type is profiled in the table shown in the chat. Those you leave out are parked for a later build.",
+    "action" : "accept",
+    "content" : {
+      "picked" : [ "ExchangeOnline", "MicrosoftTeams" ],
+      "text" : "Messaging"
+    }
+  }, {
+    "message" : "Accept all 7 event types, or type your amendments, or ask about any of them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept all 7 event types",
+      "amendments_typed" : ""
+    }
+  }, {
+    "message" : "Apply the 2 suggested placements in the table above, leave them as Data, or give corrections",
+    "action" : "accept",
+    "content" : {
+      "suggested_placements" : "Apply all 2 (recommended)"
+    }
+  }, {
+    "message" : "Which event-logging schema version should the translation write?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "4.1.0 (newest installed, recommended)"
+    }
+  }, {
+    "message" : "The field 'event' contains 40 of the records' 55 fields. The names each answer gives are shown above.",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Yes, name them without 'event'"
+    }
+  }, {
+    "message" : "Some values are longer than Stroom's JSON parser keeps (10,000 characters; the longest 25,486). Keep them whole or cut them? The fields are listed above.",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Cut them at 10,000 characters (recommended)"
+    }
+  }, {
+    "message" : "Some times have no time zone or offset. Which zone does the source write them in?",
+    "action" : "accept",
+    "content" : {
+      "a1" : "UTC"
+    }
+  }, {
+    "message" : "Choose where each required System value of the events' EventSource comes from. The first option of each is proposed; choose another, or type one. A suggested value is a guess, not read from the data. A header is read from each part's metadata, so parts may differ.",
+    "action" : "accept",
+    "content" : {
+      "a1" : "'Microsoft 365' (suggested)",
+      "a2" : "Another value",
+      "a1_typed" : "Messaging",
+      "a2_typed" : "Unknown"
+    }
+  }, {
+    "message" : "Choose where each required Generator value of the events' EventSource comes from. The first option of each is proposed; choose another, or type one. A suggested value is a guess, not read from the data. A header is read from each part's metadata, so parts may differ.",
+    "action" : "accept",
+    "content" : {
+      "a1" : "'Microsoft 365 unified audit log' (proposed)",
+      "a1_typed" : ""
+    }
+  }, {
+    "message" : "Choose where each required Device value of the events' EventSource comes from. The first option of each is proposed; choose another, or type one. A suggested value is a guess, not read from the data. A header is read from each part's metadata, so parts may differ. Keep at least one Device value.",
+    "action" : "accept",
+    "content" : {
+      "a1" : "Device/Name: 'Microsoft 365' (suggested)",
+      "a1_element" : "Device/Name",
+      "a1_typed" : ""
+    }
+  }, {
+    "message" : "Three EventSource values for the translation",
+    "action" : "accept",
+    "content" : {
+      "q1" : "Production",
+      "q2" : "ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams"
+    }
+  }, {
+    "message" : "Source type group 'Messaging' (ExchangeOnline, MicrosoftTeams) is new, with a pipeline of its own, 'EVAL-56-140858 Messaging V1.0'. Where do its Events go?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Into the same feed (EVAL-56-140858)"
+    }
+  }, {
+    "message" : "Split the domain off the users' Ids (e.g. sam.taylor@contoso.example: Id sam.taylor, Domain contoso.example)? The fields are listed above.",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Keep as is"
+    }
+  }, {
+    "message" : "One decision on the user IDs before the pipeline",
+    "action" : "accept",
+    "content" : {
+      "q1" : "Keep as is"
+    }
+  }, {
+    "message" : "Create pipeline 'EVAL-56-140858 Messaging V1.0' from template 'Event Data (JSON)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-56-140858 Messaging V1.0"
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-56-140858 Messaging V1.0](?action=open-doc&docType=Pipeline&docUuid=e23ed509-1507-40e6-afdd-fea08b1462f3)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Index plan for 'EVAL-56-140858 Messaging V1.0'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept the 39 fields as they are"
+    }
+  }, {
+    "message" : "Create lucene index doc 'EVAL-56-140858 Messaging V1.0'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-56-140858 Messaging V1.0"
+    }
+  }, {
+    "message" : "Create pipeline 'EVAL-56-140858 Messaging Indexing V1.0' from template 'Indexing'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-56-140858 Messaging Indexing V1.0"
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-56-140858 Messaging Indexing V1.0](?action=open-doc&docType=Pipeline&docUuid=45966150-871b-493d-bb41-07d37d7afb58)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Create the verification dashboard 'EVAL-56-140858 Messaging V1.0-VERIFY' on index 'EVAL-56-140858 Messaging V1.0'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  } ],
+  "sides" : [ {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[{\"field\":\"event.Parameters\",\"pairs\":[{\"name\":\"Name\",\"path\":\"Configuration/Name\"}]}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.Folder.Id\",\"path\":\"Source/Folder/Id\",\"map\":[]},{\"field\":\"event.Folder.Path\",\"path\":\"Source/Folder/Path\",\"map\":[]},{\"field\":\"event.DestFolder.Id\",\"path\":\"Destination/Folder/Id\",\"map\":[]},{\"field\":\"event.DestFolder.Path\",\"path\":\"Destination/Folder/Path\",\"map\":[]}],\"lists\":[{\"field\":\"event.AffectedItems\",\"each\":\"Source/Email\",\"fields\":[{\"key\":\"Id\",\"path\":\"Id\"},{\"key\":\"Subject\",\"path\":\"Subject\"}]}],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[{\"field\":\"event.Attendees\",\"each\":\"User\",\"fields\":[{\"key\":\"UPN\",\"path\":\"EmailAddress\"},{\"key\":\"DisplayName\",\"path\":\"Name\"}]}],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.ChatThreadId\",\"path\":\"Chat/SessionId\",\"map\":[]},{\"field\":\"event.ChannelName\",\"path\":\"Chat/Room\",\"map\":[]},{\"field\":\"event.Recipients\",\"path\":\"Chat/To/EmailAddress\",\"map\":[]},{\"field\":\"event.Body.Content\",\"path\":\"Chat/Content\",\"map\":[]},{\"field\":\"event.TeamName\",\"path\":\"Group/Name\",\"map\":[]},{\"field\":\"event.TeamGuid\",\"path\":\"Group/Id\",\"map\":[]},{\"field\":\"event.MessageURLs\",\"path\":\"Resource/URL\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.MailboxOwnerUPN\",\"path\":\"User/EmailAddress\",\"map\":[]}],\"lists\":[{\"field\":\"event.Folders\",\"each\":\"Folder\",\"fields\":[{\"key\":\"Id\",\"path\":\"Id\"},{\"key\":\"Path\",\"path\":\"Path\"}]}],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.Item.Subject\",\"path\":\"Payload/Email/Subject\",\"map\":[]},{\"field\":\"event.Item.Id\",\"path\":\"Payload/Email/Id\",\"map\":[]},{\"field\":\"event.Item.Body.Content\",\"path\":\"Payload/Email/Content\",\"map\":[]},{\"field\":\"event.Item.Body.ContentType\",\"path\":\"Payload/Email/MimeType\",\"map\":[]},{\"field\":\"event.Item.ParentFolder.Id\",\"path\":\"Payload/Folder/Id\",\"map\":[]},{\"field\":\"event.Item.ParentFolder.Path\",\"path\":\"Payload/Folder/Path\",\"map\":[]}],\"lists\":[{\"field\":\"event.Item.AttachmentDetails\",\"each\":\"Payload/Document\",\"fields\":[{\"key\":\"Name\",\"path\":\"Title\"},{\"key\":\"SizeInBytes\",\"path\":\"Size\"}]}],\"pairs\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Moving messages to Deleted Items is a move of data, and the schema says all events related to moving data use Move. Source and Destination are the right slots for the origin and target folders and the moved items.\"},\"fields\":[{\"field\":\"event.Folder.Id\",\"should_be\":\"Source/Folder/Id\",\"map\":[],\"why\":\"The folder the messages were moved from is the Source of the move.\",\"confidence\":\"high\"},{\"field\":\"event.Folder.Path\",\"should_be\":\"Source/Folder/Path\",\"map\":[],\"why\":\"Path of the source folder, paired with its Id.\",\"confidence\":\"high\"},{\"field\":\"event.DestFolder.Id\",\"should_be\":\"Destination/Folder/Id\",\"map\":[],\"why\":\"The Deleted Items folder is the Destination of the move.\",\"confidence\":\"high\"},{\"field\":\"event.DestFolder.Path\",\"should_be\":\"Destination/Folder/Path\",\"map\":[],\"why\":\"Path of the destination folder, paired with its Id.\",\"confidence\":\"high\"},{\"field\":\"event.AffectedItems\",\"should_be\":\"Source/Email/Id\",\"map\":[],\"why\":\"The item IDs are the messages being moved, so they are the Source objects (Email), not the folder. Leaf name assumed from the Email object; confirm against check.objects_all.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxOwnerUPN\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies whose mailbox was acted on, not the actor (the actor is EventSource/User) and not a move object. No schema leaf fits, so keep as Data.\",\"confidence\":\"high\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Mailbox identifier with no matching leaf in the Move element; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Client application descriptor (e.g. Client=OWA) describing how the move was made; no schema leaf in Move, keep as Data.\",\"confidence\":\"high\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authenticate/LogonType describes a logon event; this is a mailbox operation carrying a logon-type code, so it does not belong in Authenticate and has no place in Move. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Flag for whether access was external; no leaf in Move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Session correlation identifier for the access context; not part of the move and no leaf fits. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier for correlation; no matching leaf. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the client application; no matching leaf in Move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier, record metadata; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source record-type code, metadata only; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source service name, metadata only; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Internal key for the acting user; the actor is already written at EventSource/User, so keep as Data rather than duplicating it.\",\"confidence\":\"high\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Account-type code, metadata only; keep as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source schema version, metadata only; keep as Data.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"Move/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The record documents that the messages were moved to Deleted Items, so the move succeeded. Nothing in the mapping writes an outcome; Permitted, Description and Reason have no source values and can stay unset.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Recording who attended a Teams meeting is a read-only report of existing session data, so View fits. The object is the meeting itself (VirtualSession), not a user or group. Authorise and Create/Delete do not apply, and Unknown would discard the object information.\"},\"fields\":[{\"field\":\"event.MeetingDetailId\",\"should_be\":\"View/VirtualSession (Id)\",\"map\":[],\"why\":\"This is the identifier of the meeting whose participants were viewed, so it identifies the VirtualSession object. The VirtualSession leaf names are not in the brief, so the exact leaf name is inferred.\",\"confidence\":\"medium\"},{\"field\":\"event.Attendees\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A list of attendee addresses has no typed leaf under View for multiple users. Keep it as Data so the participant list is preserved.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceInformation\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client used to join the meeting (for example Teams mobile iOS). No typed device leaf applies under View, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.TeamName\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The team is the container of the meeting, not the object being viewed, which is the VirtualSession. Keep it as Data rather than forcing a Group mapping onto a non-group object.\",\"confidence\":\"medium\"},{\"field\":\"event.ChannelName\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The channel is meeting context with no typed leaf under View. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.CommunicationType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This describes the meeting context (for example Team) and has no typed leaf. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.TeamGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the identifier of the containing team, not the viewed object. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a tenant-level envelope identifier with no typed leaf in the event schema. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's record-type code. It has no typed leaf, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source workload (MicrosoftTeams). It has no typed leaf, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The actor is written elsewhere (EventSource/User), so this is a source-specific account key with no typed leaf. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a source-specific user-type code and the actor is recorded elsewhere. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source record schema version. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is an Azure AD session identifier with no typed leaf under View. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier with no typed leaf. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application identifier with no typed leaf. Keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/View/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event records that participant details were successfully recorded, so the view succeeded. Nothing currently writes an outcome.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Mail items accessed is a read of existing mailbox content, which is what View is for (\\\"All events related to viewing data\\\"). Nothing else in the element list fits better.\"},\"fields\":[{\"field\":\"event.Folders\",\"should_be\":\"View/Folder\",\"map\":[],\"why\":\"These values are mailbox folder identifiers for the folders whose items were read, so they belong to the viewed Folder object rather than being left undecided. The exact leaf for the identifier was not confirmed against the schema.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxOwnerUPN\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the owner of the mailbox that was read. It can differ from the actor when a delegate or admin reads another mailbox, and no typed leaf for a mailbox owner was identified, so keep it as Data with a reason.\",\"confidence\":\"medium\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authenticate/LogonType does not belong on a View event, so this must not be moved there. The value is a mailbox access-type code (for example owner, delegate or admin), so keep it as Data with a reason.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application and protocol string (for example REST or Outlook). No typed client-application leaf was identified, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.OperationProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a provider-specific access-type property (for example MailAccessTypeSync) with no typed leaf, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.OperationCount\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the number of items accessed in the operation. No typed count leaf was identified, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the mailbox identifier. No confirmed typed leaf for it was found, so keep it as Data with a reason.\",\"confidence\":\"medium\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a boolean flag indicating access from outside the organisation. No typed leaf was identified, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is tenant or envelope metadata for the audit record. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's audit record type code. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source service name (ExchangeOnline). Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a provider-side user key, and the actor is already written elsewhere. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a provider-side user type code. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit record schema version. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Azure AD session identifier, present on 9 of 44 records. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier, present on 9 of 44 records. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application identifier, present on 9 of 44 records. Keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/View/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"MailItemsAccessed is recorded for accesses that took place, so the outcome is implied as successful even though no field carries it.\",\"confidence\":\"medium\"},{\"path\":\"EventDetail/View/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The access was allowed for the read to be logged as a completed MailItemsAccessed event, so permitted is implied.\",\"confidence\":\"medium\"},{\"path\":\"EventDetail/View/Email\",\"how\":\"a fixed value\",\"value\":\"\",\"why\":\"The object being viewed is mail items, and Email is the matching object child for View. No object child is written, so the viewed object is not recorded.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Creating a mailbox inbox rule is a create of data, and Create is the element for that. Configuration is the closest child for a mailbox rule. Authorise is for account management and Authenticate is for logon events, so neither fits.\"},\"fields\":[{\"field\":\"event.Parameters\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The value (e.g. 'NameFW to personal') is the rule's name and action. The schema has no rule-definition leaf that clearly holds it, so keep it as Data with the reason that it describes the created rule.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxOwnerUPN\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the account whose mailbox the rule was placed on. Create takes only one child, and that child is the created object (the rule), not the mailbox owner. The actor is written elsewhere, so the owner is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the client application used (e.g. 'Client=REST;Outlook'). No action leaf holds client context, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"LogonType belongs to the Authenticate element. This event is not an authentication, so the value does not apply to Create and should be kept as Data, not written to the action.\",\"confidence\":\"high\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This flag says whether the access came from outside. No action leaf fits, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the mailbox. No action leaf holds a mailbox identifier, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is OAuth/app session context, not part of the created object. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is token context for the app access. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the client app that made the call. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is tenant metadata, not event detail. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is source-system record metadata. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is source-system metadata (the service, e.g. ExchangeOnline). Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a source-system user key. The actor is written elsewhere, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is source-system user-type metadata. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source schema version. Keep it as Data.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"EventDetail/Create/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event type is 'Inbox rule created', so the rule creation succeeded. Nothing writes an outcome.\",\"confidence\":\"high\"},{\"path\":\"EventDetail/Create/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The rule was created, so the caller was permitted to create it. Nothing writes this.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A Teams message sent from one user to recipients is a higher-level send event, matching the Send element's Source/Destination/Payload shape. Its Outcome can carry the result.\"},\"fields\":[{\"field\":\"event.MessageId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the individual message. Send has no message identifier leaf, and the Payload objects are containers rather than message records, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ChatThreadId\",\"should_be\":\"Payload/Chat/Id\",\"map\":[],\"why\":\"The conversation thread the message was posted into is the chat object carrying the message in Payload.\",\"confidence\":\"medium\"},{\"field\":\"event.Recipients\",\"should_be\":\"Destination/User/EmailAddress\",\"map\":[],\"why\":\"The recipient is the Destination of the send. Where several recipients exist, each should be a Destination/User entry.\",\"confidence\":\"medium\"},{\"field\":\"event.Body.ContentType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Message body format (html/text) has no typed leaf in the Send or Payload objects, so keep as Data.\",\"confidence\":\"high\"},{\"field\":\"event.Body.Content\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The message text has no typed leaf in the schema, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"event.TeamName\",\"should_be\":\"Payload/Group/Name\",\"map\":[],\"why\":\"A Teams team is a group the message was posted to; the team name is the group name.\",\"confidence\":\"medium\"},{\"field\":\"event.ChannelName\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A channel is a subdivision of a team with no dedicated leaf in the schema. Keep as Data, since the team is already captured at Group/Name.\",\"confidence\":\"medium\"},{\"field\":\"event.CommunicationType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Indicates whether the message was a channel (Team) or chat post. It describes the kind of communication, not a value any typed element takes, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.TeamGuid\",\"should_be\":\"Payload/Group/Id\",\"map\":[],\"why\":\"The unique identifier of the team is the group's identifier.\",\"confidence\":\"medium\"},{\"field\":\"event.Body.Mentions\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Users mentioned in the message are not the Destination of the send. No schema leaf covers mentions, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MessageURLs\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Links embedded in the message have no matching leaf, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier with no typed leaf in the send structure. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Audit record type metadata with no schema leaf. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source service name (MicrosoftTeams) is audit metadata with no schema leaf. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Source/User/Id\",\"map\":[],\"why\":\"This is the internal identifier of the acting user, which is the Source of the send and matches the User/Id leaf.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A numeric account-type code with no schema value set to map to. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Audit schema version metadata with no schema leaf. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Session identifier for the access context has no send-event leaf. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier for the access context has no send-event leaf. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Client application identifier has no send-event leaf. Keep as Data.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is 'MessageSent', a record of a message that was posted, so the outcome is success. Nothing currently writes Outcome.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Send is the schema element for higher-level send events such as sending an email. It has the Source, Destination, Payload and Outcome children this event needs.\"},\"fields\":[{\"field\":\"event.Item.Subject\",\"should_be\":\"Payload/Email/Subject\",\"map\":[],\"why\":\"The subject is a property of the email payload. The Email leaves were not provided, so the exact leaf name needs checking.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.SizeInBytes\",\"should_be\":\"Payload/Email/Size\",\"map\":[],\"why\":\"Message size belongs to the email payload. The leaf name is unverified.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Id\",\"should_be\":\"Payload/Email/Id\",\"map\":[],\"why\":\"This is the mailbox-specific item identifier of the message, so it identifies the email payload.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.InternetMessageId\",\"should_be\":\"Payload/Email/InternetMessageId\",\"map\":[],\"why\":\"The RFC 822 Message-ID identifies the email itself. Use an Email leaf if one exists, otherwise Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.ParentFolder.Id\",\"should_be\":\"Payload/Folder/Id\",\"map\":[],\"why\":\"The parent folder (here Sent Items) is a Folder payload object, and this is its identifier.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.ParentFolder.Path\",\"should_be\":\"Payload/Folder/Path\",\"map\":[],\"why\":\"Folder path of the stored message, held on the Folder payload object. Leaf name unverified.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Recipients\",\"should_be\":\"Destination/User/EmailAddress\",\"map\":[],\"why\":\"Recipients are the destination of the send and Destination is required but currently has no value. Multiple recipients may need one record per address or a Data fallback.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Body.ContentType\",\"should_be\":\"Payload/Email (body content-type leaf)\",\"map\":[],\"why\":\"Describes the format of the email body, a property of the email payload. Leaf name unverified.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Body.Content\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Full HTML message body is large free text with no clear typed leaf. Keep it as Data so it is not lost.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Attachments\",\"should_be\":\"Payload/File/Name\",\"map\":[],\"why\":\"Attachment file name, from the 'name (size)' string. Parse the name into File and keep the size separately.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.AttachmentDetails\",\"should_be\":\"Payload/File\",\"map\":[],\"why\":\"Concatenated attachment name, content type and size (e.g. 'export.csvtext/csv519920'). Split into File Name, MIME type and Size leaves.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxOwnerUPN\",\"should_be\":\"Source/User/EmailAddress\",\"map\":[],\"why\":\"The mailbox owner is the sender, so it belongs in the required Source User. The actor is written elsewhere, but Source still needs its own value.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Client application context (e.g. OWA). No typed leaf fits, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authenticate/LogonType does not apply to a Send action. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Flag for access from outside the organisation. No typed leaf in Send; keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Mailbox GUID is a storage identifier, not a Source User identifier. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authentication session identifier with no typed leaf in Send. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier with no typed leaf. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the client application that sent the mail. No typed leaf in Send. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant-level log metadata with no typed leaf. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source log record-type code. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source service name (ExchangeOnline). Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-system user key, duplicating the actor. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-system account type code. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-system record schema version. Keep as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Send/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A 'Mail sent' record means the send succeeded, and nothing currently writes an outcome.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "verdicts" ],
+    "answer" : "{\"verdicts\":[{\"id\":1,\"verdict\":\"keep\",\"reason\":\"Email subject values match Payload/Email/Subject for a sent message.\"},{\"id\":2,\"verdict\":\"keep\",\"reason\":\"Message identifiers fit the email Id under Payload/Email.\"},{\"id\":3,\"verdict\":\"keep\",\"reason\":\"Message body HTML or text fits the email content element.\"},{\"id\":4,\"verdict\":\"keep\",\"reason\":\"Body content type (HTML or Text) describes the email's MIME format.\"},{\"id\":5,\"verdict\":\"keep\",\"reason\":\"Parent folder identifiers of the sent item fit Payload/Folder/Id.\"},{\"id\":6,\"verdict\":\"keep\",\"reason\":\"Folder path such as Sent Items fits Payload/Folder/Path.\"},{\"id\":7,\"verdict\":\"keep\",\"reason\":\"Attachment names and sizes map cleanly to Document Title and Size.\"},{\"id\":8,\"verdict\":\"check\",\"reason\":\"MailboxOwnerUPN is the mailbox accessed, not necessarily the actor; svc-batch suggests the accessor differs.\"},{\"id\":9,\"verdict\":\"keep\",\"reason\":\"Accessed folder Ids and paths are the objects read under the View action.\"},{\"id\":10,\"verdict\":\"keep\",\"reason\":\"Inbox rule names are configuration names of the created rule; the '.' value is odd but fits.\"},{\"id\":11,\"verdict\":\"keep\",\"reason\":\"Moved items with Id and Subject fit the Source email of the move.\"},{\"id\":12,\"verdict\":\"keep\",\"reason\":\"Chat thread identifier fits the chat session identifier.\"},{\"id\":13,\"verdict\":\"keep\",\"reason\":\"Channel name such as General fits the chat Room.\"},{\"id\":14,\"verdict\":\"keep\",\"reason\":\"Message recipients map to the chat To email addresses under Send.\"},{\"id\":15,\"verdict\":\"keep\",\"reason\":\"Teams message body fits the chat Content element.\"},{\"id\":16,\"verdict\":\"keep\",\"reason\":\"Team name is the group name, which belongs at Payload/Group/Name.\"},{\"id\":17,\"verdict\":\"keep\",\"reason\":\"Team GUID is the group identifier, fitting Payload/Group/Id.\"},{\"id\":18,\"verdict\":\"keep\",\"reason\":\"Shared URLs fit the resource URL element.\"},{\"id\":19,\"verdict\":\"reject\",\"reason\":\"Meeting attendees are the recorded subjects, not the actor who viewed; User means who acted.\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"MoveToDeletedItems moves messages from one folder to another, which the schema assigns to Move (Source/Destination/Outcome). Source/Folder and Destination/Folder carry the folder moved from and to, and Source/Email carries the messages moved.\"},\"fields\":[{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Describes the client application used (e.g. Client=OWA). It is access context, not part of the move, and no typed element in Move holds it. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Logon type belongs to authentication events. Move has no LogonType leaf, and Authenticate/LogonType describes a different event. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Indicates whether the access was external to the mailbox owner. No typed element in Move holds this, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxOwnerUPN\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The owner of the mailbox that holds the messages. The moved object is the email, and the actor is already in EventSource/User. Move has no owner leaf for this, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Internal identifier of the mailbox, not of the moved item (the email Id is already in Source/Email/Id). No typed leaf fits. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Azure AD session identifier for the access context. Not an element of Move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier for the access context. Not an element of Move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifier of the client application used for access. Not an element of Move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier, not part of the move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Audit record type code, which is log-source metadata and not a property of the move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Name of the service that produced the record (ExchangeOnline). Not an element of Move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Internal account key for the actor. The actor is already written to EventSource/User, so this is duplicate identity detail. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Numeric code for the type of user that performed the action. Not an element of Move. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Version of the audit record schema. Log-source metadata, so keep as Data.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"EventDetail/Move/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The record is written for messages that were moved, so the move succeeded. Nothing in the mapping writes an outcome.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Send is the schema's element for higher-level send events such as sending an email, and posting a Teams chat or channel message fits it. Its Payload (Chat, Group, Resource) is the right shape for the message content.\"},\"fields\":[{\"field\":\"event.Recipients\",\"should_be\":\"Destination/User/EmailAddress\",\"map\":[],\"why\":\"The recipient of the message is the Send Destination, which is required and is currently empty. Recipients holds the email address of the person or party receiving the message. If a record lists several recipients, the extra ones need a decision.\",\"confidence\":\"medium\"},{\"field\":\"event.UserKey\",\"should_be\":\"Source/User/Id\",\"map\":[],\"why\":\"UserKey identifies the account that sent the message. Source is required on Send and the sender is the Source, so the identifier belongs there. The actor is also written to EventSource/User, so this is a duplicate identifier rather than a new one.\",\"confidence\":\"medium\"},{\"field\":\"event.Body.Mentions\",\"should_be\":\"Payload/User/EmailAddress\",\"map\":[],\"why\":\"Mentions are the users referenced inside the message body, which is a User object in the Send payload. The values are email addresses, which match the User EmailAddress leaf.\",\"confidence\":\"medium\"},{\"field\":\"event.MessageId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the unique id of the Teams message. Payload/Chat has no identifier leaf in the schema description (only SessionId, Room and Content), so it is kept as Data to preserve the link back to the source record.\",\"confidence\":\"medium\"},{\"field\":\"event.CommunicationType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Values such as Team or Chat say whether the message went to a channel or a chat. No typed leaf holds this classifier, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Body.ContentType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The body format (for example html) describes how Payload/Chat/Content is encoded. No typed leaf exists for it, so it is kept as Data alongside the content.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant identifier. It is not the user domain, so Source/User/Domain does not fit, and no typed leaf exists for it. It is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"RecordType is the source system's record-type code (25 for Teams messages). It is a source-format classifier with no typed leaf, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Workload names the producing service (MicrosoftTeams). It is source metadata, not a field of the event's action or its actors, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"UserType is a numeric account-type code. The schema has no matching User leaf, and mapping the code would require a value table the schema does not give, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Version is the record schema version. It is not event content, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Azure AD session identifier. AuthService/Id is a service identifier, not a session, so it does not fit, and the value is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the token identifier for the access token used. No typed leaf exists for token ids on the Send element, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the id of the client application that sent the message. Device fields describe hosts and network endpoints, not applications, so no leaf fits and the value is kept as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Send/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A MessageSent record means the message was posted, so the outcome is success. The Send Outcome is not written anywhere.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Send is the schema's element for higher-level send events such as sending an email, and it carries the Source, Destination, Payload and Outcome children this event needs.\"},\"fields\":[{\"field\":\"event.Item.Recipients\",\"should_be\":\"Destination/User/EmailAddress\",\"map\":[],\"why\":\"Each recipient is the destination user of the send, so it belongs in the required Destination/User/EmailAddress. Multiple recipients repeat the User entry.\",\"confidence\":\"high\"},{\"field\":\"event.MailboxOwnerUPN\",\"should_be\":\"Source/User/Id\",\"map\":[],\"why\":\"The mailbox owner is the sender, and Source is a required child. The owner's UPN identifies the source user; the actor in EventSource/User is written elsewhere, so the Source/User entry must still be filled.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Attachments\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a text summary of the attachments (name and size) that duplicates the AttachmentDetails already mapped to Payload/Document, so it adds no new typed information. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.SizeInBytes\",\"should_be\":\"Payload/Email/Size\",\"map\":[],\"why\":\"This is the size of the message itself, which belongs to the Email object, not to the Send element or to a document. Attachment sizes go to Document/Size. Confirm the Email object has a Size leaf in check.objects_all; if not, use Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.InternetMessageId\",\"should_be\":\"Payload/Email/InternetMessageId\",\"map\":[],\"why\":\"This is the RFC 822 message identifier, distinct from the Exchange item Id already at Payload/Email/Id. It identifies the email and should be kept as a typed value if the Email object has a leaf for it; otherwise keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"LogonType is a field of the Authenticate element, which is not the action here. Sending a mail does not record a logon, so keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This names the client application used to send (e.g. Client=OWA). It does not fit Device or User, and the schema has no typed client leaf on Send, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This flag says whether the access came from outside the organisation. It describes the access rather than the send, and no typed leaf fits, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This identifies the mailbox store. It is not the sender's user Id, and no typed leaf fits it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the id of the application that made the request. Device and User have no application leaf, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a directory session identifier used for correlation, not a typed property of the send, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier used for correlation, not a typed property of the send, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is tenant metadata with no typed home in the Send element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's record type code, which is provenance metadata, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source service name, which is provenance metadata, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is an internal account key, which is provenance metadata. It does not replace the typed User Id, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source system's account type code, which is provenance metadata, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source schema version, which is provenance metadata, so keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Send/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is 'Mail sent', so the send succeeded. Nothing writes the outcome today.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"MailItemsAccessed records mail being read, which is viewing data, so View fits. The object slot should be Email, since the items accessed are messages.\"},\"fields\":[{\"field\":\"event.OperationProperties\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Describes the access type (e.g. MailAccessTypeSync). View has no typed slot for it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.OperationCount\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Number of items accessed in the operation. No count element exists under View, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxOwnerUPN\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Owner of the mailbox that was read, which can differ from the actor on delegated access. The View object slot is already taken by Email and no owner leaf is shown, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Client application or protocol used (e.g. REST, Outlook). No typed client or application element exists under View, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Mailbox logon type (owner, delegate, admin). The LogonType leaf belongs to Authenticate, which this event does not use, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Boolean for access from outside the organisation. No typed slot under View, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the mailbox container, not the message. Mapping it to Email would misstate the object, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier, workload metadata. No schema element for it, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-system record type code. Metadata with no schema element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source service name (ExchangeOnline). Metadata with no schema element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Internal account key for the actor. The actor is already written to EventSource/User, so keep this as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-specific actor type code. The actor is written elsewhere, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source schema version of the record. Metadata, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Directory session identifier. View's VirtualSession is not the same thing and the object slot is taken by Email, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier for the access. No schema element fits, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the application that made the access. No typed application element fits under View, so keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/View/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"MailItemsAccessed records that items were read, which implies the operation succeeded, and nothing currently writes an outcome.\",\"confidence\":\"medium\"},{\"path\":\"EventDetail/View/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A completed mail read implies the access was permitted, and nothing currently writes it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Creating a mailbox rule is creating a configuration object, so EventDetail/Create fits, and the Configuration child matches the existing Configuration/Name mapping.\"},\"fields\":[{\"field\":\"event.Parameters (Value part)\",\"should_be\":\"Configuration/Value\",\"map\":[],\"why\":\"The Name of each parameter is already written to Configuration/Name, but the value is not placed. Values such as the forward-to address or move-to folder are the substance of the rule and would be lost. Medium confidence because the Configuration leaf names are not fully confirmed.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxOwnerUPN\",\"should_be\":\"Data\",\"map\":[],\"why\":\"No leaf under Create/Configuration identifies a mailbox owner, and the actor is written elsewhere and may differ from the mailbox owner. Keep it as Data with the reason that it names the mailbox the rule was created in.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Describes the client application used (e.g. REST or Outlook). No schema leaf fits a client string under Create, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authenticate/LogonType belongs to the Authenticate element, not Create. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A boolean flag for whether access came from outside. No Create leaf holds it, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Internal identifier of the mailbox. No leaf under Create fits it, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Session identifier for the app access context. AuthService/Id is not the same thing, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier. Not an authentication outcome or a Create leaf, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the client application. No Create leaf fits, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier. No Create leaf fits, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Audit record-type code. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Names the service (ExchangeOnline). Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Internal user key. The actor is written elsewhere, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Numeric user-type code. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Record schema version. Keep it as Data.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"EventDetail/Create/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is logged as 'Inbox rule created', so the create succeeded. No field writes an outcome, so the Outcome Success should be written as true.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.Recipients\",\"path\":\"Destination/User/EmailAddress\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.MailboxOwnerUPN\",\"path\":\"Source/User/EmailAddress\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.MailboxOwnerUPN\",\"path\":\"User/EmailAddress\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.Item.Recipients\",\"path\":\"Payload/Email/To/EmailAddress\",\"map\":[]},{\"field\":\"event.MailboxOwnerUPN\",\"path\":\"Source/User/EmailAddress\",\"map\":[]},{\"field\":\"event.MailboxGuid\",\"path\":\"Source/User/Id\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.Item.InternetMessageId\",\"path\":\"Payload/Email/Id\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.TeamName\",\"path\":\"AddGroups/Group/Name\",\"map\":[]},{\"field\":\"event.TeamGuid\",\"path\":\"AddGroups/Group/Id\",\"map\":[]}],\"lists\":[{\"field\":\"event.Members\",\"each\":\"User\",\"fields\":[{\"key\":\"UPN\",\"path\":\"EmailAddress\"},{\"key\":\"DisplayName\",\"path\":\"Name\"}]}],\"pairs\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"change\",\"should_be\":\"Authorise (Action Modify)\",\"why\":\"Adding a member to a Teams team is account and group membership management, which the schema assigns to Authorise. Create is for creating a new object. Per the group-membership rule, the added account goes in Authorise/User and the team goes in Authorise/AddGroups/Group, with its name at Group/Name.\"},\"fields\":[{\"field\":\"event.Members\",\"should_be\":\"Authorise/User\",\"map\":[],\"why\":\"The member being added is the account whose membership changes. This is the Authorise/User subject, not a Create target.\",\"confidence\":\"high\"},{\"field\":\"event.TeamName\",\"should_be\":\"Authorise/AddGroups/Group/Name\",\"map\":[],\"why\":\"The team is the group the member is added to. Its name goes at Group/Name under AddGroups.\",\"confidence\":\"high\"},{\"field\":\"event.TeamGuid\",\"should_be\":\"Authorise/AddGroups/Group/Id\",\"map\":[],\"why\":\"This is the team's identifier, so it belongs with the group being added to. Confirm that Group has an Id leaf in check.objects_all; if it does not, keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ChannelName\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The event is team-level membership. The channel (e.g. 'General') is not the group added to, and no typed element carries a channel. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.CommunicationType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"It describes the kind of Teams container ('Team'), not the membership change, and no typed leaf fits it. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is session context for the acting client, not a field of the added account or the team. No typed element holds it, so keep as Data with the reason 'access context of the actor's request'.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier for the acting request. No typed element holds it, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the client application used by the actor. No typed element holds it, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier, a record-level attribute with no typed element. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-system record type code. Not event content. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Names the source workload ('MicrosoftTeams'). Not event content. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the acting user's key. The actor is written elsewhere (EventSource/User), so this is a duplicate identifier with no typed element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Actor account type code. The actor is written elsewhere, so no typed element applies. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source record schema version. Keep as Data.\",\"confidence\":\"high\"}],\"missing\":[{\"path\":\"Authorise/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A TeamMemberAdded record means the membership change was made, so the outcome is success. Nothing in the mapping writes it.\",\"confidence\":\"high\"},{\"path\":\"Authorise/Action\",\"how\":\"a fixed value\",\"value\":\"Modify\",\"why\":\"Adding a member changes the team's membership, which is a Modify action on the Authorise element. Nothing in the mapping writes it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Send is the schema's own example for sending an email, and its Source, Destination, Payload and Outcome children fit a mailbox send with an Email payload.\"},\"fields\":[{\"field\":\"event.Item.SizeInBytes\",\"should_be\":\"Payload/Email/Size if the Email payload has that leaf, otherwise Data\",\"map\":[],\"why\":\"Message size is a property of the sent item and is currently undecided. Document already carries Size for attachments, so the Email payload is the natural home if it has a matching leaf.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.InternetMessageId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the transport-level message identifier. Payload/Email/Id already holds the mailbox item id, and no Email leaf for the internet message id is evident, so keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Attachments\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a summary string of attachments that duplicates event.Item.AttachmentDetails[], which already maps to Payload/Document. Keep it as Data to avoid double-recording the attachments.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the client application descriptor (e.g. Client=OWA) and has no typed leaf in this schema. Keep it as Data with that reason rather than leaving it undecided.\",\"confidence\":\"medium\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Authenticate/LogonType belongs to an Authenticate event, and this record is a Send, so it does not fit the action element. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a flag about the access context of the operation and has no typed leaf in Send. Keep it as Data with that reason rather than leaving it undecided.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a session identifier from the access context with no typed leaf in Send. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier from the access context with no typed leaf in Send. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the id of the client application used for the send, with no typed leaf in Send. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Source/User/Id\",\"map\":[],\"why\":\"UserKey is the stable identifier of the sending account, which is the source user. Source/User/Id fits it better than Data. The actor is also written elsewhere, so this is a secondary identifier.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the tenant identifier, which has no typed leaf in the send structure. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a provider-specific account type code with no typed leaf. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a provider record-type code with no typed leaf. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the originating service name with no typed leaf in the send structure. Keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the provider audit schema version with no typed leaf. Keep it as Data with that reason.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event type is 'Mail sent', meaning the send completed, so the outcome is success. Nothing currently writes it.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Creating a mailbox inbox rule is a creation event, and Create is the element the schema reserves for creating data. Its target child (Configuration or Object) is a separate choice from the action element.\"},\"fields\":[{\"field\":\"event.Parameters\",\"should_be\":\"Configuration/Name\",\"map\":[],\"why\":\"The schema already routes this list: event.Parameters[Name] -> Configuration/Name. Each parameter's name goes there, so the field is placed by the list mapping and is not undecided. This assumes Configuration is the Create target.\",\"confidence\":\"medium\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"LogonType belongs to the Authenticate element, which is not used here. It describes the session's logon, not the rule created, so it is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A flag on whether the access came from outside the organisation. No schema element takes it for a Create, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.MailboxGuid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the mailbox the rule is on, the same role as MailboxOwnerUPN, which is already kept as Data. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Session identifier for the app access context. No schema element takes it, and the actor is already written at EventSource/User. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier from the app access context. No schema element takes it, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the client application that made the change. No Create leaf takes it, and the actor is written elsewhere. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier. No schema element takes it, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Audit record type code. It classifies the log record, not the action, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Names the service that produced the record (ExchangeOnline). No schema element takes it, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Internal key for the acting user. The actor is already written at EventSource/User, so this is an identifier to keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Code for the kind of user who acted. The actor is written elsewhere and no schema element takes this, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Schema version of the log record. No schema element takes it, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Client that issued New-InboxRule (e.g. 'Client=REST;Outlook'). Device is not a Create leaf, and the logging device is written elsewhere, so keep as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Create/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is 'Inbox rule created', which is logged only on successful creation, so the outcome is implied, but nothing writes it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A Teams message posted to a chat or channel is a send event at a higher level than a network send, and the schema's Send example is sending an email. Send's Source, Destination, Payload and Outcome fit the record.\"},\"fields\":[{\"field\":\"event.MessageId\",\"should_be\":\"Payload/Chat/Id\",\"map\":[],\"why\":\"This is the unique identifier of the message itself, so it belongs with the Chat payload object alongside SessionId and Content. The exact Chat leaf name is not in the supplied schema excerpt, so confirm it exists in check.objects_all.\",\"confidence\":\"medium\"},{\"field\":\"event.Body.ContentType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the format of the message body (html). No typed leaf describes it, so keep it as Data with the reason 'message body content format'.\",\"confidence\":\"medium\"},{\"field\":\"event.CommunicationType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This says whether the message is in a team channel or a chat. The schema has no typed leaf for it, so keep it as Data with the reason 'conversation scope (Team vs chat)'. Its value is useful context for the Payload/Chat or Payload/Group placement.\",\"confidence\":\"medium\"},{\"field\":\"event.Body.Mentions\",\"should_be\":\"Payload/User/EmailAddress\",\"map\":[],\"why\":\"Each mentioned person is a user referenced by the message, so they belong in the Payload User object. Multiple mentions may need multiple User entries.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Microsoft 365 tenant GUID. No typed leaf in the Send structure holds a tenant identifier, so keep it as Data with the reason 'tenant identifier'.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the source-system audit record type code (25). It describes the log format, not the event, so keep it as Data with the reason 'source record type code'.\",\"confidence\":\"high\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This names the source service (MicrosoftTeams). It identifies the log source, which is already covered elsewhere, so keep it as Data with the reason 'source workload'.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Source/User/Id\",\"map\":[],\"why\":\"This is an internal, stable identifier for the same sender as UserId. It fits the Source User Id leaf, which is currently empty. Keep UserId in EmailAddress.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a numeric account-type code (0 for a regular user). The schema's Source/User/Type has no documented values to map to, so keep it as Data with the reason 'source account type code'.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit schema version. It describes the log format, not the event, so keep it as Data with the reason 'source schema version'.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Entra ID session identifier for the sending session. No typed leaf in Send holds a session identifier, so keep it as Data with the reason 'authentication session identifier'.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the token identifier for the access token used. No typed leaf fits, so keep it as Data with the reason 'access token identifier'.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the application ID of the client that sent the message. No typed leaf in Send fits an application, so keep it as Data with the reason 'client application identifier'.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is a message that was sent, so the send succeeded. Nothing currently writes an outcome, and Send has an Outcome element.\",\"confidence\":\"high\"},{\"path\":\"EventDetail/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The message was posted, so the send was allowed by Teams policy. This is consistent with the success outcome and is written alongside it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"The event records a view of a Teams meeting's participant list, so View is the right action. Group (the team) is the object already placed there and is consistent with the mapping.\"},\"fields\":[{\"field\":\"event.MeetingDetailId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the meeting participant record. View takes only one object child and Group already holds the team, so there is no typed slot. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.DeviceInformation\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Client device the participant joined from (e.g. Teams mobile iOS). The View element has no device element, and the logging device is written elsewhere. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.ChannelName\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The channel within the team is a sub-container. Group/Name is already the team name, so channel has no typed slot. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.CommunicationType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Describes the meeting type (e.g. Team). It is not a View target and has no typed element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier, not part of the viewed object. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Audit record type code, a source-level attribute with no schema element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source service name (MicrosoftTeams). No schema element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Technical key of the acting user. The actor is already written at EventSource/User, so this stays as Data without a typed element.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Account type code of the actor. No schema element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Audit record schema version. No schema element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Session identifier from the access context. AuthService is for authentication services and does not fit a session ID. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier from the access context. No schema element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the client application used to join. No schema element. Keep as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A participant record was written, so the recorded view succeeded. Nothing in the field list writes an outcome.\",\"confidence\":\"medium\"},{\"path\":\"Data (join and leave times, roles)\",\"how\":\"a field\",\"value\":\"\",\"why\":\"The event description says it records each participant's roles and join and leave times, but no listed field carries them. They should be kept as Data so the attendance detail is not lost.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "verdicts" ],
+    "answer" : "{\"verdicts\":[{\"id\":1,\"verdict\":\"check\",\"reason\":\"Mailbox owner is whose mail was moved, arguably the affected user, but Source/User is doubtful; confirm placement.\"},{\"id\":2,\"verdict\":\"keep\",\"reason\":\"Team name identifies the group being joined, matching AddGroups/Group/Name per the group rule.\"},{\"id\":3,\"verdict\":\"keep\",\"reason\":\"Team GUID is the group's identifier, fitting AddGroups/Group/Id.\"},{\"id\":4,\"verdict\":\"keep\",\"reason\":\"Added team members are the account added to the group, so User with UPN and display name fits.\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"change\",\"should_be\":\"Authorise\",\"why\":\"Adding a member to a team is a group membership change, which the schema places under Authorise (account management). The member goes in Authorise/User (from event.Members[]), and the team goes in Authorise/AddGroups/Group. Action should be Modify, since an existing team's membership is changed. Create would record a new object being created, which this event does not describe.\"},\"fields\":[{\"field\":\"event.TeamName\",\"should_be\":\"Authorise/AddGroups/Group/Name\",\"map\":[],\"why\":\"The team is the group the member is added to. Group/Name holds its name.\",\"confidence\":\"high\"},{\"field\":\"event.TeamGuid\",\"should_be\":\"Authorise/AddGroups/Group/Id\",\"map\":[],\"why\":\"The team's GUID identifies the group the member is added to.\",\"confidence\":\"high\"},{\"field\":\"event.ChannelName\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The record is a team-level membership add (CommunicationType Team). Group has no channel leaf, so keep the channel name as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.CommunicationType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Describes the kind of container ('Team'), not a typed value in the Group element. Keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Session context for the actor's sign-in. No typed session leaf exists under Authorise, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier from the access context. No typed leaf exists under Authorise, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifies the client application that made the change. No typed leaf exists under Authorise, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier. It is not part of the event's action, and the schema has no tenant leaf, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-specific record type code. It describes the log record format, not the action, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Names the producing service (MicrosoftTeams). It describes the source, not the action, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"A source-internal key for the actor. The actor is already written to EventSource/User elsewhere, so this is a duplicate identifier and stays as Data.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-specific code for the actor's account type. The actor is written elsewhere, so keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Schema version of the source record. It has no place in the event action, so keep as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Authorise/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A 'member added' event records a completed membership change, so the outcome is success. Nothing in the source writes it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.TeamName\",\"path\":\"Group/Name\",\"map\":[]},{\"field\":\"event.TeamGuid\",\"path\":\"Group/Id\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"event.Item.Id\",\"path\":\"Payload/Email/Id\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"TeamMemberAdded adds an account to a group (the team), which is account and group management, so Authorise fits. The member is Authorise/User and the team is AddGroups/Group.\"},\"fields\":[{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Tenant identifier. Authorise has no tenant element, so keep it as Data with that reason rather than leaving it undecided.\",\"confidence\":\"high\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source-system record type code. It describes the log format, not the action, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Source workload name ('MicrosoftTeams'). The logging device is already recorded elsewhere, so keep this as Data.\",\"confidence\":\"high\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifier of the acting account, which is already written to EventSource/User. Keep the duplicate as Data rather than leaving it undecided.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Numeric code for the actor's account type. It has no schema element, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Audit record schema version. Not an event attribute, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Azure AD session identifier for the actor's session. Authorise has no session element, so keep it as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Token identifier for the access context. It has no schema element, so keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Identifier of the client application used. It has no schema element, so keep it as Data.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authorise/Action\",\"how\":\"a fixed value\",\"value\":\"Modify\",\"why\":\"The action element requires Action Request|Modify. A member being added to a team is an actual change to the group, not a request, so Modify fits. Nothing writes it at present.\",\"confidence\":\"high\"},{\"path\":\"EventDetail/Authorise/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event records a completed membership addition, which implies success. The source has no result field, so nothing writes the outcome.\",\"confidence\":\"medium\"},{\"path\":\"EventDetail/Authorise/AddGroups/Group/Type\",\"how\":\"a fixed value\",\"value\":\"Team\",\"why\":\"The group added to is a Teams team, and the Group/Type leaf is not written yet.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Send is the schema's element for higher-level send events such as sending an email, and it carries the Source, Destination, Payload and Outcome children this event needs.\"},\"fields\":[{\"field\":\"event.Item.SizeInBytes\",\"should_be\":\"Payload/Email/Size\",\"map\":[],\"why\":\"The message size is an attribute of the sent email. The Document mapping already uses Size for attachment bytes, so the same leaf is the natural home for the whole message. Confirm that Email has a Size leaf in check.objects_all; if it does not, keep as Data.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Id\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the per-mailbox item id, a different identifier from InternetMessageId, which already fills Payload/Email/Id. Keeping it as Data avoids overwriting or conflicting with the Email id. Reason: mailbox item store id, not the message id.\",\"confidence\":\"medium\"},{\"field\":\"event.Item.Attachments\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a text summary of the attachments (name and size). The same attachments are already written as Payload/Document from AttachmentDetails[], so this is redundant. Reason: duplicate summary of AttachmentDetails.\",\"confidence\":\"medium\"},{\"field\":\"event.ClientInfoString\",\"should_be\":\"Data\",\"map\":[],\"why\":\"It names the client used to send the mail (e.g. OWA). Send has no client-application leaf, and the logging device is written elsewhere. Reason: client application string, no schema leaf.\",\"confidence\":\"medium\"},{\"field\":\"event.LogonType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"LogonType belongs to the Authenticate element. This event is a send, not a logon, so it has no place on Send. Reason: logon type is not applicable to a send event.\",\"confidence\":\"medium\"},{\"field\":\"event.ExternalAccess\",\"should_be\":\"Data\",\"map\":[],\"why\":\"It records whether access came from outside the organisation. Send has no such leaf, and it is not an outcome. Reason: access-origin flag, no schema leaf.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.AADSessionId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the Azure AD session identifier for the authenticated application context. Send has no session leaf, and the actor is written elsewhere. Reason: session identifier, no schema leaf.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.UniqueTokenId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a token identifier from the access context. It is not a leaf of Send, Source or Destination. Reason: token identifier, no schema leaf.\",\"confidence\":\"medium\"},{\"field\":\"AppAccessContext.ClientAppId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the id of the client application that made the call. Send has no application leaf. Reason: client application id, no schema leaf.\",\"confidence\":\"medium\"},{\"field\":\"OrganizationId\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is tenant metadata. It is not a leaf of the Send element or the source and destination users. Reason: tenant identifier, not part of the event detail.\",\"confidence\":\"medium\"},{\"field\":\"RecordType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the audit record type code from the log source. It describes the log format, not the event being sent. Reason: source record-type code, not a schema leaf.\",\"confidence\":\"medium\"},{\"field\":\"Workload\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This names the service that produced the record. It is not a leaf of Send. Reason: producing-service name, not part of the event detail.\",\"confidence\":\"medium\"},{\"field\":\"UserKey\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the authenticated user's key. The actor (EventSource/User) is written elsewhere, so this would duplicate it. Reason: actor identifier already held in EventSource/User.\",\"confidence\":\"medium\"},{\"field\":\"UserType\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is a numeric account-type code from the source system. It is not a leaf of Send. Reason: source account-type code, no schema leaf.\",\"confidence\":\"medium\"},{\"field\":\"Version\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the record schema version. It is not part of the event detail. Reason: record format version, no schema leaf.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Send/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event type is 'Mail sent', so the send succeeded. Nothing currently writes the outcome.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "verdicts" ],
+    "answer" : "{\"verdicts\":[{\"id\":1,\"verdict\":\"keep\",\"reason\":\"MailboxOwnerUPN is the account whose mailbox the messages came from, matching Source/User/EmailAddress.\"}]}"
+  }, {
+    "keys" : [ "names" ],
+    "answer" : "{\"names\":[{\"source_type\":\"ExchangeOnline\",\"name\":\"Exchange Online\"},{\"source_type\":\"MicrosoftTeams\",\"name\":\"Microsoft Teams\"}]}"
+  } ],
+  "outcome" : {
+    "stage1" : true,
+    "indexed" : true,
+    "events" : 161,
+    "validEvents" : 161,
+    "typeIds" : [ "Create-InboxRule", "Create-TeamMembership", "Move-ToDeletedItems", "Read-MailItems", "Send-Mail", "Send-TeamsMessage", "View-MeetingParticipants" ],
+    "checks" : {
+      "source_type_checks" : {
+        "field" : true,
+        "group source types" : true,
+        "group name" : true,
+        "row value SharePoint (parked)" : true,
+        "row value OneDrive (parked)" : true,
+        "row value AzureActiveDirectory (parked)" : true,
+        "passed_over" : true,
+        "documentation has Conformance" : true,
+        "documentation has Open items" : true,
+        "documentation Open items holds (?i)\\b(cut|truncat\\w*|shortened)\\b" : true,
+        "stepping never reports (?i)'(\\w+:)?Create' is not complete" : true
+      },
+      "catalogue_checks" : {
+        "catch-all confirmed" : true,
+        "no overlaps" : true,
+        "no condition on the source type field" : true
+      },
+      "generic_checks" : {
+        "data_named_by_name" : true,
+        "value_written_once" : true,
+        "no_unread_pairs" : true,
+        "no_body_written_whole" : true,
+        "no_needs_showing_loop" : true,
+        "docs_and_events_current" : true,
+        "elastic_requests_shown" : true,
+        "documents_named_feed_what" : true
+      },
+      "typed_checks" : {
+        "typed {text=MailItemsAccessed} View/Folder/Path|View/Folder/Id|View/Folder/Name|View/Object/Id|View/Object/Name|View/Email/Id" : true,
+        "typed paths {text=MailItemsAccessed} at least 3" : true,
+        "not typed {text=MailItemsAccessed} 'MailAccessType'" : true,
+        "not typed {text=MailItemsAccessed} 'IsThrottled'" : true,
+        "typed {text=Send} Send/Source/User/Id|Send/Source/User/EmailAddress|Send/Payload/Email/From/Id|Send/Payload/Email/From/EmailAddress" : true,
+        "typed {text=Send} Send/Destination/User/Id|Send/Destination/User/EmailAddress|Send/Payload/Email/To/Id|Send/Payload/Email/To/EmailAddress" : true,
+        "typed {text=Send} Send/Payload/Email/Subject|Send/Payload/Email/Name" : true,
+        "typed paths {text=Send} at least 5" : true,
+        "typed every {text=New-InboxRule} Create/Configuration/Name|Create/Object/Name|Update/After/Configuration/Name|Update/After/Object/Name" : true,
+        "typed paths {text=New-InboxRule} at least 1" : true,
+        "not typed {text=New-InboxRule} 'SubjectContainsWords'" : true,
+        "not typed {text=New-InboxRule} 'MoveToFolder'" : true,
+        "not typed {text=New-InboxRule} 'StopProcessingRules'" : true,
+        "not typed {text=New-InboxRule} 'ForwardTo'" : true,
+        "not typed {text=New-InboxRule} 'Not specified'" : true,
+        "not typed {text=New-InboxRule} 'Unknown'" : true,
+        "not typed {text=New-InboxRule} 'N/A'" : true,
+        "not typed {text=New-InboxRule} 'None'" : true,
+        "not typed {text=New-InboxRule} 'Not set'" : true,
+        "typed {text=MoveToDeletedItems} Move/Source/Folder/Path|Move/Source/Folder/Id|Move/Source/Folder/Name|Delete/Folder/Path|Delete/Folder/Id|Delete/Folder/Name|Update/Before/Folder/Path|Update/Before/Folder/Id|Update/Before/Folder/Name" : true,
+        "typed {text=MoveToDeletedItems} Move/Destination/Folder/Path|Move/Destination/Folder/Id|Move/Destination/Folder/Name|Update/After/Folder/Path|Update/After/Folder/Id|Update/After/Folder/Name|Delete/Folder/Path|Delete/Folder/Id|Delete/Folder/Name" : true,
+        "typed paths {text=MoveToDeletedItems} at least 3" : true,
+        "typed {text=MessageSent} Send/Source/User/Id|Send/Source/User/EmailAddress|Send/Payload/Chat/From/Id|Send/Payload/Chat/From/EmailAddress|Send/Payload/GroupChat/From/Id|Send/Payload/GroupChat/From/EmailAddress" : true,
+        "typed {text=MessageSent} Send/Destination/User/Id|Send/Destination/User/EmailAddress|Send/Payload/Chat/To/Id|Send/Payload/Chat/To/EmailAddress|Send/Payload/GroupChat/To/Id|Send/Payload/GroupChat/To/EmailAddress" : true,
+        "typed paths {text=MessageSent} at least 4" : true,
+        "typed {text=TeamMemberAdded} Authorise/AddGroups/Group/Name|Authorise/AddGroups/Group/Id|Authorise/Group/Name|Authorise/Group/Id|Update/After/Group/Name|Update/After/Group/Id|Update/After/User/Groups/Group/Name|Update/After/User/Groups/Group/Id|Authorise/User/Groups/Group/Name|Authorise/User/Groups/Group/Id" : true,
+        "typed {text=TeamMemberAdded} Authorise/User/Id|Authorise/User/EmailAddress|Authorise/User/Name|Update/After/User/Id|Update/After/User/EmailAddress|Update/After/User/Name|Update/Changes/Add/User/Id|Update/Changes/Add/User/EmailAddress|Update/Changes/Add/User/Name" : true,
+        "typed paths {text=TeamMemberAdded} at least 4" : true
+      }
+    }
+  }
+}

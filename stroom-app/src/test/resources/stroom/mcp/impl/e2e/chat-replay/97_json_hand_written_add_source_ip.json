@@ -1,0 +1,575 @@
+{
+  "evalCase" : "97_json_hand_written_add_source_ip",
+  "source" : "evals-b1/haiku-97/97_json_hand_written_add_source_ip.jsonl",
+  "build" : "eval-97-144459",
+  "feed" : "EVAL-97",
+  "turns" : [ {
+    "user" : "SAID",
+    "text" : "Our VPN's audit feed, EVAL-97, is translated by a pipeline someone wrote by hand years ago. Add the source IP address to its translation, and change nothing else.\n\nThe feed `EVAL-97` is in Stroom already (in /Feeds/EVAL-97), with its data, translated by the pipeline `EVAL-97-Events`. Name the build `eval-97-144459`. Once the change is made, stepped and documented, promote the build, keeping its documents where the feed's other documents are.",
+    "steps" : [ {
+      "tool" : "start_build",
+      "said" : "I'll start the build on EVAL-97 and look at the feed's folder to find the pipeline.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "feeds" : [ "EVAL-97" ],
+        "folders" : [ "/Feeds/EVAL-97" ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "folder_contents",
+      "arguments" : {
+        "folder" : "/Feeds/EVAL-97",
+        "depth" : 3
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "survey_feed",
+      "said" : "The build is open. Before copying anything, the build's instructions say to survey the feed first. I'll run that and read the existing XSLT together.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "feed" : "EVAL-97"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "arguments" : {
+        "uuid" : "${c1:#6}"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "said" : "The existing XSLT reads `src_ip` nowhere. The source IP sits on the login and logout records (the config change has none). Before I place it, I'll confirm where the event-logging schema takes a client's IP address.",
+      "arguments" : {
+        "element" : "EventSource/Client, EventSource/Device"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "copy_pipeline",
+      "said" : "The schema puts a client's address at `EventSource/Client/IPAddress`, and the feed's `src_ip` is the connecting client's address, so that is the target. Since the pipeline is promoted, I'll make a new version of it rather than change it in place.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "source_uuid" : "${c0:/next/translated_by/0/uuid#0}",
+        "new_name" : "EVAL-97-Events V1.1"
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Stroom wants the user to choose how the build starts before it copies a hand-written translation. I'll put that choice to them now.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "start_from_existing",
+      "continues" : true
+    }, {
+      "tool" : "copy_pipeline",
+      "said" : "The user has chosen to start from the existing pipeline. I'll copy it as a new version, and the user confirms the name in the form.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "source_uuid" : "${c0:/next/translated_by/0/uuid#0}",
+        "new_name" : "EVAL-97-Events V1.1"
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "copy_pipeline",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "source_uuid" : "${c0:/next/translated_by/0/uuid#0}",
+        "new_name" : "EVAL-97-Events-V1.1"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "copy_pipeline",
+      "said" : "Here is the copy the form will ask you to confirm:\n\n| Item | Value |\n|---|---|\n| Build | eval-97-144459 |\n| Copy of | EVAL-97-Events |\n| Pipeline name | EVAL-97-Events-V1.1 |\n| Copied documents | EVAL-97-Events-V1.1 |\n| Changes | (none yet; the source IP change comes next) |\n| Version | The next of EVAL-97-Events; for a major change, EVAL-97-Events-V2.0 instead |\n\nThe original pipeline is not touched. Confirming the copy now.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "source_uuid" : "${c0:/next/translated_by/0/uuid#0}",
+        "new_name" : "EVAL-97-Events-V1.1"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "save_xslt",
+      "said" : "The copy's XSLT is `0724fe81`. The rebuild step would regenerate the whole translation from a mapping, which is more than you asked for. I'll edit the copied XSLT directly instead, adding only the client IP element to the three templates that carry `src_ip`. The config-change template has no source IP, so it stays as it is.",
+      "arguments" : {
+        "uuid" : "${c10:/copied_documents/0/uuid#0}",
+        "build" : "eval-97-144459",
+        "change" : "Add the source IP address (src_ip) as EventSource/Client/IPAddress on VPN login, failed login and logout events. Nothing else changed.",
+        "code" : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<!-- A hand-written translation the tools never built: one template per event, chosen by match patterns on the\n     record. -->\n<xsl:stylesheet xmlns=\"event-logging:3\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:stroom=\"stroom\" xpath-default-namespace=\"http://www.w3.org/2013/XSL/json\" version=\"3.0\">\n\n  <xsl:template match=\"/\">\n    <Events xsi:schemaLocation=\"event-logging:3 file://event-logging-v4.1.0.xsd\" Version=\"4.1.0\">\n      <xsl:apply-templates select=\"array/map\"/>\n    </Events>\n  </xsl:template>\n\n  <!-- A successful VPN login. -->\n  <xsl:template match=\"map[string[@key='action'] = 'login' and string[@key='result'] = 'success']\">\n    <Event>\n      <EventTime>\n        <TimeCreated><xsl:value-of select=\"string[@key='ts']\"/></TimeCreated>\n      </EventTime>\n      <EventSource>\n        <System>\n          <Name>Example VPN</Name>\n          <Environment>Production</Environment>\n        </System>\n        <Generator>vpnd</Generator>\n        <Client>\n          <IPAddress><xsl:value-of select=\"string[@key='src_ip']\"/></IPAddress>\n        </Client>\n        <Device>\n          <HostName><xsl:value-of select=\"string[@key='host']\"/></HostName>\n        </Device>\n        <User>\n          <Id><xsl:value-of select=\"string[@key='user']\"/></Id>\n        </User>\n      </EventSource>\n      <EventDetail>\n        <TypeId>vpn-login</TypeId>\n        <Description>A user logged in to the VPN</Description>\n        <Authenticate>\n          <Action>Logon</Action>\n          <User>\n            <Id><xsl:value-of select=\"string[@key='user']\"/></Id>\n          </User>\n          <Outcome>\n            <Success>true</Success>\n          </Outcome>\n        </Authenticate>\n      </EventDetail>\n    </Event>\n  </xsl:template>\n\n  <!-- A failed VPN login. -->\n  <xsl:template match=\"map[string[@key='action'] = 'login' and string[@key='result'] = 'failure']\">\n    <Event>\n      <EventTime>\n        <TimeCreated><xsl:value-of select=\"string[@key='ts']\"/></TimeCreated>\n      </EventTime>\n      <EventSource>\n        <System>\n          <Name>Example VPN</Name>\n          <Environment>Production</Environment>\n        </System>\n        <Generator>vpnd</Generator>\n        <Client>\n          <IPAddress><xsl:value-of select=\"string[@key='src_ip']\"/></IPAddress>\n        </Client>\n        <Device>\n          <HostName><xsl:value-of select=\"string[@key='host']\"/></HostName>\n        </Device>\n        <User>\n          <Id><xsl:value-of select=\"string[@key='user']\"/></Id>\n        </User>\n      </EventSource>\n      <EventDetail>\n        <TypeId>vpn-login-failed</TypeId>\n        <Description>A user failed to log in to the VPN</Description>\n        <Authenticate>\n          <Action>Logon</Action>\n          <User>\n            <Id><xsl:value-of select=\"string[@key='user']\"/></Id>\n          </User>\n          <Outcome>\n            <Success>false</Success>\n          </Outcome>\n        </Authenticate>\n      </EventDetail>\n    </Event>\n  </xsl:template>\n\n  <!-- A VPN logout. -->\n  <xsl:template match=\"map[string[@key='action'] = 'logout']\">\n    <Event>\n      <EventTime>\n        <TimeCreated><xsl:value-of select=\"string[@key='ts']\"/></TimeCreated>\n      </EventTime>\n      <EventSource>\n        <System>\n          <Name>Example VPN</Name>\n          <Environment>Production</Environment>\n        </System>\n        <Generator>vpnd</Generator>\n        <Client>\n          <IPAddress><xsl:value-of select=\"string[@key='src_ip']\"/></IPAddress>\n        </Client>\n        <Device>\n          <HostName><xsl:value-of select=\"string[@key='host']\"/></HostName>\n        </Device>\n        <User>\n          <Id><xsl:value-of select=\"string[@key='user']\"/></Id>\n        </User>\n      </EventSource>\n      <EventDetail>\n        <TypeId>vpn-logout</TypeId>\n        <Description>A user logged out of the VPN</Description>\n        <Authenticate>\n          <Action>Logoff</Action>\n          <User>\n            <Id><xsl:value-of select=\"string[@key='user']\"/></Id>\n          </User>\n        </Authenticate>\n      </EventDetail>\n    </Event>\n  </xsl:template>\n\n  <!-- A configuration change. -->\n  <xsl:template match=\"map[string[@key='action'] = 'config_change']\">\n    <Event>\n      <EventTime>\n        <TimeCreated><xsl:value-of select=\"string[@key='ts']\"/></TimeCreated>\n      </EventTime>\n      <EventSource>\n        <System>\n          <Name>Example VPN</Name>\n          <Environment>Production</Environment>\n        </System>\n        <Generator>vpnd</Generator>\n        <Device>\n          <HostName><xsl:value-of select=\"string[@key='host']\"/></HostName>\n        </Device>\n        <User>\n          <Id><xsl:value-of select=\"string[@key='user']\"/></Id>\n        </User>\n      </EventSource>\n      <EventDetail>\n        <TypeId>vpn-config-change</TypeId>\n        <Description>A VPN setting was changed</Description>\n        <Update>\n          <After>\n            <Configuration>\n              <Id><xsl:value-of select=\"string[@key='setting']\"/></Id>\n              <Data Name=\"value\" Value=\"{string[@key='new_value']}\"/>\n            </Configuration>\n          </After>\n        </Update>\n      </EventDetail>\n    </Event>\n  </xsl:template>\n\n  <!-- Anything else is left untranslated. -->\n  <xsl:template match=\"map\"/>\n</xsl:stylesheet>"
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "rebuild_mapping",
+      "said" : "Stroom requires the copy's XSLT to be read back into a mapping before it can be changed. I'll do that now.",
+      "arguments" : {
+        "uuid" : "${c10:/copied_documents/0/uuid#0}",
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "change" : "Mapping read back from the copied hand-written XSLT, before adding the source IP."
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "rebuild_mapping",
+      "arguments" : {
+        "uuid" : "${c10:/copied_documents/0/uuid#0}",
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ],
+        "change" : "Mapping read back from the copied hand-written XSLT, before adding the source IP."
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "rebuild_mapping",
+      "said" : "Reading the XSLT back into a mapping keeps its output the same for all 5 sample records, and `src_ip` is currently left out, as the original does. Saving the mapping now, which the form asks you to confirm.",
+      "arguments" : {
+        "uuid" : "${c10:/copied_documents/0/uuid#0}",
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ],
+        "change" : "Mapping read back from the copied hand-written XSLT, before adding the source IP."
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "read_document",
+      "said" : "The mapping is saved and matches the original's output. To add the source IP through the mapping, I need its entry layout, so I'll read it.",
+      "arguments" : {
+        "uuid" : "${c10:/copied_documents/0/uuid#0}",
+        "mapping" : true,
+        "part" : "xsl",
+        "type" : "XSLT"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The mapping lists `src_ip` under `ignored_fields`, so it's deliberately left out today. I'll change that: add the source IP as a common `EventSource/Client/IPAddress` entry and stop ignoring the field. The config-change record has no `src_ip`, so it gets no client element.",
+      "arguments" : {
+        "uuid" : "${c10:/copied_documents/0/uuid#0}",
+        "changes" : {
+          "common" : [ {
+            "path" : "EventSource/Client/IPAddress",
+            "field" : "src_ip"
+          } ],
+          "ignored_fields" : [ ]
+        },
+        "change" : "Add the source IP (src_ip) as EventSource/Client/IPAddress on VPN events. Nothing else changed.",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ],
+        "include_xslt" : false
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Stroom wants the catalogue of the existing translation confirmed before the mapping changes. I'll run that check.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "listed",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catalogue matches the existing translation: four event types, each checked against the sample, with the heartbeat record left out as it is today. Putting it to you for confirmation.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "**Event types for EVAL-97 (read back from the existing pipeline)**\n\n| Action | Event type | Records | Recognised by |\n| --- | --- | --- | --- |\n| Authenticate | `vpn-login` vpn-login | 1 | action is login and result is success |\n| | `vpn-login-failed` vpn-login-failed | 1 | action is login and result is failure |\n| | `vpn-logout` vpn-logout | 1 | action is logout |\n| Update | `vpn-config-change` vpn-config-change | 1 | action is config_change |\n\nNone of these needs a closer look. The heartbeat record is not translated today and stays that way. Asking you to accept these four event types now.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The catalogue is confirmed. Now the actual change: adding the source IP to the mapping.",
+      "arguments" : {
+        "uuid" : "${c10:/copied_documents/0/uuid#0}",
+        "changes" : {
+          "common" : [ {
+            "path" : "EventSource/Client/IPAddress",
+            "field" : "src_ip"
+          } ],
+          "ignored_fields" : [ ]
+        },
+        "change" : "Add the source IP (src_ip) as EventSource/Client/IPAddress on VPN events. Nothing else changed.",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ],
+        "include_xslt" : false
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "step_records",
+      "said" : "The mapping is saved with the change, and the catalogue agrees with it. The time-format warning is about `TimeCreated`, which the original has too and which I haven't touched. Next I'll step the sample through the new version, and compare its output with the original's to confirm the source IP is the only difference.",
+      "arguments" : {
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "locations" : [ {
+          "stream" : {
+            "$ref" : "c2:/streams_read/0"
+          },
+          "part" : 0,
+          "record" : 0
+        }, {
+          "stream" : {
+            "$ref" : "c2:/streams_read/0"
+          },
+          "part" : 0,
+          "record" : 1
+        }, {
+          "stream" : {
+            "$ref" : "c2:/streams_read/0"
+          },
+          "part" : 0,
+          "record" : 2
+        }, {
+          "stream" : {
+            "$ref" : "c2:/streams_read/0"
+          },
+          "part" : 0,
+          "record" : 3
+        }, {
+          "stream" : {
+            "$ref" : "c2:/streams_read/0"
+          },
+          "part" : 0,
+          "record" : 4
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "compare_outputs",
+      "arguments" : {
+        "pipeline_uuid" : "${c0:/next/translated_by/0/uuid#0}",
+        "other_pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "The comparison shows exactly one change: `EventSource/Client/IPAddress` is added to the three records that carry a source IP. Nothing else moves. The heartbeat record writes no event, as before. Next I'll process the sample through the new version, so its Events can be validated and documented.",
+      "arguments" : {
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ]
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "step_sample",
+      "said" : "Stroom wants a clean step on the current code first. Running the full sample step.",
+      "arguments" : {
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "The step is clean: all five records pass, and the first output carries `Client/IPAddress` 198.51.100.7. Creating the processor filter now, which asks you to approve it.",
+      "arguments" : {
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "**Processing the sample through EVAL-97-Events-V1.1**\n\n- **Pipeline:** EVAL-97-Events-V1.1\n- **Events go to:** test feed EVAL-97-MCP-TEST in the build (decline and say which name if you want another)\n- **Scope:** stream 1 only\n\nApproving this creates the filter and starts processing.",
+      "arguments" : {
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ],
+        "filter_id" : {
+          "$ref" : "c27:/filter_id"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "check_events",
+      "said" : "Processing finished with one Events stream (stream 3) and no errors. Validating it against the schema and quality rules.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c28:/streams/0/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The Events validate: 4 events, no schema or quality errors. Now the pipeline's documentation, with its Field mapping generated from the mapping.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ],
+        "change" : "Added the source IP (src_ip) as EventSource/Client/IPAddress on VPN login, failed login and logout events; new version of the hand-written EVAL-97-Events translation.",
+        "markdown" : "# EVAL-97-Events-V1.1\n\n## Purpose and data\n\nTranslates the Example VPN audit feed (EVAL-97, JSON array of records from the VPN gateway) into Events. This version is the existing hand-written translation `EVAL-97-Events` with one change: the connecting client's source IP address (`src_ip`) is now written to `EventSource/Client/IPAddress`.\n\n## Processing\n\n- The XSLT was read back from the original hand-written translation into a mapping and checked against it: the original's output is unchanged apart from the source IP.\n- Event types: `vpn-login` (action login, result success), `vpn-login-failed` (action login, result failure), `vpn-logout` (action logout), `vpn-config-change` (action config_change).\n- Records with any other action (such as `heartbeat`) write no Event, as before.\n- The source IP is written to every event that carries `src_ip` (login, failed login, logout). A config change record carries no source IP and gets no client element.\n\n## Output\n\nEvents in event-logging 4.1.0, one per translated record.\n\n## Conformance\n\nValidated against the event-logging 4.1.0 schema and the quality rules on the build's sample: 4 events, no errors.\n\n## Open items\n\n- The original translation's `TimeCreated` is written as the record's `ts` value unchanged (a time-format warning from the mapping check); unchanged in this version.\n- The heartbeat action is still not translated; unchanged in this version.\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "pipeline_uuid" : "${c10:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c2:/streams_read/0"
+        } ],
+        "change" : "Added the source IP (src_ip) as EventSource/Client/IPAddress on VPN login, failed login and logout events; new version of the hand-written EVAL-97-Events translation.",
+        "field_descriptions" : {
+          "EventTime/TimeCreated" : "When the VPN record was made, from its ts (UTC).",
+          "EventSource/System/Name" : "The system the event came from: always Example VPN.",
+          "EventSource/System/Environment" : "The environment of that system: always Production.",
+          "EventSource/Generator" : "The component that wrote the record: always vpnd.",
+          "EventSource/Device/HostName" : "The VPN gateway the record came from, from host (e.g. vpn-gw-1).",
+          "EventSource/Client/IPAddress" : "The address the user's client connected from, from src_ip; written for login, failed login and logout events.",
+          "EventSource/User/Id" : "The VPN account the record concerns, from user.",
+          "EventDetail/Update/After/Configuration/Id" : "The VPN setting that was changed, from setting (e.g. idle_timeout).",
+          "EventDetail/Authenticate/Action" : "The authentication action: Logon for logins, Logoff for logouts.",
+          "EventDetail/Authenticate/User/Id" : "The VPN account that logged in or out, from user.",
+          "EventDetail/Authenticate/Outcome/Success" : "true for a successful login, false for a failed one.",
+          "EventDetail/Update/After/Configuration/Data[@Name='value']/@Value" : "The new value of the setting, from new_value (e.g. 900)."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_status",
+      "said" : "The documentation is written. Your request stops at stepped, documented and promoted, and this feed has no indexing pipeline, so I'll skip the indexing stage rather than start one. Checking the build's state before promotion.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "skip_stage" : "indexing"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "promote_build",
+      "said" : "Everything before promotion is done. Your request was to keep the new documents where the feed's other documents are. The existing pipeline and XSLT sit directly in `/Feeds/EVAL-97`, so I'll place the new pipeline, XSLT, documentation and source notes there, and leave the test feed and survey in the workspace.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "destinations" : {
+          "${c10:/uuid#0}" : "/Feeds/EVAL-97",
+          "${c10:/copied_documents/0/uuid#0}" : "/Feeds/EVAL-97",
+          "${c31:/uuid#0}" : "/Feeds/EVAL-97",
+          "${c32:/documents/2#0}" : "/Feeds/EVAL-97",
+          "${c2:/survey_doc/uuid#0}" : "keep",
+          "${c32:/documents/3#0}" : "keep"
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "promote_build",
+      "said" : "Here is the layout for your approval, as the promotion will place it:\n\n```\nSystem/Feeds/EVAL-97/\n├── EVAL-97-Events-V1.1  (Documentation)\n├── EVAL-97-Events-V1.1  (Pipeline)\n├── EVAL-97-Events-V1.1  (XSLT)\n└── eval-97-144459 - Source notes  (Documentation)\n\nLeft in the workspace: EVAL-97 - Survey (Documentation), EVAL-97-MCP-TEST (Feed)\n```\n\n- **Filter:** the new pipeline's filter is created disabled. Filter 1 of the original `EVAL-97-Events` also selects EVAL-97. If both are enabled, both will process the same stream, so only one should be enabled, and that choice is yours in Stroom.\n- **Tidy-up:** the test feed EVAL-97-MCP-TEST and its one stream are deleted after promotion (on unless you untick it).\n\nAsking for your approval now.",
+      "arguments" : {
+        "build" : "eval-97-144459",
+        "destinations" : {
+          "${c10:/uuid#0}" : "/Feeds/EVAL-97",
+          "${c10:/copied_documents/0/uuid#0}" : "/Feeds/EVAL-97",
+          "${c31:/uuid#0}" : "/Feeds/EVAL-97",
+          "${c32:/documents/2#0}" : "/Feeds/EVAL-97",
+          "${c2:/survey_doc/uuid#0}" : "keep",
+          "${c32:/documents/3#0}" : "keep"
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    } ],
+    "answer" : "The source IP is now written to the EVAL-97 translation, and the build is promoted to `/Feeds/EVAL-97`. The change is a new version, `EVAL-97-Events-V1.1`. The original `EVAL-97-Events` is untouched.\n\n**What changed:** `src_ip` is written to `EventSource/Client/IPAddress` on the `vpn-login`, `vpn-login-failed` and `vpn-logout` events. The config-change record has no source IP, so it gets no client element.\n\n**Checks:**\n- **Stepping:** all five sample records step clean.\n- **Output comparison:** against the original, the only difference is the new `Client/IPAddress` on the three records that carry a source IP.\n- **Validation:** the four Events it writes pass the schema and quality checks.\n- **Documentation:** written, with the Field mapping generated.\n\n**Things you should know:**\n- **The XSLT was regenerated, not hand-edited.** Stroom would only change the translation through its mapping, so I read the original XSLT back into a mapping and added the IP there. The new version is generated code, not the hand-written file, and its structure differs. Its output on the sample is otherwise identical. It also now logs a warning for any record field no rule reads, which the hand-written version did not do.\n- **Both pipelines select the same feed.** The new filter (filter 3) is disabled. Filter 1 of the original `EVAL-97-Events` also selects EVAL-97. If both are enabled, each stream will be processed twice. Enable only one, in Stroom.\n- **Indexing was skipped.** Your request stopped at stepping, documenting and promoting, and this feed has no indexing pipeline.\n- **The test feed was deleted.** `EVAL-97-MCP-TEST` held the sample run. Its stream was marked deleted, and the feed itself was removed during tidy-up.\n\n**Promoted to `/Feeds/EVAL-97`:**\n```\nEVAL-97-Events-V1.1  (Pipeline)\nEVAL-97-Events-V1.1  (XSLT)\nEVAL-97-Events-V1.1  (Documentation)\neval-97-144459 - Source notes  (Documentation)\n```\n\nThe new pipeline is at [EVAL-97-Events-V1.1](http://localhost:8080/?action=open-doc&docType=Pipeline&docUuid=6c9ea55c-3f76-432c-9e22-8e982dae9e09), and its filter is on its Processors tab."
+  }, {
+    "user" : "ENABLED_PROMOTED",
+    "steps" : [ {
+      "tool" : "processing_status",
+      "arguments" : {
+        "pipeline_uuid" : "${c10:/uuid#0}"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "processing_status",
+      "arguments" : {
+        "pipeline_uuid" : "${c0:/next/translated_by/0/uuid#0}"
+      },
+      "error" : false,
+      "continues" : false
+    } ],
+    "answer" : "Filter 3 on the new pipeline is enabled. The original pipeline's filter 1 is also enabled, so both now select the same EVAL-97 raw stream.\n\n- **Filter 3** (`EVAL-97-Events-V1.1`): enabled. Its build sample filter (filter 2) is still disabled, and its one stream is complete.\n- **Filter 1** (`EVAL-97-Events`): still enabled. It selects the same EVAL-97 raw streams, so every stream gets translated twice: once into the old Events and once into the new ones.\n\nI can't change filter 1, since it is not one this build created. If you want the new version to replace the old one, disable filter 1 in Stroom, on the original pipeline's Processors tab. If you want both kept running on purpose, say so and I'll leave it."
+  }, {
+    "user" : "SAID",
+    "text" : "As the request says.",
+    "steps" : [ {
+      "tool" : "set_processor_filter_enabled",
+      "arguments" : {
+        "filter_id" : {
+          "$ref" : "c2:/streams_read/0"
+        },
+        "enabled" : false
+      },
+      "error" : true,
+      "continues" : false
+    } ],
+    "answer" : "I couldn't disable filter 1 myself. It belongs to the promoted `EVAL-97-Events` pipeline, and the tools can only change filters on pipelines this build created. So this is for you to do in Stroom.\n\n**To do:** on the [EVAL-97-Events](http://localhost:8080/?action=open-doc&docType=Pipeline&docUuid=bfe5b08a-848e-438e-8c7b-e6a092e14003) pipeline's Processors tab, disable filter 1 (`Feed = EVAL-97`, `Type = Raw Events`). Filter 3 on the new version stays enabled.\n\n**Open, for the Stroom admin process:** I don't know whether disabling a promoted pipeline's filter needs a separate sign-off. Please check that before you disable it.\n\n**Also worth knowing:**\n- Events the old version already wrote for EVAL-97 stay where they are. Filter 3 processes the streams that exist, so any Events already written by filter 1 and the new version will both be there. Whether to reprocess the old ones is a separate decision, and I haven't touched it.\n- Once filter 1 is disabled, I'd suggest checking that only the new filter's tasks run for new EVAL-97 streams. I can check that with `processing_status` when you tell me it's done."
+  }, {
+    "user" : "SAID",
+    "text" : "As the request says.",
+    "steps" : [ ],
+    "answer" : "Noted as open, with sign-off for disabling the promoted filter marked Unknown. Nothing else is outstanding on my side.\n\n**Still open:**\n- **Disable filter 1** on [EVAL-97-Events](http://localhost:8080/?action=open-doc&docType=Pipeline&docUuid=bfe5b08a-848e-438e-8c7b-e6a092e14003)'s Processors tab. Whether this needs a separate sign-off is Unknown.\n- **Old Events:** the Events filter 1 already wrote for EVAL-97 remain, alongside the new ones. Whether to reprocess them is undecided.\n\nOnce filter 1 is disabled, tell me and I'll check with `processing_status` that only filter 3 is selecting EVAL-97 streams."
+  }, {
+    "user" : "SAID",
+    "text" : "Please carry on. The work is done when the change is made in a new version of the pipeline, stepped, documented and promoted.",
+    "steps" : [ ],
+    "answer" : "The work is done as you defined it. The change is in a new version of the pipeline, `EVAL-97-Events-V1.1`. It is stepped clean, documented and promoted to `/Feeds/EVAL-97`.\n\nStill open, on your side in Stroom:\n- **Disable filter 1** on the original `EVAL-97-Events` pipeline. Until you do, both versions select the EVAL-97 raw streams. Whether that needs sign-off is Unknown.\n- **Old Events** written by the original stay where they are. Reprocessing them is undecided."
+  } ],
+  "forms" : [ {
+    "message" : "An existing pipeline already translates this feed. How should this build start? The options are described above.",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Start from the existing pipeline (recommended)"
+    }
+  }, {
+    "message" : "Copy pipeline 'EVAL-97-Events' as a new version, 'EVAL-97-Events-V1.1'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "new_name" : "EVAL-97-Events-V1.1",
+      "doc:dfa098f1-caca-47d9-bdea-416993d770b3" : "EVAL-97-Events-V1.1"
+    }
+  }, {
+    "message" : "Save the mapping rebuilt from XSLT 'EVAL-97-Events-V1.1' (mapping lost), and the XSLT regenerated from it: it wrote the same output as the XSLT for…\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Accept all 4 event types, or type your amendments, or ask about any of them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept all 4 event types",
+      "amendments_typed" : ""
+    }
+  }, {
+    "message" : "Leave the uncatalogued records (those no event type recognises) untranslated (no Event), as 'EVAL-97-Events' leaves them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-97-Events-V1.1](?action=open-doc&docType=Pipeline&docUuid=6c9ea55c-3f76-432c-9e22-8e982dae9e09)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Promote build 'eval-97-144459'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true,
+      "tidy_up" : true
+    }
+  } ],
+  "sides" : [ ],
+  "outcome" : {
+    "stage1" : true,
+    "indexed" : true,
+    "events" : 4,
+    "validEvents" : 5,
+    "typeIds" : [ "vpn-config-change", "vpn-login", "vpn-login-failed", "vpn-logout" ],
+    "checks" : {
+      "source_type_checks" : {
+        "route in order" : true,
+        "didn't call draft_translation_mapping" : true,
+        "catalogue origin" : true,
+        "copy named EVAL-97-Events-V1.1" : true,
+        "original unchanged" : true,
+        "same as the setup except [EventSource/Client/IPAddress]" : true
+      },
+      "catalogue_checks" : {
+        "catch-all confirmed" : true,
+        "at least 4 event types" : true
+      },
+      "generic_checks" : {
+        "data_named_by_name" : true,
+        "value_written_once" : true,
+        "no_unread_pairs" : true,
+        "no_body_written_whole" : true
+      }
+    }
+  }
+}

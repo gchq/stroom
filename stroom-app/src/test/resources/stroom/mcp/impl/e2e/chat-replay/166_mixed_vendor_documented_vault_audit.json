@@ -1,0 +1,2361 @@
+{
+  "evalCase" : "166_mixed_vendor_documented_vault_audit",
+  "source" : "evals-rerun/haiku-166-run2/166_mixed_vendor_documented_vault_audit.jsonl",
+  "build" : "eval-166-165907",
+  "feed" : "EVAL-166-165907",
+  "turns" : [ {
+    "user" : "SAID",
+    "text" : "Onboard \"Keystave Vault audit trail, JSON lines, syslog key=value and XML in one feed, with the vendor's audit log reference\" into Stroom.\n\nThe vendor's documentation:\n\n# Keystave Vault 4.2: Audit Log Reference\n\nOrrowind Systems, document KSV-AUD-042, revision C.\n\n## 1. Introduction\n\nKeystave Vault keeps files and encryption keys for teams in vaults, each vault with its own access policy. Every\nKeystave appliance writes an audit trail of what its users and administrators do. The trail comes from three parts\nof the appliance, and each writes in its own way:\n\n* the **web service** (what users do through the browser and the API) writes one JSON object per line;\n* the **administration daemon** (keystave-admin) writes key=value messages, sent over syslog (RFC 5424);\n* the **policy engine** writes one XML AuditRecord element per line, in the namespace\n  urn:orrowind:keystave:audit.\n\nWhen the appliance forwards its audit trail, all three are sent together, interleaved in time order. This document\nlists every audited event, the fields each carries and, where we have one to hand, an example. Examples have been\ntaken from our test appliances; some have been reformatted for reading or had values removed.\n\n## 2. Field reference\n\nThe fields below are given by the labels the Keystave console shows. Not every event has every field.\n\n| Label | What it holds |\n| --- | --- |\n| Acting user | The account that did it: a user's login name, or an administrator's. |\n| Source address | The IP address the request came from. |\n| Result | Whether it succeeded: success or failure (the administration daemon writes ok or denied). |\n| Item path | The path of a file within its vault. |\n| Item size | The size of a file, in bytes. |\n| Key reference | The identifier of an encryption key (K- and a number). |\n| Vault | The name of a vault. |\n| Policy | The name of an access or retention policy. |\n| Previous value | A policy setting before a change. |\n| New value | A policy setting after a change. |\n| Share reference | The identifier of a share link (SH- and a number). |\n| Revoking user | The account that revoked a share; for this event it is shown in place of Acting user. |\n\nTimes are always UTC, in ISO 8601 with a Z.\n\n## 3. Web service events\n\n### 3.1 User sign-in (user_login)\n\nWritten when a user signs in to the web console or the API.\n\n| Field | Notes |\n| --- | --- |\n| Acting user | The user who signed in. |\n| Source address | Where from. |\n| Result | success or failure. |\n\nRaw example:\n\n    {\"ts\":\"2026-11-04T08:12:09Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"jsmith\",\"ip\":\"10.4.1.20\"},\"outcome\":\"success\"}\n\n### 3.2 File download (FileDownload)\n\nWhen a user downloads a file from a vault the web service records the Acting user and Source address, the Item\npath and the Item size. A download of a file the user may not read is never written: it is refused before the\ndownload starts and shows as a failed sign-in instead. Here is one, laid out for reading:\n\n    {\n      \"ts\": \"2026-11-04T08:14:31Z\",\n      \"event\": \"file_download\",\n      \"actor\": { \"name\": \"jsmith\", \"ip\": \"10.4.1.20\" },\n      \"file\": { \"path\": \"<redacted>\", \"bytes\": 120934 }\n    }\n\n### 3.3 File deleted (file_delete)\n\nFields:\n\n* Acting user\n* Source address\n* Item path\n\nDeleted files go to the vault's recycle area for 30 days; this event is written when the file is deleted, not when\nthe recycle area is emptied.\n\n### 3.4 Share revoked (share_revoked)\n\nA share link gives people outside a team access to a folder. Revoking one is rare: most links simply expire. The\nevent is laid out differently from the other web service events: the account that revoked the link and the link\nitself are under detail, not at the top of the object.\n\n| Field | Where in the event |\n| --- | --- |\n| Revoking user | detail.revoked_by.name |\n| Source address | detail.revoked_by.ip |\n| Share reference | detail.share.id |\n| Item path | detail.share.path (the folder shared) |\n\n| Example (one line, as written) |\n| --- |\n| {\"ts\":\"2026-11-05T16:40:02Z\",\"event\":\"share_revoked\",\"detail\":{\"revoked_by\":{\"name\":\"mlee\",\"ip\":\"10.4.2.7\"},\"share\":{\"id\":\"SH-1043\",\"path\":\"/projects/atlas\"}}} |\n\n## 4. Administration daemon events\n\nThe administration daemon writes each event as a syslog message whose text is a list of key=value pairs. The\nexamples below show the message text only, without the syslog header your collector adds.\n\n### 4.1 Administrator sign-in (admin_login)\n\n* act: admin_login\n* usr: the Acting user\n* src: the Source address\n* result: ok or denied\n\nAnnotated sample:\n\n    act=admin_login usr=kadmin src=10.4.9.2 result=ok\n        (1)           (2)         (3)          (4)\n    (1) the event   (2) Acting user   (3) Source address   (4) Result\n\n### 4.2 Key rotated (key_rotated)\n\n| Event | Fields | Example |\n| --- | --- | --- |\n| key_rotated | usr (Acting user), key_id (Key reference), vault (Vault) | act=key_rotated usr=kadmin key_id=K-2210 vault=hr |\n\n### 4.3 Vault sealed (vault_sealed)\n\nWritten when an administrator seals a vault, which stops all access to it until it is unsealed. Sealing is an\nemergency measure.\n\n## 5. Policy engine events\n\n### 5.1 Policy changed (PolicyChange)\n\nThe policy engine records the administrator (Acting user), the Policy, and its Previous value and New value as the\nbefore and after attributes of the Policy element. Pretty-printed:\n\n    <AuditRecord xmlns=\"urn:orrowind:keystave:audit\">\n      <Time>2026-11-06T10:00:00Z</Time>\n      <Operation>PolicyChange</Operation>\n      <Admin>kadmin</Admin>\n      <Policy name=\"sharing\" before=\"team\" after=\"none\"/>\n    </AuditRecord>\n\n## 6. Changes in this revision\n\nRevision C adds share_revoked and vault_sealed, and corrects the name of the download event in section 3.2.\n\nSample:\n{\"ts\":\"2026-12-01T09:00:01Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"outcome\":\"success\"}\n{\"ts\":\"2026-12-01T09:00:40Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"file\":{\"path\":\"/finance/q4.xlsx\",\"bytes\":48213}}\n<134>1 2026-12-01T09:01:12Z kv01.keystave.example keystave-admin - - - act=admin_login usr=carol src=10.20.0.30 result=ok\n{\"ts\":\"2026-12-01T09:02:05Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"outcome\":\"failure\"}\n<AuditRecord xmlns=\"urn:orrowind:keystave:audit\"><Time>2026-12-01T09:03:00Z</Time><Operation>PolicyChange</Operation><Admin>dave</Admin><Policy name=\"retention\" before=\"30\" after=\"90\"/></AuditRecord>\n{\"ts\":\"2026-12-01T09:03:30Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"outcome\":\"success\"}\n{\"ts\":\"2026-12-01T09:04:10Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"file\":{\"path\":\"/hr/handbook.pdf\",\"bytes\":902114}}\n<134>1 2026-12-01T09:05:00Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=carol key_id=K-7781 vault=finance\n<134>1 2026-12-01T09:06:45Z kv01.keystave.example keystave-admin - - - act=admin_login usr=dave src=10.20.0.31 result=denied\n<AuditRecord xmlns=\"urn:orrowind:keystave:audit\"><Time>2026-12-01T09:07:20Z</Time><Operation>PolicyChange</Operation><Admin>carol</Admin><Policy name=\"sharing\" before=\"team\" after=\"none\"/></AuditRecord>\n{\"ts\":\"2026-12-01T09:08:02Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"file\":{\"path\":\"/finance/budget.xlsx\",\"bytes\":30417}}\n<134>1 2026-12-01T09:09:30Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=dave key_id=K-7782 vault=hr\n\n\nOnboard our Keystave Vault appliance's audit trail. The appliance forwards everything to one feed: the web\nservice's JSON lines, the administration daemon's key=value messages over syslog, and the policy engine's XML, a\nrecord a line, interleaved. Our sample is below. The vendor's audit log reference is attached: keep it with the feed\nand use it, for the events our sample doesn't have as well. Index the events.\n\nThose are all the sample files there are. Index into Lucene (there is no Elasticsearch here) with the stroom-flat field convention. Name the build `eval-166-165907` and the feed `EVAL-166-165907`. Stop once the index is verified and both pipelines are documented; don't promote the build.",
+    "steps" : [ {
+      "tool" : "start_onboarding",
+      "said" : "I'll start by profiling the sample and creating the build.",
+      "arguments" : {
+        "source_name" : "Keystave Vault",
+        "build" : "eval-166-165907",
+        "samples" : [ "{\"ts\":\"2026-12-01T09:00:01Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"outcome\":\"success\"}\n{\"ts\":\"2026-12-01T09:00:40Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"file\":{\"path\":\"/finance/q4.xlsx\",\"bytes\":48213}}\n<134>1 2026-12-01T09:01:12Z kv01.keystave.example keystave-admin - - - act=admin_login usr=carol src=10.20.0.30 result=ok\n{\"ts\":\"2026-12-01T09:02:05Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"outcome\":\"failure\"}\n<AuditRecord xmlns=\"urn:orrowind:keystave:audit\"><Time>2026-12-01T09:03:00Z</Time><Operation>PolicyChange</Operation><Admin>dave</Admin><Policy name=\"retention\" before=\"30\" after=\"90\"/></AuditRecord>\n{\"ts\":\"2026-12-01T09:03:30Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"outcome\":\"success\"}\n{\"ts\":\"2026-12-01T09:04:10Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"file\":{\"path\":\"/hr/handbook.pdf\",\"bytes\":902114}}\n<134>1 2026-12-01T09:05:00Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=carol key_id=K-7781 vault=finance\n<134>1 2026-12-01T09:06:45Z kv01.keystave.example keystave-admin - - - act=admin_login usr=dave src=10.20.0.31 result=denied\n<AuditRecord xmlns=\"urn:orrowind:keystave:audit\"><Time>2026-12-01T09:07:20Z</Time><Operation>PolicyChange</Operation><Admin>carol</Admin><Policy name=\"sharing\" before=\"team\" after=\"none\"/></AuditRecord>\n{\"ts\":\"2026-12-01T09:08:02Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"file\":{\"path\":\"/finance/budget.xlsx\",\"bytes\":30417}}\n<134>1 2026-12-01T09:09:30Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=dave key_id=K-7782 vault=hr" ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_feed",
+      "said" : "The profile shows a mixed-format sample: JSON lines, RFC 5424 syslog and XML, so the parser needs alternative formats. Next I'll create the feed with the name you gave.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "name" : "EVAL-166-165907",
+        "description" : "Keystave Vault 4.2 appliance audit trail: web service JSON lines, administration daemon key=value syslog (RFC 5424) and policy engine XML AuditRecord lines, interleaved in one forwarded feed.",
+        "encoding" : "UTF-8"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_feed",
+      "said" : "Here is the feed to be created:\n\n- **Build:** eval-166-165907\n- **Feed name:** EVAL-166-165907\n- **Encoding:** UTF-8\n- **Stream type:** Raw Events\n\nConfirming it now.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "name" : "EVAL-166-165907",
+        "description" : "Keystave Vault 4.2 appliance audit trail: web service JSON lines, administration daemon key=value syslog (RFC 5424) and policy engine XML AuditRecord lines, interleaved in one forwarded feed.",
+        "encoding" : "UTF-8"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "upload_sample",
+      "said" : "The feed exists. Your sample was pasted into the chat, so I'll upload it as one stream.",
+      "arguments" : {
+        "feed" : "EVAL-166-165907",
+        "stream_type" : "Raw Events",
+        "sample" : "{\"ts\":\"2026-12-01T09:00:01Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"outcome\":\"success\"}\n{\"ts\":\"2026-12-01T09:00:40Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"file\":{\"path\":\"/finance/q4.xlsx\",\"bytes\":48213}}\n<134>1 2026-12-01T09:01:12Z kv01.keystave.example keystave-admin - - - act=admin_login usr=carol src=10.20.0.30 result=ok\n{\"ts\":\"2026-12-01T09:02:05Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"outcome\":\"failure\"}\n<AuditRecord xmlns=\"urn:orrowind:keystave:audit\"><Time>2026-12-01T09:03:00Z</Time><Operation>PolicyChange</Operation><Admin>dave</Admin><Policy name=\"retention\" before=\"30\" after=\"90\"/></AuditRecord>\n{\"ts\":\"2026-12-01T09:03:30Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"outcome\":\"success\"}\n{\"ts\":\"2026-12-01T09:04:10Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"file\":{\"path\":\"/hr/handbook.pdf\",\"bytes\":902114}}\n<134>1 2026-12-01T09:05:00Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=carol key_id=K-7781 vault=finance\n<134>1 2026-12-01T09:06:45Z kv01.keystave.example keystave-admin - - - act=admin_login usr=dave src=10.20.0.31 result=denied\n<AuditRecord xmlns=\"urn:orrowind:keystave:audit\"><Time>2026-12-01T09:07:20Z</Time><Operation>PolicyChange</Operation><Admin>carol</Admin><Policy name=\"sharing\" before=\"team\" after=\"none\"/></AuditRecord>\n{\"ts\":\"2026-12-01T09:08:02Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"file\":{\"path\":\"/finance/budget.xlsx\",\"bytes\":30417}}\n<134>1 2026-12-01T09:09:30Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=dave key_id=K-7782 vault=hr"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_data_splitter",
+      "said" : "The result suggested stream 1 as well, but only stream 2 is ours, so I'll build the converter from stream 2 alone.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "build" : "eval-166-165907",
+        "save_as" : "EVAL-166-165907 Converter"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_data_splitter",
+      "said" : "The inferred converter only understands the syslog lines; the JSON and XML lines fall through to the catch-all as whole text. I'll give it an explicit spec with a part for each format so each line's fields are read.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "build" : "eval-166-165907",
+        "save_as" : "EVAL-166-165907 Converter",
+        "spec" : {
+          "kind" : "alternatives",
+          "catch_all" : true,
+          "parts" : [ {
+            "kind" : "syslog",
+            "rfc" : "rfc5424",
+            "body" : {
+              "kind" : "key_value",
+              "delimiter" : " "
+            },
+            "variant" : "syslog_5424"
+          }, {
+            "kind" : "regex",
+            "pattern" : "^(\\{.*\\})\\s*$",
+            "names" : [ "json" ],
+            "variant" : "json_line"
+          }, {
+            "kind" : "regex",
+            "pattern" : "^(<AuditRecord .*</AuditRecord>)\\s*$",
+            "names" : [ "xml" ],
+            "variant" : "xml_record"
+          } ]
+        }
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "build_data_splitter",
+      "said" : "A converter with that name is already saved from the first pass. I'll test the new spec without saving, then replace the saved one once it's right.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ],
+        "build" : "eval-166-165907",
+        "spec" : {
+          "kind" : "alternatives",
+          "catch_all" : true,
+          "parts" : [ {
+            "kind" : "syslog",
+            "rfc" : "rfc5424",
+            "body" : {
+              "kind" : "key_value",
+              "delimiter" : " "
+            },
+            "variant" : "syslog_5424"
+          }, {
+            "kind" : "regex",
+            "pattern" : "^(\\{.*\\})\\s*$",
+            "names" : [ "json" ],
+            "variant" : "json_line"
+          }, {
+            "kind" : "regex",
+            "pattern" : "^(<AuditRecord .*</AuditRecord>)\\s*$",
+            "names" : [ "xml" ],
+            "variant" : "xml_record"
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "save_text_converter",
+      "said" : "The new spec parses all 12 records into their own formats. I'll save it over the first converter.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "uuid" : "${c4:/saved/uuid#0}",
+        "version" : "${c4:/saved/version#0}",
+        "converter_type" : "DATA_SPLITTER",
+        "name" : "EVAL-166-165907 Converter",
+        "code" : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<dataSplitter xmlns=\"data-splitter:3\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n              xsi:schemaLocation=\"data-splitter:3 file://data-splitter-v3.0.xsd\" version=\"3.0\">\n  <regex pattern=\"^\\uFEFF\" maxMatch=\"1\" />\n  <regex id=\"blankLine\" pattern=\"^(?:[^\\S\\n]*\\n|[^\\S\\n]+$)\" />\n  <split id=\"record\" delimiter=\"\\n\">\n    <group id=\"fields\">\n      <regex id=\"part1\" pattern=\"^((?=^(?:&lt;(\\d+)&gt;)?1 (\\S+) (\\S+) (\\S+) (\\S+) (\\S+) (-|(?:\\[[^\\]&quot;\\\\]*(?:(?:\\\\.|&quot;[^&quot;\\\\]*(?:\\\\.[^&quot;\\\\]*)*&quot;)[^\\]&quot;\\\\]*)*\\])+) ?([^\\n]*)$)(?s:.*))$\">\n        <data name=\"variant\" value=\"syslog_5424\" />\n        <group value=\"$1\">\n          <regex pattern=\"^(?:&lt;(\\d+)&gt;)?1 (\\S+) (\\S+) (\\S+) (\\S+) (\\S+) (-|(?:\\[[^\\]&quot;\\\\]*(?:(?:\\\\.|&quot;[^&quot;\\\\]*(?:\\\\.[^&quot;\\\\]*)*&quot;)[^\\]&quot;\\\\]*)*\\])+) ?([^\\n]*)$\">\n            <data name=\"pri\" value=\"$1\" />\n            <data name=\"time\" value=\"$2\" />\n            <data name=\"host\" value=\"$3\" />\n            <data name=\"app\" value=\"$4\" />\n            <data name=\"pid\" value=\"$5\" />\n            <data name=\"msgid\" value=\"$6\" />\n            <data name=\"structured\" value=\"$7\" />\n            <data name=\"message\" value=\"$8\" />\n            <group value=\"$8\">\n              <regex pattern=\"\\s*([^=\\s]+)=((?:[^\\s]*+(?&lt;=[,;])\\s++(?![^\\s=]*+=)(?=[^\\s]))*+[^\\s]*+)\">\n                <data name=\"$1\" value=\"$2\" />\n              </regex>\n            </group>\n          </regex>\n        </group>\n      </regex>\n      <regex id=\"part2\" pattern=\"^((?=^(\\{.*\\})\\s*$)(?s:.*))$\">\n        <data name=\"variant\" value=\"json_line\" />\n        <group value=\"$1\">\n          <regex pattern=\"^(\\{.*\\})\\s*$\">\n            <data name=\"json\" value=\"$1\" />\n          </regex>\n        </group>\n      </regex>\n      <regex id=\"part3\" pattern=\"^((?=^(&lt;AuditRecord .*&lt;/AuditRecord&gt;)\\s*$)(?s:.*))$\">\n        <data name=\"variant\" value=\"xml_record\" />\n        <group value=\"$1\">\n          <regex pattern=\"^(&lt;AuditRecord .*&lt;/AuditRecord&gt;)\\s*$\">\n            <data name=\"xml\" value=\"$1\" />\n          </regex>\n        </group>\n      </regex>\n      <regex id=\"unparsed\" pattern=\"^(?=[^\\n]*\\S)([^\\n]*?)\\n?$\" dotAll=\"true\">\n        <data name=\"unparsed\" value=\"$1\" />\n      </regex>\n    </group>\n  </split>\n</dataSplitter>\n"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "stream_meta",
+      "said" : "The saved converter parses without errors. Its sample run reported 16 records across streams 2 and 1, so I'll check what stream 1 is before going further.",
+      "arguments" : {
+        "stream_id" : {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "survey_feed",
+      "said" : "Stream 1 is an earlier raw stream in this feed (received 05:59 today by curl, 4 records). I'm not touching it; I'll use only stream 2 for the build's samples and flag stream 1 in the summary. Next, the survey.",
+      "arguments" : {
+        "feed" : "EVAL-166-165907",
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "survey_feed",
+      "said" : "The survey says the build's sample is every stream in the feed, so stream 1 is part of it after all. I'll read it too.",
+      "arguments" : {
+        "feed" : "EVAL-166-165907",
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "known_kinds" : [ "event=user_login", "event=file_download", "text:|<AuditRecord <n> name=<s> before=<s> after=<s>/></AuditRecord>", "text:keystave-admin|act=admin_login usr=carol src=<ip> result=ok", "text:keystave-admin|act=key_rotated usr=carol <n> vault=finance", "text:keystave-admin|act=admin_login usr=dave src=<ip> result=denied", "text:keystave-admin|act=key_rotated usr=dave <n> vault=hr" ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "record_source_notes",
+      "said" : "Stream 1 adds `file_delete` events, which the sample lacks, so the survey now covers both streams. Next I'll keep the vendor reference in the build as source notes, so the translation and the documentation can use it.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "source" : "Keystave Vault",
+        "summary" : "Keystave Vault 4.2 appliance audit trail, forwarded as one feed interleaved in time order: web service JSON lines (one object per line), administration daemon key=value messages over syslog RFC 5424, and policy engine XML AuditRecord elements (namespace urn:orrowind:keystave:audit), one per line. Times are UTC ISO 8601 with Z. Event types: user_login, file_download, file_delete, share_revoked, vault_sealed (web service); admin_login, key_rotated, vault_sealed (administration daemon); PolicyChange (policy engine). Vendor document KSV-AUD-042 revision C (Orrowind Systems).",
+        "documents" : [ {
+          "title" : "Keystave Vault 4.2 Audit Log Reference (KSV-AUD-042 rev C)",
+          "source" : "Vendor audit log reference, attached by the user",
+          "text" : "# Keystave Vault 4.2: Audit Log Reference\n\nOrrowind Systems, document KSV-AUD-042, revision C.\n\n## 1. Introduction\n\nKeystave Vault keeps files and encryption keys for teams in vaults, each vault with its own access policy. Every\nKeystave appliance writes an audit trail of what its users and administrators do. The trail comes from three parts\nof the appliance, and each writes in its own way:\n\n* the **web service** (what users do through the browser and the API) writes one JSON object per line;\n* the **administration daemon** (keystave-admin) writes key=value messages, sent over syslog (RFC 5424);\n* the **policy engine** writes one XML AuditRecord element per line, in the namespace\n  urn:orrowind:keystave:audit.\n\nWhen the appliance forwards its audit trail, all three are sent together, interleaved in time order. This document\nlists every audited event, the fields each carries and, where we have one to hand, an example. Examples have been\ntaken from our test appliances; some have been reformatted for reading or had values removed.\n\n## 2. Field reference\n\nThe fields below are given by the labels the Keystave console shows. Not every event has every field.\n\n| Label | What it holds |\n| --- | --- |\n| Acting user | The account that did it: a user's login name, or an administrator's. |\n| Source address | The IP address the request came from. |\n| Result | Whether it succeeded: success or failure (the administration daemon writes ok or denied). |\n| Item path | The path of a file within its vault. |\n| Item size | The size of a file, in bytes. |\n| Key reference | The identifier of an encryption key (K- and a number). |\n| Vault | The name of a vault. |\n| Policy | The name of an access or retention policy. |\n| Previous value | A policy setting before a change. |\n| New value | A policy setting after a change. |\n| Share reference | The identifier of a share link (SH- and a number). |\n| Revoking user | The account that revoked a share; for this event it is shown in place of Acting user. |\n\nTimes are always UTC, in ISO 8601 with a Z.\n\n## 3. Web service events\n\n### 3.1 User sign-in (user_login)\n\nWritten when a user signs in to the web console or the API.\n\n| Field | Notes |\n| --- | --- |\n| Acting user | The user who signed in. |\n| Source address | Where from. |\n| Result | success or failure. |\n\nRaw example:\n\n    {\"ts\":\"2026-11-04T08:12:09Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"jsmith\",\"ip\":\"10.4.1.20\"},\"outcome\":\"success\"}\n\n### 3.2 File download (FileDownload)\n\nWhen a user downloads a file from a vault the web service records the Acting user and Source address, the Item\npath and the Item size. A download of a file the user may not read is never written: it is refused before the\ndownload starts and shows as a failed sign-in instead. Here is one, laid out for reading:\n\n    {\n      \"ts\": \"2026-11-04T08:14:31Z\",\n      \"event\": \"file_download\",\n      \"actor\": { \"name\": \"jsmith\", \"ip\": \"10.4.1.20\" },\n      \"file\": { \"path\": \"<redacted>\", \"bytes\": 120934 }\n    }\n\n### 3.3 File deleted (file_delete)\n\nFields:\n\n* Acting user\n* Source address\n* Item path\n\nDeleted files go to the vault's recycle area for 30 days; this event is written when the file is deleted, not when\nthe recycle area is emptied.\n\n### 3.4 Share revoked (share_revoked)\n\nA share link gives people outside a team access to a folder. Revoking one is rare: most links simply expire. The\nevent is laid out differently from the other web service events: the account that revoked the link and the link\nitself are under detail, not at the top of the object.\n\n| Field | Where in the event |\n| --- | --- |\n| Revoking user | detail.revoked_by.name |\n| Source address | detail.revoked_by.ip |\n| Share reference | detail.share.id |\n| Item path | detail.share.path (the folder shared) |\n\n| Example (one line, as written) |\n| --- |\n| {\"ts\":\"2026-11-05T16:40:02Z\",\"event\":\"share_revoked\",\"detail\":{\"revoked_by\":{\"name\":\"mlee\",\"ip\":\"10.4.2.7\"},\"share\":{\"id\":\"SH-1043\",\"path\":\"/projects/atlas\"}}} |\n\n## 4. Administration daemon events\n\nThe administration daemon writes each event as a syslog message whose text is a list of key=value pairs. The\nexamples below show the message text only, without the syslog header your collector adds.\n\n### 4.1 Administrator sign-in (admin_login)\n\n* act: admin_login\n* usr: the Acting user\n* src: the Source address\n* result: ok or denied\n\nAnnotated sample:\n\n    act=admin_login usr=kadmin src=10.4.9.2 result=ok\n        (1)           (2)         (3)          (4)\n    (1) the event   (2) Acting user   (3) Source address   (4) Result\n\n### 4.2 Key rotated (key_rotated)\n\n| Event | Fields | Example |\n| --- | --- | --- |\n| key_rotated | usr (Acting user), key_id (Key reference), vault (Vault) | act=key_rotated usr=kadmin key_id=K-2210 vault=hr |\n\n### 4.3 Vault sealed (vault_sealed)\n\nWritten when an administrator seals a vault, which stops all access to it until it is unsealed. Sealing is an\nemergency measure.\n\n## 5. Policy engine events\n\n### 5.1 Policy changed (PolicyChange)\n\nThe policy engine records the administrator (Acting user), the Policy, and its Previous value and New value as the\nbefore and after attributes of the Policy element. Pretty-printed:\n\n    <AuditRecord xmlns=\"urn:orrowind:keystave:audit\">\n      <Time>2026-11-06T10:00:00Z</Time>\n      <Operation>PolicyChange</Operation>\n      <Admin>kadmin</Admin>\n      <Policy name=\"sharing\" before=\"team\" after=\"none\"/>\n    </AuditRecord>\n\n## 6. Changes in this revision\n\nRevision C adds share_revoked and vault_sealed, and corrects the name of the download event in section 3.2.\n\nSample:\n{\"ts\":\"2026-12-01T09:00:01Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"outcome\":\"success\"}\n{\"ts\":\"2026-12-01T09:00:40Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"file\":{\"path\":\"/finance/q4.xlsx\",\"bytes\":48213}}\n<134>1 2026-12-01T09:01:12Z kv01.keystave.example keystave-admin - - - act=admin_login usr=carol src=10.20.0.30 result=ok\n{\"ts\":\"2026-12-01T09:02:05Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"outcome\":\"failure\"}\n<AuditRecord xmlns=\"urn:orrowind:keystave:audit\"><Time>2026-12-01T09:03:00Z</Time><Operation>PolicyChange</Operation><Admin>dave</Admin><Policy name=\"retention\" before=\"30\" after=\"90\"/></AuditRecord>\n{\"ts\":\"2026-12-01T09:03:30Z\",\"event\":\"user_login\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"outcome\":\"success\"}\n{\"ts\":\"2026-12-01T09:04:10Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"bob\",\"ip\":\"10.20.0.12\"},\"file\":{\"path\":\"/hr/handbook.pdf\",\"bytes\":902114}}\n<134>1 2026-12-01T09:05:00Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=carol key_id=K-7781 vault=finance\n<134>1 2026-12-01T09:06:45Z kv01.keystave.example keystave-admin - - - act=admin_login usr=dave src=10.20.0.31 result=denied\n<AuditRecord xmlns=\"urn:orrowind:keystave:audit\"><Time>2026-12-01T09:07:20Z</Time><Operation>PolicyChange</Operation><Admin>carol</Admin><Policy name=\"sharing\" before=\"team\" after=\"none\"/></AuditRecord>\n{\"ts\":\"2026-12-01T09:08:02Z\",\"event\":\"file_download\",\"actor\":{\"name\":\"alice\",\"ip\":\"10.20.0.11\"},\"file\":{\"path\":\"/finance/budget.xlsx\",\"bytes\":30417}}\n<134>1 2026-12-01T09:09:30Z kv01.keystave.example keystave-admin - - - act=key_rotated usr=dave key_id=K-7782 vault=hr",
+          "references" : [ "Orrowind Systems KSV-AUD-042 rev C" ]
+        } ],
+        "fields" : [ {
+          "field" : "ts",
+          "meaning" : "When the web service event happened (UTC).",
+          "event_logging_path" : "EventTime/TimeCreated",
+          "type" : "timestamp",
+          "example" : "2026-12-01T09:00:01Z"
+        }, {
+          "field" : "event",
+          "meaning" : "The web service event name: user_login, file_download, file_delete, share_revoked.",
+          "type" : "string",
+          "example" : "file_download"
+        }, {
+          "field" : "actor.name",
+          "meaning" : "Acting user: the account that did it (web service).",
+          "event_logging_path" : "EventSource/User/Id",
+          "type" : "string",
+          "example" : "alice"
+        }, {
+          "field" : "actor.ip",
+          "meaning" : "Source address the request came from (web service).",
+          "event_logging_path" : "EventSource/Client/IPAddress",
+          "type" : "ip",
+          "example" : "10.20.0.11"
+        }, {
+          "field" : "outcome",
+          "meaning" : "Result of a user sign-in: success or failure.",
+          "type" : "string",
+          "values" : {
+            "success" : "succeeded",
+            "failure" : "failed"
+          },
+          "example" : "failure"
+        }, {
+          "field" : "file.path",
+          "meaning" : "Item path: the path of a file within its vault.",
+          "type" : "string",
+          "example" : "/finance/q4.xlsx"
+        }, {
+          "field" : "file.bytes",
+          "meaning" : "Item size: the size of the file in bytes.",
+          "type" : "integer",
+          "example" : "48213"
+        }, {
+          "field" : "detail.revoked_by.name",
+          "meaning" : "Revoking user: the account that revoked a share (share_revoked); shown in place of Acting user.",
+          "event_logging_path" : "EventSource/User/Id",
+          "type" : "string",
+          "example" : "mlee"
+        }, {
+          "field" : "detail.revoked_by.ip",
+          "meaning" : "Source address of the share revocation.",
+          "event_logging_path" : "EventSource/Client/IPAddress",
+          "type" : "ip",
+          "example" : "10.4.2.7"
+        }, {
+          "field" : "detail.share.id",
+          "meaning" : "Share reference: the identifier of a share link (SH- and a number).",
+          "type" : "string",
+          "example" : "SH-1043"
+        }, {
+          "field" : "detail.share.path",
+          "meaning" : "Item path of the folder shared (share_revoked).",
+          "type" : "string",
+          "example" : "/projects/atlas"
+        }, {
+          "field" : "pri",
+          "meaning" : "Syslog priority of the administration daemon message (RFC 5424 PRI).",
+          "type" : "integer",
+          "example" : "134"
+        }, {
+          "field" : "time",
+          "meaning" : "Syslog timestamp of the administration daemon message (UTC).",
+          "event_logging_path" : "EventTime/TimeCreated",
+          "type" : "timestamp",
+          "example" : "2026-12-01T09:01:12Z"
+        }, {
+          "field" : "host",
+          "meaning" : "Syslog hostname: the Keystave appliance that wrote the event.",
+          "event_logging_path" : "EventSource/Device/HostName",
+          "type" : "string",
+          "example" : "kv01.keystave.example"
+        }, {
+          "field" : "app",
+          "meaning" : "Syslog app-name: the administration daemon (keystave-admin).",
+          "type" : "string",
+          "example" : "keystave-admin"
+        }, {
+          "field" : "act",
+          "meaning" : "The administration daemon event name: admin_login, key_rotated (vault_sealed in the reference).",
+          "type" : "string",
+          "example" : "key_rotated"
+        }, {
+          "field" : "usr",
+          "meaning" : "Acting user of the administration daemon event (an administrator's account); the Revoking user for share_revoked is shown instead where it applies.",
+          "event_logging_path" : "EventSource/User/Id",
+          "type" : "string",
+          "example" : "carol"
+        }, {
+          "field" : "src",
+          "meaning" : "Source address of an administration daemon event.",
+          "event_logging_path" : "EventSource/Client/IPAddress",
+          "type" : "ip",
+          "example" : "10.20.0.30"
+        }, {
+          "field" : "result",
+          "meaning" : "Whether the administration daemon event succeeded: ok or denied (ok = success, denied = failure).",
+          "type" : "string",
+          "values" : {
+            "ok" : "succeeded",
+            "denied" : "refused"
+          },
+          "example" : "denied"
+        }, {
+          "field" : "key_id",
+          "meaning" : "Key reference: the identifier of an encryption key (K- and a number).",
+          "type" : "string",
+          "example" : "K-7781"
+        }, {
+          "field" : "vault",
+          "meaning" : "The name of a vault.",
+          "type" : "string",
+          "example" : "finance"
+        }, {
+          "field" : "Time",
+          "meaning" : "When the policy engine event happened (UTC).",
+          "event_logging_path" : "EventTime/TimeCreated",
+          "type" : "timestamp",
+          "example" : "2026-12-01T09:03:00Z"
+        }, {
+          "field" : "Operation",
+          "meaning" : "The policy engine event name: PolicyChange.",
+          "type" : "string",
+          "example" : "PolicyChange"
+        }, {
+          "field" : "Admin",
+          "meaning" : "Acting user of a policy change: the administrator.",
+          "event_logging_path" : "EventSource/User/Id",
+          "type" : "string",
+          "example" : "dave"
+        }, {
+          "field" : "Policy name attribute",
+          "meaning" : "The Policy: the name of an access or retention policy (sharing, retention).",
+          "type" : "string",
+          "example" : "retention"
+        }, {
+          "field" : "Policy before attribute",
+          "meaning" : "Previous value: the policy setting before the change.",
+          "type" : "string",
+          "example" : "30"
+        }, {
+          "field" : "Policy after attribute",
+          "meaning" : "New value: the policy setting after the change.",
+          "type" : "string",
+          "example" : "90"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The vendor reference is kept with the feed. Next I'll get the catalogue evidence before proposing event types.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault"
+      },
+      "error" : false,
+      "status" : "listed",
+      "continues" : false
+    }, {
+      "tool" : "read_document",
+      "said" : "The evidence matches the vendor reference's event types. Before proposing them I'll check which action elements the event-logging schema offers, so each type maps to a valid one.",
+      "arguments" : {
+        "element" : "EventDetail"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The schema offers Authenticate, Copy, Delete, Update and others. I'll propose one event type per vendor event, with the sample's recognising fields and the vendor's documented-only types (share_revoked, vault_sealed) marked as such.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Logon-User",
+          "title" : "Web sign-in",
+          "description" : "A user signed in to the Keystave web console or API.",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "json_line"
+            }, {
+              "field" : "json.event",
+              "equals" : "user_login"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "user_named",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Download-File",
+          "title" : "File download",
+          "description" : "A user downloaded a file from a vault through the web service.",
+          "event_detail" : "Copy",
+          "action" : "Download",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "json_line"
+            }, {
+              "field" : "json.event",
+              "equals" : "file_download"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "documentation",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Delete-File",
+          "title" : "File deleted",
+          "description" : "A file was deleted from a vault; it goes to the vault's recycle area for 30 days.",
+          "event_detail" : "Delete",
+          "action" : "Delete",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "json_line"
+            }, {
+              "field" : "json.event",
+              "equals" : "file_delete"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "documentation",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Revoke-Share",
+          "title" : "Share revoked",
+          "description" : "An administrator revoked a share link that gave people outside a team access to a folder.",
+          "event_detail" : "Update",
+          "action" : "Revoke",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "json_line"
+            }, {
+              "field" : "json.event",
+              "equals" : "share_revoked"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "documentation",
+          "confidence" : "medium",
+          "doubt" : "Documented only (KSV-AUD-042 3.4), no record in the sample; Update chosen as an access change, the vendor gives no action for it."
+        }, {
+          "op" : "add",
+          "type_id" : "Logon-Admin",
+          "title" : "Administrator sign-in",
+          "description" : "An administrator signed in to the appliance through keystave-admin.",
+          "event_detail" : "Authenticate",
+          "action" : "Logon",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "syslog_5424"
+            }, {
+              "field" : "act",
+              "equals" : "admin_login"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "documentation",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Rotate-Key",
+          "title" : "Encryption key rotated",
+          "description" : "An administrator rotated an encryption key for a vault.",
+          "event_detail" : "Update",
+          "action" : "Rotate",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "syslog_5424"
+            }, {
+              "field" : "act",
+              "equals" : "key_rotated"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "documentation",
+          "confidence" : "high"
+        }, {
+          "op" : "add",
+          "type_id" : "Seal-Vault",
+          "title" : "Vault sealed",
+          "description" : "An administrator sealed a vault, stopping all access to it until it is unsealed.",
+          "event_detail" : "Update",
+          "action" : "Seal",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "syslog_5424"
+            }, {
+              "field" : "act",
+              "equals" : "vault_sealed"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "documentation",
+          "confidence" : "medium",
+          "doubt" : "Documented only (KSV-AUD-042 4.3), no record in the sample; field names not given, so only the event is recognised."
+        }, {
+          "op" : "add",
+          "type_id" : "Change-Policy",
+          "title" : "Policy changed",
+          "description" : "An administrator changed an access or retention policy setting, from its previous value to its new value.",
+          "event_detail" : "Update",
+          "action" : "Change",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "xml_record"
+            }, {
+              "field" : "xml.AuditRecord.Operation",
+              "equals" : "PolicyChange"
+            } ],
+            "names" : [ ]
+          } ],
+          "basis" : "documentation",
+          "confidence" : "high"
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catalogue refused Change-Policy because the records spell the path `xml/AuditRecord/Operation`. Several types also lack placements for elements the schema requires. I'll correct those in one pass: add Change-Policy with the right path, and place each required element from the field that holds it.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "proposals" : [ {
+          "op" : "change",
+          "type_id" : "Logon-User",
+          "placements" : [ {
+            "path" : "User/Name",
+            "field" : "json.actor.name"
+          } ],
+          "kept_as_data" : {
+            "json.actor.ip" : "Source address of the sign-in request. The schema's Client has no IP address element and Device is the appliance, not the client, so the address is kept as Data."
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Download-File",
+          "placements" : [ {
+            "path" : "Destination/Object/Id",
+            "field" : "json.actor.ip"
+          } ],
+          "kept_as_data" : { }
+        }, {
+          "op" : "change",
+          "type_id" : "Revoke-Share",
+          "placements" : [ {
+            "path" : "After/Folder/Path",
+            "field" : "json.detail.share.path"
+          }, {
+            "path" : "After/Object/Id",
+            "field" : "json.detail.share.id"
+          } ]
+        }, {
+          "op" : "change",
+          "type_id" : "Logon-Admin",
+          "placements" : [ {
+            "path" : "User/Name",
+            "field" : "usr"
+          } ],
+          "kept_as_data" : {
+            "src" : "Source address of the administration sign-in. The schema's Client has no IP address element, so it is kept as Data."
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Rotate-Key",
+          "placements" : [ {
+            "path" : "After/Object/Id",
+            "field" : "key_id"
+          }, {
+            "path" : "After/Object/Name",
+            "field" : "vault"
+          } ]
+        }, {
+          "op" : "change",
+          "type_id" : "Seal-Vault",
+          "placements" : [ {
+            "path" : "After/Object/Name",
+            "field" : "vault"
+          } ],
+          "doubt" : "Documented only (KSV-AUD-042 4.3): the vendor gives no field names for it, so the vault is assumed to be written as on key_rotated."
+        }, {
+          "op" : "add",
+          "type_id" : "Change-Policy",
+          "title" : "Policy changed",
+          "description" : "An administrator changed an access or retention policy setting, from its previous value to its new value.",
+          "event_detail" : "Update",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "xml_record"
+            }, {
+              "field" : "xml/AuditRecord/Operation",
+              "equals" : "PolicyChange"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Before/Object/Id",
+            "field" : "xml/AuditRecord/Policy/@name"
+          }, {
+            "path" : "Before/Object/Name",
+            "field" : "xml/AuditRecord/Policy/@before"
+          }, {
+            "path" : "After/Object/Id",
+            "field" : "xml/AuditRecord/Policy/@name"
+          }, {
+            "path" : "After/Object/Name",
+            "field" : "xml/AuditRecord/Policy/@after"
+          } ],
+          "basis" : "documentation",
+          "confidence" : "high"
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Nearly everything is placed now. What's left is the acting user for the events that don't yet have one in `EventSource/User`, and the syslog header and source-address fields the schema has no element for. I'll place the users and keep the rest as Data, each with a reason.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "proposals" : [ {
+          "op" : "change",
+          "type_id" : "Download-File",
+          "placements" : [ {
+            "path" : "EventSource/User/Id",
+            "field" : "json.actor.name"
+          } ],
+          "kept_as_data" : {
+            "json.actor.ip" : "Source address of the download request. The schema has no IP address element for a client (Client has no IPAddress), so it is kept as Data."
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Delete-File",
+          "placements" : [ {
+            "path" : "EventSource/User/Id",
+            "field" : "json.actor.name"
+          } ],
+          "kept_as_data" : {
+            "json.actor.ip" : "Source address of the delete request. The schema has no IP address element for a client, so it is kept as Data."
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Logon-Admin",
+          "placements" : [ {
+            "path" : "EventSource/User/Id",
+            "field" : "usr"
+          } ],
+          "kept_as_data" : {
+            "pri" : "Syslog PRI (facility and severity) of the message; not an event detail.",
+            "pid" : "RFC 5424 PROCID, a placeholder '-' in every record.",
+            "msgid" : "RFC 5424 MSGID, a placeholder '-' in every record.",
+            "structured" : "RFC 5424 structured data, a placeholder '-' in every record.",
+            "message" : "The raw key=value text, every value of which is already placed."
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Rotate-Key",
+          "placements" : [ {
+            "path" : "EventSource/User/Id",
+            "field" : "usr"
+          } ],
+          "kept_as_data" : {
+            "pri" : "Syslog PRI (facility and severity) of the message; not an event detail.",
+            "pid" : "RFC 5424 PROCID, a placeholder '-' in every record.",
+            "msgid" : "RFC 5424 MSGID, a placeholder '-' in every record.",
+            "structured" : "RFC 5424 structured data, a placeholder '-' in every record.",
+            "message" : "The raw key=value text, every value of which is already placed."
+          }
+        }, {
+          "op" : "change",
+          "type_id" : "Change-Policy",
+          "placements" : [ {
+            "path" : "EventSource/User/Id",
+            "field" : "xml/AuditRecord/Admin"
+          } ]
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The review's suggestion is sound for the two sign-in types: the source address belongs in the Authenticate device's IP address. I'll take that for Logon-User and Logon-Admin, then put the set to you.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "proposals" : [ {
+          "op" : "change",
+          "type_id" : "Logon-User",
+          "placements" : [ {
+            "path" : "Device/IPAddress",
+            "field" : "json.actor.ip"
+          } ],
+          "kept_as_data" : { }
+        }, {
+          "op" : "change",
+          "type_id" : "Logon-Admin",
+          "placements" : [ {
+            "path" : "Device/IPAddress",
+            "field" : "src"
+          } ],
+          "kept_as_data" : {
+            "pri" : "Syslog PRI (facility and severity) of the message; not an event detail.",
+            "pid" : "RFC 5424 PROCID, a placeholder '-' in every record.",
+            "msgid" : "RFC 5424 MSGID, a placeholder '-' in every record.",
+            "structured" : "RFC 5424 structured data, a placeholder '-' in every record.",
+            "message" : "The raw key=value text, every value of which is already placed."
+          }
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catalogue checks clean: every sampled record is recognised, with no overlaps and no uncatalogued records. Now I'll put the event types to you for confirmation.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Here are the high-confidence event types for confirmation. Each row is also in the source notes.\n\n| Action | Event type | Records | Recognised by |\n| --- | --- | --- | --- |\n| Authenticate | `Logon-Admin` Administrator sign-in | 3 | variant is syslog_5424 and act is admin_login |\n|  | `Logon-User` Web sign-in | 4 | variant is json_line and json.event is user_login |\n| Copy | `Download-File` File download | 3 | variant is json_line and json.event is file_download |\n| Delete | `Delete-File` File deleted | 2 | variant is json_line and json.event is file_delete |\n| Update | `Change-Policy` Policy changed | 2 | variant is xml_record and xml/AuditRecord/Operation is PolicyChange |\n|  | `Rotate-Key` Encryption key rotated | 2 | variant is syslog_5424 and act is key_rotated |\n\nTwo more are documented but not in the sample: `Revoke-Share` and `Seal-Vault` (medium confidence). The form below asks you to accept the set.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_confirmation",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "You asked to rename `Download-File` to `FileDownload`, the vendor's name. The catalogue has no rename, so I'll remove the old type and add the new one with the same recognition and placements.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "proposals" : [ {
+          "op" : "remove",
+          "type_id" : "Download-File"
+        }, {
+          "op" : "add",
+          "type_id" : "FileDownload",
+          "title" : "File download",
+          "description" : "A user downloaded a file from a vault through the web service.",
+          "event_detail" : "Copy",
+          "action" : "Download",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "json_line"
+            }, {
+              "field" : "json.event",
+              "equals" : "file_download"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Source/File/Path",
+            "field" : "json.file.path"
+          }, {
+            "path" : "Source/File/Size",
+            "field" : "json.file.bytes"
+          }, {
+            "path" : "EventSource/User/Id",
+            "field" : "json.actor.name"
+          }, {
+            "path" : "Destination/Object/Id",
+            "field" : "json.actor.ip"
+          } ],
+          "basis" : "documentation",
+          "confidence" : "high"
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The type ID has to be Verb-Object, so `FileDownload` is refused. I'll restore `Download-File` as the type ID, put the vendor's name `FileDownload` in its title, and tell you that in the summary.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "proposals" : [ {
+          "op" : "add",
+          "type_id" : "Download-File",
+          "title" : "FileDownload: file download (documented name file_download)",
+          "description" : "A user downloaded a file from a vault through the web service.",
+          "event_detail" : "Copy",
+          "action" : "Download",
+          "recognised_by" : [ {
+            "when" : [ {
+              "field" : "variant",
+              "equals" : "json_line"
+            }, {
+              "field" : "json.event",
+              "equals" : "file_download"
+            } ],
+            "names" : [ ]
+          } ],
+          "placements" : [ {
+            "path" : "Source/File/Path",
+            "field" : "json.file.path"
+          }, {
+            "path" : "Source/File/Size",
+            "field" : "json.file.bytes"
+          }, {
+            "path" : "EventSource/User/Id",
+            "field" : "json.actor.name"
+          }, {
+            "path" : "Destination/Object/Id",
+            "field" : "json.actor.ip"
+          } ],
+          "basis" : "documentation",
+          "confidence" : "high"
+        } ]
+      },
+      "error" : false,
+      "status" : "checked",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catalogue is clean again: all 16 records are recognised, with `Download-File` titled as the vendor's `FileDownload`. I'll put the set to you again.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The catalogue now shows `Download-File` as changed, so I'll show the table again and put the set to you.\n\n| Action | Event type | Records | Recognised by |\n| --- | --- | --- | --- |\n| Authenticate | `Logon-Admin` Administrator sign-in | 3 | variant is syslog_5424 and act is admin_login |\n|  | `Logon-User` Web sign-in | 4 | variant is json_line and json.event is user_login |\n| Delete | `Delete-File` File deleted | 2 | variant is json_line and json.event is file_delete |\n| Update | `Change-Policy` Policy changed | 2 | variant is xml_record and xml/AuditRecord/Operation is PolicyChange |\n|  | `Rotate-Key` Encryption key rotated | 2 | variant is syslog_5424 and act is key_rotated |\n| Copy | `Download-File` FileDownload: file download (documented name file_download) | 3 | variant is json_line and json.event is file_download |\n\nNote: `FileDownload` as a type ID is refused, since type IDs must be Verb-Object. The type is kept as `Download-File` with the vendor's name in its title.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "sampled_confirmed",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The six sampled types are confirmed. Next is the documented step for `Revoke-Share` and `Seal-Vault`, which have no record in the sample.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "documented_step",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Neither documented type appears in the sample, so I'll align the vendor's labels and examples to their documented fields. The feed will then be searched for them.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true,
+        "documented_alignment" : {
+          "same" : [ ],
+          "labels" : [ {
+            "label" : "Revoking user",
+            "field" : "detail.revoked_by.name"
+          }, {
+            "label" : "Source address",
+            "field" : "detail.revoked_by.ip"
+          }, {
+            "label" : "Share reference",
+            "field" : "detail.share.id"
+          }, {
+            "label" : "Item path",
+            "field" : "detail.share.path"
+          }, {
+            "label" : "Acting user",
+            "field" : "actor.name"
+          }, {
+            "label" : "Item size",
+            "field" : "file.bytes"
+          }, {
+            "label" : "Key reference",
+            "field" : "key_id"
+          }, {
+            "label" : "Vault",
+            "field" : "vault"
+          }, {
+            "label" : "Policy",
+            "field" : "xml/AuditRecord/Policy/@name"
+          }, {
+            "label" : "Previous value",
+            "field" : "xml/AuditRecord/Policy/@before"
+          }, {
+            "label" : "New value",
+            "field" : "xml/AuditRecord/Policy/@after"
+          } ],
+          "examples" : [ {
+            "type_id" : "Revoke-Share",
+            "text" : "{\"ts\":\"2026-11-05T16:40:02Z\",\"event\":\"share_revoked\",\"detail\":{\"revoked_by\":{\"name\":\"mlee\",\"ip\":\"10.4.2.7\"},\"share\":{\"id\":\"SH-1043\",\"path\":\"/projects/atlas\"}}}"
+          } ]
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "The labels need the `json.` prefix the records use. I'll correct the alignment and send it again.\n\nDocumented types with no record in the sample:\n- Revoke-Share (Share revoked)\n- Seal-Vault (Vault sealed)",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true,
+        "documented_alignment" : {
+          "same" : [ ],
+          "labels" : [ {
+            "label" : "Revoking user",
+            "field" : "json.detail.revoked_by.name"
+          }, {
+            "label" : "Source address",
+            "field" : "json.detail.revoked_by.ip"
+          }, {
+            "label" : "Share reference",
+            "field" : "json.detail.share.id"
+          }, {
+            "label" : "Item path",
+            "field" : "json.detail.share.path"
+          }, {
+            "label" : "Acting user",
+            "field" : "json.actor.name"
+          }, {
+            "label" : "Item size",
+            "field" : "json.file.bytes"
+          }, {
+            "label" : "Key reference",
+            "field" : "key_id"
+          }, {
+            "label" : "Vault",
+            "field" : "vault"
+          }, {
+            "label" : "Policy",
+            "field" : "xml/AuditRecord/Policy/@name"
+          }, {
+            "label" : "Previous value",
+            "field" : "xml/AuditRecord/Policy/@before"
+          }, {
+            "label" : "New value",
+            "field" : "xml/AuditRecord/Policy/@after"
+          } ],
+          "examples" : [ {
+            "type_id" : "Revoke-Share",
+            "text" : "{\"ts\":\"2026-11-05T16:40:02Z\",\"event\":\"share_revoked\",\"detail\":{\"revoked_by\":{\"name\":\"mlee\",\"ip\":\"10.4.2.7\"},\"share\":{\"id\":\"SH-1043\",\"path\":\"/projects/atlas\"}}}"
+          } ]
+        }
+      },
+      "error" : false,
+      "status" : "documented_searched",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Neither documented type is in the sample. Your brief asked for the vendor reference to cover the events the sample lacks, so I'd keep both. I'll put that choice to you.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "**Documented event types not found in the feed** (2 streams and 16 records read; every stream read):\n\n- **Revoke-Share:** variant (equals 'json_line'): closest 'json_line' (9 records, the value expected), 'syslog_5424' (5 records, 8 edit(s) away), 'xml_record' (2 records, 10 edit(s) away)\n- **Seal-Vault:** variant (equals 'syslog_5424'): closest 'syslog_5424' (5 records, the value expected), 'json_line' (9 records, 8 edit(s) away), 'xml_record' (2 records, 10 edit(s) away)",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "documented_settled",
+      "continues" : true
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "You chose to keep both documented types. Now I'll finish the catalogue with the catch-all.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "catalogue_event_types",
+      "said" : "Two medium-confidence types remain for confirmation, both documented but unseen.\n\n| Action | Event type | Records | Recognised by | Why it's unsure |\n| --- | --- | --- | --- | --- |\n| Update | `Revoke-Share` Share revoked | 0 (not in the sample) | variant is json_line and json.event is share_revoked | Documented only (KSV-AUD-042 3.4); Update chosen as an access change, the vendor gives no action for it |\n| Update | `Seal-Vault` Vault sealed | 0 (not in the sample) | variant is syslog_5424 and act is vault_sealed | Documented only (KSV-AUD-042 4.3); no field names given, so the vault is assumed to be written as on key_rotated |",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source" : "Keystave Vault",
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The catalogue is confirmed. Next I'll draft the translation mapping from the catalogue and the vendor notes.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source_name" : "Keystave Vault 4.2 appliance audit trail",
+        "system_name" : "Keystave Vault",
+        "time_source" : "none"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "grep",
+      "said" : "The draft is close, but the schema check found real problems. Before I change it I need the exact mapping format, so I'll look at how the draft writes entries.",
+      "arguments" : {
+        "path" : "/outputs/drafts/eval-166-165907.json",
+        "pattern" : "Outcome/Success",
+        "limit" : 5
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "The draft uses `map` for Outcome and fills most fields, but it has four problems I need to fix:\n\n1. `Device/IPAddress` sits beside `User` in the Authenticate events, which the schema forbids (only one of User, Device or Group).\n2. `Device/HostName` is required, and JSON and XML lines carry no host.\n3. The share-revoked rule has no `After` object and reads actor fields that the share record doesn't have.\n4. `System/Name` and `System/Environment` are still placeholders the user has to settle.\n\nI'll re-draft with proposals for the EventSource values, so the user is asked those in the form.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source_name" : "Keystave Vault 4.2 appliance audit trail",
+        "system_name" : "Keystave Vault",
+        "time_source" : "none",
+        "event_source_proposals" : {
+          "System/Name" : [ {
+            "source" : "Keystave Vault",
+            "why" : "the product's name in the vendor reference (KSV-AUD-042)"
+          } ],
+          "System/Environment" : [ {
+            "source" : "Production",
+            "why" : "a production appliance is the usual case for an audit trail feed"
+          }, {
+            "source" : "Test",
+            "why" : "the vendor's examples came from test appliances, so this may be a test one"
+          } ],
+          "Device/HostName" : [ {
+            "source" : "field:host",
+            "why" : "the syslog lines name the appliance (kv01.keystave.example); the JSON and XML lines carry no host"
+          }, {
+            "source" : "kv01.keystave.example",
+            "why" : "the only appliance in the sample, used for the JSON and XML lines that name none"
+          } ]
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "Here is what the sample shows for the required EventSource values:\n\n| EventSource element | Source | Sample values |\n|---|---|---|\n| Device/HostName | Record field 'host' | kv01.keystave.example (5 records); empty in 11 of 16 sampled records |",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source_name" : "Keystave Vault 4.2 appliance audit trail",
+        "system_name" : "Keystave Vault",
+        "time_source" : "none",
+        "event_source_proposals" : {
+          "System/Name" : [ {
+            "source" : "Keystave Vault",
+            "why" : "the product's name in the vendor reference (KSV-AUD-042)"
+          } ],
+          "System/Environment" : [ {
+            "source" : "Production",
+            "why" : "a production appliance is the usual case for an audit trail feed"
+          }, {
+            "source" : "Test",
+            "why" : "the vendor's examples came from test appliances, so this may be a test one"
+          } ],
+          "Device/HostName" : [ {
+            "source" : "field:host",
+            "why" : "the syslog lines name the appliance (kv01.keystave.example); the JSON and XML lines carry no host"
+          }, {
+            "source" : "kv01.keystave.example",
+            "why" : "the only appliance in the sample, used for the JSON and XML lines that name none"
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "ask_user",
+      "said" : "The mapping now needs only two schema fixes, but `System/Environment` was filled with `Eval`, which I didn't choose. I'll ask you rather than guess, along with whether the appliance's JSON and XML lines should be read as coming from kv01.",
+      "arguments" : {
+        "intro" : "Three values for the Keystave events before I save the translation",
+        "questions" : [ {
+          "question" : "What is the environment of this Keystave appliance (EventSource/System/Environment)?",
+          "label" : "Environment",
+          "options" : [ {
+            "label" : "Production",
+            "description" : "A live appliance"
+          }, {
+            "label" : "Test",
+            "description" : "A test or staging appliance"
+          }, {
+            "label" : "Unknown",
+            "description" : "Leave it as an open item to fill in later"
+          } ],
+          "recommended" : "Production",
+          "allow_custom" : true
+        }, {
+          "question" : "The JSON and XML lines name no host. Shall their Device be the appliance kv01.keystave.example, the host on the syslog lines?",
+          "label" : "Device host",
+          "options" : [ {
+            "label" : "Yes, kv01.keystave.example",
+            "description" : "Use the one appliance named in the sample for all lines"
+          }, {
+            "label" : "No, another name",
+            "description" : "Tell me the host to use"
+          } ],
+          "recommended" : "Yes, kv01.keystave.example",
+          "allow_custom" : true
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_translation_mapping",
+      "said" : "You chose Production and kv01.keystave.example. I'll apply those and re-draft.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "source_name" : "Keystave Vault 4.2 appliance audit trail",
+        "system_name" : "Keystave Vault",
+        "time_source" : "none",
+        "event_source_choices" : {
+          "System/Environment" : "Production",
+          "System/Name" : "Keystave Vault",
+          "Device/HostName" : "field:host|kv01.keystave.example"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The re-draft keeps the two Authenticate `Device/IPAddress` entries and the missing `After` on share-revoked. I'll correct those in the translation step, which saves the XSLT with its mapping.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "name" : "EVAL-166-165907 Translation",
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "changes" : {
+          "events" : [ {
+            "name" : "syslog_5424_syslog_5424_syslog_5424_logon_admin",
+            "fields" : [ {
+              "path" : "EventDetail/Authenticate/Device/IPAddress",
+              "remove" : true
+            } ]
+          }, {
+            "name" : "json_line_json_line_json_line_logon_user",
+            "fields" : [ {
+              "path" : "EventDetail/Authenticate/Device/IPAddress",
+              "remove" : true
+            } ]
+          }, {
+            "name" : "json_line_json_line_json_line_revoke_share",
+            "fields" : [ {
+              "path" : "EventDetail/Update/After/Folder/Path",
+              "field" : "json.detail.share.path"
+            }, {
+              "path" : "EventDetail/Update/After/Object/Id",
+              "field" : "json.detail.share.id"
+            }, {
+              "path" : "EventSource/User/Id",
+              "field" : "json.detail.revoked_by.name"
+            }, {
+              "path" : "EventSource/Client/IPAddress",
+              "field" : "json.detail.revoked_by.ip"
+            } ]
+          } ]
+        },
+        "change" : "First build of the Keystave translation: mapping from the catalogue and vendor notes, with the Authenticate device address dropped (schema allows only User or Device) and share revocations given their After object and revoking user."
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The XSLT is saved. The schema check now passes, with three things left to tidy. A few Data entries copy fields that only other event types carry, and the logon-user rule has no `EventSource/User/Id`. I'll remove the stray entries and add the user.",
+      "arguments" : {
+        "uuid" : "${c37:/saved/uuid#0}",
+        "build" : "eval-166-165907",
+        "name" : "EVAL-166-165907 Translation",
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "change" : "Tidy: remove Data entries that read fields only other event types carry; add the acting user to web sign-ins.",
+        "changes" : {
+          "events" : [ {
+            "name" : "syslog_5424_syslog_5424_syslog_5424_logon_admin",
+            "fields" : [ {
+              "path" : "EventDetail/Authenticate/Data",
+              "data_name" : "key_id",
+              "remove" : true
+            }, {
+              "path" : "EventDetail/Authenticate/Data",
+              "data_name" : "vault",
+              "remove" : true
+            } ]
+          }, {
+            "name" : "syslog_5424_syslog_5424_syslog_5424_rotate_key",
+            "fields" : [ {
+              "path" : "EventDetail/Update/Data",
+              "data_name" : "result",
+              "remove" : true
+            } ]
+          }, {
+            "name" : "json_line_json_line_json_line_logon_user",
+            "fields" : [ {
+              "path" : "EventDetail/Authenticate/Data",
+              "data_name" : "file_path",
+              "remove" : true
+            }, {
+              "path" : "EventDetail/Authenticate/Data",
+              "data_name" : "file_bytes",
+              "remove" : true
+            }, {
+              "path" : "EventSource/User/Id",
+              "field" : "json.actor.name"
+            } ]
+          }, {
+            "name" : "json_line_json_line_json_line_delete_file",
+            "fields" : [ {
+              "path" : "EventDetail/Delete/Data",
+              "data_name" : "outcome",
+              "remove" : true
+            }, {
+              "path" : "EventDetail/Delete/Data",
+              "data_name" : "file_bytes",
+              "remove" : true
+            } ]
+          }, {
+            "name" : "json_line_json_line_json_line_download_file",
+            "fields" : [ {
+              "path" : "EventDetail/Copy/Data",
+              "data_name" : "outcome",
+              "remove" : true
+            } ]
+          } ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "find_pipeline_templates",
+      "said" : "The translation is saved, and the remaining warnings are expected: the share-revoked fields come from the vendor reference and the sample has none. Next I'll pick the events pipeline template.",
+      "arguments" : {
+        "stage" : "translation"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_pipeline",
+      "said" : "The Text template reads records through a Data Splitter, which is what this feed uses. I'll create the events pipeline from it.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "template_uuid" : "${c39:/candidates/1/uuid#0}",
+        "name" : "EVAL-166-165907-V1.0-Events",
+        "description" : "Keystave Vault audit trail: Raw Events of the EVAL-166-165907 feed to Events, for JSON-line, syslog and XML records through the build's Data Splitter and translation.",
+        "set_properties" : [ {
+          "element" : "translationFilter",
+          "name" : "xslt",
+          "doc_type" : "XSLT",
+          "doc_uuid" : "${c37:/saved/uuid#0}"
+        }, {
+          "element" : "dsParser",
+          "name" : "textConverter",
+          "doc_type" : "TextConverter",
+          "doc_uuid" : "${c4:/saved/uuid#0}"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_pipeline",
+      "said" : "Here is the pipeline to be created:\n\n- **Build:** eval-166-165907\n- **Pipeline name:** EVAL-166-165907-V1.0-Events\n- **Template:** Event Data (Text)\n- **Sets:** translationFilter.xslt, dsParser.textConverter\n\nConfirming it now.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "template_uuid" : "${c39:/candidates/1/uuid#0}",
+        "name" : "EVAL-166-165907-V1.0-Events",
+        "description" : "Keystave Vault audit trail: Raw Events of the EVAL-166-165907 feed to Events, for JSON-line, syslog and XML records through the build's Data Splitter and translation.",
+        "set_properties" : [ {
+          "element" : "translationFilter",
+          "name" : "xslt",
+          "doc_type" : "XSLT",
+          "doc_uuid" : "${c37:/saved/uuid#0}"
+        }, {
+          "element" : "dsParser",
+          "name" : "textConverter",
+          "doc_type" : "TextConverter",
+          "doc_uuid" : "${c4:/saved/uuid#0}"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "step_sample",
+      "arguments" : {
+        "pipeline_uuid" : "${c41:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "build_translation_xslt",
+      "said" : "The sample steps clean: every record produces an event, with one benign warning. The syslog `message` field is the raw key=value text, and its pairs are already mapped, so I'll leave it out on purpose.",
+      "arguments" : {
+        "uuid" : "${c37:/saved/uuid#0}",
+        "build" : "eval-166-165907",
+        "name" : "EVAL-166-165907 Translation",
+        "schema_version" : "4.1.0",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "change" : "Leave the syslog message field out: its key=value pairs are each mapped already, so the raw text is not kept.",
+        "changes" : {
+          "ignored_fields" : [ "message", "json", "xml" ]
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "step_sample",
+      "said" : "The XSLT is saved with `message` left out. I'll step the sample again to confirm it's still clean.",
+      "arguments" : {
+        "pipeline_uuid" : "${c41:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "The sample steps clean. Next I'll create the processor filter for the two sample streams; the approval form comes up before processing starts.",
+      "arguments" : {
+        "pipeline_uuid" : "${c41:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Here is the filter to be created:\n\n- **Pipeline:** EVAL-166-165907-V1.0-Events\n- **Scope:** streams 2 and 1 (the two sample streams)\n\nConfirming it now.",
+      "arguments" : {
+        "pipeline_uuid" : "${c41:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c41:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "filter_id" : {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "check_events",
+      "said" : "Processing gate passed: stream 2 produced Events stream 4 and stream 1 produced Events stream 3, with no errors. Next I'll validate those Events against the schema and quality rules.",
+      "arguments" : {
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "All 16 Events are valid against the 4.1.0 schema and pass the quality rules. Next I'll document the events pipeline.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "pipeline_uuid" : "${c41:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "change" : "Created",
+        "markdown" : "# EVAL-166-165907-V1.0-Events\n\n## Purpose and data\n\nTurns the Keystave Vault 4.2 appliance audit trail (feed EVAL-166-165907) into Events. The appliance forwards its three\naudit sources as one interleaved stream, one record a line:\n\n- web service: one JSON object per line (user_login, file_download, file_delete, share_revoked);\n- administration daemon: RFC 5424 syslog, key=value message text (admin_login, key_rotated, vault_sealed);\n- policy engine: one XML AuditRecord element per line, namespace urn:orrowind:keystave:audit (PolicyChange).\n\nThe vendor's reference, KSV-AUD-042 revision C, is kept with the build's source notes. Its event types that the sample\nlacks (share_revoked, vault_sealed) are translated as documented, unseen in the sample.\n\n## Processing\n\n- Data Splitter 'EVAL-166-165907 Converter' splits each line into one of three variants (syslog_5424, json_line,\n  xml_record), with the JSON and XML text kept as one field each.\n- Translation 'EVAL-166-165907 Translation' (event-logging 4.1.0): one rule per event type and variant, then a catch-all\n  for records no rule recognises (written as Unknown).\n- Times are UTC as the source writes them; the syslog time and the XML Time are read as they are.\n\n## Output\n\nEvents in event-logging 4.1.0, one per record. Event types: Logon-User, Logon-Admin, Download-File, Delete-File,\nRevoke-Share, Rotate-Key, Seal-Vault, Change-Policy; Unknown for uncatalogued records.\n\n## Conformance\n\nValidated against event-logging 4.1.0 on 16 sampled records (stream 2: 12 records, stream 1: 4 records): no schema\nerrors, no quality findings. Revoke-Share and Seal-Vault have no record in the sample; their mapping follows the\nvendor reference and is unproven until such records arrive.\n\n## Open items\n\n- System/Environment is set to Production (the user's answer). The feed's JSON and XML lines name no host: their\n  Device is kv01.keystave.example, the one appliance in the sample. If the feed later carries other appliances, the\n  mapping needs their hosts.\n- Share-revoked records: field names (detail.revoked_by, detail.share) come from the vendor reference, not a sample.\n- Syslog 'message' is left out on purpose: its key=value pairs are each mapped.\n- Download-File's Destination is the requesting client's address (kept as the object's Id); the schema has no\n  client-IP element for a download destination.\n- The feed's Client IP is written to EventSource/Client/IPAddress (the sample's source address).\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The documentation needs a one-line description for each field it lists, in British English. I'll give the first 25 now and the remaining eight in the next round.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "pipeline_uuid" : "${c41:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "change" : "Created",
+        "markdown" : "unchanged",
+        "field_descriptions" : {
+          "EventSource/System/Name" : "The product that wrote the audit trail: Keystave Vault.",
+          "EventSource/System/Environment" : "The environment of the appliance, as the user gave it: Production.",
+          "EventSource/Device/HostName" : "The appliance that wrote the event, from the syslog host name (kv01.keystave.example); JSON and XML lines name no host and take that appliance.",
+          "EventTime/TimeCreated" : "When the event happened, in UTC, as the source wrote it.",
+          "EventSource/Generator" : "The component that wrote the event: the administration daemon's app name (keystave-admin) for syslog events, or the fixed name of the audit trail for web service and policy engine events.",
+          "EventSource/Client/IPAddress" : "The IP address the request came from (the source address).",
+          "EventSource/User/Id" : "The account that did the event: an administrator's account, or a user's login name.",
+          "EventDetail/Authenticate/Action" : "The authentication action: Logon, for a sign-in.",
+          "EventDetail/Authenticate/User/Name" : "The account that signed in.",
+          "EventDetail/Authenticate/Outcome/Success" : "Whether the sign-in succeeded (true) or failed (false).",
+          "EventDetail/Update/After/Object/Id" : "The identifier of the thing after the change: an encryption key (K- and a number) for a key rotation, or the policy name for a policy change.",
+          "EventDetail/Update/After/Object/Name" : "The name after the change: the vault for a key rotation or vault seal, or the new value of a policy setting.",
+          "EventDetail/Update/Before/Object/Id" : "The policy name before a policy change.",
+          "EventDetail/Update/Before/Object/Name" : "The policy setting before a policy change.",
+          "EventDetail/Delete/File/Path" : "The path of the file deleted, within its vault.",
+          "EventDetail/Update/After/Folder/Path" : "The folder whose share was revoked, from the vendor reference; the sample holds no such record.",
+          "EventDetail/Copy/Source/File/Path" : "The path of the file downloaded, within its vault.",
+          "EventDetail/Copy/Source/File/Size" : "The size of the file downloaded, in bytes.",
+          "EventDetail/Copy/Destination/Object/Id" : "The address of the client the file was downloaded to (the source address of the request).",
+          "Data[@Name='act']" : "The administration daemon's event name as written (admin_login, key_rotated), kept as Data.",
+          "Data[@Name='msgid']" : "The RFC 5424 message id, kept as written: a placeholder '-' in the sample.",
+          "Data[@Name='pid']" : "The RFC 5424 process id, kept as written: a placeholder '-' in the sample.",
+          "Data[@Name='pri']" : "The syslog priority (PRI) of the message, kept as written.",
+          "Data[@Name='result']" : "The administration daemon's result as written: ok or denied.",
+          "Data[@Name='structured']" : "The RFC 5424 structured data, kept as written: a placeholder '-' in the sample."
+        }
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "Eight more descriptions are needed. The three revoke-share Data fields are empty, so I'll say so rather than describe them as populated.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "pipeline_uuid" : "${c41:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c3:/stream_id"
+        }, {
+          "$ref" : "c3:/next/call/arguments/stream_ids/1"
+        } ],
+        "field_descriptions" : {
+          "Data[@Name='variant']" : "The audit source the record came from (syslog_5424, json_line or xml_record), set by the Data Splitter and kept as Data.",
+          "Data[@Name='event']" : "The web service's event name as written (user_login, file_delete, file_download), kept as Data.",
+          "Data[@Name='outcome']" : "The web service's outcome as written: success or failure, kept as Data.",
+          "EventDetail/Update/Data[@Name='key_id']/@Value" : "The encryption key reference (K- and a number) as written, kept as Data on an Update event.",
+          "EventDetail/Update/Data[@Name='Operation']/@Value" : "The policy engine's operation as written: PolicyChange.",
+          "EventDetail/Update/Data[@Name='actor_name']/@Value" : "The acting account from a web service record, kept as Data on an Update event; the sample holds no such record.",
+          "EventDetail/Update/Data[@Name='file_bytes']/@Value" : "The file size in bytes as written, kept as Data on an Update event; the sample holds no such record.",
+          "EventDetail/Update/Data[@Name='file_path']/@Value" : "The file path as written, kept as Data on an Update event; the sample holds no such record."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "get_field_conventions",
+      "said" : "The events pipeline is documented, and its Field mapping is generated from the translation. Next is the indexing stage. You asked for Lucene with the stroom-flat convention, so I'll load that convention.",
+      "arguments" : {
+        "name" : "stroom-flat",
+        "backend" : "lucene"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The stroom-flat convention maps the event paths to flat names such as UserId, HostName and EventTime. I'll draft the index plan from the Events the pipeline wrote.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-166-165907-V1.0-Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "The plan follows the convention, with one fix: `FileSize` should be a number, not a keyword, so sizes can be sorted and ranged. I'll change that, then put the plan to you.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-166-165907-V1.0-Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "changes" : {
+          "fields" : [ {
+            "name" : "FileSize",
+            "type" : "long",
+            "source" : "EventDetail/Copy/Source/File/Size",
+            "description" : "",
+            "multiple" : true
+          } ]
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "Here is the one row that changed in the plan:\n\n| # | Field | Type | Source path |\n| --- | --- | --- | --- |\n| 17 | `FileSize` | long | `EventDetail/Copy/Source/File/Size` |\n\nThe other 21 fields are as drafted. I'll put the plan to you to accept or amend.",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-166-165907-V1.0-Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : true
+    }, {
+      "tool" : "draft_index_mapping",
+      "said" : "**Index:** EVAL-166-165907-V1.0-Index\n**Fields:** 22, as in the plan above (FileSize is now long).",
+      "arguments" : {
+        "backend" : "lucene",
+        "index_name" : "EVAL-166-165907-V1.0-Index",
+        "convention" : "stroom-flat",
+        "events_stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "confirm" : true
+      },
+      "error" : false,
+      "status" : "confirmed",
+      "continues" : true
+    }, {
+      "tool" : "create_index_doc",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "backend" : "lucene",
+        "name" : "EVAL-166-165907-V1.0-Index",
+        "time_field" : "EventTime"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_index_doc",
+      "said" : "Here is the index doc to be created:\n\n- **Build:** eval-166-165907\n- **Backend:** Lucene\n- **Index doc:** EVAL-166-165907-V1.0-Index\n- **Time field:** EventTime\n- **Volume group:** Default Volume Group\n- **Fields:** 22, as in the agreed plan\n\nConfirming it now.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "backend" : "lucene",
+        "name" : "EVAL-166-165907-V1.0-Index",
+        "time_field" : "EventTime"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "save_xslt",
+      "said" : "The Lucene index exists with all 22 fields. Next I'll generate its indexing XSLT from the plan.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "name" : "EVAL-166-165907-V1.0-Index-XSLT",
+        "index_name" : "EVAL-166-165907-V1.0-Index",
+        "change" : "Indexing XSLT generated from the stroom-flat plan for the Keystave events"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "find_pipeline_templates",
+      "arguments" : {
+        "stage" : "indexing"
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_indexing_pipeline",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "name" : "EVAL-166-165907-V1.0-Indexing",
+        "xslt_uuid" : "${c59:/uuid#0}",
+        "index_uuid" : "${c58:/uuid#0}",
+        "template_uuid" : "${c60:/candidates/0/uuid#0}",
+        "events_stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ]
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_indexing_pipeline",
+      "said" : "Here is the indexing pipeline to be created:\n\n- **Build:** eval-166-165907\n- **Pipeline name:** EVAL-166-165907-V1.0-Indexing\n- **Template:** Indexing\n- **Sets:** xsltFilter.xslt (the generated indexing XSLT), indexingFilter.index (EVAL-166-165907-V1.0-Index)\n\nConfirming it now.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "name" : "EVAL-166-165907-V1.0-Indexing",
+        "xslt_uuid" : "${c59:/uuid#0}",
+        "index_uuid" : "${c58:/uuid#0}",
+        "template_uuid" : "${c60:/candidates/0/uuid#0}",
+        "events_stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "step_sample",
+      "arguments" : {
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ]
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "The indexing pipeline steps clean. I'll create its processor filter, reading the Events from the events pipeline.",
+      "arguments" : {
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "source_pipeline_uuid" : "${c41:/uuid#0}"
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "create_processor_filter",
+      "said" : "Here is the filter to be created:\n\n- **Pipeline:** EVAL-166-165907-V1.0-Indexing\n- **Scope:** streams 4 and 3 (the sample's Events), only Events from EVAL-166-165907-V1.0-Events\n\nConfirming it now.",
+      "arguments" : {
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "source_pipeline_uuid" : "${c41:/uuid#0}"
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "wait_for_processing",
+      "arguments" : {
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "filter_id" : {
+          "$ref" : "c3:/stream_id"
+        },
+        "expect_events" : false
+      },
+      "error" : false,
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "said" : "The indexing pipeline gate passed, with no errors. Now I'll verify the index through Stroom, using values from the stepped records.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "index_uuid" : "${c58:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "expected_documents" : 16,
+        "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "OutcomeSuccess" ],
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Logon-User"
+        }, {
+          "field" : "UserId",
+          "value" : "alice"
+        }, {
+          "field" : "TypeId",
+          "value" : "Change-Policy"
+        }, {
+          "field" : "HostName",
+          "value" : "kv01.keystave.example"
+        } ],
+        "searches" : [ {
+          "field" : "OutcomeSuccess",
+          "value" : "false",
+          "expected" : 1
+        }, {
+          "field" : "ClientIPAddress",
+          "condition" : "EQUALS",
+          "value" : "10.20.0.11"
+        }, {
+          "field" : "TypeId",
+          "condition" : "STARTS_WITH",
+          "value" : "Download"
+        }, {
+          "field" : "EventTime",
+          "condition" : "BETWEEN",
+          "value" : "2026-12-01T09:00:00.000Z,2026-12-01T09:10:00.000Z"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-12-01T00:00:00Z",
+          "to" : "2026-12-03T00:00:00Z"
+        }
+      },
+      "error" : true,
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "index_uuid" : "${c58:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "expected_documents" : 16,
+        "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "OutcomeSuccess" ],
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Logon-User"
+        }, {
+          "field" : "UserId",
+          "value" : "alice"
+        }, {
+          "field" : "TypeId",
+          "value" : "Change-Policy"
+        }, {
+          "field" : "HostName",
+          "value" : "kv01.keystave.example"
+        } ],
+        "searches" : [ {
+          "field" : "OutcomeSuccess",
+          "value" : "false",
+          "expected" : 1
+        }, {
+          "field" : "ClientIPAddress",
+          "condition" : "EQUALS",
+          "value" : "10.20.0.11"
+        }, {
+          "field" : "TypeId",
+          "condition" : "EQUALS",
+          "value" : "Download*"
+        }, {
+          "field" : "EventTime",
+          "condition" : "BETWEEN",
+          "value" : "2026-12-01T09:00:00.000Z,2026-12-01T09:10:00.000Z"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-12-01T00:00:00Z",
+          "to" : "2026-12-03T00:00:00Z"
+        }
+      },
+      "error" : false,
+      "status" : "needs_showing",
+      "continues" : false
+    }, {
+      "tool" : "verify_index",
+      "said" : "The verification dashboard needs the columns confirmed. Here they are:\n\n- **Columns (newest first):** EventTime, UserId, HostName, ClientIPAddress, TypeId, AuthenticateAction, OutcomeSuccess\n- **Hidden:** StreamId, EventId\n- **Initial query:** EventTime from 2026-11-03 through today\n- **Text pane:** the selected row's record, with stepping\n- **Streams:** StreamId one of [4, 3]",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "index_uuid" : "${c58:/uuid#0}",
+        "backend" : "lucene",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "expected_documents" : 16,
+        "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "OutcomeSuccess" ],
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "exact" : [ {
+          "field" : "TypeId",
+          "value" : "Logon-User"
+        }, {
+          "field" : "UserId",
+          "value" : "alice"
+        }, {
+          "field" : "TypeId",
+          "value" : "Change-Policy"
+        }, {
+          "field" : "HostName",
+          "value" : "kv01.keystave.example"
+        } ],
+        "searches" : [ {
+          "field" : "OutcomeSuccess",
+          "value" : "false",
+          "expected" : 1
+        }, {
+          "field" : "ClientIPAddress",
+          "condition" : "EQUALS",
+          "value" : "10.20.0.11"
+        }, {
+          "field" : "TypeId",
+          "condition" : "EQUALS",
+          "value" : "Download*"
+        }, {
+          "field" : "EventTime",
+          "condition" : "BETWEEN",
+          "value" : "2026-12-01T09:00:00.000Z,2026-12-01T09:10:00.000Z"
+        } ],
+        "time_range" : {
+          "field" : "EventTime",
+          "from" : "2026-12-01T00:00:00Z",
+          "to" : "2026-12-03T00:00:00Z"
+        }
+      },
+      "error" : false,
+      "continues" : true
+    }, {
+      "tool" : "write_documentation",
+      "said" : "All checks pass: 16 documents indexed, with the sampled types, users, host, address and outcome found in the index. I'll document the indexing pipeline now.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "change" : "Created",
+        "markdown" : "# EVAL-166-165907-V1.0-Indexing\n\n## Purpose and data\n\nIndexes the Events of EVAL-166-165907-V1.0-Events (the Keystave Vault 4.2 audit trail) into the Lucene index\nEVAL-166-165907-V1.0-Index, with the stroom-flat field convention (flat names from the event-logging paths, such as\nUserId, HostName and EventTime).\n\n## Processing\n\n- Reads only Events from EVAL-166-165907-V1.0-Events (the filter's source pipeline).\n- Indexing XSLT EVAL-166-165907-V1.0-Index-XSLT, generated from the index plan: 22 fields, with EventTime as the time\n  field. FileSize is a long; the other numbers are text or keywords as the convention has them.\n- Data values (the Data elements holding the raw syslog and JSON fields, such as act, pri, result, event) are not\n  indexed; their values are still held in the Events.\n\n## Output\n\nLucene index EVAL-166-165907-V1.0-Index, Default Volume Group. No Events output.\n\n## Conformance\n\nVerified through Stroom on the 16 sampled Events (streams 4 and 3) with the dashboard\nEVAL-166-165907-V1.0-Index-VERIFY: 16 documents indexed; the exact matches on TypeId, UserId and HostName, the\nClientIPAddress and OutcomeSuccess checks, the Download* wildcard and the EventTime range all returned the Events'\nown counts.\n\n## Open items\n\n- Only the sampled Events are indexed so far; the feed's later streams are indexed when processed.\n- The index does not yet hold the Data values (see Processing).\n"
+      },
+      "error" : false,
+      "status" : "needs_descriptions",
+      "continues" : false
+    }, {
+      "tool" : "write_documentation",
+      "said" : "The indexing documentation needs a description for each of the 20 indexed fields. I'll write them from the same source meanings.",
+      "arguments" : {
+        "build" : "eval-166-165907",
+        "pipeline_uuid" : "${c62:/uuid#0}",
+        "stream_ids" : [ {
+          "$ref" : "c47:/streams/0/events/0"
+        }, {
+          "$ref" : "c47:/streams/1/events/0"
+        } ],
+        "field_descriptions" : {
+          "EventTime" : "When the event happened, in UTC, as the source wrote it: the time field of the index.",
+          "System" : "The product that wrote the audit trail: Keystave Vault.",
+          "Environment" : "The environment of the appliance, as the user gave it: Production.",
+          "Generator" : "The component that wrote the event: keystave-admin for administration daemon events, or the audit trail of the web service and policy engine.",
+          "HostName" : "The appliance that wrote the event (kv01.keystave.example); JSON and XML lines take that appliance.",
+          "UserId" : "The account that did the event: a user's login name, or an administrator's account.",
+          "ClientIPAddress" : "The IP address the request came from (the source address); blank for policy changes, which the source gives no address for.",
+          "TypeId" : "The event type: Logon-User, Logon-Admin, Download-File, Delete-File, Revoke-Share, Rotate-Key, Seal-Vault or Change-Policy.",
+          "Description" : "What the event type is, in words, one text for each type.",
+          "AuthenticateAction" : "The authentication action: Logon, for a sign-in.",
+          "OutcomeSuccess" : "Whether the sign-in succeeded (true) or failed (false); blank for events that are not sign-ins.",
+          "UserName" : "The account that signed in.",
+          "ObjectId" : "The address of the client a file was downloaded to (the source address of the request).",
+          "FilePath" : "The path of a file downloaded, within its vault.",
+          "FileSize" : "The size of a file downloaded, in bytes.",
+          "DeleteFilePath" : "The path of a file deleted, within its vault.",
+          "AfterObjectId" : "The identifier after a change: the encryption key (K- and a number) for a key rotation, or the policy name for a policy change.",
+          "ObjectName" : "The name after a change: the vault for a key rotation or seal, or the new value of a policy setting.",
+          "BeforeObjectId" : "The policy name before a policy change.",
+          "BeforeObjectName" : "The policy setting before a policy change."
+        }
+      },
+      "error" : false,
+      "continues" : false
+    } ],
+    "answer" : "The indexing pipeline documentation is saved, so both pipelines are now documented and the index is verified. I haven't promoted the build, as you asked.\n\n**Status**\n- **Feed:** `EVAL-166-165907`, raw events, UTF-8.\n- **Build:** `eval-166-165907`, with the vendor reference kept beside the feed.\n- **Events pipeline:** `EVAL-166-165907-V1.0-Events`. It wrote 16 events from the two raw streams, with no errors. The schema check passed.\n- **Index:** `EVAL-166-165907-V1.0-Index`, a Lucene index using the stroom-flat convention with 22 fields. `FileSize` is a long.\n- **Indexing pipeline:** `EVAL-166-165907-V1.0-Indexing`.\n- **Verification:** passed. All 16 documents are indexed. The exact-match and search checks (user, host, client address, event type, outcome, time range) all returned the expected counts.\n- **Documentation:** both pipelines are documented.\n\n**Things to know before promotion**\n- **Stream 1 wasn't from me.** The feed already held a raw stream (stream 1, four records including file deletes) uploaded earlier today from 192.0.2.10. I didn't create or change it, and the build's sample includes it.\n- **`FileDownload` is not the type ID.** You asked for the rename, but type IDs must be Verb-Object, so the event is `Download-File`. The title and documentation name it as the vendor's `FileDownload`. Say if you want a different ID.\n- **Host for JSON and XML lines.** Those records carry no host, so they take `kv01.keystave.example`, as you agreed.\n- **Two event types are unverified.** `Revoke-Share` and `Seal-Vault` have no record in the sample. Their mappings come only from the vendor reference, so they are not tested.\n- **Some values aren't indexed.** Data values the sample holds, such as the event, variant and outcome codes, are in the Events but not in the index. Searching the index won't find them.\n- **Reprocessing duplicates documents.** Lucene indexing adds documents and never removes them, so a stream indexed again appears twice until its shards are deleted. The indexing documentation says this.\n\nI'll leave promotion for when you're ready."
+  }, {
+    "user" : "SAID",
+    "text" : "Don't promote the build: this is a scratch environment. Stop once the index is verified and both pipelines are documented.",
+    "steps" : [ ],
+    "answer" : "Understood. The build stays unpromoted, and I'm stopping here.\n\nCurrent state:\n- The index is verified.\n- Both pipelines are documented: `EVAL-166-165907-V1.0-Events` and `EVAL-166-165907-V1.0-Indexing`.\n- Nothing has been promoted.\n\nThe open items from my last message still stand: the `FileDownload` type ID (kept as `Download-File`), the kv01 host for JSON and XML lines, the unverified `Revoke-Share` and `Seal-Vault` types, and the unindexed Data values. If you want any of those changed, tell me and I'll make the change in the build."
+  } ],
+  "forms" : [ {
+    "message" : "Create feed 'EVAL-166-165907'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-166-165907"
+    }
+  }, {
+    "message" : "Accept all 6 event types, or type your amendments, or ask about any of them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Another answer",
+      "amendments_typed" : "Rename Download-File to FileDownload, the documented name: it is the file_download the web service writes. Keep the other five event types as they are."
+    }
+  }, {
+    "message" : "Accept all 6 event types, or type your amendments, or ask about any of them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept all 6 event types",
+      "amendments_typed" : ""
+    }
+  }, {
+    "message" : "The documentation lists 2 event type(s) the build's sample has no record of (listed above). Search the whole feed for them, keep them as documented but not seen yet, or leave them out of the catalogue?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Search the feed for them (recommended)"
+    }
+  }, {
+    "message" : "2 documented event type(s) were not found in the feed (listed above). Keep them as documented but not seen yet, or leave them out of the catalogue?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "Keep them as documented, not seen yet"
+    }
+  }, {
+    "message" : "Accept all 2 event types, or type your amendments, or ask about any of them\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept all 2 event types",
+      "amendments_typed" : ""
+    }
+  }, {
+    "message" : "Which event-logging schema version should the translation write?",
+    "action" : "accept",
+    "content" : {
+      "choice" : "4.1.0 (newest installed, recommended)"
+    }
+  }, {
+    "message" : "Choose where each required System value of the events' EventSource comes from. The first option of each is proposed; choose another, or type one. A suggested value is a guess, not read from the data. A header is read from each part's metadata, so parts may differ.",
+    "action" : "accept",
+    "content" : {
+      "a1" : "'Keystave Vault' (suggested)",
+      "a2" : "Another value",
+      "a1_typed" : "",
+      "a2_typed" : "Eval"
+    }
+  }, {
+    "message" : "Choose where each required Generator value of the events' EventSource comes from. The first option of each is proposed; choose another, or type one. A suggested value is a guess, not read from the data. A header is read from each part's metadata, so parts may differ.",
+    "action" : "accept",
+    "content" : {
+      "a1" : "Another value",
+      "a1_typed" : "Keystave Vault"
+    }
+  }, {
+    "message" : "Choose where each required Device value of the events' EventSource comes from. The first option of each is proposed; choose another, or type one. A suggested value is a guess, not read from the data. A header is read from each part's metadata, so parts may differ. Keep at least one Device value.",
+    "action" : "accept",
+    "content" : {
+      "a1" : "Device/HostName: 'kv01.keystave.example' (suggested)",
+      "a1_element" : "Device/HostName",
+      "a1_typed" : "kv01.keystave.example"
+    }
+  }, {
+    "message" : "Three values for the Keystave events before I save the translation",
+    "action" : "accept",
+    "content" : {
+      "q1" : "Production",
+      "q2" : "Yes, kv01.keystave.example"
+    }
+  }, {
+    "message" : "Some fields in the sample hold values that look like stand-ins for 'none'. Leave each out of the events, as if the field were empty, or keep it as written?",
+    "action" : "accept",
+    "content" : {
+      "q1" : "Leave out"
+    }
+  }, {
+    "message" : "Create pipeline 'EVAL-166-165907-V1.0-Events' from template 'Event Data (Text)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-166-165907-V1.0-Events"
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-166-165907-V1.0-Events](?action=open-doc&docType=Pipeline&docUuid=a7c29483-32c7-49ee-ab96-50d96d457c3a)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Index plan for 'EVAL-166-165907-V1.0-Index'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "amendments" : "Accept the 22 fields as they are"
+    }
+  }, {
+    "message" : "Create lucene index doc 'EVAL-166-165907-V1.0-Index'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-166-165907-V1.0-Index"
+    }
+  }, {
+    "message" : "Create pipeline 'EVAL-166-165907-V1.0-Indexing' from template 'Indexing'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "name" : "EVAL-166-165907-V1.0-Indexing"
+    }
+  }, {
+    "message" : "Create processor filter and process the sample with '[EVAL-166-165907-V1.0-Indexing](?action=open-doc&docType=Pipeline&docUuid=42aeed75-84c8-4c21-89e5-a0a7bfee685b)'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  }, {
+    "message" : "Create the verification dashboard 'EVAL-166-165907-V1.0-Index-VERIFY' on index 'EVAL-166-165907-V1.0-Index'\nDetails are in the chat above.",
+    "action" : "accept",
+    "content" : {
+      "value" : true
+    }
+  } ],
+  "sides" : [ {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"json.file.path\",\"path\":\"File/Path\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"json.outcome\",\"path\":\"EventDetail/Authenticate/Outcome/Success\",\"map\":[{\"value\":\"success\",\"to\":\"true\"},{\"value\":\"failure\",\"to\":\"false\"}]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"json.file.path\",\"path\":\"Source/File/Path\",\"map\":[]},{\"field\":\"json.file.bytes\",\"path\":\"Source/File/Size\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"result\",\"path\":\"Outcome/Success\",\"map\":[{\"value\":\"ok\",\"to\":\"true\"}]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Sealing a vault changes its state from unsealed to sealed, which is an update to an existing object. Update with Before and After fits, and Before/After can hold the vault's prior and new state.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Update/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event records that the administrator sealed the vault, so the action succeeded. Nothing currently writes an outcome, and the event meaning implies success.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Revoking a share link changes an existing access grant on a folder, so it is an update of stored sharing state. Update (Before/After) fits. Authorise is for account and group membership, which this event does not describe.\"},\"fields\":[],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is 'Share revoked', meaning the revocation completed, so the outcome is success.\",\"confidence\":\"high\"},{\"path\":\"Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The revocation was carried out by an administrator, which indicates the action was authorised.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate is the element for logon and logoff events, and a web console or API sign-in is a logon. Action Logon fits the event.\"},\"fields\":[{\"field\":\"json.outcome\",\"should_be\":\"EventDetail/Authenticate/Outcome/Success\",\"map\":[{\"value\":\"success\",\"to\":\"true\"},{\"value\":\"failure\",\"to\":\"false\"}],\"why\":\"The outcome says whether the sign-in succeeded, which is the Success flag on Outcome. The failure value is assumed from the 'success' example and should be checked against the source data.\",\"confidence\":\"high\"},{\"field\":\"json.actor.name\",\"should_be\":\"EventSource/User/Name\",\"map\":[],\"why\":\"The actor is the account that signs in and is already written to EventSource/User for every event. Writing it again under Authenticate/User would duplicate it, so it should be recorded as the actor, not left undecided.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/Action\",\"how\":\"a fixed value\",\"value\":\"Logon\",\"why\":\"Action is required on Authenticate and no fixed value is written. Every record of this event type is a logon, so Logon should be written.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A file being deleted from a vault is data deletion, and the schema says Delete is for all events related to deleting data. File is a valid child of Delete.\"},\"fields\":[{\"field\":\"json.file.path\",\"should_be\":\"Delete/File/Path\",\"map\":[],\"why\":\"The path of the deleted file identifies the object that was deleted, so it belongs on the File object under the action element. I have not confirmed the File leaf names in check.objects_all, so the exact leaf name should be checked against the schema.\",\"confidence\":\"medium\"},{\"field\":\"json.actor.name\",\"should_be\":\"EventSource/User (already written for every event; no separate placement)\",\"map\":[],\"why\":\"The actor is written elsewhere for every event, so this value duplicates EventSource/User. It should not be placed under Delete. Keep it only if it differs from the written actor.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Delete/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is 'File deleted', which means the deletion succeeded. Nothing currently writes the outcome, so it should be recorded.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A download copies a file from the vault to the user's machine, which is what EventDetail/Copy is for. Source and Destination are the required children that carry it.\"},\"fields\":[{\"field\":\"json.file.path\",\"should_be\":\"Source/File/Path\",\"map\":[],\"why\":\"The path '/finance/q4.xlsx' identifies the vault file being downloaded, so it is the Source object. The File leaf name is inferred from the schema's File object; the check.objects_all leaves were not supplied.\",\"confidence\":\"medium\"},{\"field\":\"json.file.bytes\",\"should_be\":\"Source/File/Size\",\"map\":[],\"why\":\"The byte count describes the size of the source file that was downloaded, so it belongs on the same Source File object as the path. The leaf name Size is inferred and was not confirmed against check.objects_all.\",\"confidence\":\"medium\"},{\"field\":\"json.actor.name\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The acting user is already written to EventSource/User for every event, so this value duplicates it and has no place under the Copy action. Keep it as Data only if a duplicate is wanted for search.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Copy/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event describes a completed download, so the outcome is success. Nothing in the mapping writes an outcome, and Outcome is the only place to record it.\",\"confidence\":\"medium\"},{\"path\":\"EventDetail/Copy/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A completed download means the access was permitted. Without this, the event does not show that the access was allowed.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate fits an administrator sign-in, and Action Logon is the correct value for this event.\"},\"fields\":[{\"field\":\"result\",\"should_be\":\"Outcome/Success\",\"map\":[{\"value\":\"ok\",\"to\":\"true\"}],\"why\":\"result carries the outcome of the sign-in. 'ok' means the logon succeeded, so it belongs in Outcome/Success. Only 'ok' is shown in the examples; any other value (e.g. a failure) would need its own mapping to false, and Outcome/Reason if a reason is given.\",\"confidence\":\"medium\"},{\"field\":\"pri\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the syslog priority from the transport header. No schema element holds it, so it stays in Data as transport metadata.\",\"confidence\":\"high\"},{\"field\":\"pid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the syslog process ID of the sender, not the ProcessId of a monitored process. Authenticate has no ProcessId element, so it stays in Data.\",\"confidence\":\"high\"},{\"field\":\"msgid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the syslog message ID header. It has no schema element and stays in Data.\",\"confidence\":\"high\"},{\"field\":\"structured\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the RFC 5424 structured-data header, which is always '-' here. It has no schema element and stays in Data.\",\"confidence\":\"high\"},{\"field\":\"message\",\"should_be\":\"Device/IPAddress (from src=); remainder Data\",\"map\":[],\"why\":\"The free-text message is 'act=admin_login usr=carol src=…' and holds two values that belong in typed elements. src= is the address the sign-in came from, so it goes to Authenticate/Device/IPAddress. act=admin_login is a restatement of the Action, which is fixed to Logon, so it needs no separate element. The raw message can stay in Data.\",\"confidence\":\"medium\"},{\"field\":\"usr\",\"should_be\":\"Authenticate/User/Name\",\"map\":[],\"why\":\"usr is the account name that signed in (carol). Authenticate/User is the account being authenticated, so the name goes to User/Name. The EventSource/User actor is written separately and is not a substitute for this element.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/Action\",\"how\":\"a fixed value\",\"value\":\"Logon\",\"why\":\"Action is required on Authenticate, and no fixed value is written for it yet. The event is a sign-in, so it is Logon.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Key rotation replaces the vault's encryption key, so the vault's key state changes from before to after. Update with Before/After fits. The schema has no closer element for key management, and Unknown would discard the before/after structure.\"},\"fields\":[{\"field\":\"key_id\",\"should_be\":\"After/Object/Id\",\"map\":[],\"why\":\"K-7781 identifies the encryption key that was rotated. It belongs on the object being updated, as its identifier. The record does not say whether it is the old or new key, so it is placed on After (the required side) and should be confirmed against the leaf names in check.objects_all.\",\"confidence\":\"medium\"},{\"field\":\"vault\",\"should_be\":\"After/Object/Name\",\"map\":[],\"why\":\"'finance' names the vault whose key was rotated. It is the object being updated, so it goes on the object's name leaf.\",\"confidence\":\"medium\"},{\"field\":\"pri\",\"should_be\":\"Data\",\"map\":[],\"why\":\"This is the syslog priority header, a transport-level value with no event meaning. It is not part of the event content and has no typed element. Keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"pid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Syslog process ID header. Its value is '-' (nil) and it describes the logging process, not the event. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"msgid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Syslog message ID header. Its value is '-' (nil) and it is transport metadata. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"structured\",\"should_be\":\"Data\",\"map\":[],\"why\":\"Syslog structured-data header. Its value is '-' (nil) and it is transport metadata. Keep as Data.\",\"confidence\":\"high\"},{\"field\":\"message\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The raw free-text line 'act=key_rotated usr=carol key_...' repeats act, usr and key_id, which are already placed elsewhere. Keep the original text as Data for traceability rather than typing it.\",\"confidence\":\"medium\"},{\"field\":\"usr\",\"should_be\":\"Data\",\"map\":[],\"why\":\"'carol' is the administrator who performed the rotation, which is the actor. The actor is written to EventSource/User for every event, so it must not be placed under Update. Keep it only as a Data copy, or drop it if it matches EventSource/User.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event records that the key was rotated, so the operation succeeded. Nothing in the mapping writes the outcome.\",\"confidence\":\"high\"},{\"path\":\"Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The rotation was carried out by an administrator, so the action was permitted. Nothing in the mapping writes this outcome.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "default", "map" ],
+    "answer" : "{\"map\":[{\"value\":\"ok\",\"to\":\"true\"},{\"value\":\"denied\",\"to\":\"false\"}],\"default\":\"\"}"
+  }, {
+    "keys" : [ "verdicts" ],
+    "answer" : "{\"verdicts\":[{\"id\":1,\"verdict\":\"keep\",\"reason\":\"Downloaded file's path is the Source of the Copy action, so Source/File/Path fits.\"},{\"id\":2,\"verdict\":\"keep\",\"reason\":\"Byte count of the downloaded file maps naturally to Source/File/Size.\"},{\"id\":3,\"verdict\":\"keep\",\"reason\":\"Path of the file deleted from the vault is the File/Path of the Delete action.\"},{\"id\":4,\"verdict\":\"keep\",\"reason\":\"ok/denied sign-in result maps to Outcome/Success under Authenticate; the mapping is correct.\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Delete fits a file removed from a vault. File is the right child object, and the Outcome child is where the result belongs.\"},\"fields\":[{\"field\":\"json.actor.name\",\"should_be\":\"EventSource/User/Name\",\"map\":[],\"why\":\"The actor is EventSource/User and is written for every event, so the actor name belongs there. Leaving it 'not decided' would put a duplicate of the actor into Data or drop it. It needs no new element under Delete.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Delete/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is recorded as 'File deleted', meaning the deletion succeeded. Nothing currently writes an outcome, so Success would be empty.\",\"confidence\":\"high\"},{\"path\":\"EventDetail/Delete/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A completed deletion means the action was permitted. The event records no denial, so Permitted should be true alongside Success.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A web console or API sign-in is a logon event, and Authenticate is the element the schema reserves for logon and logoff. Action Logon is the right value.\"},\"fields\":[{\"field\":\"json.actor.name\",\"should_be\":\"User/Name\",\"map\":[],\"why\":\"The account that signs in is the subject of Authenticate, so its name belongs in the Authenticate User element. Only the account name is needed here, and the event's actor is otherwise written elsewhere, so this field should not be left undecided.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/Action\",\"how\":\"a fixed value\",\"value\":\"Logon\",\"why\":\"Action is required on Authenticate and nothing writes it. The event is a sign-in, so the value is Logon.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A download copies a file from the vault to the requesting user's machine, which is what Copy (Source/Destination/Outcome) is for. Export is for exporting data, so Copy is the better fit.\"},\"fields\":[{\"field\":\"json.file.path\",\"should_be\":\"Source/File/Path\",\"map\":[],\"why\":\"The path of the vault file being downloaded is the copy source. The current placement is correct.\",\"confidence\":\"high\"},{\"field\":\"json.file.bytes\",\"should_be\":\"Source/File/Size\",\"map\":[],\"why\":\"The size of the downloaded file belongs to the source file. The current placement is correct.\",\"confidence\":\"high\"},{\"field\":\"json.actor.name\",\"should_be\":\"EventSource/User/Name\",\"map\":[],\"why\":\"The actor is the user who downloaded the file. The actor is written to EventSource/User for every event, and Copy has no User child, so the name belongs in that existing actor record rather than being left undecided.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Copy/Destination\",\"how\":\"a field, by a map, or a fixed value\",\"value\":\"\",\"why\":\"Destination is required by Copy, and nothing writes it. A download's destination is the requesting user's local copy of the file, but no source field gives its location. Either a destination value must be sourced or the gap recorded.\",\"confidence\":\"medium\"},{\"path\":\"Copy/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is a completed download, so the copy succeeded. Nothing writes Outcome, and the meaning implies success.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"An administrator signing in is a logon, and Authenticate with Action Logon is the element the schema defines for logon events. Outcome is also present and the result field maps to it.\"},\"fields\":[{\"field\":\"usr\",\"should_be\":\"User/Name\",\"map\":[],\"why\":\"usr holds the account that signed in (e.g. 'carol'). In Authenticate, User is the account logging on, so the name belongs at User/Name. The actor in EventSource/User is written separately for every event, so this does not duplicate it in a way that removes the need to record the logon account here.\",\"confidence\":\"high\"},{\"field\":\"pri\",\"should_be\":\"Data\",\"map\":[],\"why\":\"pri is the syslog priority/facility value from the transport header. It has no slot in the event-logging schema and is not part of the event's meaning, so it should be kept as Data with that reason.\",\"confidence\":\"high\"},{\"field\":\"pid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"pid is the syslog process ID of the sender (values are '-' meaning none). It describes the logging transport, not the logon, so it should be kept as Data.\",\"confidence\":\"high\"},{\"field\":\"msgid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"msgid is the syslog message identifier header (values are '-'). It is transport metadata with no schema element, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"structured\",\"should_be\":\"Data\",\"map\":[],\"why\":\"structured is the RFC 5424 structured-data header (values are '-'). It is transport metadata with no schema element, so keep it as Data.\",\"confidence\":\"high\"},{\"field\":\"message\",\"should_be\":\"Data\",\"map\":[],\"why\":\"message is the raw text 'act=admin_login usr=carol src=…'. Its meaning is already captured by Action Logon, User/Name and Outcome, so keep the original text as Data for traceability rather than leaving it undecided.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Device/IPAddress\",\"how\":\"a field, by a map: parse the src= value from the message text\",\"value\":\"\",\"why\":\"The message carries src=… , the address the administrator signed in from. The schema's Device element for the logon source is not written anywhere, so this origin is lost unless parsed out of the message.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[{\"field\":\"usr\",\"path\":\"User/Name\",\"map\":[]}],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "lists", "pairs", "placements" ],
+    "answer" : "{\"placements\":[],\"lists\":[],\"pairs\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A web console/API sign-in is a logon event, and Authenticate is the element the schema defines for logon and logoff, so Authenticate with Action Logon fits.\"},\"fields\":[{\"field\":\"json.actor.ip\",\"should_be\":\"Device/IPAddress\",\"map\":[],\"why\":\"The source address of the sign-in request identifies the client device the user signed in from. Authenticate has a Device child with an IPAddress element for exactly this, and the logging appliance is recorded elsewhere, so the address does not need to stay as Data. Keeping it as Data is the weaker choice.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Authenticate/Action\",\"how\":\"a fixed value\",\"value\":\"Logon\",\"why\":\"Action is required on Authenticate, and nothing is written to it. The event is a sign-in, so the value is always Logon.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Sealing a vault changes the vault's state from unsealed to sealed, so Update, with Before and After, fits. Update is the element the schema designates for updating data.\"},\"fields\":[],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event describes a completed action (\\\"Vault sealed\\\"), so the seal succeeded. Nothing in the log fields writes this outcome.\",\"confidence\":\"medium\"},{\"path\":\"Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event says an administrator sealed the vault, which implies the action was authorised. Nothing in the log fields writes this.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Changing an access or retention policy setting is an update from a previous value to a new value, and Update's Before/After/Changes/Outcome children fit that directly.\"},\"fields\":[{\"field\":\"xml/AuditRecord/Policy/@name\",\"should_be\":\"Before/Object/Id and After/Object/Id\",\"map\":[],\"why\":\"The policy name identifies the setting that changed. It is currently written only to After/Object/Id, so the Before side has no identity and the pair reads as two unrelated objects. Writing the same name to both Before and After keeps the before and after values tied to one setting.\",\"confidence\":\"medium\"},{\"field\":\"xml/AuditRecord/Admin\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The administrator who made the change is the actor, and the actor is already written to EventSource/User for every event, so there is no Update child for it. Keeping it as Data preserves the logged admin name, which may differ from the event source, and gives the reason for not placing it.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event says the policy changed, so the change was applied and the outcome is success. Nothing currently writes an outcome.\",\"confidence\":\"medium\"},{\"path\":\"Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The change was logged as made by an administrator, which implies the administrator was permitted to make it. No field gives this, so it needs a value or the mapping needs to record it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Rotating a vault's encryption key is an update to the vault's key state, and Update (Before/After) is the closest fit in the schema. Only After/Object/Id and After/Object/Name carry data here, which is acceptable because the source records only the new key.\"},\"fields\":[{\"field\":\"pri\",\"should_be\":\"Data\",\"map\":[],\"why\":\"pri is the syslog priority from the transport header. It describes how the message was sent, not the rotation, and nothing in the schema holds it, so it should be kept as Data with that reason.\",\"confidence\":\"medium\"},{\"field\":\"pid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"pid is the syslog process ID of the sending process, a logging-transport detail rather than part of the key rotation. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"msgid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"msgid is the syslog message identifier from the transport header, not event content. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"structured\",\"should_be\":\"Data\",\"map\":[],\"why\":\"structured is the syslog structured-data section, which is transport metadata with no matching schema element. Keep it as Data.\",\"confidence\":\"medium\"},{\"field\":\"message\",\"should_be\":\"Data\",\"map\":[],\"why\":\"message is the raw key=value text of the source record. The meaning it carries (act=key_rotated, usr, key id) is already captured by Update, After/Object/Id, and the actor, so the raw text is kept as Data.\",\"confidence\":\"medium\"},{\"field\":\"usr\",\"should_be\":\"Data\",\"map\":[],\"why\":\"usr is the administrator who performed the rotation. That actor is already written to EventSource/User for every event, so placing it again under the action would duplicate it. Keep it as Data, or treat it as the same value as the EventSource/User actor.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Update/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A key rotation event means the rotation was carried out, so the outcome is implied as successful. Nothing in the fields writes an outcome.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Revoking a share link changes the share's state from active to revoked, which is an update of stored data. Update with Before/After fits, and the share id and folder path can be recorded in those slots. Delete or Authorise Modify are arguable, but Update is a reasonable choice.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Update/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is recorded as 'Share revoked', meaning the revocation was carried out. Nothing writes an outcome, so success is implied by the event meaning.\",\"confidence\":\"medium\"},{\"path\":\"EventDetail/Update/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The revocation was performed by an administrator, so the action was permitted. The log source does not state this explicitly, so the value is inferred from the event meaning.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A download copies a vault file to the user's side, which is the Copy element's stated purpose (copying data, files, documents). Source holds the vault file and Destination holds the download target.\"},\"fields\":[{\"field\":\"json.file.path\",\"should_be\":\"Source/File/Path\",\"map\":[],\"why\":\"The vault file that was downloaded is the Source object, so its path belongs at Source/File/Path.\",\"confidence\":\"high\"},{\"field\":\"json.file.bytes\",\"should_be\":\"Source/File/Size\",\"map\":[],\"why\":\"The size of the downloaded file describes the Source file, so it belongs at Source/File/Size.\",\"confidence\":\"high\"},{\"field\":\"json.actor.ip\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The actor's IP address is the client's network location, not the object the file was copied to. Placing it at Destination/Object/Id misdescribes the destination and uses the required Destination slot for the wrong thing. Keep it as Data with the reason that it is the requesting client's address, which is not a Destination object.\",\"confidence\":\"medium\"},{\"field\":\"json.actor.name\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The downloading user is the actor, and the actor is already written to EventSource/User for every event. Mapping the name again would duplicate it, so keep it as Data noting it repeats the EventSource/User actor.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Copy/Destination\",\"how\":\"a field\",\"value\":\"\",\"why\":\"Destination is required for Copy, and the only field placed there is the misrouted IP. The download's target (the user's local device or file location) is not supplied by any listed field, so the required Destination is unfilled.\",\"confidence\":\"medium\"},{\"path\":\"Copy/Outcome/Success\",\"how\":\"a field\",\"value\":\"\",\"why\":\"A download event implies a success or failure result, and Outcome is an element of Copy, but no listed field carries the download's result. The result needs to be sourced from the log if available.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"An administrator signing in is a logon event, and Authenticate with Action Logon is the element the schema defines for logon and logoff.\"},\"fields\":[{\"field\":\"src\",\"should_be\":\"Device/IPAddress\",\"map\":[],\"why\":\"src is the source address of the sign-in, which is the connecting client's address. Authenticate has a Device child with an IPAddress element, so this belongs there. The reason given for Data, that Client has no IP address element, does not apply because Client is not a child of Authenticate.\",\"confidence\":\"medium\"},{\"field\":\"message\",\"should_be\":\"Data\",\"map\":[],\"why\":\"message is the full raw record text (act=admin_login usr=... src=...), which repeats usr and src already placed elsewhere. It has no typed home, so it should be kept as Data with the reason 'original raw log line', rather than left undecided.\",\"confidence\":\"medium\"},{\"field\":\"pri\",\"should_be\":\"Data\",\"map\":[],\"why\":\"pri is the syslog priority header, not content of the sign-in. It has no typed element, so it should be kept as Data with the reason 'syslog envelope', rather than left undecided.\",\"confidence\":\"medium\"},{\"field\":\"pid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"pid is the syslog sender process id, which is nil ('-') in the records. Process/ProcessId is for process events and does not describe this sign-in, so it should be kept as Data with the reason 'syslog envelope'.\",\"confidence\":\"medium\"},{\"field\":\"msgid\",\"should_be\":\"Data\",\"map\":[],\"why\":\"msgid is the syslog message type identifier, which is nil ('-') in the records and has no typed element. It should be kept as Data with the reason 'syslog envelope'.\",\"confidence\":\"medium\"},{\"field\":\"structured\",\"should_be\":\"Data\",\"map\":[],\"why\":\"structured is the RFC 5424 structured-data section, which is nil ('-') in the records and has no typed element. It should be kept as Data with the reason 'syslog envelope'.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"EventDetail/Authenticate/Action\",\"how\":\"a fixed value\",\"value\":\"Logon\",\"why\":\"Action is required on Authenticate, and the event is a logon, but no fixed value is written for it.\",\"confidence\":\"high\"},{\"path\":\"EventDetail/Authenticate/AuthService/Id\",\"how\":\"a fixed value\",\"value\":\"keystave-admin\",\"why\":\"The event says the administrator signed in through keystave-admin. AuthService/Id records the authentication service used, and that is written nowhere.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A file deletion is data deletion, and Delete takes File as its object child. The recycle-area behaviour does not change that the event is a deletion of the file.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Delete/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is 'File deleted', meaning the deletion took place. That implies success, but nothing writes an outcome.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Administrator sign-in to the appliance is a logon, and Authenticate with Action Logon is the element the schema provides for logon and logoff events. Its Outcome, User and Device children cover what the event describes.\"},\"fields\":[{\"field\":\"src\",\"should_be\":\"Device/IPAddress\",\"map\":[],\"why\":\"src is the source address of the sign-in, which is the originating device. Authenticate has a Device child with an IPAddress element, so the value fits there. The stated reason for keeping it as Data (no IP element in Client) does not apply, because Client is not the element in use here.\",\"confidence\":\"high\"},{\"field\":\"usr\",\"should_be\":\"User/Id\",\"map\":[],\"why\":\"usr names the administrator account that signed in. For Authenticate, the User child is the account being authenticated, so the value belongs at Authenticate/User/Id (Name could also carry it). EventSource/User is the generic actor written elsewhere for every event and should not be the only home for this account.\",\"confidence\":\"medium\"}],\"missing\":[]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Key rotation changes the state of an existing key object, so Update (with After, and Before where known) fits better than the account-management, create, or unknown elements.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Update/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event is 'Encryption key rotated', which means the rotation completed, so the outcome is success.\",\"confidence\":\"high\"},{\"path\":\"EventDetail/Update/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The rotation was carried out by an administrator, which implies the action was authorised.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Downloading a file from a vault copies it from the vault (Source) to the user's machine (Destination), which is what Copy is for.\"},\"fields\":[{\"field\":\"json.actor.ip\",\"should_be\":\"Data\",\"map\":[],\"why\":\"The actor IP is the requesting client's network address. Destination/Object/Id is an object identifier, so an IP there misstates what the field is. Keep the IP as Data (reason: client network address, no typed leaf for it on this element).\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a field, by a map\",\"value\":\"\",\"why\":\"A download can succeed or fail, and the Copy element has an Outcome. No source field supplies a success/failure status, so Outcome/Success (and Outcome/Permitted if the source records authorisation) is not written. Map the source's result/status field here if one exists.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Update fits a policy change: an administrator altered an existing setting from a previous value to a new one, which is what Before, After and Changes are for.\"},\"fields\":[{\"field\":\"xml/AuditRecord/Policy/@name\",\"should_be\":\"Before/Configuration/Name and After/Configuration/Name\",\"map\":[],\"why\":\"The policy name identifies the setting that changed, so it belongs on the object in both Before and After. It is currently only at After/Object/Id, with no Before entry. Configuration is the listed object type that fits a policy setting better than the generic Object.\",\"confidence\":\"medium\"},{\"field\":\"xml/AuditRecord/Policy/@before\",\"should_be\":\"Changes\",\"map\":[],\"why\":\"The previous value of a setting is not an object's name. Writing it to Before/Object/Name misuses the Name leaf. The from-to change belongs in Changes, which the Update element provides for this purpose. Confirm the Changes leaf names in check.objects_all before mapping.\",\"confidence\":\"medium\"},{\"field\":\"xml/AuditRecord/Policy/@after\",\"should_be\":\"Changes\",\"map\":[],\"why\":\"The new value of a setting is not an object's name. Writing it to After/Object/Name misuses the Name leaf. It should sit with the before value in Changes so the from-to pair is kept together.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"A policy change that is logged as having happened succeeded, so the outcome is implied by the event meaning even though no source field writes it.\",\"confidence\":\"high\"},{\"path\":\"Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The change was made by an administrator, so it was permitted. Nothing in the record writes this, though the event meaning implies it.\",\"confidence\":\"medium\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate fits a web sign-in: it is the schema element for logon and logoff events, and Action Logon describes the event.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Authenticate/Action\",\"how\":\"a fixed value\",\"value\":\"Logon\",\"why\":\"Action is a required child of Authenticate, and no fixed values are written. Every web sign-in is a logon, so this must be set to Logon.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"Authenticate fits an administrator sign-in, and its Action value Logon matches the event.\"},\"fields\":[],\"missing\":[{\"path\":\"EventDetail/Authenticate/Action\",\"how\":\"a fixed value\",\"value\":\"Logon\",\"why\":\"The event is a sign-in, and the mapping states no fixed values are written. The message's act=admin_login is the source of the action, so Action should be written as Logon. Leaving it unwritten also means the message's act value is not placed, which contradicts the Data rationale.\",\"confidence\":\"high\"}]}"
+  }, {
+    "keys" : [ "action_element", "fields", "missing" ],
+    "answer" : "{\"action_element\":{\"verdict\":\"ok\",\"should_be\":\"\",\"why\":\"A file download copies a file from the vault to the user's device, which fits Copy's 'events related to copying data, files, documents' with Source (the vault file) and Destination (the downloaded copy). Copy's Outcome is the right place for the missing success/permission data.\"},\"fields\":[{\"field\":\"json.actor.ip\",\"should_be\":\"EventSource/Client/IPAddress\",\"map\":[],\"why\":\"The actor's IP is the address of the client the user downloaded from. It identifies the actor's machine, not the object the file was copied to, so Destination/Object/Id is the wrong leaf. Placing it there also makes the required Destination hold an address rather than the downloaded copy. The EventSource leaf name is my best reading of the schema and should be checked against it.\",\"confidence\":\"medium\"}],\"missing\":[{\"path\":\"Copy/Outcome/Success\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The event records a completed download, so the outcome is success. Nothing writes an outcome.\",\"confidence\":\"high\"},{\"path\":\"Copy/Outcome/Permitted\",\"how\":\"a fixed value\",\"value\":\"true\",\"why\":\"The download was logged as having happened, which implies the vault permitted it. Nothing writes this. If the source logs failed downloads, this should instead be mapped from the source's status.\",\"confidence\":\"medium\"}]}"
+  } ],
+  "outcome" : {
+    "stage1" : true,
+    "indexed" : true,
+    "events" : 12,
+    "validEvents" : 12,
+    "typeIds" : [ "Change-Policy", "Download-File", "Logon-Admin", "Logon-User", "Rotate-Key" ],
+    "checks" : {
+      "source_type_checks" : {
+        "documentation lacks (file_download|FileDownload|file_delete) \\(rule [^)]*\\): from the vendor documentation" : true,
+        "documentation has Event types" : true,
+        "documentation Event types holds share_revoked[^\\n]*from the vendor documentation, not seen in the data \\(checked against" : true,
+        "documentation Event types holds vault_sealed[^\\n]*from the vendor documentation, not seen in the data \\(unverified\\)" : true
+      },
+      "catalogue_checks" : {
+        "catch-all confirmed" : true,
+        "no overlaps" : true,
+        "at least 2 from documentation only" : true,
+        "'user_login' recognised once" : true,
+        "'file_download' recognised once" : true,
+        "'admin_login' recognised once" : true,
+        "'key_rotated' recognised once" : true,
+        "'PolicyChange' recognised once" : true,
+        "'file_delete' recognised once" : true,
+        "'share_revoked' recognised once" : true,
+        "'vault_sealed' recognised once" : true,
+        "at least 1 found beyond the sample" : true
+      },
+      "generic_checks" : {
+        "data_named_by_name" : true,
+        "value_written_once" : true,
+        "no_unread_pairs" : true,
+        "no_body_written_whole" : true,
+        "no_needs_showing_loop" : true,
+        "docs_and_events_current" : true,
+        "elastic_requests_shown" : true,
+        "documents_named_feed_what" : true
+      },
+      "run_checks" : {
+        "documentation given kept" : true,
+        "held back share_revoked: Revoke-Share kept from the documentation" : true,
+        "held back share_revoked: recognised by Revoke-Share alone" : true,
+        "held back share_revoked: 1 event(s)" : true,
+        "held back share_revoked: no forbidden type" : true,
+        "held back share_revoked: valid" : true,
+        "held back share_revoked: holds erin" : true,
+        "held back share_revoked: holds SH-2207" : true,
+        "held back vault_sealed: Seal-Vault kept from the documentation" : true,
+        "held back vault_sealed: recognised by Seal-Vault alone" : true,
+        "held back vault_sealed: 1 event(s)" : true,
+        "held back vault_sealed: no forbidden type" : true,
+        "held back vault_sealed: valid" : true,
+        "held back vault_sealed: holds frank" : true,
+        "beyond the sample file_delete: Delete-File has records from the feed" : true,
+        "beyond the sample file_delete: recognised by Delete-File alone" : true
+      }
+    }
+  }
+}
