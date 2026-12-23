@@ -536,7 +536,8 @@ class TestCreateProcessorFilterTool {
         assertThat(gated.result().get("enabled")).isEqualTo(false);
         assertThat(String.valueOf(gated.result().get("pipeline_link"))).contains("docUuid=p1");
         assertThat(String.valueOf(gated.result().get("hint")))
-                .contains("enable filter 9 on its Processors tab")
+                .contains("enable filter 9 on [Acme](?action=open-doc&docType=Pipeline&docUuid=p1) (its Processors "
+                          + "tab)")
                 .contains("not before");
         assertThat(String.valueOf(details(gated.result(), "enabling_it").get("sends"))).contains("Kafka record");
         // As a button, with nothing to do first here.

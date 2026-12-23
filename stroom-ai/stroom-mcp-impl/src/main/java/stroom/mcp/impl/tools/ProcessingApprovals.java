@@ -197,8 +197,8 @@ class ProcessingApprovals {
         final List<Map<String, Object>> actions = new ArrayList<>(kept);
         actions.add(enable);
         UserActionEntries.withEntries(out, actions);
-        out.put("hint", "Filter " + filterId + " is disabled: enabling it is the user's. Give them the "
-                        + "pipeline_link and ask them to enable filter " + filterId + " on its Processors tab"
+        out.put("hint", "Filter " + filterId + " is disabled: enabling it is the user's. Ask them to enable filter "
+                        + filterId + " on " + StroomLinksText.pipeline(links, pipeline) + " (its Processors tab)"
                         + (first.isEmpty()
                 ? ""
                 : ", once what before_enabling says is done")

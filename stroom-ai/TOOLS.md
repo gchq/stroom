@@ -5058,9 +5058,14 @@ streams.
   it is: `### Promoted: build '...'`, the layout as a code block, `#### Folders` and `#### Updated in place` as plain
   links, then `### Starting processing` (`PromotionLinks.startingProcessing`): `#### Existing pipelines` (each a
   link, with what to do about its filters), `#### New pipelines` (each a link, with its new filter's id and state as
-  made, what it reads and what comes before enabling), `#### Indexes and documentation` and `#### Before and after
-  enabling`; the hint says the promotion is done (in Stroom AI's chat, that the table is shown already, not to be
-  repeated) and tells the agent to say nothing more of any filter's state), `promoted` (what was done),
+  made, what it reads and, in a few words, what comes before enabling), `#### Indexes` (the promoted indexes only:
+  no Documentation doc, those being in the layout; left out when none) and `#### Before and after enabling`. Every
+  filter there, and in `before_enabling`, `disable_first` and `next_steps`, is said with its pipeline linked
+  (`filter 191 on [<pipeline>](link)`, `PromotionLinks.filterOn`), never a bare id or a quoted name. The hint says
+  the promotion is done (in Stroom AI's chat, that the table is shown already, not to be repeated) and asks for a
+  closing of a sentence or two of plain words pointing at it (`PromoteBuildTool.CLOSING`: no tool names, statuses,
+  counts, versions or filter ids beyond what it says); in the chat `next` says there is nothing more to retell; the
+  tidy-up is retold only where an item failed), `promoted` (what was done),
   `promoted_with_warnings`,
   `tidied_up` (per item: `document`, `streams_marked_deleted`, `shards_deleted` or `filters_deleted`, `deleted`, and `failed` or
   `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it), `layout`,
@@ -5120,8 +5125,8 @@ streams.
   enabled filter already selecting what arrives, other than the build's own, gets no second one (it would process
 everything twice); the build's own filters never count as covering (`build_filters`, `disable_first`: below). An index read
   by a pipeline promoted with its events pipeline has the events pipeline's filter made first, and its
-  `before_enabling` says to enable it only once that filter has processed what the build processed again (enabled
-  before, it indexes the build's Events too, then their replacements); said, not a button. An index starts fresh:
+  `before_enabling` says to enable it after that filter (its pipeline linked) has reprocessed the build's streams
+  (enabled before, it indexes the build's Events too, then their replacements); said, not a button. An index starts fresh:
   `before_enabling` says to drop (or empty) it first (an Elasticsearch request shown for the cluster admin to copy, a
   Lucene index's doc opened from a button). A production index is never put up for dropping (`PromotionProcessing`): an original a
   working copy was written back over keeps its live index (no drop or empty), and a new version's own Elasticsearch

@@ -1866,7 +1866,9 @@ class TestPromoteBuildTool {
                 Map.of("document", "Index 'ACME-INDEX-MCP-TEST'", "shards_deleted", 3, "deleted", true),
                 Map.of("document", "Dashboard 'ACME-INDEX-MCP-TEST-VERIFY'", "deleted", true),
                 Map.of("document", "Documentation 'ACME - Survey'", "deleted", true)));
-        assertThat(String.valueOf(promoted.get("hint"))).contains("Say what the tidy-up did (tidied_up)");
+        // Nothing failed: the agent isn't asked to retell the tidy-up, the table says what was removed.
+        assertThat(String.valueOf(promoted.get("hint"))).doesNotContain("tidy-up")
+                .contains("in a sentence or two of plain words");
         // What the tidy-up deleted isn't said to be left in the workspace, in the layout nor the steps.
         assertThat(String.valueOf(promoted.get("table"))).doesNotContain("Left in the workspace");
         assertThat(asList(promoted.get("promoted")))
@@ -2130,16 +2132,17 @@ class TestPromoteBuildTool {
 
         assertThat(promoted.get("follow_on_filters")).asList().hasSize(1);
         assertThat(asList(promoted.get("next_steps"))).containsExactly(
-                "1. The new filter 40 ('ACME-V1.1-Events') selects feeds old filters select too: filter 3 of pipeline "
-                + "'ACME-V1.0-Events' selects ACME too; it selects no other feed. If both are enabled, both process "
+                "1. The new filter 40 on [ACME-V1.1-Events](?action=open-doc&docType=Pipeline&docUuid=ev2) "
+                + "selects feeds old filters select too: filter 3 of pipeline 'ACME-V1.0-Events' selects ACME too; "
+                + "it selects no other feed. If both are enabled, both process "
                 + "the same streams: enabling, ending or splitting filters is the user's, in Stroom (the tools change "
                 + "no old filter or dictionary).",
                 "2. Enable the new filters in Stroom when ready (each reads every stream of its selection, existing "
-                + "streams included): filter 40 ('ACME-V1.1-Events'); filter 41 ('ACME-CEF', reading the Events of "
-                + "'ACME-V1.1-Events').",
+                + "streams included): filter 40 on [ACME-V1.1-Events](?action=open-doc&docType=Pipeline&docUuid=ev2); "
+                + "filter 41 on pipeline 'ACME-CEF' (reading the Events of 'ACME-V1.1-Events').",
                 "3. Once the new version's output is right, the user may end or disable these in Stroom (the tools "
-                + "never do): they read the Events of an earlier version that translates no other feed: 'ACME-CEF': "
-                + "filter 5 (reading the Events of 'ACME-V1.0-Events').");
+                + "never do): they read the Events of an earlier version that translates no other feed: filter 5 on "
+                + "pipeline 'ACME-CEF' (reading the Events of 'ACME-V1.0-Events').");
         assertThat(asList(promoted.get("processing_filters")).getFirst()).asString()
                 .contains(PromotionSwitchOver.OLD_FILTERS);
     }
@@ -2158,8 +2161,7 @@ class TestPromoteBuildTool {
                         "- [ACME-V1.0-Events](", "#### New pipelines", "- [ACME-V1.1-Events](", "filter 40, disabled",
                         "[ACME-CEF](")
                 .doesNotContain("enable_processor_filter", "disable_processor_filter", "**");
-        assertThat(String.valueOf(promoted.get("hint"))).contains("Say nothing more of any filter's state than it "
-                                                                  + "says");
+        assertThat(String.valueOf(promoted.get("hint"))).contains(PromoteBuildTool.CLOSING);
     }
 
     @Test
@@ -2335,8 +2337,8 @@ class TestPromoteBuildTool {
                                                               + "too; it also selects ACME-B");
         assertThat(steps).contains("3. 'ACME-V1.0-Events' stays for the feeds this build doesn't move: filter 3 "
                                    + "(ACME-B). Never disable or remove it while it serves them.",
-                "4. These stay too, as the earlier version they read still translates feeds: 'ACME-CEF': filter 5 "
-                + "(reading the Events of 'ACME-V1.0-Events').");
+                "4. These stay too, as the earlier version they read still translates feeds: filter 5 on pipeline "
+                + "'ACME-CEF' (reading the Events of 'ACME-V1.0-Events').");
         assertThat(String.valueOf(steps)).doesNotContain("may disable", "disables or removes");
     }
 

@@ -696,8 +696,9 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         UserActionEntries.withEntries(result, actions);
         // Created disabled: nothing runs until the user enables it, so waiting would only run out the timeout.
         result.put("hint", "Processing hasn't started: " + disabled + " disabled, and enabling is the user's. Ask "
-                           + "them to enable it on the pipeline's Processors tab (pipeline_link) and to tell you "
-                           + "when they have; then wait_for_processing again.");
+                           + "them to enable it on " + StroomLinksText.pipeline(context.links(), pipeline)
+                           + " (its Processors tab) and to tell you when they have; then wait_for_processing "
+                           + "again.");
         return result;
     }
 

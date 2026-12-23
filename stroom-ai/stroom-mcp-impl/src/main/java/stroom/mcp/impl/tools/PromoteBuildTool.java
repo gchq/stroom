@@ -92,6 +92,10 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     // The status of the result once promoted: content for the user to see as it is.
     // The status of a finished promotion: its table shown to the user as it is (by Stroom AI's chat itself).
     private static final String PROMOTED = "promoted";
+    // How the agent closes a promotion: plainly, pointing at the table, which says the rest.
+    static final String CLOSING = "Then tell the user, in a sentence or two of plain words, that the build is "
+                                  + "promoted and that the section above says how to start processing: no tool "
+                                  + "names, statuses, field counts, versions or filter ids beyond what it says.";
     // The status of a repeat call on a build promoted with nothing new in it since.
     static final String ALREADY_PROMOTED = "already_promoted";
     // What the chat remembers of the latest layout shown for a build: its review id.
@@ -1447,8 +1451,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         for (final Map<String, Object> filter : filters) {
             if (filter.get(PromotionSwitchOver.OLD_FILTERS) instanceof final List<?> old && !old.isEmpty()) {
                 overlapping = true;
-                steps.add((steps.size() + 1) + ". The new filter " + filter.get("filter_id") + " ('"
-                          + filter.get("pipeline") + "') selects feeds old filters select too: "
+                steps.add((steps.size() + 1) + ". The new " + PromotionLinks.filterOn(filter)
+                          + " selects feeds old filters select too: "
                           + String.join("; ", old.stream().map(String::valueOf).toList()) + ". If both are enabled, "
                           + "both process the same streams: enabling, ending or splitting filters is the user's, in "
                           + "Stroom (the tools change no old filter or dictionary).");
@@ -1457,12 +1461,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<String> enable = new ArrayList<>();
         filters.stream()
                 .filter(filter -> !Boolean.TRUE.equals(filter.get("enabled")))
-                .forEach(filter -> enable.add("filter " + filter.get("filter_id") + " ('" + filter.get("pipeline")
-                                              + "')"));
+                .forEach(filter -> enable.add(PromotionLinks.filterOn(filter)));
         followOnFilters.stream()
                 .filter(filter -> !Boolean.TRUE.equals(filter.get("enabled")))
-                .forEach(filter -> enable.add("filter " + filter.get("filter_id") + " ('" + filter.get("pipeline")
-                                              + "', reading the Events of '" + filter.get("reads") + "')"));
+                .forEach(filter -> enable.add(PromotionLinks.filterOn(filter) + " (reading the Events of '"
+                                              + filter.get("reads") + "')"));
         if (withEnabling && !enable.isEmpty() && (overlapping || newVersion)) {
             steps.add((steps.size() + 1) + ". Enable the new filters in Stroom when ready (each reads every stream of "
                       + "its selection, existing streams included): " + String.join("; ", enable) + ".");
@@ -1476,8 +1479,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<String> following = new ArrayList<>();
         final List<String> retiring = new ArrayList<>();
         for (final Map<String, Object> filter : followOnFilters) {
-            final String said = "'" + filter.get("pipeline") + "': filter " + filter.get("copied_from")
-                                + " (reading the Events of '" + filter.get("in_place_of") + "')";
+            final String said = PromotionLinks.filterOn(filter.get("copied_from"), filter) + " (reading the Events of '"
+                                + filter.get("in_place_of") + "')";
             final List<String> kept = keeps.get(String.valueOf(filter.get("in_place_of")));
             if (kept != null && kept.isEmpty()) {
                 retiring.add(said);
@@ -2261,13 +2264,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         result.put("table", promotedShown(context.links(), build, tree, links, updated, filters, followOnFilters,
                 artefacts, moved, nextSteps(filters, followOnFilters, keeps, newVersion, false)));
         result.put("promoted", done);
-        result.put("hint", context.session().isChat()
+        result.put("hint", (context.session().isChat()
                 ? "The promotion is done. Its table (the layout as promoted, each folder's link, and how to start "
-                  + "processing) is shown to the user in the chat already: don't repeat or restyle it, and say "
-                  + "nothing more of any filter's state than it says."
+                  + "processing) is shown to the user in the chat already: don't repeat or restyle it."
                 : "The promotion is done. Show the user the table exactly as it is: the layout as promoted, each "
                   + "folder's link, and how to start processing (the existing and new pipelines, each new filter "
-                  + "and its state). Say nothing more of any filter's state than it says.");
+                  + "and its state).") + " " + CLOSING);
         if (!warnings.isEmpty()) {
             result.put("promoted_with_warnings", warnings);
         }
@@ -2306,18 +2308,23 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
         if (!filters.isEmpty()) {
             result.put("processing_filters", filters);
-            result.put("next", "Tell the user each promoted pipeline has a processing filter, created disabled: once "
-                               + "enabled it reads every stream of its selection, existing streams included. "
-                               + "Enabling, ending or splitting filters is theirs, in Stroom (the tools change no old "
-                               + "filter or dictionary): the table links the pipelines (their filters on the "
-                               + "Processors tab), the indexes and the documentation. Give them the next_steps as "
-                               + "they are; where old filters select a new filter's feeds (its old_filters), both "
-                               + "process the same streams if both are enabled; what the earlier version keeps stays."
-                               + (filters.stream().anyMatch(f -> f.get("before_enabling") != null)
+            final String retold = "Tell the user each promoted pipeline has a processing filter, created disabled: "
+                                  + "once enabled it reads every stream of its selection, existing streams included. "
+                                  + "Enabling, ending or splitting filters is theirs, in Stroom (the tools change no "
+                                  + "old filter or dictionary): the table links the pipelines (their filters on the "
+                                  + "Processors tab) and the indexes. Give them the next_steps as they are; where old "
+                                  + "filters select a new filter's feeds (its old_filters), both process the same "
+                                  + "streams if both are enabled; what the earlier version keeps stays."
+                                  + (filters.stream().anyMatch(f -> f.get("before_enabling") != null)
                     ? " Give the user each filter's before_enabling as it is: an index the build made is emptied or "
                       + "dropped first, as it says (left as it is, it holds the build's sample beside what is "
                       + "indexed again); a production index never is, and it says what the user decides instead."
-                    : ""));
+                    : "");
+            // In Stroom AI's chat the table shown says it all: retold, it came out technical.
+            result.put("next", context.session().isChat()
+                    ? "Nothing more to retell: the table shown says how to start processing, each new filter "
+                      + "created disabled for the user to enable in Stroom."
+                    : retold);
         }
         return result;
     }

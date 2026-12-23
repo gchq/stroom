@@ -328,8 +328,8 @@ class TestPromotionProcessing {
         assertThat(made.getFirst().get(PromotionProcessing.BUILD_FILTERS)).asList().containsExactly(
                 "filter 5: enabled with no end time, it goes on processing what arrives until disabled");
         assertThat(String.valueOf(made.getFirst().get(PromotionProcessing.BUILD_FILTERS_RUNNING)))
-                .startsWith("Disable filter 5 (the build's, on the pipeline's Processors tab) before enabling "
-                            + "filter 41");
+                .startsWith("Disable the build's filter 5 on [")
+                .contains("before enabling filter 41");
         // The build's filter is left as it is.
         assertThat(w.filters.get("tp").getFirst().isEnabled()).isTrue();
         // Only ACME-A: a new filter all the same.
@@ -479,8 +479,8 @@ class TestPromotionProcessing {
                 new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))));
 
         assertThat(String.valueOf(made.getFirst().get("before_enabling")))
-                .contains("drops 'ecs-acme-v2' first")
-                .contains("DELETE _data_stream/ecs-acme-v2.");
+                .contains("the cluster admin drops the index so it starts fresh")
+                .contains("`DELETE _data_stream/ecs-acme-v2`");
         // As a button: the drop, for the cluster admin to copy; no enable button (enabling is the user's, in Stroom).
         final List<Map<String, Object>> actions = TestCreateProcessorFilterTool.actions(made.getFirst());
         assertThat(actions).hasSize(1);
@@ -523,8 +523,8 @@ class TestPromotionProcessing {
         final List<Map<String, Object>> own = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry),
                 Set.of("ip", "idx"));
 
-        assertThat(String.valueOf(own.getFirst().get("before_enabling"))).contains("delete the shards of index "
-                                                                                   + "'ACME-INDEX' first");
+        assertThat(String.valueOf(own.getFirst().get("before_enabling"))).contains("first delete the shards of "
+                                                                                   + "index 'ACME-INDEX'");
         assertThat(TestCreateProcessorFilterTool.actions(own.getFirst())).extracting(action -> action.get("action"))
                 .containsExactly("open_document");
     }
@@ -543,7 +543,7 @@ class TestPromotionProcessing {
         final List<Map<String, Object>> own = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry),
                 Set.of("ip", "es-v2"));
 
-        assertThat(String.valueOf(own.getFirst().get("before_enabling"))).contains("drops 'ecs-acme-v2' first");
+        assertThat(String.valueOf(own.getFirst().get("before_enabling"))).contains("DELETE _data_stream/ecs-acme-v2");
 
         // Another pipeline outside the build writes to it too: production's, and not dropped.
         w.productionPipeline(new DocRef("Pipeline", "other", "Other-Indexing"), PipelineLayers.layer("other")
@@ -656,9 +656,9 @@ class TestPromotionProcessing {
         assertThat(w.created).extracting(request -> request.getMinMetaCreateTimeMs()).containsExactly(null, null);
         assertThat(made.get(1)).doesNotContainKey("reads_from");
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("drops 'ecs-acme-v2' first, so it starts fresh with what this pipeline indexes",
-                        "only once filter 31 (pipeline '" + ProcessingWorld.EV.getName() + "') has processed what "
-                        + "the build processed again");
+                .contains("the cluster admin drops the index so it starts fresh: `DELETE ecs-acme-v2`",
+                        "Enable it after filter 31 on [" + ProcessingWorld.EV.getName() + "](")
+                .contains("has reprocessed the build's streams");
         assertThat(made.getFirst()).doesNotContainKeys("before_enabling", "user_actions");
         assertThat(TestCreateProcessorFilterTool.actions(made.get(1)))
                 .extracting(action -> action.get("id"))
@@ -684,8 +684,8 @@ class TestPromotionProcessing {
                 Set.of(), Set.of("ACME"));
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("drops 'ecs-acme-v2' first")
-                .doesNotContain("only once filter 31", "processed again");
+                .contains("DELETE ecs-acme-v2")
+                .doesNotContain("filter 31", "reprocessed");
     }
 
     @Test
@@ -706,8 +706,7 @@ class TestPromotionProcessing {
                 Set.of(), Set.of("ACME"));
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("only once filter 31 (pipeline '" + ProcessingWorld.EV.getName() + "') has processed what "
-                          + "the build processed again");
+                .contains("Enable it after filter 31 on [" + ProcessingWorld.EV.getName() + "](");
     }
 
     @Test
@@ -728,9 +727,8 @@ class TestPromotionProcessing {
                 Set.of("ip", "idx"), Set.of("ACME"));
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("delete the shards of index 'ACME-INDEX' first (its Shards tab), so it is emptied of the "
-                          + "build's documents")
-                .doesNotContain("the Events indexed in the build among them");
+                .contains("first delete the shards of index 'ACME-INDEX' (its Shards tab) so it starts fresh, "
+                          + "without the build's documents");
     }
 
     @Test
@@ -748,8 +746,7 @@ class TestPromotionProcessing {
                 Set.of(), Set.of("ACME"));
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("drops 'ecs-acme-v2' first, so it is emptied of the build's documents")
-                .doesNotContain("the Events indexed in the build among them");
+                .contains("drops the index so it starts fresh, without the build's documents");
     }
 
     @Test
@@ -769,9 +766,8 @@ class TestPromotionProcessing {
                 Set.of("ip", "idx"), Set.of("ACME"));
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("so it starts fresh with what this pipeline indexes, the Events indexed in the build among "
-                          + "them")
-                .doesNotContain("emptied of the build's documents");
+                .contains("so it starts fresh. Enable it after filter 31")
+                .doesNotContain("without the build's documents");
     }
 
     @Test
@@ -789,9 +785,9 @@ class TestPromotionProcessing {
                 Set.of("ip", "idx"));
 
         assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isNull();
-        assertThat(String.valueOf(made.get(1).get("before_enabling"))).contains("delete the shards of index "
-                                                                                + "'ACME-INDEX' first",
-                "only once filter 31");
+        assertThat(String.valueOf(made.get(1).get("before_enabling"))).contains("first delete the shards of index "
+                                                                                + "'ACME-INDEX'",
+                "Enable it after filter 31");
         assertThat(TestCreateProcessorFilterTool.actions(made.get(1))).extracting(action -> action.get("action"))
                 .containsExactly("open_document");
     }
@@ -828,8 +824,8 @@ class TestPromotionProcessing {
 
         assertThat(made.getFirst()).containsEntry("filter_id", 9);
         assertThat(String.valueOf(made.getFirst().get(PromotionProcessing.BUILD_FILTERS_RUNNING)))
-                .startsWith("Disable filter 30 (the build's, on the pipeline's Processors tab) before enabling "
-                            + "filter 9: enabled with no end time, it processes each stream that arrives");
+                .startsWith("Disable the build's filter 30 on [")
+                .contains("before enabling filter 9: with no end time, it would process what arrives beside it");
         assertThat(w.filters.get(LiveFeed.V11.getUuid()).getFirst().isEnabled()).isTrue();
     }
 

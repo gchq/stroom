@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.docref.DocRef;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.util.shared.NullSafe;
 
@@ -82,7 +83,8 @@ final class PromotionLinks {
             final boolean pipeline = PipelineDoc.TYPE.equals(artefact.doc().getType());
             if (pipeline && !promoted.contains(artefact.doc().getUuid())) {
                 existing.add("- " + link(links, artefact.doc()) + ": " + artefact.why() + ".");
-            } else if (!pipeline) {
+            } else if (!pipeline && !DocumentationDoc.TYPE.equals(artefact.doc().getType())) {
+                // The documentation is in the layout above: only what the user opens to check the result is linked.
                 others.add("- " + link(links, artefact.doc()) + ": " + artefact.why() + ".");
             }
         }
@@ -105,7 +107,7 @@ final class PromotionLinks {
             out.addAll(made);
         }
         if (!others.isEmpty()) {
-            out.addAll(List.of("", "#### Indexes and documentation", ""));
+            out.addAll(List.of("", "#### Indexes", ""));
             out.addAll(others);
         }
         if (!steps.isEmpty()) {
@@ -132,7 +134,10 @@ final class PromotionLinks {
                         ? "enabled"
                         : "disabled");
         if (reads != null) {
-            sb.append(", reads the Events of '").append(reads).append("'");
+            final DocRef read = byName.get(String.valueOf(reads));
+            sb.append(", reads the Events of ").append(read != null
+                    ? link(links, read)
+                    : "'" + reads + "'");
         } else if (filter.get("stream_type") != null) {
             sb.append(", reads ").append(filter.get("stream_type"));
             if (filter.get("feed") != null) {
@@ -156,6 +161,26 @@ final class PromotionLinks {
                     .append(".");
         }
         return sb.toString();
+    }
+
+    /// A filter as the user is shown it: its id and its pipeline, linked where the link is known, never a bare id.
+    ///
+    /// @param filter What promotion made for a pipeline: its `filter_id`, `pipeline` and `pipeline_link`.
+    /// @return E.g. `filter 191 on [ACME-V1.0-Events](link)`, or `filter 191 on pipeline 'ACME-V1.0-Events'` with no
+    /// link.
+    static String filterOn(final Map<String, Object> filter) {
+        return filterOn(filter.get("filter_id"), filter);
+    }
+
+    /// @param filterId A filter's id.
+    /// @param filter   What promotion made for the pipeline the filter is on (its `pipeline` and `pipeline_link`).
+    /// @return The filter with its pipeline, as [#filterOn(Map)] says it.
+    static String filterOn(final Object filterId, final Map<String, Object> filter) {
+        final String name = String.valueOf(filter.get("pipeline"));
+        return "filter " + filterId + " on " + (filter.get("pipeline_link") instanceof final String target
+                                                 && !target.isBlank()
+                ? "[" + name + "](" + target + ")"
+                : "pipeline '" + name + "'");
     }
 
     // A document as a plain Markdown link that opens it in Stroom.

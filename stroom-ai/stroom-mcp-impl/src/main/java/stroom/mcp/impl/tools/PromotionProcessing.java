@@ -687,11 +687,10 @@ class PromotionProcessing {
                 result.put(BUILD_FILTERS, own.said());
             }
             if (!own.running().isEmpty()) {
-                result.put(BUILD_FILTERS_RUNNING, "Disable " + String.join(", ", own.running()) + " (the build's, "
-                                                  + "on the pipeline's Processors tab) before enabling filter "
-                                                  + created.getId() + ": enabled with no end time, it processes "
-                                                  + "each stream that arrives, as filter " + created.getId()
-                                                  + " will");
+                result.put(BUILD_FILTERS_RUNNING, "Disable the build's " + String.join(", ", own.running())
+                                                  + " on [" + entry.pipeline().getName() + "](" + link + ") "
+                                                  + "before enabling filter " + created.getId() + ": with no end "
+                                                  + "time, it would process what arrives beside it");
             }
             if (before.what() != null) {
                 result.put("before_enabling", before.what());
@@ -745,10 +744,9 @@ class PromotionProcessing {
                     .findFirst()
                     .orElse(null);
             if (result.get("before_enabling") != null && first != null) {
-                result.put("before_enabling", result.get("before_enabling") + "; and only once filter "
-                                              + first.get("filter_id") + " (pipeline '" + first.get("pipeline")
-                                              + "') has processed what the build processed again: enabled before "
-                                              + "that, it indexes those Events too, then their replacements");
+                result.put("before_enabling", result.get("before_enabling") + ". Enable it after "
+                                              + PromotionLinks.filterOn(first) + " has reprocessed the build's "
+                                              + "streams");
             }
         }
     }
@@ -864,9 +862,8 @@ class PromotionProcessing {
                                                   final Set<String> promoted,
                                                   final boolean buildEventsGone) {
         final String fresh = buildEventsGone
-                ? "so it is emptied of the build's documents (their Events were deleted with the build's samples at "
-                  + "tidy-up) and starts fresh with what this pipeline indexes"
-                : "so it starts fresh with what this pipeline indexes, the Events indexed in the build among them";
+                ? "so it starts fresh, without the build's documents"
+                : "so it starts fresh";
         final DocRef pipeline = entry.pipeline();
         final Optional<Map<String, Object>> destination = agreements.elasticDestination(pipeline.getUuid());
         if (destination.isPresent()) {
@@ -883,9 +880,11 @@ class PromotionProcessing {
                         List.of());
             }
             final PipelineDoc held = pipelineDocs.read(pipeline.getUuid());
-            return new BeforeEnabling("the cluster admin drops '" + index + "' first, " + fresh + ": "
-                                      + IndexingRuns.dropRequest(held, index) + ". The agreed template stays on the "
-                                      + "cluster and makes the index again as documents arrive",
+            final String request = IndexingRuns.dropRequest(held, index);
+            return new BeforeEnabling("first the cluster admin drops the index " + fresh + ": " + (request.contains(
+                    ", or ")
+                    ? request
+                    : "`" + request + "`"),
                     IndexingRuns.dropActions("drop-" + index, held, index));
         }
         final Optional<DocRef> lucene = indexingRuns.luceneIndex(pipeline.getUuid());
@@ -893,8 +892,8 @@ class PromotionProcessing {
             return new BeforeEnabling(productionLucene(lucene.get(), entry), List.of());
         }
         if (lucene.isPresent()) {
-            return new BeforeEnabling("delete the shards of index '" + lucene.get().getName() + "' first (its Shards "
-                                      + "tab), " + fresh,
+            return new BeforeEnabling("first delete the shards of index '" + lucene.get().getName() + "' (its "
+                                      + "Shards tab) " + fresh,
                     List.of(UserActionEntries.openDocument(links, ProcessingApprovals.withIndexType(lucene.get()),
                             "delete its shards on the Shards tab, so it starts fresh")));
         }

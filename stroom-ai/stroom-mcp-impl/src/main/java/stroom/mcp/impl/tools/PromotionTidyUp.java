@@ -1220,8 +1220,10 @@ class PromotionTidyUp {
         void report(final Map<String, Object> result, final boolean done, final List<Map<String, Object>> tidied) {
             if (done) {
                 result.put("tidied_up", tidied);
-                result.put("hint", result.get("hint") + " Say what the tidy-up did (tidied_up), with any failure: "
-                                   + "what failed is left in the workspace.");
+                if (tidied.stream().anyMatch(item -> item.get("failed") != null)) {
+                    result.put("hint", result.get("hint") + " Say in plain words what the tidy-up couldn't remove "
+                                       + "(tidied_up's failed): it is left in the workspace.");
+                }
             } else if (!items.isEmpty()) {
                 result.put("tidy_up", "not done, as the user chose: the build's test data stays in the workspace");
             }

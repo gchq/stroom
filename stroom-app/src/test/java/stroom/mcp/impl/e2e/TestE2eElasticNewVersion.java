@@ -273,7 +273,7 @@ class TestE2eElasticNewVersion extends AbstractE2eTest {
         final String nextSteps = String.join("\n", strings(promoted, "next_steps"));
         assertThat(nextSteps).contains("'" + source.feed() + "-V1.0-Indexing'", "'" + source.feed()
                                                                                + "-V1.1-Indexing'",
-                "'" + source.pipelineName() + "'");
+                "[" + source.pipelineName() + "](");
         assertUnchanged(production, mapping);
     }
 

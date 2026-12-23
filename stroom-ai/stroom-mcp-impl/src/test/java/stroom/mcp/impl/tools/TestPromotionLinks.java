@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.docref.DocRef;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
 
@@ -40,6 +41,7 @@ class TestPromotionLinks {
     private static final DocRef PIPELINE = new DocRef(PipelineDoc.TYPE, "ip-uuid", "ACME - Indexing");
     private static final DocRef OLD = new DocRef(PipelineDoc.TYPE, "old-uuid", "ACME - Indexing V1");
     private static final DocRef INDEX = new DocRef(LuceneIndexDoc.TYPE, "idx-uuid", "ACME-INDEX");
+    private static final DocRef NOTES = new DocRef(DocumentationDoc.TYPE, "notes-uuid", "ACME - Source notes");
 
     @Test
     void theCardHoldsOnlyTheStepsBeforeEnablingNeverAButtonOnlyOpeningADocument() {
@@ -79,9 +81,10 @@ class TestPromotionLinks {
                 List.of(new PromotionLinks.Artefact(PIPELINE, "its new processor filter 186, disabled"),
                         new PromotionLinks.Artefact(OLD, "the earlier version: its processor filters are on its "
                                                          + "Processors tab"),
-                        new PromotionLinks.Artefact(INDEX, "the promoted index")),
-                Set.of("ip-uuid", "idx-uuid"), List.of("1. 'ACME - Indexing V1' stays for the feeds this build "
-                                                       + "doesn't move."));
+                        new PromotionLinks.Artefact(INDEX, "the promoted index"),
+                        new PromotionLinks.Artefact(NOTES, "the promoted documentation")),
+                Set.of("ip-uuid", "idx-uuid", "notes-uuid"), List.of("1. 'ACME - Indexing V1' stays for the feeds "
+                                                                     + "this build doesn't move."));
 
         assertThat(shown).startsWith(PromotionLinks.STARTING_PROCESSING + "\n\n");
         // Each section a heading of its own, each document a plain link.
@@ -90,10 +93,34 @@ class TestPromotionLinks {
                 .contains("#### New pipelines\n\n- [ACME - Indexing](" + link(PIPELINE) + "): filter 186, "
                           + "disabled, reads Events. Drop 'ecs-acme-v2' first, so it starts fresh. The build's own: "
                           + "filter 185, disabled.")
-                .contains("#### Indexes and documentation\n\n- [ACME-INDEX](" + link(INDEX)
-                          + "): the promoted index.")
+                .contains("#### Indexes\n\n- [ACME-INDEX](" + link(INDEX) + "): the promoted index.\n\n")
                 .contains("#### Before and after enabling\n\n1. 'ACME - Indexing V1' stays")
-                .doesNotContain("**");
+                .doesNotContain("**", "Source notes", "documentation");
+    }
+
+    @Test
+    void aFilterIsSaidWithItsPipelineLinkedAndAnIndexingFiltersSourceLinkedToo() {
+        final Map<String, Object> events = new LinkedHashMap<>();
+        events.put("filter_id", 191);
+        events.put("pipeline", "ACME - Events");
+        events.put("pipeline_link", "?events");
+        final Map<String, Object> noLink = new LinkedHashMap<>();
+        noLink.put("filter_id", 7);
+        noLink.put("pipeline", "ACME - Old");
+        final Map<String, Object> followOn = new LinkedHashMap<>();
+        followOn.put("filter_id", 190);
+        followOn.put("pipeline", "ACME - Indexing");
+        followOn.put("enabled", false);
+        followOn.put("reads", "ACME - Indexing V1");
+
+        assertThat(PromotionLinks.filterOn(events)).isEqualTo("filter 191 on [ACME - Events](?events)");
+        assertThat(PromotionLinks.filterOn(5, events)).isEqualTo("filter 5 on [ACME - Events](?events)");
+        assertThat(PromotionLinks.filterOn(noLink)).isEqualTo("filter 7 on pipeline 'ACME - Old'");
+        // What a follow-on reads is linked where the promotion links that pipeline.
+        assertThat(PromotionLinks.startingProcessing(StroomLinks.CHAT, List.of(), List.of(followOn),
+                List.of(new PromotionLinks.Artefact(OLD, "the earlier version")), Set.of(), List.of()))
+                .contains("filter 190, disabled, reads the Events of [ACME - Indexing V1](" + link(OLD) + ").")
+                .doesNotContain("#### Indexes");
     }
 
     @Test

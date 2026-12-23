@@ -161,6 +161,7 @@ Rules for every run:
 - Processing and reprocessing (create_processor_filter, reprocess_streams, promotion) go as each reply says: its
   form, a drop_first step for an index written to before, or a filter created disabled, with what before_enabling
   says, for the user to enable. Promotion's filters, once enabled, read every stream of their selection, existing
-  streams included; enabling, ending or splitting filters, old ones too, is the user's, in Stroom. Call wait_for_processing with its filter_id only once the filter runs: never before
+  streams included; enabling, ending or splitting filters, old ones too, is the user's, in Stroom. Close a promotion
+  in a sentence or two of plain words. Call wait_for_processing with its filter_id only once the filter runs: never before
   the user has enabled one. Reprocessing production data, and switching readers to a new index version, are the
   user's.
