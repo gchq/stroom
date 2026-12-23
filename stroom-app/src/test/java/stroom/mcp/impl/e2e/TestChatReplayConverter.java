@@ -421,9 +421,33 @@ class TestChatReplayConverter {
                 new ChatReplayScript.SideAnswer(List.of("verdict"), "{\"verdict\":\"Delete-File drop\"}")));
         final Map<String, Object> schema = Map.of("properties", Map.of("verdict", Map.of("type", "string")));
 
-        assertThat(sides.answer(schema, "Is the placement of Delete-File's path right?")).contains("Delete-File");
-        assertThat(sides.answer(schema, "Is the placement of Logon-User's name right?")).contains("Logon-User");
-        assertThat(sides.answer(schema, "Anything else?")).isEqualTo("{\"verdict\":\"\"}");
+        assertThat(sides.answer(schema, "", "Is the placement of Delete-File's path right?")).contains("Delete-File");
+        assertThat(sides.answer(schema, "", "Is the placement of Logon-User's name right?")).contains("Logon-User");
+        assertThat(sides.answer(schema, "", "Anything else?")).isEqualTo("{\"verdict\":\"\"}");
+    }
+
+    @Test
+    void aSideCallIsMatchedByWhatItsOwnQuestionNamesNotTheWordsEveryQuestionOfItsKindHas() {
+        final TestE2eChatReplay.Sides sides = new TestE2eChatReplay.Sides(List.of(
+                new ChatReplayScript.SideAnswer(List.of("placements"),
+                        "{\"placements\":[{\"field\":\"result\",\"path\":\"Outcome/Success\",\"map\":[{\"value\":"
+                        + "\"ok\",\"to\":\"true\"}]}]}"),
+                new ChatReplayScript.SideAnswer(List.of("placements"),
+                        "{\"placements\":[{\"field\":\"json.file.path\",\"path\":\"Source/File/Path\",\"map\":[]}]}"),
+                new ChatReplayScript.SideAnswer(List.of("placements"), "{\"placements\":[]}")));
+        final Map<String, Object> schema = Map.of("properties", Map.of("placements", Map.of("type", "array")));
+        final String system = "Answer {\"placements\": [{\"field\": ..., \"path\": ..., \"map\": [{\"value\": ..., "
+                              + "\"to\": ...}]}], e.g. Outcome/Success true where the element takes set values.";
+
+        // The words of the kind's own instructions name the first answer more, but the question names the second's
+        // field.
+        assertThat(sides.answer(schema, system, "Event type Download-File. Fields: json.file.path; e.g. '/a.xlsx'"))
+                .contains("json.file.path");
+        // A question naming none of the answers' own words: the answer placing nothing, not one naming other fields.
+        assertThat(sides.answer(schema, system, "Event type Seal-Vault. Fields: none"))
+                .isEqualTo("{\"placements\":[]}");
+        assertThat(sides.answer(schema, system, "Event type Logon-Admin. Fields: result; e.g. 'ok'"))
+                .contains("Outcome/Success");
     }
 
     private static TestE2eChatReplay.Result diverged(final int call) {

@@ -1042,7 +1042,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
             final Map<String, Object> schema = schema(request);
             return schema == null
                     ? null
-                    : answer(schema, JsonUtil.writeValueAsString(request.get("messages"), false));
+                    : answer(schema, said(request, true), said(request, false));
         }
 
         // The side calls over /mcp, of a client that doesn't sample: answered as in the chat; one with no schema
@@ -1065,25 +1065,34 @@ class TestE2eChatReplay extends AbstractEvalTest {
                         throw new SideCallException("the replay answers only side calls with a schema");
                     }
                     return new Answer(answer(map(JsonUtil.readValue(question.schema(), Map.class)),
-                            question.system() + "\n" + question.user()), 0, 0);
+                            question.system(), question.user()), 0, 0);
                 }
             };
         }
 
         /// @param schema The schema the side call asks its answer in.
+        /// @param system Its instructions, the same for every side call of its kind.
         /// @param asked  What it asks, as text.
-        /// @return Its answer.
-        synchronized String answer(final Map<String, Object> schema, final String asked) {
+        /// @return The run's answer, not yet given, in that schema that names most of what this side call asks
+        ///         about (of those naming as much, the one naming least else, then the first); one in the schema left
+        ///         empty if the run gave none.
+        synchronized String answer(final Map<String, Object> schema, final String system, final String asked) {
             final Map<String, Object> properties = map(schema.get("properties"));
             final List<String> keys = new ArrayList<>(new TreeSet<>(properties.keySet()));
             int best = -1;
             long bestNamed = -1;
+            long bestUnnamed = Long.MAX_VALUE;
             for (int i = 0; i < answers.size(); i++) {
                 if (!given[i] && answers.get(i).keys().equals(keys)) {
-                    final long named = named(answers.get(i).answer(), asked);
-                    if (named > bestNamed) {
+                    final Set<String> words = valueWords(answers.get(i).answer());
+                    final long named = words.stream()
+                            .filter(word -> asked.contains(word) && !system.contains(word))
+                            .count();
+                    final long unnamed = words.size() - named;
+                    if (named > bestNamed || (named == bestNamed && unnamed < bestUnnamed)) {
                         best = i;
                         bestNamed = named;
+                        bestUnnamed = unnamed;
                     }
                 }
             }
@@ -1105,14 +1114,39 @@ class TestE2eChatReplay extends AbstractEvalTest {
             return JsonUtil.writeValueAsString(empty, false);
         }
 
-        // How many of the distinct words of an answer (names of fields, event types, elements) the question names.
-        private static long named(final String answer, final String asked) {
+        // The distinct words of an answer's values (names of fields, event types, elements), not its keys, which
+        // are its schema's.
+        private static Set<String> valueWords(final String answer) {
             final Set<String> words = new HashSet<>();
-            final Matcher matcher = WORD.matcher(answer);
-            while (matcher.find()) {
-                words.add(matcher.group());
+            addValueWords(JsonUtil.readValue(answer, Object.class), words);
+            return words;
+        }
+
+        private static void addValueWords(final Object value, final Set<String> words) {
+            if (value instanceof final Map<?, ?> object) {
+                object.values().forEach(child -> addValueWords(child, words));
+            } else if (value instanceof final List<?> list) {
+                list.forEach(item -> addValueWords(item, words));
+            } else if (value != null) {
+                final Matcher matcher = WORD.matcher(String.valueOf(value));
+                while (matcher.find()) {
+                    words.add(matcher.group());
+                }
             }
-            return words.stream().filter(asked::contains).count();
+        }
+
+        // What a chat's side call says: its system messages' text, or the rest's.
+        private static String said(final Map<String, Object> request, final boolean system) {
+            final StringBuilder said = new StringBuilder();
+            if (request.get("messages") instanceof final List<?> messages) {
+                for (final Object message : messages) {
+                    final Map<String, Object> each = map(message);
+                    if ("system".equals(each.get("role")) == system) {
+                        said.append(JsonUtil.writeValueAsString(each.get("content"), false)).append('\n');
+                    }
+                }
+            }
+            return said.toString();
         }
 
         private synchronized String said() {
