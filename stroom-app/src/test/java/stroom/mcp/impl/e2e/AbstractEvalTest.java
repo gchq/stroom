@@ -70,6 +70,7 @@ import stroom.mcp.impl.McpTerminal;
 import stroom.mcp.impl.McpTestClient;
 import stroom.mcp.impl.tools.BuildRecords;
 import stroom.mcp.impl.tools.manual.ManualOutline;
+import stroom.mcp.impl.tools.manual.ManualSection;
 import stroom.mcp.impl.tools.manual.ManualThreshold;
 import stroom.mcp.impl.tools.manual.SectionKind;
 import stroom.meta.api.MetaProperties;
@@ -235,6 +236,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final String EVENT_ID = "EventId";
     // The start of draft_translation_mapping's question of which key of an old/new list holds the value before the
     // change (ChangeSides.QUESTION), answered by the case's reference (`change_sides`).
+    // The long manual's pick of chapters, and its option for every chapter.
+    private static final String MANUAL_PICK = "describe events your organisation logs";
+    private static final String ALL_CHAPTERS = "All chapters";
     private static final String CHANGE_SIDES_QUESTION = "Which key of an old/new list holds a property's value "
                                                         + "before the change?";
     // Where run_stroomql says it wrote its results.
@@ -278,6 +282,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // The create times of the case's later streams, worked out with its streams' ([#uploadData]); NOT_PLANNED for
     // one with none.
     private List<Long> laterCreateTimes = List.of();
+    // The case's manuals read by section, kept with record_source_notes: their event types proposed a section at a
+    // time.
+    private final List<LongManual> longManuals = new ArrayList<>();
+    // The result of the last section's proposals of a long manual, empty for none.
+    private Map<String, Object> lastSectionProposed = Map.of();
 
     @Inject
     private Injector injector;
@@ -2562,6 +2571,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                         drafted.getOrDefault("error", drafted.get("notes")))));
             }
         }
+        longManuals.clear();
+        lastSectionProposed = Map.of();
         if (reference.get("source_notes") instanceof final Map<?, ?> notes) {
             // The source's notes as an agent records them from what the user said (its field dictionary): kept in
             // the feed's one notes doc, which a later group's build shares.
@@ -2793,9 +2804,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return built;
     }
 
-    // A manual read by section, read as an agent reads it: its first field-reference section, then (the user picking
-    // every chapter) its first event section, each given by catalogue_event_types with its text. Nothing proposed:
-    // the reference's proposals come later, as for a manual read whole.
+    // A manual read by section, begun as an agent begins it: its first field-reference section read, its fields as the
+    // reference records them. Its event sections are read and proposed from a section at a time with the catalogue
+    // ([#proposedBySection]).
     private void readBySection(final EvalScore score,
                                final String build,
                                final String feed,
@@ -2807,19 +2818,128 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             return;
         }
         final String manual = FeedDocNames.reference(feed, title) + ":";
-        for (final SectionKind kind : List.of(SectionKind.FIELD_REFERENCE, SectionKind.EVENT_REFERENCE)) {
-            outline.sections().stream()
-                    .filter(section -> section.kind() == kind)
-                    .findFirst()
-                    .ifPresent(section -> {
-                        final Map<String, Object> read = agreed("catalogue_event_types", args("build", build,
-                                "section", manual + section.id()));
-                        if (!outline.text(section).equals(read.get("text"))) {
-                            score.problem("flow: section " + section.id() + " of '" + title + "' not given as the "
-                                          + "manual has it: " + firstLines(String.valueOf(read)));
-                        }
-                    });
+        longManuals.add(new LongManual(manual, title, outline));
+        outline.sections().stream()
+                .filter(section -> section.kind() == SectionKind.FIELD_REFERENCE)
+                .findFirst()
+                .ifPresent(section -> readSection(score, build, manual, title, outline, section));
+    }
+
+    // A section of a long manual read through catalogue_event_types, checked to be given as the manual has it.
+    private void readSection(final EvalScore score,
+                             final String build,
+                             final String manual,
+                             final String title,
+                             final ManualOutline outline,
+                             final ManualSection section) {
+        final Map<String, Object> read = agreed("catalogue_event_types", args("build", build, "section",
+                manual + section.id()));
+        if (!outline.text(section).equals(read.get("text"))) {
+            score.problem("flow: section " + section.id() + " of '" + title + "' not given as the manual has it: "
+                          + firstLines(String.valueOf(read)));
         }
+    }
+
+    // The proposals of the event types a long manual documents made as an agent makes them: each event section of
+    // the chapters the user picks read in turn (the first read asks the pick: all chapters, or the case's
+    // manual_chapters), then its event types proposed with section= (none: proposals=[]). The documented types are
+    // those whose values the section gives, each in the first section giving them; the rest are given back, to be
+    // proposed as for a manual read whole.
+    private List<Map<String, Object>> proposedBySection(final Map<String, Object> evalCase,
+                                                        final EvalScore score,
+                                                        final String build,
+                                                        final List<Long> raws,
+                                                        final Map<String, Object> reading,
+                                                        final List<Map<String, Object>> proposals) {
+        final List<Map<String, Object>> rest = new ArrayList<>(proposals);
+        final List<String> chapters = evalCase.get("manual_chapters") instanceof final List<?> named
+                ? named.stream().map(String::valueOf).toList()
+                : List.of();
+        for (final LongManual manual : longManuals) {
+            answering(pickingChapters(chapters));
+            try {
+                for (final ManualSection section : manual.outline().sections()) {
+                    if (section.kind() != SectionKind.EVENT_REFERENCE
+                        || !chapters.isEmpty() && chapters.stream().noneMatch(chapter -> String.join(" > ",
+                            section.headingPath()).contains(chapter))) {
+                        continue;
+                    }
+                    readSection(score, build, manual.prefix(), manual.title(), manual.outline(), section);
+                    final String text = manual.outline().text(section).toLowerCase(Locale.ROOT);
+                    final List<Map<String, Object>> fromSection = rest.stream()
+                            .filter(proposal -> "documentation".equals(proposal.get("basis")))
+                            .filter(proposal -> documentedValues(proposal).stream().anyMatch(value ->
+                                    Pattern.compile("(?<![\\p{L}\\p{N}_])" + Pattern.quote(value.toLowerCase(
+                                            Locale.ROOT)) + "(?![\\p{L}\\p{N}_])").matcher(text).find()))
+                            .toList();
+                    rest.removeAll(fromSection);
+                    final Map<String, Object> proposed = json(CatalogueSteps.CATALOGUE, args("build", build,
+                            "stream_ids", raws, "section", manual.prefix() + section.id(), "proposals", fromSection,
+                            "reading", reading.isEmpty()
+                                    ? null
+                                    : reading));
+                    if (!fromSection.isEmpty()) {
+                        lastSectionProposed = proposed;
+                    }
+                    if (!fromSection.isEmpty() && (!Boolean.TRUE.equals(proposed.get("recorded"))
+                                                   || proposed.get("refused") != null)) {
+                        score.problem("catalogue_event_types refused section " + section.id() + "'s proposals: "
+                                      + firstLines(String.valueOf(proposed.getOrDefault("refused",
+                                proposed.getOrDefault("error", proposed.get("hint"))))));
+                    }
+                }
+            } finally {
+                client.answeringWith(McpTestClient::agree);
+            }
+        }
+        return rest;
+    }
+
+    // The values a proposal's conditions test a field for, not negated.
+    private static List<String> documentedValues(final Map<String, Object> proposal) {
+        final List<String> out = new ArrayList<>();
+        for (final Map<String, Object> way : list(proposal, "recognised_by")) {
+            for (final Map<String, Object> condition : list(way, "when")) {
+                if (Boolean.TRUE.equals(condition.get("not"))) {
+                    continue;
+                }
+                if (condition.get("equals") != null) {
+                    out.add(String.valueOf(condition.get("equals")));
+                }
+                if (condition.get("one_of") instanceof final List<?> values) {
+                    values.forEach(value -> out.add(String.valueOf(value)));
+                }
+            }
+        }
+        return out;
+    }
+
+    // A user who picks these chapters of a long manual (all where none are named) and agrees to the rest.
+    private static Function<ElicitFormRequest, ElicitResult> pickingChapters(final List<String> chapters) {
+        return form -> {
+            final ElicitResult agreed = McpTestClient.agree(form);
+            if (!form.message().contains(MANUAL_PICK)) {
+                return agreed;
+            }
+            final Map<String, Object> content = new LinkedHashMap<>(agreed.content());
+            if (form.requestedSchema().get("properties") instanceof final Map<?, ?> fields) {
+                fields.forEach((name, field) -> {
+                    if (field instanceof final Map<?, ?> schema && schema.get("items") instanceof final Map<?, ?> items
+                        && McpTestClient.choices(items) instanceof final List<?> options
+                        && options.contains(ALL_CHAPTERS)) {
+                        content.put(String.valueOf(name), chapters.isEmpty()
+                                ? List.of(ALL_CHAPTERS)
+                                : options.stream()
+                                        .map(String::valueOf)
+                                        .filter(option -> chapters.stream().anyMatch(option::contains))
+                                        .toList());
+                    } else if (field instanceof final Map<?, ?> schema && "string".equals(schema.get("type"))) {
+                        content.put(String.valueOf(name), "");
+                    }
+                });
+            }
+            return new ElicitResult(ElicitResult.Action.ACCEPT, content, null);
+        };
     }
 
     /// A document cut into the parts an agent sends it in over /mcp, each of at most [#MANUAL_PART_CHARS]
@@ -3243,9 +3363,16 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
             proposals.add(proposal);
         }
-        final Map<String, Object> checked = proposals.isEmpty()
+        // A long manual's documented event types proposed a section at a time, the rest together after.
+        final List<Map<String, Object>> rest = longManuals.isEmpty()
+                ? proposals
+                : proposedBySection(evalCase, score, build, raws, reading, proposals);
+        // Every type proposed from a section: the last section's proposals' check is the catalogue's.
+        final Map<String, Object> checked = rest.isEmpty()
+                ? (lastSectionProposed.isEmpty()
                 ? Map.of("recorded", true, "check", listed.getOrDefault("check", Map.of()))
-                : json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", raws, "proposals", proposals,
+                : lastSectionProposed)
+                : json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", raws, "proposals", rest,
                         "reading", reading.isEmpty()
                                 ? null
                                 : reading));
@@ -4612,6 +4739,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @param name     Its name.
     /// @param xslt     Its own translation XSLT's UUID.
     record Copied(String pipeline, String name, String xslt) {
+
+    }
+
+    /// A manual read by section: its section prefix (`<Reference doc name>:`), title and outline.
+    private record LongManual(String prefix, String title, ManualOutline outline) {
 
     }
 
