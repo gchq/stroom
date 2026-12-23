@@ -153,12 +153,9 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
                 (String) documented.get("uuid"))) {
             assertThat(folderOf(uuid)).as(uuid).isEqualTo(PROMOTED_EVENTS_FOLDER);
         }
-        // The build folder stays, holding the sample's survey doc (a survey doc always stays in the build) with the
-        // build's record, and the pipeline's filter for its feed is handed over disabled.
-        final ExplorerNode buildFolder = findFolder(BUILD_FOLDER).orElseThrow();
-        assertThat(securityContext.asProcessingUserResult(() -> explorerNodeService.getChildren(
-                buildFolder.getDocRef())).stream().map(ExplorerNode::getName).toList())
-                .contains(FEED + " - Survey");
+        // The sample's survey doc isn't promoted and the tidy-up deletes it, so the build folder goes with the build's
+        // record, nothing else being left in it; the pipeline's filter for its feed is handed over disabled.
+        assertThat(findFolder(BUILD_FOLDER)).isEmpty();
         assertThat((List<Map<String, Object>>) promoted.get("processing_filters"))
                 .singleElement()
                 .satisfies(filter -> assertThat(filter)
@@ -167,7 +164,7 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
                         .containsEntry("enabled", false));
         assertThat((List<String>) promoted.get("promoted"))
                 .startsWith("created folder System/Acme", "created folder " + PROMOTED_FOLDER)
-                .doesNotContain("removed the build's workspace folder, now empty");
+                .contains("removed the build's workspace folder and its build record, nothing else being left in it");
     }
 
     @Test
