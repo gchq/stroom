@@ -535,10 +535,11 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         promote(first, Map.of("Pipeline", folder, "XSLT", folder, "Index", folder, "Documentation", folder));
         // The group's documents in a folder of its own beside the feed.
         assertThat(folderOf(firstPipeline)).startsWith("System/" + folder + "/" + firstName);
-        // The registry beside the feed; the survey doc stays in the build, nobody asked where it goes.
+        // The registry beside the feed; the survey doc isn't promoted, nobody asked where it goes, and the tidy-up
+        // deletes it.
         assertThat(documentsIn("System/" + folder, "Documentation", SourceTypeRegistry.docName(feed))).hasSize(1);
         assertThat(documentsIn("System/" + folder, "Documentation", feed + " - Survey")).isEmpty();
-        assertThat(documentsIn("System/MCP Workspace/" + first, "Documentation", feed + " - Survey")).hasSize(1);
+        assertThat(documentsIn("System/MCP Workspace/" + first, "Documentation", feed + " - Survey")).isEmpty();
         assertThat(formMessages()).noneMatch(message -> message.contains("survey doc")
                                                   || message.contains("survey's findings"));
         // The feed's one source notes doc beside it, holding the first group's catalogue.
