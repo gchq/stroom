@@ -189,8 +189,6 @@ public class McpUploadServlet extends HttpServlet implements IsServlet {
         }
     }
 
-    // The file is stored whatever happens here: a failure to record it is logged, not answered as a failed upload
-    // (which would have the user send it again). Its claim then goes stale and the file could be sent again.
     // The stream kept in the build's record as the build's upload: promotion's tidy-up takes it for a sample, and no
     // other stream uploaded to the feed. Not kept, it is left at promotion, so a failure here doesn't fail the upload.
     private void rememberUpload(final SampleUploads.Pending pending, final Long streamId) {
@@ -206,6 +204,8 @@ public class McpUploadServlet extends HttpServlet implements IsServlet {
         }
     }
 
+    // The file is stored whatever happens here: a failure to record it is logged, not answered as a failed upload
+    // (which would have the user send it again). Its claim then goes stale and the file could be sent again.
     private static void markStored(final SampleUploads uploads, final SampleUploads.Claim claim, final Long streamId) {
         try {
             uploads.stored(claim, streamId);
