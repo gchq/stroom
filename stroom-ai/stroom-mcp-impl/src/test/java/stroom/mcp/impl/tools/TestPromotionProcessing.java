@@ -689,6 +689,47 @@ class TestPromotionProcessing {
     }
 
     @Test
+    void anIndexReadingAnEventsPipelineWhoseBuildStreamsWereAllTidiedIsNotToldToWaitForIt() {
+        // The build worked from an existing feed: its Events went to the build's test feed, which the tidy-up deleted
+        // with the rest of what the build's filters made. The new translation filter makes the Events afresh, and the
+        // index has none of the build's left to read twice.
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.pipeline(ProcessingWorld.EV, true, null);
+        w.translation("ev");
+        w.pipeline(IP, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}")));
+        w.elastic("ip");
+        w.nextFilterId = 31;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME"), "Raw Events", List.of()),
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))),
+                Set.of(), Set.of(), Set.of(ProcessingWorld.EV.getUuid()));
+
+        assertThat(String.valueOf(made.get(1).get("before_enabling")))
+                .contains("drops the index so it starts fresh, without the build's documents")
+                .doesNotContain("filter 31", "reprocessed");
+    }
+
+    @Test
+    void anIndexReadingAnEventsPipelineWhoseBuildStreamsWereKeptIsStillToldToWaitForIt() {
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.pipeline(ProcessingWorld.EV, true, null);
+        w.translation("ev");
+        w.pipeline(IP, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}")));
+        w.elastic("ip");
+        w.nextFilterId = 31;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME"), "Raw Events", List.of()),
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))),
+                Set.of(), Set.of(), Set.of());
+
+        assertThat(String.valueOf(made.get(1).get("before_enabling")))
+                .contains("Enable it after filter 31 on [" + ProcessingWorld.EV.getName() + "](")
+                .doesNotContain("without the build's documents");
+    }
+
+    @Test
     void anIndexReadingAnEventsPipelineWithAFeedWhoseStreamsWereKeptIsStillToldToWaitForItsFilter() {
         // Of the events pipeline's two feeds, only the new one's samples were tidied up: the other's streams the
         // build processed are still there, and the new filter processes them again.

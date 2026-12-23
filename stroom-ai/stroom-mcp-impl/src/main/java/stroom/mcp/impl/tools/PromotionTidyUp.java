@@ -400,8 +400,10 @@ class PromotionTidyUp {
             return Optional.empty();
         }
         final List<Integer> ids = new ArrayList<>();
+        boolean anyKept = false;
         for (final ProcessorFilter filter : filterWritesProvider.get().filters(pipeline)) {
             if (stillProcessing(filter)) {
+                anyKept = true;
                 passedOver.add(Kind.TEST_PROCESSING.said() + " of '" + pipeline.getName() + "': filter "
                                + filter.getId() + " is enabled with no end time, so it goes on processing what "
                                + "arrives: kept, with what it made (disable it in Stroom first)");
@@ -420,8 +422,9 @@ class PromotionTidyUp {
             return Optional.empty();
         }
         final List<Long> streams = filterOutputs(ids, testFeedNames);
+        final boolean whole = !anyKept && unrecorded.isEmpty();
         return Optional.of(new Item(Kind.TEST_PROCESSING, pipeline, streams.size(), null, 0, Set.of(), null,
-                new Processing(List.copyOf(ids), List.copyOf(streams), Set.copyOf(testFeedNames))));
+                new Processing(List.copyOf(ids), List.copyOf(streams), Set.copyOf(testFeedNames), whole)));
     }
 
     // Whether a build filter goes on processing what arrives: enabled, selecting no stream ids, with no end time or
@@ -981,6 +984,32 @@ class PromotionTidyUp {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
+    /// The pipelines whose every stream made in the build a tidy-up marked deleted: the build's test processing on
+    /// each ([Kind#TEST_PROCESSING]) was whole (no filter of the build's kept running, no stream made with no filter
+    /// recorded) and done, and so was every test feed's ([Kind#FEED]), where the rest of what the build's filters made
+    /// went. A promoted filter reading such a pipeline's Events has none of the build's left to read again.
+    ///
+    /// @param plan   The tidy-up planned.
+    /// @param tidied What [#apply] did with it; empty where it wasn't done.
+    /// @return The UUIDs of those pipelines; empty for none.
+    static Set<String> eventsTidied(final Plan plan, final List<Map<String, Object>> tidied) {
+        final Set<String> marked = tidied.stream()
+                .filter(result -> result.get("streams_marked_deleted") != null && result.get("failed") == null)
+                .map(result -> String.valueOf(result.get("document")))
+                .collect(Collectors.toSet());
+        final boolean feedsTidied = plan.items().stream()
+                .filter(item -> item.kind() == Kind.FEED)
+                .allMatch(item -> marked.contains(document(item)));
+        if (!feedsTidied) {
+            return Set.of();
+        }
+        return plan.items().stream()
+                .filter(item -> item.kind() == Kind.TEST_PROCESSING && item.processing() != null
+                                && item.processing().whole() && marked.contains(document(item)))
+                .map(item -> item.doc().getUuid())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
     // An item's document, as its tidy-up result names it.
     private static String document(final Item item) {
         if (item.kind() == Kind.TEST_PROCESSING && item.processing() != null) {
@@ -1144,7 +1173,18 @@ class PromotionTidyUp {
     /// @param filters   The build's own processor filters on it, by id.
     /// @param streams   The unlocked streams they made, and those made from them, as of the review, by id.
     /// @param testFeeds The test feeds tidied up as items of their own, whose streams are left to them.
-    record Processing(List<Integer> filters, List<Long> streams, Set<String> testFeeds) {
+    /// @param whole     True if these are all the build's filters on it, and it made no stream with no filter recorded:
+    ///                  tidied up, nothing it made in the build is left.
+    record Processing(List<Integer> filters, List<Long> streams, Set<String> testFeeds, boolean whole) {
+
+        /// The build's test processing on a pipeline, all of it.
+        ///
+        /// @param filters   The build's own processor filters on it, by id.
+        /// @param streams   The unlocked streams they made, and those made from them, as of the review, by id.
+        /// @param testFeeds The test feeds tidied up as items of their own, whose streams are left to them.
+        Processing(final List<Integer> filters, final List<Long> streams, final Set<String> testFeeds) {
+            this(filters, streams, testFeeds, true);
+        }
 
         /// @param ids Filter ids.
         /// @return They, as the review says them, e.g. `184, 185`.

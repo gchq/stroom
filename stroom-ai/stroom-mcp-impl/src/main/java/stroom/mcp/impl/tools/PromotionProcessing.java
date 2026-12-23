@@ -662,6 +662,27 @@ class PromotionProcessing {
                                                      final List<Entry> plan,
                                                      final Set<String> promoted,
                                                      final Set<String> samplesGone) {
+        return createPromotionFilters(links, plan, promoted, samplesGone, Set.of());
+    }
+
+    /// As [#createPromotionFilters(StroomLinks, List, Set, Set)], with the pipelines whose every stream made in the
+    /// build the tidy-up marked deleted (the build's Events among them, wherever they landed): an indexing filter
+    /// reading only such pipelines isn't told to wait for their filters, and its index is said to be emptied of the
+    /// build's documents.
+    ///
+    /// @param links       How the caller links to Stroom.
+    /// @param plan        What [#promotionProcessing] planned.
+    /// @param promoted    The UUIDs of the documents the promotion moved out of the build.
+    /// @param samplesGone The names of the new feeds whose samples were tidied up
+    ///                    ([PromotionTidyUp#samplesTidied]).
+    /// @param eventsGone  The UUIDs of the pipelines whose build streams were tidied up
+    ///                    ([PromotionTidyUp#eventsTidied]).
+    /// @return What was made for each entry, in order.
+    List<Map<String, Object>> createPromotionFilters(final StroomLinks links,
+                                                     final List<Entry> plan,
+                                                     final Set<String> promoted,
+                                                     final Set<String> samplesGone,
+                                                     final Set<String> eventsGone) {
         final List<Map<String, Object>> made = new ArrayList<>();
         for (final Entry entry : plan) {
             final String link = links.documentTarget(entry.pipeline());
@@ -681,7 +702,7 @@ class PromotionProcessing {
                     ProcessorFilterWrites.allOf(children), ProcessorFilterWrites.DEFAULT_PRIORITY,
                     ProcessorFilterWrites.MAX_FEED_FILTER_TASKS, null, false);
             final BeforeEnabling before = beforePromotedIndexing(links, entry, promoted,
-                    buildEventsGone(plan, entry, samplesGone));
+                    buildEventsGone(plan, entry, samplesGone, eventsGone));
             final Map<String, Object> result = entryFor(created.getId(), entry, feeds, false);
             if (!own.said().isEmpty()) {
                 result.put(BUILD_FILTERS, own.said());
@@ -702,37 +723,48 @@ class PromotionProcessing {
             }
             made.add(result);
         }
-        eventsPipelinesFirst(plan, made, samplesGone);
+        eventsPipelinesFirst(plan, made, samplesGone, eventsGone);
         return made;
     }
 
-    // Whether the build's Events an indexing entry reads are gone: each pipeline it reads is promoted with it and works
-    // only from new feeds whose samples, and what the build made from them, the tidy-up marked deleted.
+    // Whether the build's Events an indexing entry reads are gone: each pipeline it reads is promoted with it, and
+    // either the tidy-up marked deleted every stream it made in the build, or it works only from new feeds whose
+    // samples, and what the build made from them, the tidy-up marked deleted.
     private static boolean buildEventsGone(final List<Entry> plan,
                                            final Entry entry,
-                                           final Set<String> samplesGone) {
+                                           final Set<String> samplesGone,
+                                           final Set<String> eventsGone) {
         final List<String> sources = ProcessorFilterWrites.pipelineUuids(entry.extraTerms());
-        if (sources.isEmpty() || samplesGone.isEmpty()) {
+        if (sources.isEmpty() || (samplesGone.isEmpty() && eventsGone.isEmpty())) {
             return false;
         }
         return sources.stream().allMatch(uuid -> plan.stream()
                 .filter(source -> source.pipeline().getUuid().equals(uuid))
-                .anyMatch(source -> !source.feeds().isEmpty() && samplesGone.containsAll(source.feeds())));
+                .anyMatch(source -> nothingLeft(source, samplesGone, eventsGone)));
+    }
+
+    // Whether nothing an entry's pipeline made in the build is left for its new filter to process again.
+    private static boolean nothingLeft(final Entry entry,
+                                       final Set<String> samplesGone,
+                                       final Set<String> eventsGone) {
+        return eventsGone.contains(entry.pipeline().getUuid())
+               || (!entry.feeds().isEmpty() && samplesGone.containsAll(entry.feeds()));
     }
 
     // An index reading the Events of a pipeline promoted with it: its before_enabling says the events pipeline's new
     // filter goes first. Were both enabled together, the indexing filter would take the build's Events while they were
     // still current, then their re-translation too, and the index would hold the sample twice. Not said where the
     // events pipeline works only from new feeds whose samples, and what the build made from them, were tidied up:
-    // nothing of the build's is left to process again.
+    // nothing of the build's is left to process again, nor where the tidy-up marked deleted every stream it made in
+    // the build.
     private static void eventsPipelinesFirst(final List<Entry> plan,
                                              final List<Map<String, Object>> made,
-                                             final Set<String> samplesGone) {
+                                             final Set<String> samplesGone,
+                                             final Set<String> eventsGone) {
         final Map<String, Integer> fresh = new LinkedHashMap<>();
         for (int i = 0; i < plan.size(); i++) {
-            final List<String> feeds = plan.get(i).feeds();
-            final boolean nothingLeft = !feeds.isEmpty() && samplesGone.containsAll(feeds);
-            if (!Boolean.TRUE.equals(made.get(i).get("existing")) && !nothingLeft) {
+            if (!Boolean.TRUE.equals(made.get(i).get("existing"))
+                && !nothingLeft(plan.get(i), samplesGone, eventsGone)) {
                 fresh.put(plan.get(i).pipeline().getUuid(), i);
             }
         }

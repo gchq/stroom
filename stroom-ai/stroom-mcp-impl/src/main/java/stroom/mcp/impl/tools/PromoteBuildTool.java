@@ -938,7 +938,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         movedEarlier.forEach(earlier -> moved.add(earlier.getUuid()));
         // Every filter promotion makes is disabled and reads every stream of its selection once enabled.
         final List<Map<String, Object>> filters = promotionProcessing.createPromotionFilters(context.links(),
-                processing, moved, PromotionTidyUp.samplesTidied(tidy, tidied));
+                processing, moved, PromotionTidyUp.samplesTidied(tidy, tidied), PromotionTidyUp.eventsTidied(tidy,
+                        tidied));
         PromotionSwitchOver.note(overlaps, filters);
         if (!movedEarlier.isEmpty()) {
             forgetMovedEarlier(build);

@@ -281,6 +281,41 @@ class TestPromotionTidyUp {
     }
 
     @Test
+    void aPipelinesBuildStreamsAreGoneOnlyWhenItsWholeTestProcessingAndEveryTestFeedWereTidied() {
+        final DocRef feed = new DocRef(FeedDoc.TYPE, "tf", "ACME-MCP-TEST");
+        final DocRef events = new DocRef(PipelineDoc.TYPE, "ev", "ACME-Events");
+        final DocRef indexing = new DocRef(PipelineDoc.TYPE, "ip", "ACME-Indexing");
+        final PromotionTidyUp.Item feedItem = new PromotionTidyUp.Item(PromotionTidyUp.Kind.FEED, feed, 5, null, 0,
+                Set.of());
+        final PromotionTidyUp.Item eventsItem = new PromotionTidyUp.Item(PromotionTidyUp.Kind.TEST_PROCESSING, events,
+                0, null, 0, Set.of(), null, new PromotionTidyUp.Processing(List.of(188), List.of(), Set.of("tf")));
+        // A filter of the build's on the indexing pipeline kept running: what it made isn't all gone.
+        final PromotionTidyUp.Item indexingItem = new PromotionTidyUp.Item(PromotionTidyUp.Kind.TEST_PROCESSING,
+                indexing, 0, null, 0, Set.of(), null, new PromotionTidyUp.Processing(List.of(189), List.of(),
+                Set.of("tf"), false));
+        final PromotionTidyUp.Plan plan = new PromotionTidyUp.Plan(true, List.of(feedItem, eventsItem, indexingItem),
+                List.of(), Set.of());
+        final Map<String, Object> feedDone = Map.of("document", "Feed 'ACME-MCP-TEST'", "streams_marked_deleted", 5L,
+                "deleted", true);
+        final Map<String, Object> eventsDone = Map.of("document", "processor filter(s) 188 of Pipeline 'ACME-Events'",
+                "streams_marked_deleted", 0L, "filters_deleted", 1L);
+        final Map<String, Object> indexingDone = Map.of("document", "processor filter(s) 189 of Pipeline "
+                                                                    + "'ACME-Indexing'", "streams_marked_deleted", 0L,
+                "filters_deleted", 1L);
+
+        assertThat(PromotionTidyUp.eventsTidied(plan, List.of(feedDone, eventsDone, indexingDone)))
+                .containsExactly("ev");
+        // Not done: nothing is gone.
+        assertThat(PromotionTidyUp.eventsTidied(plan, List.of())).isEmpty();
+        // The test feed's streams, where the build's Events went, couldn't be marked deleted.
+        assertThat(PromotionTidyUp.eventsTidied(plan, List.of(Map.of("document", "Feed 'ACME-MCP-TEST'", "deleted",
+                false, "failed", "marking its streams deleted: no"), eventsDone, indexingDone))).isEmpty();
+        // The test feed was left, as something outside the build uses it.
+        assertThat(PromotionTidyUp.eventsTidied(plan, List.of(Map.of("document", "Feed 'ACME-MCP-TEST'", "deleted",
+                false, "skipped", "left in the workspace: used"), eventsDone, indexingDone))).isEmpty();
+    }
+
+    @Test
     void aShardFailureKeepsTheIndexAndItsDashboardWhileTheRestIsTidied() {
         inBuild(FeedDoc.TYPE, "A-MCP-TEST", "a");
         final DocRef index = inBuild(LuceneIndexDoc.TYPE, "IX-MCP-TEST", "ti");
