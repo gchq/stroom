@@ -3372,11 +3372,16 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final List<Map<String, Object>> rest = longManuals.isEmpty()
                 ? proposals
                 : proposedBySection(evalCase, score, build, raws, reading, proposals);
-        // Every type proposed from a section: the last section's proposals' check is the catalogue's.
+        // Every type proposed from a section: the catalogue listed again for its whole check (a section's proposals
+        // give the check of their own event types alone).
         final Map<String, Object> checked = rest.isEmpty()
-                ? (lastSectionProposed.isEmpty()
-                ? Map.of("recorded", true, "check", listed.getOrDefault("check", Map.of()))
-                : lastSectionProposed)
+                ? Map.of("recorded", lastSectionProposed.isEmpty() || Boolean.TRUE.equals(lastSectionProposed.get(
+                "recorded")), "check", (lastSectionProposed.isEmpty()
+                ? listed
+                : json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", raws, "reading",
+                        reading.isEmpty()
+                                ? null
+                                : reading))).getOrDefault("check", Map.of()))
                 : json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", raws, "proposals", rest,
                         "reading", reading.isEmpty()
                                 ? null
