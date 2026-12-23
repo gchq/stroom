@@ -2823,19 +2823,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                         : List.of(EvalCases.map(given));
         for (final Map<String, Object> entry : entries) {
             final long stream = upload(feed, String.valueOf(entry.get("records")));
-            final Map<String, Object> processed = process(pipeline, List.of(stream));
             final List<String> records = new ArrayList<>();
             final List<Boolean> validity = new ArrayList<>();
-            for (final Map<String, Object> written : list(processed, "streams")) {
-                for (final Object id : (List<?>) written.getOrDefault("events", List.of())) {
-                    for (final String record : readEvents(number(id), 0, READ_EVENTS).records()) {
-                        records.add(record);
-                        final Map<String, Object> checked = json("check_events", args("events_xml", record));
-                        validity.add(checked.get("schema") instanceof final Map<?, ?> schema
-                                     && Boolean.TRUE.equals(schema.get("valid")));
-                    }
-                }
-            }
+            translated(pipeline, stream, records, validity);
             // An event type kept from the documentation: the catalogue's check of the held-back stream says which
             // event types recognise its records.
             final boolean documented = Boolean.TRUE.equals(entry.get("from_documentation"));
@@ -2844,6 +2834,39 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     : null, documented
                     ? map(json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", List.of(stream))), "check")
                     : null);
+        }
+        // The case's lines beyond the sample of the event type the whole feed's search found (expected.found_beyond),
+        // taken from its beyond_sample text: stored again as a stream of their own, translated and checked.
+        final Map<String, Object> beyond = EvalCases.map(EvalCases.map(evalCase.get("expected")).get("found_beyond"));
+        final String text = EvalCases.beyondSample(evalCase);
+        if (!beyond.isEmpty() && text != null) {
+            final String picked = String.join("", text.lines()
+                    .filter(line -> line.contains(String.valueOf(beyond.get("lines_with"))))
+                    .map(line -> line + "\n")
+                    .toList());
+            final long stream = upload(feed, picked);
+            final List<String> records = new ArrayList<>();
+            translated(pipeline, stream, records, new ArrayList<>());
+            score.scoreFoundBeyond(beyond, records, catalogueOf(build), map(json(CatalogueSteps.CATALOGUE, args(
+                    "build", build, "stream_ids", List.of(stream))), "check"));
+        }
+    }
+
+    // The Events records the build's pipeline writes of a stream, each with its validity against the schema.
+    private void translated(final String pipeline,
+                            final long stream,
+                            final List<String> records,
+                            final List<Boolean> validity) {
+        final Map<String, Object> processed = process(pipeline, List.of(stream));
+        for (final Map<String, Object> written : list(processed, "streams")) {
+            for (final Object id : (List<?>) written.getOrDefault("events", List.of())) {
+                for (final String record : readEvents(number(id), 0, READ_EVENTS).records()) {
+                    records.add(record);
+                    final Map<String, Object> checked = json("check_events", args("events_xml", record));
+                    validity.add(checked.get("schema") instanceof final Map<?, ?> schema
+                                 && Boolean.TRUE.equals(schema.get("valid")));
+                }
+            }
         }
     }
 

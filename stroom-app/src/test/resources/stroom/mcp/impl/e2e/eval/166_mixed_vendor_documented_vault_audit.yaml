@@ -199,7 +199,8 @@ expected:
     # their held-back records, not by TypeId).
     documentation_only: 2
     # Documented, absent from the sample, found in the feed beyond it by the whole feed's search.
-    found_beyond_sample: [Delete-File]
+    # (which, told by its lines beyond the sample: found_beyond below, not by TypeId)
+    found_beyond_sample: 1
     # Each logged value one event type's, any spelling: the documentation's FileDownload merged into file_download's.
     recognised_once: [user_login, file_download, admin_login, key_rotated, PolicyChange, file_delete, share_revoked,
                       vault_sealed]
@@ -210,6 +211,11 @@ expected:
       Event types: ['share_revoked[^\n]*from the vendor documentation, not seen in the data \(checked against',
                     'vault_sealed[^\n]*from the vendor documentation, not seen in the data \(unverified\)']
     lacks: ['(file_download|FileDownload|file_delete) \(rule [^)]*\): from the vendor documentation']
+  # file_delete's lines beyond the sample (beyond_sample), translated once everything else is scored: they land on one
+  # event type with records from the feed in the sample, the only one recognising them.
+  found_beyond:
+    name: file_delete
+    lines_with: '"event":"file_delete"'
   # Records never shown to the agent, checked through the finished translation once everything else is scored: each
   # lands on an event type kept from the documentation, the only one recognising it.
   held_back:

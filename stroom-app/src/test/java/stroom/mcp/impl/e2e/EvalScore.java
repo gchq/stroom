@@ -1083,8 +1083,9 @@ final class EvalScore {
     /// - `recognised_once`: each value named is tested by exactly one event type that isn't dropped, the values
     ///   compared by their letters and digits alone, any case (a documented name the sample logs under another
     ///   spelling is the sampled event type, not catalogued twice).
-    /// - `found_beyond_sample`: each event type named is from the documentation and the check counts records of it
-    ///   (found by the whole feed's search, beyond the build's sample, and joined to it).
+    /// - `found_beyond_sample`: at least so many event types (or each named) are from the documentation and the check
+    ///   counts records of them (found by the whole feed's search, beyond the build's sample, and joined to it). Cases
+    ///   give a count: which they are is told by their lines beyond the sample ([#scoreFoundBeyond]).
     /// - `not_recognised_by`: no event type that isn't dropped is recognised by a condition equal to one of these
     ///   values (`equals` or one of `one_of`, any case), e.g. a kind field's NULL, N/A or '-'.
     /// - `negated_condition`: some way of recognising an event type that isn't dropped has a negated condition
@@ -1186,7 +1187,7 @@ final class EvalScore {
         scoreDropRules(maps(expected.get("drop_rules")), types);
         scoreRecognisedValues(strings(expected.get("recognises_values")), types);
         scoreRecognisedOnce(strings(expected.get("recognised_once")), types);
-        scoreFoundBeyondSample(strings(expected.get("found_beyond_sample")), types, check);
+        scoreFoundBeyondSample(expected.get("found_beyond_sample"), types, check);
         scoreNilValuesUnrecognised(strings(expected.get("not_recognised_by")), types);
         if (Boolean.TRUE.equals(expected.get("negated_condition"))) {
             final List<String> negating = types.stream()
@@ -1288,15 +1289,28 @@ final class EvalScore {
         }
     }
 
-    // found_beyond_sample: each event type named is from the documentation and the check counts records of it: found
-    // beyond the build's sample (the whole feed's search) and joined to it.
-    private void scoreFoundBeyondSample(final List<String> named,
+    // found_beyond_sample: at least so many event types (or each named) are from the documentation and the check
+    // counts records of them: found beyond the build's sample (the whole feed's search) and joined to it. Which they
+    // are is told by the case's records beyond the sample (expected.found_beyond, scoreFoundBeyond).
+    private void scoreFoundBeyondSample(final Object expected,
                                         final List<Map<String, Object>> types,
                                         final Map<String, Object> check) {
         final Map<String, Object> counts = check == null
                 ? Map.of()
                 : maps(check.get("counts"));
-        for (final String name : named) {
+        if (expected instanceof final Number least) {
+            final List<String> found = types.stream()
+                    .filter(type -> DOCUMENTATION.equals(type.get("basis")))
+                    .filter(type -> maps(counts.get(typeIdOf(type))).get("records") instanceof final Number records
+                                    && records.intValue() > 0)
+                    .map(EvalScore::typeIdOf)
+                    .toList();
+            catalogueCheck("at least " + least + " found beyond the sample", found.size() >= least.intValue(),
+                    found.size() + " event type(s) from the documentation with records in the sample " + found
+                    + ", expected at least " + least);
+            return;
+        }
+        for (final String name : strings(expected)) {
             final Map<String, Object> type = typeNamed(types, name);
             final Object records = type == null
                     ? null
@@ -2073,7 +2087,7 @@ final class EvalScore {
         final String name = "held back " + String.valueOf(entry.getOrDefault("name", "records"));
         final List<Element> read = events(records);
         if (Boolean.TRUE.equals(entry.get("from_documentation"))) {
-            scoreHeldBackType(name, read, catalogue, heldCheck);
+            scoreLandedType(name, read, catalogue, heldCheck, false);
         }
         if (entry.get("events") instanceof final Number wanted) {
             runCheck(name + ": " + wanted + " event(s)", read.size() == wanted.intValue(), read.size()
@@ -2096,12 +2110,32 @@ final class EvalScore {
         }
     }
 
-    // from_documentation: the one event type the held-back records landed on, kept from the documentation and the
-    // only one recognising them.
-    private void scoreHeldBackType(final String name,
-                                   final List<Element> read,
-                                   final Map<String, Object> catalogue,
-                                   final Map<String, Object> heldCheck) {
+    /// Scores the case's records beyond the build's sample of an event type the documentation names and the whole
+    /// feed's search found (`expected.found_beyond`: `name`, and `lines_with`, a text picking its lines of the
+    /// case's `beyond_sample`), as the finished translation wrote them: the one event type they landed on (their
+    /// TypeId), with records from the feed in the build's sample as the catalogue's check counted them (not kept from
+    /// the documentation alone), and the only event type recognising them (the catalogue's check of their stream).
+    /// The event type is told by the records, never by its TypeId's name.
+    ///
+    /// @param entry     The found_beyond entry.
+    /// @param records   The Events records written of its lines.
+    /// @param catalogue The build's source notes, as their JSON block reads, or null for none.
+    /// @param check     The catalogue's check of its lines' stream, or null if none was made.
+    void scoreFoundBeyond(final Map<String, Object> entry,
+                          final List<String> records,
+                          final Map<String, Object> catalogue,
+                          final Map<String, Object> check) {
+        scoreLandedType("beyond the sample " + entry.getOrDefault("name", "records"), events(records), catalogue,
+                check, true);
+    }
+
+    // The one event type the records landed on: kept from the documentation with no record in the sample (held
+    // back), or with records from the feed in it (found beyond the sample); and the only one recognising them.
+    private void scoreLandedType(final String name,
+                                 final List<Element> read,
+                                 final Map<String, Object> catalogue,
+                                 final Map<String, Object> heldCheck,
+                                 final boolean foundInFeed) {
         final Set<String> landed = new TreeSet<>();
         read.forEach(event -> landed.add(typeId(event)));
         if (landed.size() != 1 || landed.contains("")) {
@@ -2121,11 +2155,17 @@ final class EvalScore {
         final Object sampled = sampleCounts == null
                 ? null
                 : maps(sampleCounts.get(typeId)).get("records");
-        final boolean kept = type != null && DOCUMENTATION.equals(type.get("basis"))
-                             && !(sampled instanceof final Number count && count.intValue() > 0);
-        runCheck(name + ": " + typeId + " kept from the documentation", kept, type == null
-                ? "no event type " + typeId + " in the catalogue"
-                : typeId + " has basis " + type.get("basis") + " and " + sampled + " record(s) in the sample");
+        final boolean inSample = sampled instanceof final Number count && count.intValue() > 0;
+        if (foundInFeed) {
+            runCheck(name + ": " + typeId + " has records from the feed", type != null && inSample, type == null
+                    ? "no event type " + typeId + " in the catalogue"
+                    : typeId + " has " + sampled + " record(s) in the sample: kept from the documentation alone");
+        } else {
+            final boolean kept = type != null && DOCUMENTATION.equals(type.get("basis")) && !inSample;
+            runCheck(name + ": " + typeId + " kept from the documentation", kept, type == null
+                    ? "no event type " + typeId + " in the catalogue"
+                    : typeId + " has basis " + type.get("basis") + " and " + sampled + " record(s) in the sample");
+        }
         // The check reads the held-back records beside others (the survey's examples, records the documented search
         // joined), of a catalogue confirmed with no overlaps: the event type counts records, and no record it
         // recognises is another's too.

@@ -1583,6 +1583,77 @@ class TestEvalScore {
 
     @Test
     @SuppressWarnings("unchecked")
+    void recordsFoundBeyondTheSampleLandOnTheOneTypeWithRecordsFromTheFeedThatRecognisesThem() {
+        final Map<String, Object> entry = Map.of("name", "file_delete", "lines_with", "\"event\":\"file_delete\"");
+        final Map<String, Object> catalogue = Map.of("event_types", List.of(
+                Map.of("type_id", "View-File", "basis", "sample"),
+                Map.of("type_id", "Remove-File", "basis", "documentation"),
+                Map.of("type_id", "Delete-Share", "basis", "documentation")));
+        final Map<String, Object> sample = Map.of("counts", Map.of(
+                "View-File", Map.of("records", 5),
+                "Remove-File", Map.of("records", 2),
+                "Delete-Share", Map.of("records", 0)));
+        final Map<String, Object> alone = Map.of("counts", Map.of(
+                "View-File", Map.of("records", 5),
+                "Remove-File", Map.of("records", 4)), "overlaps", List.of());
+        final Map<String, Object> overlapping = Map.of("counts", Map.of(
+                "View-File", Map.of("records", 6),
+                "Remove-File", Map.of("records", 4)), "overlaps", List.of(Map.of("record", 3, "type_ids",
+                List.of("Remove-File", "View-File"))));
+
+        // Any TypeId: told by its lines, with records from the feed, alone in recognising them.
+        final EvalScore passed = scored(catalogue, sample);
+        passed.scoreFoundBeyond(entry, List.of(deleted("Remove-File"), deleted("Remove-File")), catalogue, alone);
+        // Landed on a type kept from the documentation alone.
+        final EvalScore unseen = scored(catalogue, sample);
+        unseen.scoreFoundBeyond(entry, List.of(deleted("Delete-Share")), catalogue, alone);
+        // Recognised by another type too.
+        final EvalScore twice = scored(catalogue, sample);
+        twice.scoreFoundBeyond(entry, List.of(deleted("Remove-File")), catalogue, overlapping);
+        // Written as two event types.
+        final EvalScore split = scored(catalogue, sample);
+        split.scoreFoundBeyond(entry, List.of(deleted("Remove-File"), deleted("View-File")), catalogue, alone);
+
+        assertThat((List<String>) passed.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) passed.toMap().get("notes")).contains("beyond the sample file_delete landed on "
+                                                                        + "Remove-File");
+        assertThat((List<String>) unseen.toMap().get("problems")).contains(
+                "beyond the sample file_delete: Delete-Share has records from the feed: Delete-Share has 0 record(s) "
+                + "in the sample: kept from the documentation alone");
+        assertThat((List<String>) twice.toMap().get("problems")).containsExactly(
+                "beyond the sample file_delete: recognised by Remove-File alone: also recognised by [View-File]");
+        assertThat((List<String>) split.toMap().get("problems")).containsExactly(
+                "beyond the sample file_delete: landed on one event type: written as [Remove-File, View-File]");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aCountOfTypesFoundBeyondTheSampleIsOfDocumentedTypesWithRecordsInTheCheck() {
+        final Map<String, Object> notes = Map.of("event_types", List.of(
+                Map.of("type_id", "Remove-File", "basis", "documentation"),
+                Map.of("type_id", "Delete-Share", "basis", "documentation"),
+                Map.of("type_id", "View-File", "basis", "sample")));
+        final Map<String, Object> check = Map.of("counts", Map.of("Remove-File", Map.of("records", 2),
+                "View-File", Map.of("records", 5)));
+
+        final EvalScore one = new EvalScore("c");
+        one.scoreCatalogue(expecting(Map.of("catalogue", Map.of("found_beyond_sample", 1))), notes, check);
+        final EvalScore two = new EvalScore("c");
+        two.scoreCatalogue(expecting(Map.of("catalogue", Map.of("found_beyond_sample", 2))), notes, check);
+
+        assertThat((List<String>) one.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) two.toMap().get("problems")).containsExactly(
+                "1 event type(s) from the documentation with records in the sample [Remove-File], expected at least 2");
+    }
+
+    // An event written of a file_delete line as the event type named.
+    private static String deleted(final String typeId) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventDetail><TypeId>" + typeId + "</TypeId><Delete>"
+               + "<Data Name=\"event\" Value=\"file_delete\"/></Delete></EventDetail></Event></Events>";
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aNegatedConditionIsFoundInATypeThatIsNotDropped() {
         final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("negated_condition", true)));
         final Map<String, Object> listing = Map.of("event_types", List.of(
