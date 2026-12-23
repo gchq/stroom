@@ -2516,9 +2516,9 @@ final class DocumentedTypes {
                 : KEEP_NAMED_OPTION;
     }
 
-    // A type in a line: its TypeId and title.
+    // A type in a line: its TypeId and title, the TypeId alone for a type proposed without one.
     private static String line(final EventType type) {
-        return type.typeId() + (ToolText.isBlank(type.title())
+        return type.typeId() + (NullSafe.isBlankString(type.title())
                 ? ""
                 : " (" + type.title() + ")");
     }

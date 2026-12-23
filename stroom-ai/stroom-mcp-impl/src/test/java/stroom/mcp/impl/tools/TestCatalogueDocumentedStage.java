@@ -479,6 +479,23 @@ class TestCatalogueDocumentedStage {
     }
 
     @Test
+    void documentedTypesProposedWithoutATitleAreDecidedByTheirTypeIdAlone() {
+        final Map<String, Object> untitled = kvType("Delete-Archive", "Delete", EventType.DOCUMENTATION, "archive");
+        untitled.remove("title");
+        propose(List.of(kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.DOCUMENTATION, "purge"), untitled));
+        final Answering user = new Answering((intro, options) -> options.getFirst());
+
+        confirmAll(user, Map.of());
+
+        // Laid out, searched for and kept by its TypeId, never failing for want of a title.
+        assertThat(user.asked).anySatisfy(intro -> assertThat(intro).contains(
+                "1 event type(s) the build's sample has no record of"));
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).extracting(EventType::typeId)
+                .contains("Delete-Archive");
+    }
+
+    @Test
     void theDocumentedStepIsLaidOutAPageAtATimeByTheManualsSections() {
         propose(sectioned());
         tool.setManuals((build, notes) -> twoChapters());
