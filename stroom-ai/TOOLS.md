@@ -11503,7 +11503,8 @@ one shard per partition) with the plan's fields, or an Elastic Index doc on an e
 the index or data stream. The cluster's connection is tested before anything is made: one whose test fails is
 refused with the test's message and the clusters whose test passes, for the agent to ask the user (otherwise a doc may be
 made on a cluster whose test then fails with "missing authentication credentials"). With several clusters the
-user picks one in the form (a question, `cluster_uuid`'s or else the first pre-selected; `ClusterChoice`), so the
+user picks one in the form (a question, `cluster_uuid`'s or else the first pre-selected; `ClusterChoice`), asked first,
+before the names, as the cluster decides which names are free there (`Consent` asks a question before values to edit), so the
 agent doesn't ask with an `ask_user` of its own; a different cluster picked is tested too. The index name offered
 in the form is the next free version (`IndexVersions`): the name's trailing `-vN` set to one past the highest in
 use among the cluster's indices, data streams, aliases and index templates (their names and patterns, read with
@@ -11723,8 +11724,13 @@ index, cluster, component names, the digest of the indexing XSLT, the time and t
 template applies to the index on the cluster (`on_cluster`, through the index's Elastic Index doc). Not yet on it, the
 reply carries the `commit-template` request, shown for the cluster admin to copy (`copy_only`: no Done button),
 and the tool asks in its own form whether it is committed ("Committed, check it" / "Not yet"; `TemplateReviews`,
-also from `check_index_template`). On "Committed, check it" it reads the cluster again itself: found, the reply has
-`on_cluster` and no request; not found, `committed` and `on_cluster` say so. On "Not yet" (`committed`), the hint
+also from `check_index_template`). In Stroom AI's chat the request is shown right above that form ("Commit the index
+template", a code block to copy), as the call's steps card only comes with its result, after the answer. On
+"Committed, check it" it reads the cluster again itself: found, the reply has `on_cluster` and no request; not
+found, the same call asks again ("Check again" / "Not yet", the count in the question), reading the cluster on each
+"Check again", up to `TemplateReviews.MAX_COMMIT_ASKS` (5) asks in all; still not found, `committed` and
+`on_cluster` say so, and "Not yet" ends the call as below. A cluster that can't be read, or holds the template under
+another that applies over it, isn't asked again. On "Not yet" (`committed`), the hint
 has the agent wait, then call `check_index_template` with the review id. Without forms the hint has the agent ask in
 the chat. Once it applies, the hint goes on to `create_processor_filter`. `create_processor_filter` refuses an Elasticsearch pipeline without an agreed template
 for its current index and code.
@@ -11862,8 +11868,9 @@ optional, with a one-line `fields_reason` shown in the form: each is checked aga
 (`DashboardColumns.check`: another case, an Events path the plan indexed, or the one field a last part names is
 corrected; anything else dropped; both listed as `columns corrected`), never refused. Without it, an existing
 dashboard keeps its columns, else the build's earlier choice, else a default from the plan (time, event code and
-action, user, host, message; by those names with no plan). The form gives the columns as ticks: those proposed
-ticked, up to 6 of the index's other fields unticked to add (`column_N` options). What the user ticks is kept in the
+action, user, host, message; by those names with no plan). The form gives the columns as one tick list (`Columns`, an
+array field of the choices, `Consent.Request.withTicks`): those proposed ticked, up to 6 of the index's other fields
+unticked to add, at least one to be left ticked; not a yes or no question for each column. What the user ticks is kept in the
 build record's indexing choices (`dashboard_columns`, by index doc name) and offered again on a re-run, so the agent
 doesn't ask the columns with an `ask_user` of its own. build_status's `next` still names the plan's suggested columns
 (`BuildFacts.suggestedColumns`): otherwise an agent may offer ECS `event.type`, which the plan doesn't have.
@@ -12163,7 +12170,9 @@ decides whether a chat call needs an approval card after the chat has read untru
 wording the agent can act on; `JsonResults.refused` gives it as an error result. `JsonResults.of` gives a result map as
 JSON text (null values left out) and as structured content. A result's `user_actions` (`UserActionEntries`: open a
 document, enable or disable a filter, copy an Elasticsearch request of the few shapes allowed) are given to the chat as
-`ToolUserAction` buttons, checked before they are shown.
+`ToolUserAction` buttons, checked before they are shown. Every Elasticsearch request is `copy_only`
+(`UserActionEntries.esRequest`): shown for the cluster admin to copy with no Done button and nothing left pending
+to dismiss, as Stroom can't tell the admin ran it (a promotion's drop of the build's sample included).
 
 ## Sample analysis (`stroom.ai.impl.tools.sample`)
 
