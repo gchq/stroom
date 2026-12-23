@@ -114,8 +114,12 @@ class TestE2eCatalogueLifecycle extends AbstractE2eTest {
                 "## Purpose and data\n\nLogons.\n", "change", "Created", "stream_ids", List.of(first.raw())));
         promote(first.build());
 
-        // ### The next version's build: its catalogue the promoted one, every event type confirmed.
+        // ### The next version's build: its catalogue the promoted one, every event type confirmed. The promoted
+        // pipeline's filter reads the feed, so the build works from it: surveyed, then started from that pipeline as
+        // the user chooses.
         final String next = "cat-life-v2";
+        surveyed(next, first.feed(), List.of(first.raw()));
+        startFromExisting(next);
         agreed("copy_pipeline", args("build", next, "source_uuid", first.pipeline(), "new_name",
                 first.feed() + "-Events-V1.1"));
         final Map<String, Object> listed = json(CATALOGUE, args("build", next, "stream_ids",
@@ -160,9 +164,14 @@ class TestE2eCatalogueLifecycle extends AbstractE2eTest {
         final String next = "cat-life-early-v2";
         final List<Long> checkedOn = List.of(first.raw());
         surveyed(next, first.feed(), checkedOn);
+        // The promoted pipeline translates the feed: the user is asked how the build starts, and drafts.
+        client.answeringWith(choosing("Draft a new translation"));
         final Map<String, Object> listed = json(CATALOGUE, args("build", next, "stream_ids", checkedOn));
+        client.answeringWith(McpTestClient::agree);
         dump("next version listed before copy_pipeline", listed);
-        assertThat(String.valueOf(listed.get("carried"))).contains("carried into the build", "2 event type(s)");
+        // The promoted catalogue carried in: its event types confirmed as promoted.
+        assertThat(jsonOf(map(listed, "catalogue").get("event_types"))).contains("Authenticate-Logon",
+                "Authenticate-Logoff", "confirmed");
         assertThat(countsOf(listed)).containsOnlyKeys("Authenticate-Logon", "Authenticate-Logoff");
         assertThat(eventTypesOf(next).values()).allSatisfy(type -> assertThat(type)
                 .containsEntry("status", "confirmed"));
