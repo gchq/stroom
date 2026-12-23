@@ -3956,12 +3956,20 @@ class TestEvalScore {
         assertThat(unasked.toMap()).doesNotContainKey("index_checks");
     }
 
+    // The documents expected, in order, so the problems they give are listed in that order.
+    private static Map<String, Object> orderedDocuments() {
+        final Map<String, Object> documents = new LinkedHashMap<>();
+        documents.put("UserId", List.of("alice"));
+        documents.put("Email.Recipient.Id", List.of("ravi@h.example"));
+        return documents;
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void anElasticBuildNamedFromAFlatExampleKeepsItsObjectsTimeFieldAndPairings() {
         final Map<String, Object> evalCase = expecting(Map.of("elastic_index", Map.of(
                 "time_field", "EventTime",
-                "documents", Map.of("UserId", List.of("alice"), "Email.Recipient.Id", List.of("ravi@h.example")),
+                "documents", orderedDocuments(),
                 "template", Map.of("not_composed_of", List.of("ecs@mappings"),
                         "fields", Map.of("EventTime", "date", "Email.Recipient.Id", "keyword"),
                         "objects", List.of("Email", "Email.Recipient"),
