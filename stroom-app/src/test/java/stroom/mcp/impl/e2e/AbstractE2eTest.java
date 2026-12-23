@@ -114,6 +114,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -152,6 +153,8 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     // draft_translation_mapping, whose wrapper table is shown before its form ([#json]).
     private static final String DRAFT_TRANSLATION_MAPPING = "draft_translation_mapping";
     private static final String SURVEY_FEED = "survey_feed";
+    // The builds' workspace, as an explorer path.
+    private static final String WORKSPACE_PATH = "System/MCP Workspace";
     // The tools whose call shows a table (needs_showing) before the form that follows on the call made again.
     private static final Set<String> SHOWS_BEFORE_ITS_FORM = Set.of(DRAFT_TRANSLATION_MAPPING, SURVEY_FEED,
             "build_translation_xslt");
@@ -1047,9 +1050,50 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// path holds source notes.
     Map<String, Object> catalogueNear(final String folderPath, final String group) {
         final Map<String, Object> stored = notesNear(folderPath);
-        if (stored == null) {
+        return stored == null
+                ? null
+                : groupView(stored, group);
+    }
+
+    /// The catalogue promotion wrote back beside a feed: the source notes named for it ([EvalScore#isSourceNotesOf])
+    /// in the folder the feed was promoted to, or the nearest one above it holding them, whichever folder promotion
+    /// put the feed in.
+    ///
+    /// @param feed  The feed's name.
+    /// @param group The source type group whose catalogue is wanted, or null as [#catalogueNear(String, String)]
+    ///              takes it.
+    /// @return The catalogue, or null when the feed is in no folder outside the builds' workspace, or no folder up
+    /// its path holds its source notes.
+    Map<String, Object> catalogueBesideFeed(final String feed, final String group) {
+        final String folder = folderOutsideWorkspace(FeedDoc.TYPE, feed);
+        if (folder == null) {
             return null;
         }
+        final Map<String, Object> stored = notesNear(folder, node -> EvalScore.isSourceNotesOf(node.getType(),
+                node.getName(), feed));
+        return stored == null
+                ? null
+                : groupView(stored, group);
+    }
+
+    /// @param type A document type.
+    /// @param name A document's name, any case.
+    /// @return The explorer path of the folder holding the first document of that type and name outside the builds'
+    /// workspace, or null when there is none.
+    String folderOutsideWorkspace(final String type, final String name) {
+        return securityContext.asProcessingUserResult(() -> explorerNodeService.getDescendants(
+                        explorerNodeService.getRoot().getDocRef()))
+                .stream()
+                .filter(node -> type.equals(node.getType()) && name.equalsIgnoreCase(node.getName()))
+                .map(node -> folderOf(node.getUuid()))
+                .filter(path -> !path.equals(WORKSPACE_PATH) && !path.startsWith(WORKSPACE_PATH + "/"))
+                .findFirst()
+                .orElse(null);
+    }
+
+    // The catalogue of source notes as a group's build reads it: the group's, else the notes' only one, else the
+    // feed's one of no group.
+    private static Map<String, Object> groupView(final Map<String, Object> stored, final String group) {
         if (group != null) {
             return GroupCatalogues.view(stored, group);
         }
@@ -1067,6 +1111,11 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// @return The notes' JSON block (every group's catalogue, and the notes they share), or null when no folder up
     /// the path holds source notes with one.
     Map<String, Object> notesNear(final String folderPath) {
+        return notesNear(folderPath, node -> EvalScore.isSourceNotes(node.getType(), node.getName()));
+    }
+
+    // The source notes in the folder given or the nearest one above it holding some that are wanted.
+    private Map<String, Object> notesNear(final String folderPath, final Predicate<ExplorerNode> wanted) {
         String path = folderPath;
         while (path != null && path.contains("/")) {
             final Optional<ExplorerNode> folder = findFolder(path);
@@ -1074,7 +1123,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                 final Optional<ExplorerNode> notes = securityContext.asProcessingUserResult(() -> explorerNodeService
                                 .getChildren(folder.get().getDocRef()))
                         .stream()
-                        .filter(node -> EvalScore.isSourceNotes(node.getType(), node.getName()))
+                        .filter(wanted)
                         .findFirst();
                 if (notes.isPresent()) {
                     final Matcher block = NOTES_BLOCK.matcher(documentation(notes.get().getUuid()));

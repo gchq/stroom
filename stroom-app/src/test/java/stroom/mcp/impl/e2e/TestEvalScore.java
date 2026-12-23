@@ -638,6 +638,22 @@ class TestEvalScore {
     }
 
     @Test
+    void aFeedsSourceNotesAreThoseNamedForItAmongOtherFeeds() {
+        // Promotion puts the notes beside the feed, in a folder other feeds' notes may share: the feed's own are
+        // those named for it, not the first source notes there.
+        final String feed = "EVAL-164-161614";
+        assertThat(EvalScore.isSourceNotesOf("Documentation", "EVAL-164-161614 - Source notes", feed)).isTrue();
+        assertThat(EvalScore.isSourceNotesOf("Documentation", "eval-164-161614 - Source notes", feed)).isTrue();
+        assertThat(EvalScore.isSourceNotesOf("Documentation", "EVAL-164-Legacy - Source notes", feed)).isFalse();
+        assertThat(EvalScore.isSourceNotesOf("Documentation", "Source notes", feed)).isFalse();
+        assertThat(EvalScore.isSourceNotesOf("Documentation", "EVAL-164-161614 - Reference - Source notes", feed))
+                .isFalse();
+        assertThat(EvalScore.isSourceNotesOf("XSLT", "EVAL-164-161614 - Source notes", feed)).isFalse();
+        assertThat(EvalScore.isSourceNotesOf("Documentation", null, feed)).isFalse();
+        assertThat(EvalScore.isSourceNotesOf("Documentation", "EVAL-164-161614 - Source notes", null)).isFalse();
+    }
+
+    @Test
     void aReviewRoundIsNotJudgedForTheRequestsItShows() {
         // Case 142: propose_index_template's needs_review round shows the PUT for review; its user actions come
         // with the call after the user agrees.

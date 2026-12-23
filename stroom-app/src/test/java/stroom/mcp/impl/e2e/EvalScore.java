@@ -2664,6 +2664,21 @@ final class EvalScore {
         return DocumentationDoc.TYPE.equals(type) && FeedDocNames.isNamed(name, FeedDocNames.SOURCE_NOTES);
     }
 
+    /// Whether a document is one feed's source notes: Documentation named `<feed> - Source notes` as the tools name
+    /// them, the feed's name in any case. A folder several promoted feeds share holds each one's notes.
+    ///
+    /// @param type The document's type.
+    /// @param name The document's name.
+    /// @param feed The feed.
+    /// @return True if it is that feed's source notes.
+    static boolean isSourceNotesOf(final String type, final String name, final String feed) {
+        final String wanted = NullSafe.string(feed).strip();
+        return DocumentationDoc.TYPE.equals(type) && !wanted.isEmpty()
+               && FeedDocNames.feedOf(name, FeedDocNames.SOURCE_NOTES)
+                       .filter(wanted::equalsIgnoreCase)
+                       .isPresent();
+    }
+
     /// The build's shared documents not named `<feed> - <What>`: the names documents_named_feed_what judges are
     /// those of a feed's shared documents only, its Common and Helpers XSLTs, Source
     /// types, Source notes, Reference - <title>, Example index template and Survey, each known by what its name says
