@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -76,6 +77,10 @@ final class BuildWorld {
     long createTimeMs = 1_000_000L;
     // Runs before a save, as another node saving the same doc first would.
     Runnable beforeSave = () -> {
+    };
+    // Run with a doc's UUID after each read of it (the read's result already taken): another node's save between a
+    // read and the save made from it.
+    Consumer<String> afterRead = uuid -> {
     };
     private final AtomicInteger next = new AtomicInteger();
     private final WriteGuard guard;
@@ -276,10 +281,12 @@ final class BuildWorld {
         Mockito.when(documentAccess.read(any(DocRef.class), any(Class.class))).thenAnswer(inv -> {
             final DocRef ref = inv.getArgument(0);
             final Class<?> type = inv.getArgument(1);
-            return Optional.ofNullable(hidden.contains(ref.getUuid())
+            final Optional<?> read = Optional.ofNullable(hidden.contains(ref.getUuid())
                             ? null
                             : docs.get(ref.getUuid()))
                     .filter(type::isInstance);
+            afterRead.accept(ref.getUuid());
+            return read;
         });
         Mockito.when(documentAccess.read(any(DocRef.class))).thenAnswer(inv ->
                 Optional.ofNullable(docs.get(((DocRef) inv.getArgument(0)).getUuid())));

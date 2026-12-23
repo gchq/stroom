@@ -45,6 +45,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -331,6 +332,39 @@ class TestManualSections {
     }
 
     @Test
+    void aSectionDoneOnAnotherNodeBetweenTheReadAndTheSaveIsKept() {
+        pickAll();
+        final String cacheName = "ACME - Reference - Guide - Parsed";
+        // Another node marks section 3 done after this call read the cache and before it saved it.
+        final String cacheUuid = cacheDoc(cacheName).getUuid();
+        // Its third read: the one the change is made from (the first two find the manual, for the proposals and to
+        // mark the section done).
+        final AtomicInteger reads = new AtomicInteger();
+        world.afterRead = uuid -> {
+            if (cacheUuid.equals(uuid) && reads.incrementAndGet() == 3) {
+                final DocumentationDoc cache = cacheDoc(cacheName);
+                final Map<String, Object> changed = new LinkedHashMap<>(SourceNotes.readNotes(cache.getData()));
+                final Map<String, Object> done = new LinkedHashMap<>(map(changed.getOrDefault("done", Map.of())));
+                done.put(section("3. Records").sha256(), Map.of("id", id("3. Records"), "types", List.of(), "by",
+                        "other node"));
+                changed.put("done", done);
+                world.docs.put(cache.getUuid(), cache.copy()
+                        .data(ManualSections.cacheText("ACME - Reference - Guide", changed))
+                        .version("other-node")
+                        .build());
+            }
+        };
+
+        final Map<String, Object> done = call(Map.of("build", BUILD, "section", id("2. Sessions"), "proposals",
+                List.of()), BuildToolCalls.context());
+
+        assertThat(map(done.get(ManualSections.PROGRESS)))
+                .containsEntry("done", "sections done 2 of 2 event-reference sections picked");
+        assertThat(map(cache(cacheName).get("done"))).containsKeys(section("2. Sessions").sha256(),
+                section("3. Records").sha256());
+    }
+
+    @Test
     void anExampleOutsideItsSectionIsRefused() {
         pickAll();
 
@@ -439,6 +473,15 @@ class TestManualSections {
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "source", BUILD, "summary", "Times are UTC.",
                         "context_tokens", 2000, "documents", List.of(Map.of("title", "Guide", "text", manual))),
                         false)), BuildToolCalls.context()).text());
+    }
+
+    private DocumentationDoc cacheDoc(final String name) {
+        return world.docs.values().stream()
+                .filter(DocumentationDoc.class::isInstance)
+                .map(DocumentationDoc.class::cast)
+                .filter(doc -> doc.getName().equals(name))
+                .findFirst()
+                .orElseThrow();
     }
 
     private Map<String, Object> cache(final String name) {

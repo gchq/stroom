@@ -38,6 +38,7 @@ import stroom.docstore.api.DocFinder;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.util.concurrent.ThreadUtil;
 import stroom.util.json.JsonUtil;
+import stroom.util.shared.NullSafe;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -518,6 +520,38 @@ class TestRecordSourceNotesTool {
     }
 
     @Test
+    void notesSavedOnAnotherNodeBetweenTheReadAndTheSaveAreKept() {
+        json(call("{\"build\": \"acme\", \"source\": \"Acme\", \"fields\": " + FIELDS + "}"));
+        final BuildWorld.Node folder = world.folder("System/Uploads");
+        world.add(DocumentationDoc.TYPE, "Uploaded guide", folder.uuid, "uploaded");
+        world.docs.put("uploaded", DocumentationDoc.builder().uuid("uploaded").name("Uploaded guide").version("v0")
+                .data("A short guide.\n").build());
+        // Another node records a field after this call read the notes (while it reads the uploaded guide) and
+        // before it saves them: this save is refused as stale, and the change made again on what that node saved.
+        final AtomicInteger otherNode = new AtomicInteger();
+        world.afterRead = uuid -> {
+            if ("uploaded".equals(uuid) && otherNode.getAndIncrement() == 0) {
+                final DocumentationDoc notes = notesDoc();
+                final Map<String, Object> changed = new LinkedHashMap<>(SourceNotes.readNotes(notes.getData()));
+                final List<Object> fields = new ArrayList<>((List<?>) changed.get("fields"));
+                fields.add(Map.of("field", "dst", "meaning", "Destination"));
+                changed.put("fields", fields);
+                world.docs.put(notes.getUuid(), notes.copy()
+                        .data(CatalogueNotes.withBlock(notes.getData(), SourceNotes.block(changed)))
+                        .version("other-node")
+                        .build());
+            }
+        };
+
+        final ToolResult result = call("{\"build\": \"acme\", \"source\": \"Acme\", \"fields\": "
+                                       + "[{\"field\": \"host\", \"meaning\": \"The host\"}], \"documents\": "
+                                       + "[{\"title\": \"Uploaded guide\", \"uuid\": \"uploaded\"}]}");
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        assertThat(String.valueOf(tool.notesOf("acme").get("fields"))).contains("usr", "dst", "host");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void aPartReplacedWithOtherTextTakesItsPlace() {
         json(call(part(1, "one\n")));
@@ -596,6 +630,15 @@ class TestRecordSourceNotesTool {
         return "{\"build\": \"acme\", \"source\": \"Acme\", \"summary\": \"s\", \"documents\": [{\"title\": "
                + "\"Manual\", \"part\": " + part + ", \"parts\": 2, \"text\": " + JsonUtil.writeValueAsString(text)
                + "}]}";
+    }
+
+    private DocumentationDoc notesDoc() {
+        return world.docs.values().stream()
+                .filter(DocumentationDoc.class::isInstance)
+                .map(DocumentationDoc.class::cast)
+                .filter(doc -> NullSafe.string(doc.getData()).contains("stroom-mcp source notes"))
+                .findFirst()
+                .orElseThrow();
     }
 
     private ToolResult call(final String arguments) {

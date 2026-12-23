@@ -134,9 +134,11 @@ class CatalogueNotes {
     /// @param promotedPipeline The promoted pipeline the next version is of.
     /// @return What was carried, said; empty when nothing was (the build has notes, or none were found).
     Optional<String> carryInto(final String build, final DocRef promotedPipeline) {
-        synchronized (guard.notesLock(build)) {
-            return carriedInto(build, promotedPipeline);
-        }
+        return StaleSaves.retried("Source notes of " + build, () -> {
+            synchronized (guard.notesLock(build)) {
+                return carriedInto(build, promotedPipeline);
+            }
+        });
     }
 
     private Optional<String> carriedInto(final String build, final DocRef promotedPipeline) {
@@ -161,9 +163,11 @@ class CatalogueNotes {
     /// @param feeds The existing feeds it works from.
     /// @return What was carried, said; empty when nothing was (the build has notes, or none were found).
     Optional<String> carryBesideFeeds(final String build, final List<String> feeds) {
-        synchronized (guard.notesLock(build)) {
-            return carriedBesideFeeds(build, feeds);
-        }
+        return StaleSaves.retried("Source notes of " + build, () -> {
+            synchronized (guard.notesLock(build)) {
+                return carriedBesideFeeds(build, feeds);
+            }
+        });
     }
 
     private Optional<String> carriedBesideFeeds(final String build, final List<String> feeds) {
@@ -261,14 +265,16 @@ class CatalogueNotes {
     boolean recordKeptUnknown(final ToolSession session,
                               final String build,
                               final List<Catalogue.KeptUnknown> rules) {
-        synchronized (guard.notesLock(build)) {
-            final Optional<Catalogue> catalogue = catalogue(build);
-            if (catalogue.isEmpty() || catalogue.get().keptUnknown().equals(rules)) {
-                return false;
+        return StaleSaves.retried("Source notes of " + build, () -> {
+            synchronized (guard.notesLock(build)) {
+                final Optional<Catalogue> catalogue = catalogue(build);
+                if (catalogue.isEmpty() || catalogue.get().keptUnknown().equals(rules)) {
+                    return false;
+                }
+                write(session, build, build, catalogue.get().withKeptUnknown(rules), null, false);
+                return true;
             }
-            write(session, build, build, catalogue.get().withKeptUnknown(rules), null, false);
-            return true;
-        }
+        });
     }
 
     // Writes the catalogue; recount: the records last counted left out, for the next check to count again.
@@ -280,9 +286,12 @@ class CatalogueNotes {
                        final boolean recount) {
         // One read-add-write of the notes at a time, whichever tool makes it (record_source_notes takes the same
         // lock): the other's changes read before this one wrote would be lost.
-        synchronized (guard.notesLock(build)) {
-            written(session, build, feed, catalogue, reading, recount);
-        }
+        // Across nodes, where the lock doesn't reach, a save another came between is refused and made again.
+        StaleSaves.retried("Source notes of " + build, () -> {
+            synchronized (guard.notesLock(build)) {
+                written(session, build, feed, catalogue, reading, recount);
+            }
+        });
     }
 
     private void written(final ToolSession session,
@@ -351,9 +360,11 @@ class CatalogueNotes {
     /// @param field   The source type field the build's survey keeps now.
     /// @return What was dropped, said for the agent; empty when nothing was.
     Optional<String> dropRecordedUnderOtherFields(final ToolSession session, final String build, final String field) {
-        synchronized (guard.notesLock(build)) {
-            return droppedUnderOtherFields(session, build, field);
-        }
+        return StaleSaves.retried("Source notes of " + build, () -> {
+            synchronized (guard.notesLock(build)) {
+                return droppedUnderOtherFields(session, build, field);
+            }
+        });
     }
 
     private Optional<String> droppedUnderOtherFields(final ToolSession session,

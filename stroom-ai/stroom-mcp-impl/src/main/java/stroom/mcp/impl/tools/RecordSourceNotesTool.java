@@ -259,10 +259,13 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         // One call's read-add-write of the build's notes (and the Reference docs whose parts they track) at a time:
         // clients send tool calls in parallel, and two parts of a manual each read the notes before the other wrote
         // them, one part lost.
-        final Map<String, Object> result;
-        synchronized (notesLock(build)) {
-            result = recorded(call, context, build, source, feed, givenSummary, givenFields, pathProblems, documents);
-        }
+        // Across nodes, where the lock doesn't reach, a save another came between is refused and made again.
+        final Map<String, Object> result = StaleSaves.retried("Source notes of " + build, () -> {
+            synchronized (notesLock(build)) {
+                return recorded(call, context, build, source, feed, givenSummary, givenFields, pathProblems,
+                        documents);
+            }
+        });
         return plan.withNext(context, build, result);
     }
 
@@ -512,7 +515,10 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final WriteGuard.BuildDoc there = contents.get(DocumentationDoc.TYPE + "\n" + name);
         return there == null
                 ? null
-                : documentAccess.read(there.docRef(), DocumentationDoc.class).map(BuildRecords::bodyText).orElse(null);
+                : documentAccess.read(there.docRef(), DocumentationDoc.class)
+                        .map(StaleSaves::seen)
+                        .map(BuildRecords::bodyText)
+                        .orElse(null);
     }
 
     private AiCompactionConfig compactionConfig() {
@@ -553,9 +559,11 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                         final String source,
                                         final Catalogue catalogue,
                                         final Map<String, Object> confirming) {
-        synchronized (notesLock(build)) {
-            return recordedCatalogue(context, build, source, catalogue, confirming);
-        }
+        return StaleSaves.retried("Source notes of " + build, () -> {
+            synchronized (notesLock(build)) {
+                return recordedCatalogue(context, build, source, catalogue, confirming);
+            }
+        });
     }
 
     // A manual read by section noted in its parsed-documentation cache: its doc, where the manual starts in it, its
@@ -591,6 +599,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final WriteGuard.BuildDoc there = contents(build).get(DocumentationDoc.TYPE + "\n" + name);
         if (there != null) {
             return documentAccess.read(there.docRef(), DocumentationDoc.class)
+                    .map(StaleSaves::seen)
                     .map(doc -> new Parsed(NullSafe.map(SourceNotes.readNotes(BuildRecords.bodyText(doc))), null));
         }
         if (NullSafe.isBlankString(referenceUuid)) {
@@ -824,6 +833,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final Map<String, Object> stored = there == null
                 ? Map.of()
                 : NullSafe.map(documentAccess.read(there.docRef(), DocumentationDoc.class)
+                        .map(StaleSaves::seen)
                         .map(doc -> SourceNotes.readNotes(BuildRecords.bodyText(doc)))
                         .orElse(null));
         return BuildCatalogueGroup.view(guard, documentAccess, build, stored);

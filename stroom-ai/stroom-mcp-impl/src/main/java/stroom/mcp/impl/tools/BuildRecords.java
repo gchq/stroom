@@ -211,7 +211,6 @@ public class BuildRecords {
     // The tags earlier versions kept these in, and the entry each one fills (null: the build, now the folder it is
     // in).
     private static final Map<String, String> LEGACY = legacy();
-    private static final int ATTEMPTS = 5;
 
     private final Provider<WriteGuard> guardProvider;
     private final DocumentAccess documentAccess;
@@ -1897,8 +1896,7 @@ public class BuildRecords {
             } catch (final RuntimeException e) {
                 // Another node saved or created it since it was read: do the change again on what it saved.
                 final String message = NullSafe.string(e.getMessage());
-                if (attempt == ATTEMPTS - 1 || !(message.contains("modified by another user")
-                                                 || message.contains("already in build"))) {
+                if (attempt == StaleSaves.ATTEMPTS - 1 || !StaleSaves.stale(e)) {
                     throw e;
                 }
                 LOGGER.info(() -> LogUtil.message(

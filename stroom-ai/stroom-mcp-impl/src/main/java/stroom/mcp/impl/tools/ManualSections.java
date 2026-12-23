@@ -720,16 +720,18 @@ final class ManualSections implements ManualLookup {
                                        final Held manual,
                                        final UnaryOperator<Map<String, Object>> change) {
         final String name = cacheName(manual.name());
-        synchronized (notes.docLock(build, name)) {
-            final Optional<RecordSourceNotesTool.Parsed> now = notes.parsed(build, manual.uuid(), name);
-            final Map<String, Object> changed = change.apply(new LinkedHashMap<>(now
-                    .map(RecordSourceNotesTool.Parsed::json)
-                    .orElse(manual.cache())));
-            notes.writeParsed(context, build, name, cacheText(manual.name(), changed), now
-                    .map(RecordSourceNotesTool.Parsed::copyOf)
-                    .orElse(null));
-            return changed;
-        }
+        return StaleSaves.retried(name + " of " + build, () -> {
+            synchronized (notes.docLock(build, name)) {
+                final Optional<RecordSourceNotesTool.Parsed> now = notes.parsed(build, manual.uuid(), name);
+                final Map<String, Object> changed = change.apply(new LinkedHashMap<>(now
+                        .map(RecordSourceNotesTool.Parsed::json)
+                        .orElse(manual.cache())));
+                notes.writeParsed(context, build, name, cacheText(manual.name(), changed), now
+                        .map(RecordSourceNotesTool.Parsed::copyOf)
+                        .orElse(null));
+                return changed;
+            }
+        });
     }
 
     // Who extracted a section: the chat's model, else the client over /mcp.

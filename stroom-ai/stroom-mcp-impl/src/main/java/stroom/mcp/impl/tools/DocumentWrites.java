@@ -51,6 +51,7 @@ class DocumentWrites {
     DocumentationDoc documentation(final DocRef ref) {
         return documentAccess.read(new DocRef(DocumentationDoc.TYPE, ref.getUuid(), ref.getName()),
                         DocumentationDoc.class)
+                .map(StaleSaves::seen)
                 .orElseThrow(() -> new ToolRefusal("The Documentation doc " + ref.getUuid() + " can't be read: it "
                                                    + "doesn't exist, or you don't have permission to view it"));
     }
@@ -67,7 +68,8 @@ class DocumentWrites {
     /// @return It as saved.
     /// @throws ToolRefusal if it can't be read.
     DocumentationDoc writeText(final DocRef ref, final String text) {
-        return write(BuildRecords.withBodyText(documentation(ref), text));
+        // Saved with the version the change read it at (StaleSaves): refused where another save came between.
+        return write(BuildRecords.withBodyText(StaleSaves.asRead(documentation(ref)), text));
     }
 
     /// @param doc A Documentation doc, changed.
@@ -76,7 +78,7 @@ class DocumentWrites {
     DocumentationDoc write(final DocumentationDoc doc) {
         final DocumentActionHandler<DocumentationDoc> handler = documentAccess.handler(DocumentationDoc.TYPE)
                 .orElseThrow(() -> new ToolRefusal("Stroom has no Documentation store"));
-        return handler.writeDocument(doc);
+        return StaleSaves.saved(handler.writeDocument(doc));
     }
 
     /// @param ref A document of any type.
