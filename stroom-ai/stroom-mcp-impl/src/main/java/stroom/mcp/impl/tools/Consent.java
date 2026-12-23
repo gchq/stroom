@@ -56,6 +56,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /// Confirmations (key details) and approvals (risky actions) before a write tool acts, and choices the user makes in a
@@ -200,6 +201,7 @@ public class Consent {
         final CallState state = state(context);
         state.edits.clear();
         state.options.clear();
+        state.ticks.clear();
         state.chosen.clear();
         if (!context.userQuestions().canAsk()) {
             audit(context.session(), request.kind().word(), request, "refused: no form can be shown", false);
@@ -594,6 +596,18 @@ public class Consent {
     /// unanswered, as it started), else the fallback.
     public boolean option(final ToolCallContext context, final String key, final boolean fallback) {
         final Boolean answered = state(context).options.get(key);
+        return answered == null
+                ? fallback
+                : answered;
+    }
+
+    /// @param context  The call's context.
+    /// @param key      A tick list's key, as [Request#withTicks] gave it.
+    /// @param fallback What it is when the call's approval didn't offer it.
+    /// @return The choices the user left ticked in the tick list of the call's last approval or confirmation, in the
+    /// order offered (as they started, where the form came back without the list), else the fallback.
+    public List<String> ticked(final ToolCallContext context, final String key, final List<String> fallback) {
+        final List<String> answered = state(context).ticks.get(key);
         return answered == null
                 ? fallback
                 : answered;
@@ -1691,9 +1705,15 @@ public class Consent {
             throw new ToolRefusal(notAgreed(request.summary(), request.action(), unanswered));
         }
         state.edits.putAll(edits);
-        request.options().forEach((name, option) -> state.options.put(name, content.get(name) == null
-                ? option.ticked()
-                : isTrue(content.get(name))));
+        request.options().forEach((name, option) -> {
+            if (option.isList()) {
+                state.ticks.put(name, tickedOf(option, content.get(name)));
+            } else {
+                state.options.put(name, content.get(name) == null
+                        ? option.ticked()
+                        : isTrue(content.get(name)));
+            }
+        });
         request.questions().forEach((name, question) -> {
             final String given = NullSafe.trim(NullSafe.get(content.get(name), String::valueOf));
             if (question.options().contains(given)) {
@@ -1912,13 +1932,7 @@ public class Consent {
                     : CONFIRM);
             properties.put("value", field);
             required.add("value");
-            request.options().forEach((name, option) -> {
-                final Map<String, Object> choice = new LinkedHashMap<>();
-                choice.put("type", "boolean");
-                choice.put("title", option.title());
-                choice.put("default", option.ticked());
-                properties.put(name, choice);
-            });
+            request.options().forEach((name, option) -> properties.put(name, optionField(option)));
         } else if (!request.editable().isEmpty()) {
             request.editable().forEach((name, editable) -> {
                 if (editable.isSuggested()) {
@@ -1940,7 +1954,9 @@ public class Consent {
             });
         }
         // Each question a choice, its recommended option first and chosen where the user picks none, unless it is
-        // one they must answer.
+        // one they must answer. Asked before any value to edit, as the choice can decide what the values may be (the
+        // cluster an index doc is made on, which says which index names are free there).
+        final Map<String, Object> asked = new LinkedHashMap<>();
         request.questions().forEach((name, question) -> {
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "string");
@@ -1955,13 +1971,52 @@ public class Consent {
             } else {
                 field.put("default", question.options().getFirst());
             }
-            properties.put(name, field);
+            asked.put(name, field);
         });
+        asked.putAll(properties);
         if (!required.isEmpty()) {
             schema.put("required", List.copyOf(required));
         }
-        schema.put("properties", properties);
+        schema.put("properties", asked);
         return schema;
+    }
+
+    // A choice beside agreeing: a yes or no, or a tick list of several values (an array of its choices, those
+    // starting ticked its default, at least one to be left ticked).
+    private static Map<String, Object> optionField(final Option option) {
+        final Map<String, Object> field = new LinkedHashMap<>();
+        if (option.isList()) {
+            final Map<String, Object> items = new LinkedHashMap<>();
+            items.put("type", "string");
+            items.put("enum", option.choices());
+            field.put("type", "array");
+            field.put("title", option.title());
+            field.put("items", items);
+            field.put("minItems", 1);
+            field.put("default", option.chosen());
+        } else {
+            field.put("type", "boolean");
+            field.put("title", option.title());
+            field.put("default", option.ticked());
+        }
+        return field;
+    }
+
+    // A tick list's answer: the choices ticked, in the order offered; as it started where the form gave no list, or
+    // a list with none of its choices.
+    private static List<String> tickedOf(final Option option, final Object answer) {
+        if (!(answer instanceof final Collection<?> given)) {
+            return option.chosen();
+        }
+        final Set<String> said = given.stream()
+                .map(value -> NullSafe.trim(String.valueOf(value)))
+                .collect(Collectors.toSet());
+        final List<String> ticked = option.choices().stream()
+                .filter(said::contains)
+                .toList();
+        return ticked.isEmpty()
+                ? option.chosen()
+                : ticked;
     }
 
     // Each editable value as answered, or the proposal where the answer is empty.
@@ -2063,7 +2118,9 @@ public class Consent {
         if (!NullSafe.isEmptyMap(options)) {
             // Only a request with a choice: the others' forms keep their ids.
             final Map<String, Object> offered = new LinkedHashMap<>();
-            options.forEach((name, option) -> offered.put(name, option.title() + "=" + option.ticked()));
+            options.forEach((name, option) -> offered.put(name, option.title() + "=" + (option.isList()
+                    ? option.choices() + "/" + option.chosen()
+                    : option.ticked())));
             request.add(offered);
         }
         if (!NullSafe.isEmptyMap(questions)) {
@@ -2262,12 +2319,34 @@ public class Consent {
     }
 
     /// A choice the user makes in an approval or confirmation beside agreeing to it, e.g. whether promotion tidies
-    /// up after itself.
+    /// up after itself, or a tick list of several, e.g. a dashboard's columns.
     ///
-    /// @param title  Its field's title.
-    /// @param ticked True if it starts ticked.
-    public record Option(String title, boolean ticked) {
+    /// @param title   Its field's title.
+    /// @param ticked  True if it starts ticked (for a tick list, if any of its choices does).
+    /// @param choices What a tick list offers, in the order shown; none for a single choice.
+    /// @param chosen  Those of a tick list's choices that start ticked.
+    public record Option(String title, boolean ticked, List<String> choices, List<String> chosen) {
 
+        /// @param title   Its field's title.
+        /// @param ticked  True if it starts ticked (for a tick list, if any of its choices does).
+        /// @param choices What a tick list offers, in the order shown; none for a single choice.
+        /// @param chosen  Those of a tick list's choices that start ticked.
+        public Option {
+            choices = List.copyOf(NullSafe.list(choices));
+            chosen = List.copyOf(NullSafe.list(chosen));
+        }
+
+        /// @param title  Its field's title.
+        /// @param ticked True if it starts ticked.
+        public Option(final String title, final boolean ticked) {
+            this(title, ticked, List.of(), List.of());
+        }
+
+        /// @return True for a tick list ([Request#withTicks]), one field of several choices; false for a single
+        /// choice.
+        public boolean isList() {
+            return !choices.isEmpty();
+        }
     }
 
     /// A question asked with [#chooseEach].
@@ -2678,6 +2757,25 @@ public class Consent {
                     shownByTable);
         }
 
+        /// @param key     The tick list's key, as [Consent#ticked] reads its answer.
+        /// @param title   Its field's title, e.g. `Columns`.
+        /// @param choices What it offers, in the order shown.
+        /// @param ticked  Those of the choices that start ticked.
+        /// @return This request, its form offering the choices beside agreeing as one field of several values (a tick
+        /// list, not a yes or no for each), at least one to be left ticked (only a form with no value to edit).
+        public Request withTicks(final String key,
+                                 final String title,
+                                 final List<String> choices,
+                                 final List<String> ticked) {
+            final List<String> starting = NullSafe.list(ticked).stream()
+                    .filter(NullSafe.list(choices)::contains)
+                    .toList();
+            final Map<String, Option> more = new LinkedHashMap<>(options);
+            more.put(key, new Option(title, !starting.isEmpty(), choices, starting));
+            return new Request(kind, action, summary, details, editable, documents, binding, more, questions,
+                    shownByTable);
+        }
+
         /// @param key      The question's key, as [Consent#chosen] reads its answer.
         /// @param question The question, its options the recommended one first.
         /// @return This request, its form asking the question beside agreeing; with no value to edit, the question is
@@ -2735,6 +2833,7 @@ public class Consent {
         private final Map<String, String> edits = new LinkedHashMap<>();
         private final Map<String, Change> changes = new LinkedHashMap<>();
         private final Map<String, Boolean> options = new LinkedHashMap<>();
+        private final Map<String, List<String>> ticks = new LinkedHashMap<>();
         private final Map<String, String> chosen = new LinkedHashMap<>();
         // Each form's answer, by where it is kept should the call stop ([#keepAnswers]).
         private final Map<String, ElicitResult> answered = new LinkedHashMap<>();

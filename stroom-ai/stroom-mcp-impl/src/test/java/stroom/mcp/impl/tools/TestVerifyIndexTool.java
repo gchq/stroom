@@ -462,11 +462,22 @@ class TestVerifyIndexTool {
     void theUserTicksTheColumnsInTheDashboardsFormAndARerunKeepsThem() {
         index(true);
 
-        // The agent's set ticked, the index's other fields offered unticked: the user adds user.name.
+        // The agent's set ticked, the index's other fields offered unticked, in one tick list (not a question for
+        // each column): the user adds user.name.
         final Map<String, Object> verified = call(args("").replace("\"fields\": [\"@timestamp\", \"user.name\"]",
                 "\"fields\": [\"@timestamp\"], \"fields_reason\": \"the time is enough\""),
-                world.forms(question -> Map.of("value", true, "column_2", true)));
+                world.forms(question -> Map.of("value", true, VerifyIndexTool.COLUMNS_KEY, List.of("user.name",
+                        "@timestamp"))));
 
+        final Map<?, ?> properties = (Map<?, ?>) world.forms.getLast().get("properties");
+        assertThat(List.<Object>copyOf(properties.keySet())).containsExactly("value", VerifyIndexTool.COLUMNS_KEY);
+        final Map<?, ?> columns = (Map<?, ?>) properties.get(VerifyIndexTool.COLUMNS_KEY);
+        assertThat(columns.get("type")).isEqualTo("array");
+        assertThat(columns.get("title")).isEqualTo("Columns");
+        assertThat(columns.get("default")).isEqualTo(List.of("@timestamp"));
+        assertThat(List.<Object>copyOf((List<?>) ((Map<?, ?>) columns.get("items")).get("enum")))
+                .startsWith("@timestamp").contains("user.name");
+        // In the order offered, whatever order the client sent them in.
         assertThat(((Map<?, ?>) verified.get("dashboard")).get("columns")).isEqualTo(List.of("@timestamp",
                 "user.name"));
         assertThat(world.shownFirst).singleElement().asString().contains("the time is enough");

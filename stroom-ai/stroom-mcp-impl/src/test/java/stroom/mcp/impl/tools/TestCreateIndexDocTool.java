@@ -140,6 +140,9 @@ class TestCreateIndexDocTool {
         final Map<String, Object> made = call(elastic("acme-v1"), world.forms(question -> Map.of("cluster",
                 "ES_PROD")));
         assertThat(made.get("cluster")).isEqualTo("ES_PROD (chosen in the form)");
+        // The cluster asked first: it decides which names are free there.
+        assertThat(List.<Object>copyOf(((Map<?, ?>) world.forms.getFirst().get("properties")).keySet()))
+                .containsExactly(CreateIndexDocTool.CLUSTER_ARG, "name", "index_name");
         assertThat(((ElasticIndexDoc) world.world.docs.get(String.valueOf(made.get("uuid")))).getClusterRef()
                 .getUuid()).isEqualTo("prod");
         // Left as it was, the preferred cluster stands.

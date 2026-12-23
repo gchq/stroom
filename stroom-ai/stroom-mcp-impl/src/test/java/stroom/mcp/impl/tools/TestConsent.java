@@ -305,6 +305,59 @@ class TestConsent {
     }
 
     @Test
+    void aConfirmationOffersSeveralChoicesAsOneTickListNotAQuestionEach() {
+        // A dashboard's columns: those proposed ticked, the others offered unticked, in one field of several values.
+        final Consent.Request confirmation = Consent.Request.confirmation("verify_index", "Create the dashboard",
+                Map.of("index", "acme")).withTicks("columns", "Columns", List.of("@timestamp", "user.name",
+                "source.ip"), List.of("@timestamp", "user.name", "not.offered"));
+        final Questions asIs = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        final ToolCallContext asIsCall = asIs.context();
+        required(CALL, asIsCall, confirmation);
+
+        final Map<String, Object> properties = asMap(asIs.forms.getFirst().get("properties"));
+        assertThat(properties.keySet()).containsExactly("value", "columns");
+        assertThat(asMap(properties.get("columns"))).containsEntry("type", "array")
+                .containsEntry("title", "Columns")
+                .containsEntry("minItems", 1)
+                .containsEntry("default", List.of("@timestamp", "user.name"))
+                .containsEntry("items", Map.of("type", "string", "enum", List.of("@timestamp", "user.name",
+                        "source.ip")));
+        assertThat(ElicitationSchema.check(asIs.intros.getFirst(), asIs.forms.getFirst())).isNull();
+        // Left as it started: those proposed.
+        assertThat(consent.ticked(asIsCall, "columns", List.of())).containsExactly("@timestamp", "user.name");
+
+        // Ticked otherwise: in the order offered, a value not offered left out.
+        final Questions changed = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true,
+                "columns", List.of("source.ip", "@timestamp", "made.up"))));
+        final ToolCallContext changedCall = changed.context();
+        required(CALL, changedCall, confirmation);
+        assertThat(consent.ticked(changedCall, "columns", List.of())).containsExactly("@timestamp", "source.ip");
+
+        // Not offered by the call's confirmation: the fallback.
+        final Questions plain = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        final ToolCallContext plainCall = plain.context();
+        required(CALL, plainCall, Consent.Request.confirmation("verify_index", "Create the dashboard",
+                Map.of("index", "acme")));
+        assertThat(consent.ticked(plainCall, "columns", List.of("x"))).containsExactly("x");
+        assertThat(plain.callIds.getFirst()).isNotEqualTo(asIs.callIds.getFirst());
+    }
+
+    @Test
+    void aQuestionAskedBesideValuesToEditComesFirst() {
+        // The cluster decides which index names are free there: asked before the names.
+        final Consent.Request request = Consent.Request.confirmation("create_index_doc", "Create the index doc",
+                Map.of("backend", "elasticsearch")).withEditable("name", "Index doc name", "ACME")
+                .withEditable("index_name", "Elasticsearch index name", "acme-v1")
+                .withQuestion("cluster", new Consent.Question("Elasticsearch cluster", List.of("ES_DEV",
+                        "ES_PROD")));
+        final Questions asked = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of()));
+        required(CALL, asked.context(), request);
+
+        assertThat(asMap(asked.forms.getFirst().get("properties")).keySet()).containsExactly("cluster", "name",
+                "index_name");
+    }
+
+    @Test
     void aProposedNameCanBeCorrectedInTheForm() {
         final Consent.Request request = Consent.Request.confirmation("create_feed", "Create feed",
                 Map.of("feed name", "FIREWALL-EDGE-V1.0")).withEditable("name", "Feed name",

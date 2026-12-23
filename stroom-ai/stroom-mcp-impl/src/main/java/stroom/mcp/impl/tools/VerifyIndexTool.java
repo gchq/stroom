@@ -99,6 +99,10 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     // The columns the user chose for each index's dashboard, by index doc name, in the build record's indexing
     // choices.
     static final String DASHBOARD_COLUMNS = "dashboard_columns";
+    // The key of the dashboard form's tick list of columns.
+    static final String COLUMNS_KEY = "columns";
+    // The tick list's title in the form.
+    private static final String COLUMNS_TITLE = "Columns";
     static final String EXACT_ARG = "exact";
     static final String TIME_RANGE_ARG = "time_range";
     static final String DASHBOARD_NAME_ARG = "dashboard_name";
@@ -1278,38 +1282,22 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     // --------------------------------------------------------------------------------
 
 
-    // The columns put to the user as ticks in the dashboard's form: those proposed ticked, the index's other useful
-    // fields unticked, to add.
+    // The columns put to the user as one tick list in the dashboard's form: those proposed ticked, the index's other
+    // useful fields unticked, to add.
     private record ColumnOptions(List<String> proposed, List<String> others) {
 
         Consent.Request on(final Consent.Request request) {
-            Consent.Request out = request;
-            final List<String> all = all();
-            for (int i = 0; i < all.size(); i++) {
-                out = out.withOption(key(i), all.get(i), i < proposed.size());
-            }
-            return out;
+            return request.withTicks(COLUMNS_KEY, COLUMNS_TITLE, all(), proposed);
         }
 
         List<String> ticked(final Consent consent, final ToolCallContext context) {
-            final List<String> all = all();
-            final List<String> ticked = new ArrayList<>();
-            for (int i = 0; i < all.size(); i++) {
-                if (consent.option(context, key(i), i < proposed.size())) {
-                    ticked.add(all.get(i));
-                }
-            }
-            return ticked;
+            return consent.ticked(context, COLUMNS_KEY, proposed);
         }
 
         private List<String> all() {
             final List<String> all = new ArrayList<>(proposed);
             all.addAll(others);
             return all;
-        }
-
-        private static String key(final int i) {
-            return "column_" + (i + 1);
         }
     }
 }
