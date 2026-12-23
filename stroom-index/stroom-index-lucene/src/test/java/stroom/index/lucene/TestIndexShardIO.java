@@ -16,12 +16,14 @@
 
 package stroom.index.lucene;
 
+import stroom.index.impl.FileCalls;
 import stroom.index.impl.IndexConfig;
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
-import stroom.index.impl.WriterClosingException;
+import stroom.index.impl.ShardBrokenException;
+import stroom.index.impl.ShardCorruptException;
 import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
@@ -43,11 +45,13 @@ import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field.Store;
 import org.apache.lucene.document.LongPoint;
 import org.apache.lucene.document.StringField;
+import org.apache.lucene.index.CorruptIndexException;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.search.IndexSearcher;
+import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.SearcherManager;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.NIOFSDirectory;
@@ -60,15 +64,19 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -167,6 +175,49 @@ class TestIndexShardIO extends StroomUnitTest {
         writer.flush();
         writer.close();
         assertThat(countCommittedDocuments(indexShard)).isEqualTo(1);
+    }
+
+    @Test
+    void testLeaseLostBeforeFlush_flushReportedAsFailed() throws IOException {
+        final AtomicBoolean leaseHeld = new AtomicBoolean(true);
+        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        assertThat(writer.isLastFlushFailed()).isFalse();
+        writer.addDocument(buildDocument(2));
+
+        // The commit is abandoned, and the document given up with the writer, so the flush did not happen.
+        leaseHeld.set(false);
+        writer.flush();
+
+        assertThat(writer.isLastFlushFailed()).isTrue();
+        writer.close();
+    }
+
+    @Test
+    void testLeaseNotHeldAsTheWriterOpens_noFileOfTheShardIsChanged() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
+        final IndexShardWriter first = createWriter(indexShard);
+        first.addDocument(buildDocument(1));
+        first.close();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        // A file another node's writer has written and not yet committed, which Lucene deletes as it opens as
+        // it is in no commit.
+        final Path unreferenced = dir.resolve("_99.fdt");
+        Files.writeString(unreferenced, "another node's");
+        final FileCalls fileCalls = new FileCalls();
+        fileCalls.setLeaseHeld(() -> false);
+
+        final Throwable thrown = catchThrowable(() -> new LuceneIndexShardWriter(
+                null, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory, fileCalls).close());
+
+        assertThat(unreferenced).exists();
+        assertThat(countCommittedDocuments(indexShard)).isOne();
+        // Whether the open is refused, or the writer opens and gives up, is Lucene's to say, but the shard is not
+        // found corrupt for it.
+        assertThat(thrown).isNotInstanceOf(ShardCorruptException.class);
     }
 
     @Test
@@ -351,6 +402,73 @@ class TestIndexShardIO extends StroomUnitTest {
     }
 
     @Test
+    void testRollback_discardsWhatWasNotCommitted() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        writer.addDocument(buildDocument(2));
+
+        writer.rollback();
+
+        assertThat(countCommittedDocuments(indexShard)).isOne();
+        assertThat(writer.getDocumentCount()).isOne();
+        assertThat(writer.isUnusable()).isTrue();
+        assertThat(writer.isClosedCleanly()).isFalse();
+        // Lucene's lock is let go, so the shard can be opened again.
+        final IndexShardWriter again = createWriter(indexShard);
+        again.close();
+    }
+
+    @Test
+    void testRollback_leaseNotHeld_discardsAsAtAClose() throws IOException {
+        final AtomicBoolean leaseHeld = new AtomicBoolean(true);
+        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        writer.addDocument(buildDocument(2));
+        leaseHeld.set(false);
+
+        writer.rollback();
+
+        assertThat(writer.isLeaseLost()).isTrue();
+        assertThat(writer.isUnusable()).isTrue();
+        assertThat(countCommittedDocuments(indexShard)).isOne();
+    }
+
+    @Test
+    void testRollback_ofAWriterThatFoundNoCorruption_clearsNothing() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        writer.addDocument(buildDocument(1));
+
+        writer.rollback();
+
+        assertThat(writer.getCorruptReason()).isNull();
+        assertThat(writer.getClearedCorruption()).isNull();
+    }
+
+    @Test
+    void testSearchAcrossAnIdleClose_readerKeepsWorking() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        // As a search does, from the writer while it is open.
+        final SearcherManager searcherManager = new SearcherManager(
+                ((LuceneIndexShardWriter) writer).getWriter(), false, false, null);
+        final IndexSearcher searcher = searcherManager.acquire();
+        try {
+            writer.close();
+
+            assertThat(searcher.count(new MatchAllDocsQuery())).isOne();
+        } finally {
+            searcherManager.release(searcher);
+            searcherManager.close();
+        }
+    }
+
+    @Test
     void testClose_leaseLost_notClean() throws IOException {
         final AtomicBoolean leaseHeld = new AtomicBoolean(true);
         final IndexShardWriter writer = createWriter(createShardOn(VolumeType.SHARED));
@@ -393,7 +511,12 @@ class TestIndexShardIO extends StroomUnitTest {
             }
         });
         adder.start();
-        Thread.sleep(100);
+        // Some taken, so that the close comes while adding, however slow the machine.
+        final long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (added.get() < 100 && System.nanoTime() < deadlineNanos) {
+            Thread.onSpinWait();
+        }
+        assertThat(added.get()).isGreaterThanOrEqualTo(100);
 
         writer.close();
         stop.set(true);
@@ -532,7 +655,8 @@ class TestIndexShardIO extends StroomUnitTest {
         writer.close();
 
         assertThatThrownBy(() -> writer.deleteTaskDocuments(STREAM, 1))
-                .isInstanceOf(WriterClosingException.class);
+                .isInstanceOf(IndexException.class)
+                .hasMessageContaining("closed");
     }
 
     @Test
@@ -728,9 +852,155 @@ class TestIndexShardIO extends StroomUnitTest {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
         Files.createDirectories(IndexShardUtil.getIndexPath(indexShard, pathCreator));
 
+        // Its documents have gone, so it is not written to, but it is not marked as corrupt, as the volume may
+        // only be missing for a while, e.g. a mount point while it is mounted again.
         assertThatThrownBy(() -> createWriter(indexShard))
-                .isInstanceOf(IndexException.class)
+                .isInstanceOf(ShardBrokenException.class)
+                .isNotInstanceOf(ShardCorruptException.class)
                 .hasMessageContaining("Unable to find any index shard data");
+    }
+
+    @Test
+    void testOpen_missingDirectoryOfAShardWithDocuments_brokenNotCorrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
+
+        assertThatThrownBy(() -> createWriter(indexShard))
+                .isInstanceOf(ShardBrokenException.class)
+                .isNotInstanceOf(ShardCorruptException.class);
+    }
+
+    @Test
+    void testOpen_volumeMissing_notCorrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
+        Files.delete(Path.of(indexShard.getVolume().getPath()));
+
+        // E.g. a volume that is not mounted, which is no fault of the shard's.
+        assertThatThrownBy(() -> createWriter(indexShard)).isNotInstanceOf(ShardCorruptException.class);
+    }
+
+    @Test
+    void testOpen_corruptIndex_isCorrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        try (final Stream<Path> files = Files.list(dir)) {
+            for (final Path file : files.filter(f -> f.getFileName().toString().startsWith("segments_")).toList()) {
+                Files.write(file, "not a segments file".getBytes(StandardCharsets.UTF_8));
+            }
+        }
+
+        assertThatThrownBy(() -> createWriter(indexShard))
+                .isInstanceOf(ShardCorruptException.class)
+                .hasMessageContaining(String.valueOf(indexShard.getId()));
+    }
+
+    @Test
+    void testFindCorruptionAgain_healthyIndex_none() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+
+        // E.g. Lucene found it corrupt as it wrote to it, but only as a read of the volume failed for a moment.
+        assertThat(LuceneIndexShardWriter.findCorruptionAgain(
+                IndexShardUtil.getIndexPath(indexShard, pathCreator), new FileCalls()))
+                .isNull();
+    }
+
+    @Test
+    void testFindCorruptionAgain_fileUnreadable_notCorrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        final Path largest;
+        try (final Stream<Path> files = Files.list(dir)) {
+            largest = files.filter(f -> !f.getFileName().toString().startsWith("segments_"))
+                    .filter(f -> !f.getFileName().toString().endsWith(".lock"))
+                    .max(Comparator.comparingLong(f -> f.toFile().length()))
+                    .orElseThrow();
+        }
+        // E.g. a failing disk, which is no fault of the index.
+        assertThat(largest.toFile().setReadable(false)).isTrue();
+        try {
+            assertThat(LuceneIndexShardWriter.findCorruptionAgain(dir, new FileCalls())).isNull();
+            // Neither corrupt nor found clean.
+            assertThat(LuceneIndexShardWriter.lookAgain(dir, new FileCalls()).read()).isFalse();
+        } finally {
+            assertThat(largest.toFile().setReadable(true)).isTrue();
+        }
+    }
+
+    @Test
+    void testFindCorruptionAgain_fileChanged_corrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        final Path largest;
+        try (final Stream<Path> files = Files.list(dir)) {
+            largest = files.filter(f -> !f.getFileName().toString().startsWith("segments_"))
+                    .filter(f -> !f.getFileName().toString().endsWith(".lock"))
+                    .max(Comparator.comparingLong(f -> f.toFile().length()))
+                    .orElseThrow();
+        }
+        final byte[] bytes = Files.readAllBytes(largest);
+        bytes[bytes.length / 2] ^= 0x5A;
+        Files.write(largest, bytes);
+
+        assertThat(LuceneIndexShardWriter.findCorruptionAgain(dir, new FileCalls())).isNotNull();
+    }
+
+    @Test
+    void testSecondLook_onlyOneThatReadTheFilesClearsTheCorruption() {
+        final Throwable tragic = new IllegalStateException("broken",
+                new CorruptIndexException("checksum failed", "_0.fdt"));
+
+        // Not yet looked again.
+        assertThat(LuceneIndexShardWriter.corruptReason(null, tragic)).contains("checksum failed");
+        assertThat(LuceneIndexShardWriter.clearedCorruption(null, tragic)).isNull();
+        // Found again.
+        final LuceneIndexShardWriter.SecondLook foundAgain = new LuceneIndexShardWriter.SecondLook(true, "bad");
+        assertThat(LuceneIndexShardWriter.corruptReason(foundAgain, tragic)).contains("checksum failed");
+        assertThat(LuceneIndexShardWriter.clearedCorruption(foundAgain, tragic)).isNull();
+        // Read, and not found: cleared.
+        final LuceneIndexShardWriter.SecondLook clean = new LuceneIndexShardWriter.SecondLook(true, null);
+        assertThat(LuceneIndexShardWriter.corruptReason(clean, tragic)).isNull();
+        assertThat(LuceneIndexShardWriter.clearedCorruption(clean, tragic)).contains("checksum failed");
+        // Not read, e.g. a failing disk: neither marked nor cleared, so it isn't counted towards a marking.
+        final LuceneIndexShardWriter.SecondLook unread = new LuceneIndexShardWriter.SecondLook(false, null);
+        assertThat(LuceneIndexShardWriter.corruptReason(unread, tragic)).isNull();
+        assertThat(LuceneIndexShardWriter.clearedCorruption(unread, tragic)).isNull();
+        // Nothing broke the writer for corruption.
+        assertThat(LuceneIndexShardWriter.clearedCorruption(clean, new IOException("disk"))).isNull();
+    }
+
+    @Test
+    void testOpenFailsAfterLuceneOpened_shardCanBeOpenedAgain() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        // E.g. a RAM buffer size of zero, which Lucene refuses once its writer is open.
+        assertThatThrownBy(() -> new LuceneIndexShardWriter(
+                null, new IndexConfig(), indexShard, 0, pathCreator, MAX_DOCS, fieldFactory, new FileCalls()))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Lucene's lock on the shard was let go.
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+        assertThat(countCommittedDocuments(indexShard)).isOne();
+    }
+
+    @Test
+    void testGetCorruptReason_noneForAHealthyWriter() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        writer.addDocument(buildDocument(1));
+
+        assertThat(writer.getCorruptReason()).isNull();
+        writer.close();
     }
 
     private IndexShard createShardOn(final VolumeType volumeType) throws IOException {
@@ -752,7 +1022,7 @@ class TestIndexShardIO extends StroomUnitTest {
 
     private IndexShardWriter createWriter(final IndexShardDao indexShardDao, final IndexShard indexShard) {
         return new LuceneIndexShardWriter(
-                indexShardDao, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory);
+                indexShardDao, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
     }
 
     private int countCommittedDocuments(final IndexShard indexShard) throws IOException {
@@ -801,7 +1071,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
 
         final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory);
+                null, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
         try {
             writer.addDocument(buildDocument(1));
             writer.flush();
@@ -834,7 +1104,7 @@ class TestIndexShardIO extends StroomUnitTest {
 
         for (int i = 1; i <= 10; i++) {
             final IndexShardWriter writer = new LuceneIndexShardWriter(
-                    null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                    null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
             writer.flush();
             writer.addDocument(buildDocument(i));
             writer.flush();
@@ -862,7 +1132,7 @@ class TestIndexShardIO extends StroomUnitTest {
 
         for (int i = 1; i <= 10; i++) {
             final IndexShardWriter writer = new LuceneIndexShardWriter(
-                    null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                    null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
             writer.addDocument(buildDocument(i));
             writer.close();
             assertThat(writer.getDocumentCount()).isEqualTo(i);
@@ -1037,7 +1307,7 @@ class TestIndexShardIO extends StroomUnitTest {
         FileUtil.deleteDir(dir);
 
         final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
 
         for (int i = 1; i <= 10; i++) {
             writer.addDocument(buildDocument(i));
@@ -1066,7 +1336,7 @@ class TestIndexShardIO extends StroomUnitTest {
         FileUtil.deleteDir(dir);
 
         final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
 
         for (int i = 1; i <= 10; i++) {
             writer.addDocument(buildDocument(i));
@@ -1092,7 +1362,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final IndexShard idx1 = createShard(index, volume);
 
         final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
 
         Long lastSize = null;
 

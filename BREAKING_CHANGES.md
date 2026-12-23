@@ -36,6 +36,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
   **Review uses of `sum()` that count booleans**, e.g. change `sum(a = b)` to `sum(if(a = b, 1, 0))`.
 
+* The index shard writer cache's properties have been removed. `stroom.index.writer.maxOpenWriters` replaces
+  `stroom.index.writer.indexShardWriterCache.maximumSize`, and `stroom.index.writer.idleClose` replaces its
+  `expireAfterAccess`. A value set for the old properties in the UI is dropped at the upgrade, with a warning
+  in the log, and the new ones start at their defaults, e.g. 100 open writers. A config file that still sets
+  `indexShardWriterCache` or `cache` under `appConfig.index.writer` stops Stroom from starting, saying so.
+
+  **If you had changed the old properties, set `maxOpenWriters` and `idleClose` to match after upgrading.**
+
 ## [v7.14]
 
 * Wildcard values for Elasticsearch `keyword` fields are now matched **case-sensitively**, so `Admin*` no

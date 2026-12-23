@@ -45,6 +45,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Random;
@@ -99,7 +100,7 @@ class TestAppConfigMonitor {
         final AppConfigValidator appConfigValidator = new AppConfigValidator(validator);
 
         final AbstractFileChangeMonitor appConfigMonitor = new AppConfigMonitor(
-                configLocation, configMapper, appConfigValidator);
+                configLocation, configMapper, appConfigValidator, Duration.ofMillis(100));
 
         // start watching our created yaml file for changes, the start is async
         appConfigMonitor.start();
@@ -173,8 +174,8 @@ class TestAppConfigMonitor {
         final Instant startTime = Instant.now();
         final Instant timeOutTime = startTime.plusSeconds(10);
         LOGGER.info("Waiting for config object to be updated by AppConfigMonitor");
-        // AppConfigMonitor waits 2s after detecting the change before it actually updates the object
-        // so need to allow for that
+        // AppConfigMonitor waits a short time (100ms here) after detecting the change before it
+        // actually updates the object, so need to allow for that
         while (!uiConfigProvider.get().getHtmlTitle().equals(newValue)) {
             if (Instant.now().isAfter(timeOutTime)) {
                 Assertions.fail("Timed out waiting for {} to equal {}",
@@ -183,7 +184,7 @@ class TestAppConfigMonitor {
             }
 
             LOGGER.debug("value {}", uiConfigProvider.get().getHtmlTitle());
-            Thread.sleep(200);
+            Thread.sleep(50);
         }
 
         Assertions.assertThat(uiConfigProvider.get().getHtmlTitle())

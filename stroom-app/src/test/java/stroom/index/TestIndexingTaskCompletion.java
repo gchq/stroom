@@ -122,7 +122,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         assertThat(states(taskIds)).allMatch(state -> TaskStatus.COMMITTING.equals(state.status()));
 
         // As when the node shuts down, or the writer cache evicts the writers.
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
 
         awaitStatus(taskIds, TaskStatus.COMPLETE);
         assertThat(taskIds).allSatisfy(taskId -> assertThat(indexShardTaskDao.findByTask(taskId)).isEmpty());
@@ -153,7 +153,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         // As if the node died: its writers are gone without a clean close, and on restart the shards are reset.
         final List<IndexShardWriter> writers = openWriters();
         writers.forEach(writer -> indexShardDao.reset(writer.getIndexShardId()));
-        writers.forEach(writer -> indexShardWriterCache.close(writer));
+        writers.forEach(writer -> indexShardWriterCache.closeIfCurrent(writer));
         awaitNoOpenWriters();
 
         indexShardStreamRecovery.exec();
@@ -170,13 +170,15 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
     @Test
     void testPurgeOfAShardNobodyHasOpen_isSweptByTheJob() {
         final List<Long> taskIds = indexTheStream();
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
         awaitStatus(taskIds, TaskStatus.COMPLETE);
         assertThat(countCommittedDocuments()).isPositive();
 
         // As when a task that wrote these shards has been aborted since.
         requestPurges(streamIdsByTask);
         indexShardStreamRecovery.exec();
+        // The sweep doesn't wait for the closes it offers, which commit the purges.
+        awaitNoPurgesWaiting();
 
         assertThat(countCommittedDocuments()).isZero();
         indexShardDao.find(FindIndexShardCriteria.matchAll()).forEach(indexShard ->
@@ -186,7 +188,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
     @Test
     void testPurgeOfAnotherTaskOfTheSameStream_leavesTheseDocuments() {
         final List<Long> taskIds = indexTheStream();
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
         awaitStatus(taskIds, TaskStatus.COMPLETE);
         final long documentCount = countCommittedDocuments();
         assertThat(documentCount).isPositive();
@@ -196,6 +198,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         streamIdsByTask.forEach((taskId, streamId) -> otherTasks.put(taskId + 1_000_000, streamId));
         requestPurges(otherTasks);
         indexShardStreamRecovery.exec();
+        awaitNoPurgesWaiting();
 
         // Only what that task indexed goes, which is nothing here.
         assertThat(countCommittedDocuments()).isEqualTo(documentCount);
@@ -249,6 +252,20 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         }
         // The close itself is done on another thread.
         ThreadUtil.sleep(500);
+    }
+
+    // Waits for the closes that commit the purges, which may take longer than a fixed wait on a busy machine.
+    private void awaitNoPurgesWaiting() {
+        for (int i = 0; i < 200 && hasPurgesWaiting(); i++) {
+            ThreadUtil.sleep(100);
+        }
+        awaitNoOpenWriters();
+    }
+
+    private boolean hasPurgesWaiting() {
+        return indexShardDao.find(FindIndexShardCriteria.matchAll())
+                .stream()
+                .anyMatch(indexShard -> !indexShardPurgeDao.findByShard(indexShard.getId()).isEmpty());
     }
 
     private long countUncommittedDocuments() {

@@ -33,6 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
+import java.time.Duration;
 
 @Singleton
 public class AppConfigMonitor extends AbstractFileChangeMonitor implements Managed, HasHealthCheck {
@@ -48,6 +49,22 @@ public class AppConfigMonitor extends AbstractFileChangeMonitor implements Manag
                             final ConfigMapper configMapper,
                             final AppConfigValidator appConfigValidator) {
         super(configLocation.getConfigFilePath());
+        this.configFile = configLocation.getConfigFilePath();
+        this.configMapper = configMapper;
+        this.appConfigValidator = appConfigValidator;
+    }
+
+    /// For tests, which don't want to wait the default time after a change to the file.
+    ///
+    /// @param configLocation The location of the config file to monitor.
+    /// @param configMapper The mapper to update with the config read from the file.
+    /// @param appConfigValidator The validator for the config read from the file.
+    /// @param delayBeforeFileRead How long to wait after a change to the file before reading it.
+    public AppConfigMonitor(final ConfigLocation configLocation,
+                            final ConfigMapper configMapper,
+                            final AppConfigValidator appConfigValidator,
+                            final Duration delayBeforeFileRead) {
+        super(configLocation.getConfigFilePath(), delayBeforeFileRead);
         this.configFile = configLocation.getConfigFilePath();
         this.configMapper = configMapper;
         this.appConfigValidator = appConfigValidator;

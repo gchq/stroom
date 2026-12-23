@@ -41,10 +41,8 @@ import stroom.security.shared.VerifyApiKeyRequest;
 import stroom.test.common.TestUtil;
 import stroom.util.entityevent.EntityEventBus;
 import stroom.util.json.JsonUtil;
-import stroom.util.logging.DurationTimer;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
-import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.UserDesc;
 import stroom.util.shared.UserRef;
 
@@ -838,32 +836,11 @@ class TestApiKeyService {
                 .withInputType(HashAlgorithm.class)
                 .withOutputType(boolean.class)
                 .withTestFunction(testCase -> {
+                    // One round trip each, as some algorithms (e.g. Argon2) are slow by design
                     final HashAlgorithm hashAlgorithm = testCase.getInput();
-                    long millis = 0;
-                    long nanos = 0;
-                    final int cnt = 10;
-                    for (int i = 0; i < cnt; i++) {
-                        final String apiKeyStr = apiKeyGenerator.generateRandomApiKey();
-
-                        final DurationTimer timer = DurationTimer.start();
-                        final String hash = apiKeyService.computeApiKeyHash(
-                                apiKeyStr,
-                                hashAlgorithm);
-                        final Duration duration = timer.get();
-                        millis += duration.toMillis();
-                        nanos += duration.toNanos();
-                        LOGGER.info("Generated {} hash {} (len: {})", hashAlgorithm, hash, hash.length());
-                        final boolean isValid = apiKeyService.verifyApiKeyHash(apiKeyStr, hash, hashAlgorithm);
-
-                        assertThat(isValid)
-                                .isTrue();
-                    }
-                    LOGGER.info("Generated {} {} hashes at {} ms ({} ns) per hash",
-                            cnt,
-                            hashAlgorithm,
-                            ModelStringUtil.formatCsv(millis / cnt),
-                            ModelStringUtil.formatCsv(nanos / cnt));
-                    return true;
+                    final String apiKeyStr = apiKeyGenerator.generateRandomApiKey();
+                    final String hash = apiKeyService.computeApiKeyHash(apiKeyStr, hashAlgorithm);
+                    return apiKeyService.verifyApiKeyHash(apiKeyStr, hash, hashAlgorithm);
                 })
                 .withSimpleEqualityAssertion();
 

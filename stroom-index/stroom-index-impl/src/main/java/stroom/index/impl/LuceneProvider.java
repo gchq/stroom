@@ -34,8 +34,16 @@ public interface LuceneProvider {
 
     HighlightProvider createHighlightProvider();
 
+    /// Makes a writer for a shard of this provider's Lucene version.
+    ///
+    /// @param indexShard       The shard.
+    /// @param maxDocumentCount The most documents the shard may hold.
+    /// @param fileCalls        Where the writer records each call to the shard's files while it is in flight,
+    ///                         so that its slot sees one that hangs.
+    /// @return The writer.
     IndexShardWriter createIndexShardWriter(IndexShard indexShard,
-                                            int maxDocumentCount);
+                                            int maxDocumentCount,
+                                            FileCalls fileCalls);
 
     IndexSystemInfoProvider getIndexSystemInfoProvider();
 

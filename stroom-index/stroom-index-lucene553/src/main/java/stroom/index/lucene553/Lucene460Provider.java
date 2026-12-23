@@ -17,6 +17,7 @@
 package stroom.index.lucene553;
 
 import stroom.docref.DocRef;
+import stroom.index.impl.FileCalls;
 import stroom.index.impl.HighlightProvider;
 import stroom.index.impl.IndexShardWriter;
 import stroom.index.impl.IndexSystemInfoProvider;
@@ -72,7 +73,9 @@ class Lucene460Provider implements LuceneProvider {
 
     @Override
     public IndexShardWriter createIndexShardWriter(final IndexShard indexShard,
-                                                   final int maxDocumentCount) {
+                                                   final int maxDocumentCount,
+                                                   final FileCalls fileCalls) {
+        // Shards of this version are only read, so no slot writes to them or times their file calls.
         return indexShardWriterFactory.create(
                 indexShard,
                 maxDocumentCount);

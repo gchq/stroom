@@ -52,6 +52,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -70,6 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -115,6 +117,61 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
         // 2 because we have filtered on two unique entries
         assertThat(entries)
                 .hasSize(2);
+    }
+
+    @Test
+    void testConsumeEntries_stopsAtTakeWhile() {
+
+        bulkLoadAndAssert(true, 100);
+        // The delegating store applies its own take-while over each feed store's entries, so
+        // test the feed store directly.
+        final RefDataOffHeapStore feedStore = getSingleFeedStore();
+
+        final AtomicInteger takeWhileCount = new AtomicInteger();
+        final List<RefStoreEntry> entries = new ArrayList<>();
+        feedStore.consumeEntries(
+                refStoreEntry -> true,
+                refStoreEntry -> takeWhileCount.incrementAndGet() <= 3,
+                entries::add);
+
+        assertThat(entries)
+                .hasSize(3);
+    }
+
+    @Test
+    void testList_withLimit() {
+
+        bulkLoadAndAssert(true, 100);
+        final RefDataOffHeapStore feedStore = getSingleFeedStore();
+
+        final int limit = 5;
+        assertThat(feedStore.list(Integer.MAX_VALUE))
+                .hasSizeGreaterThan(limit);
+
+        assertThat(feedStore.list(limit))
+                .hasSize(limit);
+        // Also via the delegating store, which lists each feed store with the limit
+        assertThat(refDataStore.list(limit))
+                .hasSize(limit);
+    }
+
+    @Test
+    void testList_withLimitAndFilter() {
+
+        bulkLoadAndAssert(true, 100);
+        // The delegating store applies its own limit over each feed store's entries, so test
+        // the feed store directly.
+        final RefDataOffHeapStore feedStore = getSingleFeedStore();
+
+        final int limit = 5;
+        final Predicate<RefStoreEntry> filter = refStoreEntry ->
+                refStoreEntry.getKey().startsWith("key");
+        assertThat(feedStore.list(Integer.MAX_VALUE, filter))
+                .hasSizeGreaterThan(limit);
+
+        assertThat(feedStore.list(limit, filter))
+                .hasSize(limit)
+                .allMatch(filter);
     }
 
     @Test
@@ -1201,43 +1258,23 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
     }
 
     /**
-     * Make entryCount very big for manual performance testing or profiling
-     * 50_000 takes about 4mins and makes a 250Mb db file.
+     * Make entryCount very big (e.g. 50_000, which takes about 4mins and makes a 250Mb db file) for
+     * manual performance testing or profiling.
      */
     @Test
-    void testBigLoadForPerfTesting() {
+    void testLoad() {
 
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(0_000);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
-
-        doBigLoadGetAndPurgeForPerfTesting(5, true, false, false, true);
+        doLoadGetAndPurge(5, true, false, false, true);
     }
 
     @Test
-    void testBigLoadAndPurgeForPerfTesting() {
+    void testLoadAndPurge() {
 
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(0_000);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
-
-        doBigLoadGetAndPurgeForPerfTesting(5, true, false, true, true);
+        doLoadGetAndPurge(5, true, false, true, true);
     }
 
     @Test
-    void testConcurrentBigLoadAndGet() {
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(0);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
+    void testConcurrentLoadAndGet() {
 
         final int entryCount = 5;
         final int threads = 6;
@@ -1250,7 +1287,7 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
                     LOGGER.info("Creating future {}", i);
                     return CompletableFuture.runAsync(() -> {
                         LOGGER.info("Running load {} on thread {}", i, Thread.currentThread().getName());
-                        doBigLoadGetAndPurgeForPerfTesting(
+                        doLoadGetAndPurge(
                                 entryCount, true, true, false, false);
                     }, executorService);
                 })
@@ -1265,18 +1302,12 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
 
     @Test
     void testLoadAndConcurrentGets() {
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(0);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
 
         final int entryCount = 5;
         final int threads = 6;
 
         // Load the data
-        doBigLoadGetAndPurgeForPerfTesting(entryCount, true, false, false, true);
+        doLoadGetAndPurge(entryCount, true, false, false, true);
 
         final ExecutorService executorService = Executors.newFixedThreadPool(threads);
 
@@ -1287,7 +1318,7 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
                     return CompletableFuture.runAsync(() -> {
                         LOGGER.info("Running load {} on thread {}", i, Thread.currentThread().getName());
                         // Now query the data
-                        doBigLoadGetAndPurgeForPerfTesting(
+                        doLoadGetAndPurge(
                                 entryCount, false, true, false, true);
                     }, executorService);
                 })
@@ -1304,15 +1335,9 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
      * Make entryCount very big for manual performance testing or profiling
      */
     @Test
-    void testBigLoadAndGetForPerfTesting() {
-        // Wait for visualvm to spin up
-        try {
-            Thread.sleep(00_000);
-        } catch (final InterruptedException e) {
-            e.printStackTrace();
-        }
+    void testLoadAndGet() {
 
-        doBigLoadGetAndPurgeForPerfTesting(5, true, true, false, true);
+        doLoadGetAndPurge(5, true, true, false, true);
 
     }
 
@@ -1362,7 +1387,7 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
     /**
      * Make entryCount very big for manual performance testing or profiling
      */
-    private void doBigLoadGetAndPurgeForPerfTesting(final int entryCount,
+    private void doLoadGetAndPurge(final int entryCount,
                                                     final boolean doLoad,
                                                     final boolean doGets,
                                                     final boolean doPurges,
@@ -1686,5 +1711,13 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
         LOGGER.info("Completed {} single thread lookups in {}",
                 ModelStringUtil.formatCsv(totalKeyValueEntryCount),
                 timer);
+    }
+
+    private RefDataOffHeapStore getSingleFeedStore() {
+        final Collection<RefDataOffHeapStore> feedStores =
+                ((DelegatingRefDataOffHeapStore) refDataStore).getFeedNameToStoreMap().values();
+        assertThat(feedStores)
+                .hasSize(1);
+        return feedStores.iterator().next();
     }
 }

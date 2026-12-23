@@ -39,6 +39,7 @@ import stroom.pipeline.stepping.store.SteppingConfig;
 import stroom.pipeline.xslt.XsltStore;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.test.common.PerformanceTest;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.OutputState;
@@ -77,6 +78,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   building.</li>
  * </ul>
  */
+@PerformanceTest
 class TestSteppingScenarioBenchmarks extends TranslationTest {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestSteppingScenarioBenchmarks.class);

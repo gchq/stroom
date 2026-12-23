@@ -124,10 +124,11 @@ class TestRetryingForwardDestination {
     @Test
     void test_retryAllFail() throws Exception {
         final ForwardHttpQueueConfig forwardQueueConfig = ForwardHttpQueueConfig.builder()
-                .retryDelay(StroomDuration.ofMillis(200))
+                // Short, so the item gives up after a few retries without the test waiting long
+                .retryDelay(StroomDuration.ofMillis(50))
                 .retryDelayGrowthFactor(2)
                 .maxRetryDelay(StroomDuration.ofSeconds(10))
-                .maxRetryAge(StroomDuration.ofSeconds(5))
+                .maxRetryAge(StroomDuration.ofMillis(500))
                 .build();
 
         final RetryingForwardDestination retryingForwardDestination = new RetryingForwardDestination(

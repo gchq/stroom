@@ -38,6 +38,7 @@ import java.nio.file.Path;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(MockitoExtension.class)
 class TestLmdbEnv {
@@ -84,6 +85,21 @@ class TestLmdbEnv {
             });
             assertThat(lmdbEnv.getDbNames())
                     .containsExactlyInAnyOrder("foo");
+        }
+    }
+
+    @Test
+    void testDelete_stillOpen() {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(1);
+
+        try (final LmdbEnv lmdbEnv = createEnv()) {
+            final String expectedPath = tempDir.toAbsolutePath().normalize().toString();
+            assertThatThrownBy(lmdbEnv::delete)
+                    .isInstanceOf(RuntimeException.class)
+                    .hasMessage("LMDB environment at " + expectedPath + " is still open");
         }
     }
 
