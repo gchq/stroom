@@ -649,7 +649,8 @@ class PromotionProcessing {
 
     /// As [#createPromotionFilters(StroomLinks, List, Set)], with the new feeds whose uploaded sample streams the
     /// tidy-up marked deleted, and what the build made from them: an indexing filter reading an events pipeline that
-    /// works from those feeds alone isn't told to wait for it to process the build's streams again, there being none.
+    /// works from those feeds alone isn't told to wait for it to process the build's streams again, there being none,
+    /// and its index is said to be emptied of the build's documents, their Events being gone.
     ///
     /// @param links        How the caller links to Stroom.
     /// @param plan         What [#promotionProcessing] planned.
@@ -679,7 +680,8 @@ class PromotionProcessing {
             final ProcessorFilter created = filterWrites.createFilter(entry.pipeline(),
                     ProcessorFilterWrites.allOf(children), ProcessorFilterWrites.DEFAULT_PRIORITY,
                     ProcessorFilterWrites.MAX_FEED_FILTER_TASKS, null, false);
-            final BeforeEnabling before = beforePromotedIndexing(links, entry, promoted);
+            final BeforeEnabling before = beforePromotedIndexing(links, entry, promoted,
+                    buildEventsGone(plan, entry, samplesGone));
             final Map<String, Object> result = entryFor(created.getId(), entry, feeds, false);
             if (!own.said().isEmpty()) {
                 result.put(BUILD_FILTERS, own.said());
@@ -703,6 +705,20 @@ class PromotionProcessing {
         }
         eventsPipelinesFirst(plan, made, samplesGone);
         return made;
+    }
+
+    // Whether the build's Events an indexing entry reads are gone: each pipeline it reads is promoted with it and works
+    // only from new feeds whose samples, and what the build made from them, the tidy-up marked deleted.
+    private static boolean buildEventsGone(final List<Entry> plan,
+                                           final Entry entry,
+                                           final Set<String> samplesGone) {
+        final List<String> sources = ProcessorFilterWrites.pipelineUuids(entry.extraTerms());
+        if (sources.isEmpty() || samplesGone.isEmpty()) {
+            return false;
+        }
+        return sources.stream().allMatch(uuid -> plan.stream()
+                .filter(source -> source.pipeline().getUuid().equals(uuid))
+                .anyMatch(source -> !source.feeds().isEmpty() && samplesGone.containsAll(source.feeds())));
     }
 
     // An index reading the Events of a pipeline promoted with it: its before_enabling says the events pipeline's new
@@ -841,10 +857,16 @@ class PromotionProcessing {
     // fresh, and the request for it; nothing for any other pipeline. A production index is never put up for dropping
     // (the production index of a promoted feed must not be dropped at the tools' prompt): a new version's own index is
     // dropped only while nothing but this promotion's documents writes to it or names it. A production Lucene index
-    // (one this promotion didn't move out of the build) is never put up for emptying either.
+    // (one this promotion didn't move out of the build) is never put up for emptying either. Where the tidy-up deleted
+    // the build's Events the index read, emptying it removes the build's documents rather than starting it with them.
     private BeforeEnabling beforePromotedIndexing(final StroomLinks links,
                                                   final Entry entry,
-                                                  final Set<String> promoted) {
+                                                  final Set<String> promoted,
+                                                  final boolean buildEventsGone) {
+        final String fresh = buildEventsGone
+                ? "so it is emptied of the build's documents (their Events were deleted with the build's samples at "
+                  + "tidy-up) and starts fresh with what this pipeline indexes"
+                : "so it starts fresh with what this pipeline indexes, the Events indexed in the build among them";
         final DocRef pipeline = entry.pipeline();
         final Optional<Map<String, Object>> destination = agreements.elasticDestination(pipeline.getUuid());
         if (destination.isPresent()) {
@@ -861,8 +883,7 @@ class PromotionProcessing {
                         List.of());
             }
             final PipelineDoc held = pipelineDocs.read(pipeline.getUuid());
-            return new BeforeEnabling("the cluster admin drops '" + index + "' first, so it starts fresh with what "
-                                      + "this pipeline indexes, the Events indexed in the build among them: "
+            return new BeforeEnabling("the cluster admin drops '" + index + "' first, " + fresh + ": "
                                       + IndexingRuns.dropRequest(held, index) + ". The agreed template stays on the "
                                       + "cluster and makes the index again as documents arrive",
                     IndexingRuns.dropActions("drop-" + index, held, index));
@@ -873,8 +894,7 @@ class PromotionProcessing {
         }
         if (lucene.isPresent()) {
             return new BeforeEnabling("delete the shards of index '" + lucene.get().getName() + "' first (its Shards "
-                                      + "tab), so it starts fresh with what this pipeline indexes, the Events "
-                                      + "indexed in the build among them",
+                                      + "tab), " + fresh,
                     List.of(UserActionEntries.openDocument(links, ProcessingApprovals.withIndexType(lucene.get()),
                             "delete its shards on the Shards tab, so it starts fresh")));
         }

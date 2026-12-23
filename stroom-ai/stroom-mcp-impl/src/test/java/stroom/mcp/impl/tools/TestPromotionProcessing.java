@@ -711,6 +711,70 @@ class TestPromotionProcessing {
     }
 
     @Test
+    void aLuceneIndexWhoseBuildEventsWereTidiedUpIsEmptiedOfTheBuildsDocuments() {
+        // The events pipeline works from a new feed whose uploaded samples, and the Events made from them, the tidy-up
+        // marked deleted: the index's documents of the build have no Events left, so emptying it removes them rather
+        // than starting it with them.
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.pipeline(ProcessingWorld.EV, true, null);
+        w.translation("ev");
+        w.pipeline(IP, true, null);
+        w.lucene("ip", new DocRef("Index", "idx", "ACME-INDEX"));
+        w.nextFilterId = 31;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME"), "Raw Events", List.of()),
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))),
+                Set.of("ip", "idx"), Set.of("ACME"));
+
+        assertThat(String.valueOf(made.get(1).get("before_enabling")))
+                .contains("delete the shards of index 'ACME-INDEX' first (its Shards tab), so it is emptied of the "
+                          + "build's documents")
+                .doesNotContain("the Events indexed in the build among them");
+    }
+
+    @Test
+    void anElasticIndexWhoseBuildEventsWereTidiedUpIsEmptiedOfTheBuildsDocuments() {
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.pipeline(ProcessingWorld.EV, true, null);
+        w.translation("ev");
+        w.pipeline(IP, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}")));
+        w.elastic("ip");
+        w.nextFilterId = 31;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME"), "Raw Events", List.of()),
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))),
+                Set.of(), Set.of("ACME"));
+
+        assertThat(String.valueOf(made.get(1).get("before_enabling")))
+                .contains("drops 'ecs-acme-v2' first, so it is emptied of the build's documents")
+                .doesNotContain("the Events indexed in the build among them");
+    }
+
+    @Test
+    void anIndexWhoseEventsPipelineKeepsAFeedsStreamsStillStartsWithTheBuildsEvents() {
+        // Only one of the events pipeline's two feeds had its samples tidied up: the other's Events are still there.
+        w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
+        w.feedAt("System/Feeds", "OTHER", "other", "Raw Events");
+        w.pipeline(ProcessingWorld.EV, true, null);
+        w.translation("ev");
+        w.pipeline(IP, true, null);
+        w.lucene("ip", new DocRef("Index", "idx", "ACME-INDEX"));
+        w.nextFilterId = 31;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(ProcessingWorld.EV, List.of("ACME", "OTHER"), "Raw Events", List.of()),
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))),
+                Set.of("ip", "idx"), Set.of("ACME"));
+
+        assertThat(String.valueOf(made.get(1).get("before_enabling")))
+                .contains("so it starts fresh with what this pipeline indexes, the Events indexed in the build among "
+                          + "them")
+                .doesNotContain("emptied of the build's documents");
+    }
+
+    @Test
     void aLuceneIndexReadingAPipelinePromotedWithItIsUnboundedAndOpensItsShardsFirst() {
         w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
         w.pipeline(ProcessingWorld.EV, true, null);
