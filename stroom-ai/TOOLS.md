@@ -4801,13 +4801,21 @@ made in the build since is promoted again. A build changed again after promotion
 review as any build does.
 
 Promotes a build out of the workspace. Where forms can be shown, in one call: it works out the whole layout and shows
-it (`PromotionReview.layoutShown`: the tree from `PromotionLayout.promotionTree` in a code block) with the approval's
-details (build, document count, folders, role locations, warnings (among them each promoted Documentation doc whose
+it (`PromotionReview.layoutShown`: a lead sentence, then `#### Where the build's documents will go`, the layout as the
+same nested Markdown list the result uses, `PromotionLayout.promotionList`, folders that exist linked) with the approval's
+details (build, document count, folders, the folder for each kind of document, warnings (among them each promoted Documentation doc whose
 text still names one of the build's test feeds, `BuildTestFeeds.named`: production won't have that feed),
-processing after promotion, inheritance, pipeline
-and index changes, feed streams, the old filters selecting the same feeds, follow-on filters, what isn't promoted, and each tidy-up item, a line
-each) right above the one-line approval form (`Consent.showFirst`, then `Consent.require`), and asks it in the same
-call; in Stroom AI's chat the details go in the chat above the form, over /mcp the call answers `needs_showing` once
+what each pipeline will process, inheritance, pipeline
+and index changes, existing data the new filters will process (each feed's streams, size with its unit and when they
+were received, as a readable date), existing filters on the same feeds, filters added for pipelines reading the earlier
+version, what isn't promoted, and each tidy-up item, a line
+each) right above the approval form (`Consent.showFirst`, then `Consent.require`), and asks it in the same
+call. The approval is worded with two answers (`Consent.Request.withAnswers`: `Promote`, `Don't promote`, put on its
+required tick to agree as `x-stroom-agree` / `x-stroom-decline`): Stroom AI's chat shows it as one page, the tidy-up
+tick above two buttons that send the tick to agree true or false with the ticks beside it
+(`AiElicitationForm.answers`), not a paged form with a required Approve tick and Submit; other clients show the usual
+tick, its title unchanged. Its message says what promoting does (`Promote build '<id>': move its documents into the
+folders shown above and create its processing filters (turned off)`); in Stroom AI's chat the details go in the chat above the form, over /mcp the call answers `needs_showing` once
 (show it, then make the same call again). No `needs_review` goes back to the agent, and the form and its tidy-up
 checkbox say nothing of "as shown in the chat". The answer is bound to the layout's digest (`Consent.Request.boundTo`;
 the id isn't shown). What they say to change, sent in the chat instead of approving (`Consent.SentInstead`), comes
@@ -4817,7 +4825,12 @@ needs_review`, a `layout` tree and a `review_id`, the first 12 hex characters of
 it, and the second passes `reviewed=<review_id>`, refused for want of a form. The role-location form comes first in
 either case: where forms can be shown it asks each role's location unless the user chose it in a form in this build,
 the agent's role-keyed destination (or a recorded folder, or the proposal) offered first, as the default, so an agent
-can't settle where production documents go unasked. Shown above the approval: the layout as a code block, then only
+can't settle where production documents go unasked. In Stroom AI's chat the proposed layout (`#### Where the build's
+documents would go, as proposed`, the same list) is shown right above that form, which asks in plain words (each field
+named by the documents it places, e.g. `Indexing pipeline and index`, `PromotionRoleRoots.documentsOf`; options
+labelled `(proposed, under the feed's folder)`, `(under the feed's folder)`, `(proposed, beside its earlier version)`
+or `(proposed, beside the sibling feeds')`; a typed answer is the folder's full path). Shown above the approval: the
+layout as a list, then only
 the details it doesn't show, each under its own `####` heading (`PromotionReview.layoutShown`), never a flat list of
 every detail again. `reviewed=true`, or an id
 for another layout, gets the review again (otherwise, with `reviewed=true` on the first call, the user would approve a form whose
@@ -4996,14 +5009,15 @@ and named in the refusal; the next promote_build of the build plans and makes th
 still outside the build and readable), then forgets them, so none gets a second.
 
 **Tidy-up** (`PromotionTidyUp`), on by default. What it will do is read on both calls,
-before anything moves (`plan`), and listed in the review's `tidy_up` and at the end of the layout tree (`Tidy-up after
-promotion (the user can untick it in the approval):`), so the approval, bound to the tree, is bound to it too. The
+before anything moves (`plan`), and listed in the review's `tidy_up` and under the layout (`Tidy-up after promotion
+(you can untick it in the approval):`, counts with their nouns and sizes with their units, e.g. `its 2 streams (3.1 kB)`,
+`it has no streams; the feed deleted`), so the approval, bound to the tree, is bound to it too. The
 review id and the approval are bound to each item's identity, kind and action, not its live counts (the tree shown
 gives the stream counts, sizes and shard counts; the one digested doesn't): a test feed still being written to keeps
 its review id, and only another set of items is reviewed again (bound to the counts, the
 approval would never come). The approval form refers to it (`tidy-up after promotion: <n> test document(s), as listed in
 the chat (stream counts and sizes as of the review)`) and has it as a
-choice, `Tidy up the build's test data after promotion (as listed in the chat)`, ticked to start
+choice, `Delete the build's test data afterwards (as listed above)`, ticked to start
 (`Consent.Request.withOption`). Unticked, or `tidy_up=false` (no choice is shown then, and the layout is another to
 review), nothing is tidied. Items, in the order carried out after promotion: (1) each test feed's unlocked streams
 marked deleted (`MetaService.updateStatus` with the feed's Data tab expression, `MetaExpressionUtil.createFeedExpression`,
@@ -5060,7 +5074,7 @@ streams.
   `table` (shown to the user as it is: `### Promoted: build '...'`; `#### Where the build's documents went`, the
   layout as a nested Markdown list (`PromotionLayout.promotionList`: each folder in bold, linked where it exists, a
   chain of folders each holding one folder merged into one item, e.g. `Events/V1.0`, new ones marked `(new)`, each
-  document as `<Kind>: <name>`, e.g. `Translation pipeline: ACME-V1.0-Events`; never a tree drawn in a code block,
+  document as `<name> (<kind>)`, e.g. `ACME-V1.0-Events (translation pipeline)`; never a tree drawn in a code block,
   which a screen reader reads as noise), then what is updated from working copies, left in the workspace or not
   promoted, as sentences; the tidy-up in the past tense (`PromotionTidyUp.tidiedShown`: `#### Test data removed`, and
   `#### Test data not removed, left in the workspace` with each failure or skip and why), or `#### Test data kept`
