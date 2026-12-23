@@ -107,10 +107,7 @@ class TestLegacyFilters {
     }
 
     @Test
-    void aFilterNamingAPipelineSelectingStreamIdsAnotherTypeOrFeedOrTheBuildsOwnIsNotOne() {
-        // Events of a named pipeline only: the build's aren't taken.
-        filter(20, OLD, true, all(feed("ACME"), type("Events"), ProcessorFilterWrites.pipelineTerm(
-                new DocRef(PipelineDoc.TYPE, "prod-ev", "ACME-Events"))));
+    void aFilterSelectingStreamIdsAnotherTypeOrFeedOrTheBuildsOwnIsNotOne() {
         // A sample.
         filter(21, OLD, true, all(ProcessorFilterWrites.term("Id", 6)));
         filter(22, OLD, true, all(feed("ACME"), type("Raw Events")));
@@ -124,6 +121,28 @@ class TestLegacyFilters {
         assertThat(legacy.selecting(WRITES, "ev"::equals)).isEmpty();
         // Nothing written: nothing read.
         assertThat(legacy.selecting(Map.of(), uuid -> false)).isEmpty();
+    }
+
+    @Test
+    void aFilterWithAPipelineConditionIsNamedWithOrWithoutAFeedCondition() {
+        // Events of the pipelines it names: one may be the build's, or translate the same data as the build, so the
+        // data is processed twice.
+        final DocRef prod = new DocRef(PipelineDoc.TYPE, "prod-ev", "ACME-Events");
+        filter(20, OLD, true, all(feed("ACME"), type("Events"), ProcessorFilterWrites.pipelineTerm(prod)));
+        filter(26, OLD, false, all(type("Events"), ProcessorFilterWrites.pipelineTerm(prod)));
+        // Another feed's: not one.
+        filter(27, OLD, true, all(feed("OTHER"), type("Events"), ProcessorFilterWrites.pipelineTerm(prod)));
+
+        final List<LegacyFilters.Legacy> found = legacy.selecting(WRITES, uuid -> false);
+
+        assertThat(found).extracting(LegacyFilters.Legacy::filterId).containsExactly(20, 26);
+        assertThat(LegacyFilters.said(found, StroomLinks.CHAT).getFirst())
+                .startsWith("Filter 20 of pipeline 'OLD-Indexing' (enabled), outside this build, has a Pipeline "
+                            + "condition ('ACME-Events') and takes feed ACME's Events streams those write: should one "
+                            + "be this build's, or process the same data as this build, it would process that data "
+                            + "twice. Nothing is changed: what to do about it is yours, in Stroom (");
+        // Nothing is changed.
+        assertThat(filters).extracting(ProcessorFilter::isEnabled).containsExactly(true, false, true);
     }
 
     @Test
