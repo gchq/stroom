@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolRunContext;
+import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.DocumentedReconcile;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Way;
@@ -196,8 +197,12 @@ final class ManualSections implements ManualLookup {
         // The first manual read by section: the one the documented step pages by.
         final Held manual = held.getFirst();
         final Map<String, EventType> types = new LinkedHashMap<>();
-        SourceNotes.catalogue(NullSafe.map(notesNow)).eventTypes().forEach(type -> types.putIfAbsent(type.typeId(),
-                type));
+        NullSafe.list(NullSafe.get(SourceNotes.catalogue(NullSafe.map(notesNow)), Catalogue::eventTypes))
+                .forEach(type -> types.putIfAbsent(type.typeId(), type));
+        // A type's own values: those the fewest types test (not a field every type of a service tests, say).
+        final Map<String, Integer> testedBy = new HashMap<>();
+        types.values().forEach(type -> new LinkedHashSet<>(values(type)).forEach(value -> testedBy.merge(value, 1,
+                Integer::sum)));
         final List<ExtractionEntry> entries = new ArrayList<>();
         for (final ManualSection section : manual.outline().sections()) {
             final Map<String, Object> done = doneOf(manual, section);
@@ -211,7 +216,7 @@ final class ManualSections implements ManualLookup {
                         .map(pointer -> new ExamplePointer(section.id(), number(pointer.get(LINE)),
                                 Math.max(1, number(pointer.get(LINES)))))
                         .toList();
-                final List<String> values = values(type);
+                final List<String> values = own(values(type), testedBy);
                 for (final String value : values.isEmpty()
                         ? List.of(typeId)
                         : values) {
@@ -439,6 +444,12 @@ final class ManualSections implements ManualLookup {
         if (held.isEmpty()) {
             return Optional.empty();
         }
+        final Map<String, Integer> testedBy = new HashMap<>();
+        proposals.forEach(proposal -> new LinkedHashSet<>(values(proposal)).forEach(value -> testedBy.merge(value, 1,
+                Integer::sum)));
+        NullSafe.list(NullSafe.get(SourceNotes.catalogue(notes.notesOf(build)), Catalogue::eventTypes))
+                .forEach(type -> new LinkedHashSet<>(values(type)).forEach(value -> testedBy.merge(value, 1,
+                        Integer::sum)));
         final List<String> leftOut = new ArrayList<>();
         for (final Map<?, ?> proposal : proposals) {
             final String op = JsonValues.text(proposal.get(CatalogueProposals.OP));
@@ -446,7 +457,7 @@ final class ManualSections implements ManualLookup {
                 || !EventType.DOCUMENTATION.equals(JsonValues.text(proposal.get(EventType.BASIS)))) {
                 continue;
             }
-            final List<String> values = values(proposal);
+            final List<String> values = own(values(proposal), testedBy);
             for (final Held manual : held) {
                 final Outlined outlined = outlined(manual.outline());
                 final Set<Integer> where = new LinkedHashSet<>();
@@ -973,6 +984,20 @@ final class ManualSections implements ManualLookup {
             }
         }
         return out;
+    }
+
+    /// @param values   The values a type's conditions test.
+    /// @param testedBy How many types test each value.
+    /// @return Those the fewest types test: the type's own, rather than one every type of a service tests too.
+    static List<String> own(final List<String> values, final Map<String, Integer> testedBy) {
+        final int fewest = values.stream()
+                .mapToInt(value -> testedBy.getOrDefault(value, 1))
+                .min()
+                .orElse(0);
+        return values.stream()
+                .filter(value -> testedBy.getOrDefault(value, 1) == fewest)
+                .distinct()
+                .toList();
     }
 
     // A value as the manual's words are looked up: lower case, without the punctuation that ends a sentence.

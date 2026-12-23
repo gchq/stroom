@@ -365,6 +365,17 @@ class TestManualSections {
     }
 
     @Test
+    void aTypesOwnValuesAreThoseTheFewestTypesTest() {
+        // A shared operation told apart by its service, which every type of the service tests too.
+        final Map<String, Integer> testedBy = Map.of("ExportRun", 2, "Survey", 5, "Unique", 1);
+
+        assertThat(ManualSections.own(List.of("ExportRun", "Survey"), testedBy)).containsExactly("ExportRun");
+        assertThat(ManualSections.own(List.of("Survey", "Unique"), testedBy)).containsExactly("Unique");
+        assertThat(ManualSections.own(List.of("a", "b"), Map.of())).containsExactly("a", "b");
+        assertThat(ManualSections.own(List.of(), testedBy)).isEmpty();
+    }
+
+    @Test
     void anExampleOutsideItsSectionIsRefused() {
         pickAll();
 

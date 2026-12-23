@@ -2866,11 +2866,16 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     }
                     readSection(score, build, manual.prefix(), manual.title(), manual.outline(), section);
                     final String text = manual.outline().text(section).toLowerCase(Locale.ROOT);
+                    // A documented type's section: the first giving every value it tests (a shared operation's,
+                    // say, with its service's name).
                     final List<Map<String, Object>> fromSection = rest.stream()
                             .filter(proposal -> "documentation".equals(proposal.get("basis")))
-                            .filter(proposal -> documentedValues(proposal).stream().anyMatch(value ->
-                                    Pattern.compile("(?<![\\p{L}\\p{N}_])" + Pattern.quote(value.toLowerCase(
-                                            Locale.ROOT)) + "(?![\\p{L}\\p{N}_])").matcher(text).find()))
+                            .filter(proposal -> !documentedValues(proposal).isEmpty() && documentedValues(proposal)
+                                    .stream()
+                                    .allMatch(value -> Pattern.compile("(?<![\\p{L}\\p{N}_])" + Pattern.quote(
+                                            value.toLowerCase(Locale.ROOT)) + "(?![\\p{L}\\p{N}_])")
+                                            .matcher(text)
+                                            .find()))
                             .toList();
                     rest.removeAll(fromSection);
                     final Map<String, Object> proposed = json(CatalogueSteps.CATALOGUE, args("build", build,
