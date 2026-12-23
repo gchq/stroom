@@ -1832,7 +1832,6 @@ class TestPromoteBuildTool {
                 "test feed 'ACME-MCP-TEST': its 2 stream(s) (3K) marked deleted, as Stroom's Data screen deletes "
                 + "them (data retention purges them later), then the feed deleted",
                 "test index 'ACME-INDEX-MCP-TEST': its 3 shard(s) deleted, then the index doc deleted",
-                "verification dashboard 'ACME-INDEX-MCP-TEST-VERIFY': deleted",
                 "survey doc 'ACME - Survey': deleted (a later build of the feed surveys it afresh)"));
         // What the tidy-up deletes isn't also said to be left in the workspace.
         assertThat(String.valueOf(shown.get("layout")))
@@ -1866,7 +1865,6 @@ class TestPromoteBuildTool {
         assertThat(promoted.get("tidied_up")).isEqualTo(List.of(
                 Map.of("document", "Feed 'ACME-MCP-TEST'", "streams_marked_deleted", 2, "deleted", true),
                 Map.of("document", "Index 'ACME-INDEX-MCP-TEST'", "shards_deleted", 3, "deleted", true),
-                Map.of("document", "Dashboard 'ACME-INDEX-MCP-TEST-VERIFY'", "deleted", true),
                 Map.of("document", "Documentation 'ACME - Survey'", "deleted", true)));
         // Nothing failed: the agent isn't asked to retell the tidy-up, the table says what was removed.
         assertThat(String.valueOf(promoted.get("hint"))).doesNotContain("tidy-up")
@@ -1885,13 +1883,11 @@ class TestPromoteBuildTool {
         // again).
         assertThat(promoted).containsEntry("status", "promoted");
         assertThat(ToolOutputs.SHOWN_TO_USER_STATUSES).contains(String.valueOf(promoted.get("status")));
-        // Streams, then shards, then the documents (a dashboard before the index it searches).
+        // Streams, then shards, then the documents.
         final InOrder order = Mockito.inOrder(metaService, indexResource, world.explorerService);
         order.verify(metaService).updateStatus(any(FindMetaCriteria.class), Mockito.<Status>isNull(),
                 Mockito.eq(Status.DELETED));
         order.verify(indexResource).reset("ti");
-        order.verify(world.explorerService).delete(Mockito.argThat(nodes -> "vd".equals(nodes.getFirst()
-                .getUuid())));
         order.verify(world.explorerService).delete(Mockito.argThat(nodes -> "ti".equals(nodes.getFirst()
                 .getUuid())));
         order.verify(world.explorerService).delete(Mockito.argThat(nodes -> "t".equals(nodes.getFirst()
@@ -1904,7 +1900,16 @@ class TestPromoteBuildTool {
                 new DocRef(FeedDoc.TYPE, "t", "ACME-MCP-TEST")));
         Mockito.verify(metaService, Mockito.never()).delete(Mockito.anyLong());
         Mockito.verify(indexResource, Mockito.times(1)).reset(any());
-        assertThat(world.nodes).doesNotContainKeys("t", "ti", "vd", "s");
+        assertThat(world.nodes).doesNotContainKeys("t", "ti", "s");
+        // The verification dashboard is promoted, searching the production index the test index stood in for, every
+        // stream of it, over the last 7 days.
+        assertThat(world.guard().buildOf(new DocRef(DashboardDoc.TYPE, "vd"))).isEmpty();
+        assertThat(((DashboardDoc) world.docs.get("vd")).getDashboardConfig().getComponents())
+                .anySatisfy(component -> assertThat(((QueryComponentSettings) component.getSettings())
+                        .getDataSource().getUuid()).isEqualTo("prod-ix"));
+        assertThat(asList(promoted.get("promoted"))).contains("set verification dashboard "
+                                                               + "'ACME-INDEX-MCP-TEST-VERIFY' to search every stream "
+                                                               + "of its index over the last 7 days");
         // The promoted documents and production stay; with nothing else left, the build folder goes with its
         // record.
         assertThat(world.documentAccess.path(new DocRef(PipelineDoc.TYPE, "p"))).isEqualTo("/Feeds/Acme");
@@ -2006,7 +2011,7 @@ class TestPromoteBuildTool {
         assertThat(promoted.get("tidied_up")).asList().first().isEqualTo(Map.of("document", "Feed 'ACME-MCP-TEST'",
                 "deleted", false, "failed", "marking its streams deleted: You do not have permission to delete data "
                                             + "(its later steps were skipped; it is left in the workspace)"));
-        assertThat(world.nodes).containsKey("t").doesNotContainKeys("ti", "vd");
+        assertThat(world.nodes).containsKeys("t", "vd").doesNotContainKeys("ti");
         assertThat(world.documentAccess.path(new DocRef(PipelineDoc.TYPE, "p"))).isEqualTo("/Feeds/Acme");
     }
 
@@ -2028,14 +2033,14 @@ class TestPromoteBuildTool {
                 + "- test feed 'OTHER-MCP-TEST': it isn't in the build's workspace")
                 .endsWith("The build's test feed ACME-MCP-TEST, OTHER-MCP-TEST stays in the build's workspace: it "
                           + "holds only the sample's Events and is never promoted.");
-        assertThat(shown.get("tidy_up")).asList().hasSize(3).noneMatch(line -> String.valueOf(line)
+        assertThat(shown.get("tidy_up")).asList().hasSize(2).noneMatch(line -> String.valueOf(line)
                 .contains("test feed"));
 
         final Map<String, Object> promoted = promote(user, destinations);
 
         Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
-        assertThat(promoted.get("tidied_up")).asList().hasSize(3);
-        assertThat(world.nodes).containsKeys("t", "o", "prod-feed", "prod-p").doesNotContainKeys("ti", "vd");
+        assertThat(promoted.get("tidied_up")).asList().hasSize(2);
+        assertThat(world.nodes).containsKeys("t", "o", "prod-feed", "prod-p", "vd").doesNotContainKeys("ti");
     }
 
     @Test
@@ -2619,8 +2624,7 @@ class TestPromoteBuildTool {
         assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().getFirst()).startsWith("table: ### Promote the build\n\nWhere build '" + BUILD
                                                       + "''s documents go:\n\n```\nSystem/Feeds/Acme/")
-                .contains("- test feed 'ACME-MCP-TEST':", "- test index 'ACME-INDEX-MCP-TEST':",
-                        "- verification dashboard 'ACME-INDEX-MCP-TEST-VERIFY': deleted")
+                .contains("- test feed 'ACME-MCP-TEST':", "- test index 'ACME-INDEX-MCP-TEST':")
                 // Each once: in the layout, not listed again under it.
                 .doesNotContain("Test feed 'ACME-MCP-TEST':", "#### Tidy-up")
                 .doesNotContain("as shown in the chat", "as listed in the chat");

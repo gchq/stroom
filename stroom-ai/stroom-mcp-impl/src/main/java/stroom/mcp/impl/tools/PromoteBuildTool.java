@@ -301,8 +301,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                              + "type that holds other sources' folders becomes <it>/<feed>, as the siblings have. The "
                              + "build's test feeds and test indexes are never promoted (don't offer them); once it is "
                              + "promoted they are tidied up as the review lists (on unless the user unticks it, or "
-                             + "tidy_up=false): their streams marked deleted, shards deleted, then the test docs and "
-                             + "their -VERIFY dashboards deleted. New documents are moved to their destination "
+                             + "tidy_up=false): their streams marked deleted, shards deleted, then the test docs "
+                             + "deleted. A -VERIFY dashboard is promoted with the index it searches, re-pointed at "
+                             + "the production index (every stream, the last 7 days). New documents are moved to their destination "
                              + "folders (UUIDs are kept, so filters and references keep working), role first, then "
                              + "version: "
                              + "<root>/<feed>/<Role>/<version> (e.g. Feeds/App-Logs/Events/V1.0, the version from the "
@@ -454,13 +455,20 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // The feeds the build is for: its filters select them, and the earlier version keeps the rest.
         final List<String> buildFeeds = facts.buildSourceFeeds(build, docs);
         // What nothing the build promotes uses (an older splitter it replaced, say) stays in the build.
-        final Set<String> unused = unused(docs, markers);
+        final Set<String> unused = new LinkedHashSet<>(unused(docs, markers));
         // What a stage the user skipped made after all (build_status skip_stage) stays in the build, untouched.
         final Skipped skipped = skippedStages(build, docs, markers);
         // The build's test feeds (and test indexes, among them those the agent made itself that nothing promoted
         // writes to, and their dashboards) stay in the workspace, whatever the destinations say.
         final Set<String> testFeeds = new LinkedHashSet<>(tidyUp.testDocs(build, docs, testIndexes(build), unused));
         testFeeds.removeAll(skipped.docs());
+        // A verification dashboard on a test index standing in for a production one is promoted, re-pointed at the
+        // production index, though nothing promoted uses the test index it searches now.
+        docs.stream()
+                .filter(PromotionWrites::isVerificationDashboard)
+                .map(doc -> String.valueOf(doc.get("uuid")))
+                .filter(uuid -> !testFeeds.contains(uuid))
+                .forEach(unused::remove);
         // The folder of the source's own its documents go in: the feed's, or one named for it where the feed's
         // folder is a parent of sources (the siblings' convention).
         final SourceFolders sourceFolders = new SourceFolders(guard, documentAccess);
@@ -899,6 +907,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (!referenceChanges.isEmpty()) {
             done.addAll(referencesProvider.get().apply(referenceChanges));
         }
+        // A verification dashboard goes on as the production index's: every stream, the last few days.
+        done.addAll(stepWrites.repointVerificationDashboards(plan, testIndexes(build)));
         // What was kept is marked so, with its version, so it doesn't hold the build open on its feed until it
         // changes.
         plan.stream()

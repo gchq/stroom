@@ -98,12 +98,12 @@ class TestPromotionTidyUp {
         dashboard("on-both", "BOTH-VERIFY", "ti", "own-index");
         dashboard("not-verify", "ACME overview", "ti");
 
-        // Every verification dashboard is a test document, whatever index it searches: its query names the build's
-        // test streams.
+        // A verification dashboard on the build's own index, or on a test index standing in for a production one, is
+        // promoted (re-pointed at the production index): not a test document.
         assertThat(tidyUp.testDocs(BUILD, docs, Map.of("ti", "prod-ix")))
-                .containsExactlyInAnyOrder("named", "recorded", "ti", "on-test", "on-own", "on-both");
+                .containsExactlyInAnyOrder("named", "recorded", "ti");
         assertThat(tidyUp.testDocs(BUILD, docs, Map.of()))
-                .containsExactlyInAnyOrder("named", "recorded", "on-test", "on-own", "on-both");
+                .containsExactlyInAnyOrder("named", "recorded");
     }
 
     @Test
@@ -115,16 +115,15 @@ class TestPromotionTidyUp {
         dashboard("on-own-test", "ACME-INDEX-TEST-VERIFY", "own-test");
         dashboard("on-own", "ACME-INDEX-VERIFY", "own-index");
 
+        // The dashboard on the build's own index is promoted, re-pointed at it.
         assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of("own-test", "on-own-test")))
-                .containsExactlyInAnyOrder("own-test", "on-own-test", "on-own");
+                .containsExactlyInAnyOrder("own-test", "on-own-test");
         // An Elastic Index doc the agent made to test with, the same way.
         inBuild(ElasticIndexDoc.TYPE, "ACME-ES-TEST", "own-es-test");
         assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of("own-es-test"))).containsExactlyInAnyOrder(
-                "own-es-test", "on-own-test", "on-own");
-        // Unused alone doesn't make an index a test index: PromotionUses leaves out only one its name marks so (the
-        // verification dashboards are test documents whatever they search).
-        assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of())).containsExactlyInAnyOrder("on-own-test",
-                "on-own");
+                "own-es-test");
+        // Unused alone doesn't make an index a test index: PromotionUses leaves out only one its name marks so.
+        assertThat(tidyUp.testDocs(BUILD, docs, Map.of(), Set.of())).isEmpty();
     }
 
     @Test
@@ -327,8 +326,9 @@ class TestPromotionTidyUp {
         Mockito.when(metaService.updateStatus(any(FindMetaCriteria.class), Mockito.<Status>isNull(),
                 Mockito.eq(Status.DELETED))).thenReturn(4);
         Mockito.when(indexResource.reset("ti")).thenThrow(new RuntimeException("You do not have permission"));
+        // The agent's own test index, standing in for none: its verification dashboard goes with it.
         final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, kept(), tidyUp.testDocs(BUILD, docs,
-                Map.of("ti", "prod-ix", "es", "prod-es")), List.of());
+                Map.of("es", "prod-es"), Set.of("ti")), List.of());
 
         final List<Map<String, Object>> done = tidyUp.apply(BUILD, plan);
 
@@ -347,25 +347,20 @@ class TestPromotionTidyUp {
     }
 
     @Test
-    void aVerificationDashboardOnAPromotedIndexIsTidiedWithTheTestData() {
-        // The build verified into the index it promotes: the dashboard's query is pinned to the build's test streams,
-        // deleted by the tidy-up, so it is no production document.
+    void aVerificationDashboardOnAPromotedIndexIsPromotedRatherThanTidied() {
+        // The build verified into the index it promotes: the dashboard is promoted with it, re-pointed at every
+        // stream, so the user has it to check what production indexes.
         inBuild(ElasticIndexDoc.TYPE, "ACME Index V1.0", "ix");
         dashboard("vd", "ACME Index V1.0-VERIFY", "ix");
         final List<PromotionLayout.Step> steps = docs.stream()
-                .map(doc -> new PromotionLayout.Step(doc, "ix".equals(doc.get("uuid"))
-                        ? PromotionLayout.MOVE
-                        : PromotionLayout.KEEP, "left", null))
+                .map(doc -> new PromotionLayout.Step(doc, PromotionLayout.MOVE, "System/Elastic Indices/ACME", null))
                 .toList();
 
+        assertThat(tidyUp.testDocs(BUILD, docs, Map.of())).doesNotContain("vd");
         final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, steps, tidyUp.testDocs(BUILD, docs, Map.of()),
                 List.of());
 
-        assertThat(plan.said()).containsExactly("verification dashboard 'ACME Index V1.0-VERIFY': deleted");
-        world.move("ix", world.folder("System/Elastic Indices/ACME").uuid);
-        assertThat(tidyUp.apply(BUILD, plan)).containsExactly(Map.of("document", "Dashboard 'ACME Index V1.0-VERIFY'",
-                "deleted", true));
-        assertThat(world.nodes).containsKey("ix").doesNotContainKey("vd");
+        assertThat(plan.items()).isEmpty();
     }
 
     @Test

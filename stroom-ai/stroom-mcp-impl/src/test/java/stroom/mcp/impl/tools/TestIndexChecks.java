@@ -91,6 +91,38 @@ class TestIndexChecks {
     }
 
     @Test
+    void aPromotedVerificationDashboardSearchesTheProductionIndexEveryStreamOverTheLastWeek() {
+        final DocRef test = new DocRef("Index", "ti", "ACME-INDEX-MCP-TEST");
+        final DashboardConfig verifying = IndexChecks.dashboardConfig(test, List.of("EventTime", "UserId"),
+                "EventTime", "2026-09-01T00:00:00.000Z", List.of(41L, 42L));
+
+        final DashboardConfig promoted = IndexChecks.promotedDashboard(verifying, Map.of("ti", "prod-ix"));
+
+        final QueryComponentSettings query = promoted.getComponents().stream()
+                .map(ComponentConfig::getSettings)
+                .filter(QueryComponentSettings.class::isInstance)
+                .map(QueryComponentSettings.class::cast)
+                .findFirst()
+                .orElseThrow();
+        assertThat(query.getDataSource().getUuid()).isEqualTo("prod-ix");
+        assertThat(query.getExpression().getChildren()).singleElement().satisfies(item -> {
+            final ExpressionTerm term = (ExpressionTerm) item;
+            assertThat(term.getField()).isEqualTo("EventTime");
+            assertThat(term.getValue()).isEqualTo("day()-7d,day()+1d");
+        });
+        assertThat(query.getAutomate().isOpen()).isTrue();
+        assertThat(promoted.getComponents()).anySatisfy(component -> assertThat(component.getSettings())
+                .isInstanceOfSatisfying(TableComponentSettings.class, table -> assertThat(
+                        table.getDataSourceRef().getUuid()).isEqualTo("prod-ix")));
+        // An index the build's own: searched as it is.
+        assertThat(IndexChecks.promotedDashboard(verifying, Map.of()).getComponents().stream()
+                .map(ComponentConfig::getSettings)
+                .filter(QueryComponentSettings.class::isInstance)
+                .map(settings -> ((QueryComponentSettings) settings).getDataSource().getUuid())
+                .toList()).containsExactly("ti");
+    }
+
+    @Test
     void searchesThatWouldMisleadOnElasticsearchAreRefusedWithWhatToUse() {
         assertThatThrownBy(() -> IndexChecks.searchable("elasticsearch", List.of(
                 search("user", "STARTS_WITH", "al"), search("msg", "CONTAINS", "err"), search("tags", "IS_NULL", ""),

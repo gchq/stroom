@@ -4843,8 +4843,8 @@ flowchart LR
   `Reference`. Shared documents a pipeline references but doesn't own (a KafkaConfig) are never copied, versioned or
   moved. Outside version folders, under `<feed-root>/<feed>/`: the feed, its source type registry and source notes.
   The survey doc and the build record are never promoted (the tidy-up deletes the survey doc, and the record goes
-  with the build folder once nothing else is left in it); test feeds, test indexes and `-VERIFY` dashboards are
-  never promoted (tidied up after, below). A Documentation doc goes beside what it documents by name, a pipeline's
+  with the build folder once nothing else is left in it); test feeds and test indexes are never promoted (tidied up
+  after, below). A `-VERIFY` dashboard is promoted with the index it searches, re-pointed for production (below). A Documentation doc goes beside what it documents by name, a pipeline's
   first (decided by the user, 2026-12-23: an index doc named as the events pipeline took the pipeline's
   documentation into the index's folder). The role subfolders the moves leave holding nothing are removed (the build folder itself goes only
   once nothing at all is left in it). Replaced the
@@ -4971,7 +4971,7 @@ flowchart LR
   them marked deleted the same way, the feed itself kept and any other uploaded stream on it kept and said (decided
   by the user, 2026-12-23), (2)
   each Lucene test index's shards are deleted through `IndexResource.reset`, as the Index Shards screen deletes them,
-  on every node, then (3) the documents: the `-VERIFY` dashboards, the test index docs
+  on every node, then (3) the documents: the `-VERIFY` dashboards on the agent's own test indexes, the test index docs
   (an Elastic Index doc recorded as a test index is deleted as a doc only, its index on the cluster never touched),
   then the test feeds, then the build's survey doc. Before (2), for each of the build's pipelines, every stream its
   own processor filters made (any type, on any feed but a test feed tidied up in (1)), told by the `Processor Filter
@@ -4994,9 +4994,13 @@ flowchart LR
   Feed term reads only those streams: once they are all deleted or gone it reads nothing, and no longer keeps a test
   feed (2026-11-18, eval case 61: an earlier build's sample filter, left on its promoted indexing pipeline, picked a
   stream of that build's test feed, deleted by its tidy-up; the later build's test feed, of the same name, was said
-  to be read by the production pipeline and never tidied up). A `-VERIFY` dashboard is itself a test document,
-  whatever index it searches, left in the workspace by the plan and deleted (decided by the user, 2026-12-23: one on
-  the index the build verified into was promoted still querying the build's deleted test streams from a fixed date).
+  to be read by the production pipeline and never tidied up). A `-VERIFY` dashboard is promoted, not tidied up
+  (decided by the user, 2026-12-24, reversing 2026-12-23's tidy-up of them): moved with the index it searches
+  (`withWhatItSearches`), then re-pointed (`PromotionWrites.repointVerificationDashboards`,
+  `IndexChecks.promotedDashboard`): the production index rather than a test index that stood in for it, no StreamId
+  term, and its time range the last 7 days through today, run on open, so the user has it to check what production
+  indexes. Only one on an index the agent made itself to test with, with no production index behind it, is a test
+  document, deleted with that index.
   An index the agent made itself to test with (its name holding a word `TEST`) that nothing promoted writes to and
   no plan or registry of the build names (`PromotionUses`) is a test index too, kept and tidied up with its
   dashboards (2026-11-18, eval case 61: `copy_pipeline` of the production indexing pipeline gave no test index, the
@@ -9502,6 +9506,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | --- | --- | --- |
 | 2026-12-24 | A plan drafted from a pasted example index template is not an ECS plan unless the example composes `ecs@mappings` (or the agent named the convention): the convention profile its paths came from only says which paths to index. Seen on Haiku: `create_index_doc` offered `stroom-ecs-<source>-v1` for a Stroom flat example, so every run renamed the index. With no convention, no convention's index name is offered and the example's names are not checked as ECS. The plan's `problems` say `@timestamp` is needed only where the index is a data stream: the example is one or maps `@timestamp`. | Indexing |
 | 2026-12-24 | A pasted example index template (Stroom flat, its emails objects such as `Email.Recipient.Id`) is followed by the draft (decided by the user): a field the agent gives for a path takes the path over from the field the tool named for it (none indexed twice), in `extra_fields` and `changes=` alike, and a `changes=` field the example maps is typed as the example types it; the example's names not paired with a path are listed to pair, never said to be missing from the sample; the example's time name (`EventTime`) names the time field, `@timestamp` only when the example maps it or is a data stream; the draft's preview is the template the example gives, with no `ecs@mappings` it doesn't compose; an example name that is one path's elements whole is that path's (`UserId` the actor's, not a recipient's). How the rest are paired is being evaluated both ways on case 171 before one is chosen: the draft pairing names by meaning, shown in the plan table to confirm (the default), or only unambiguous ones with the agent pairing the rest by `changes=`, switched by the internal system property `stroom.ai.exampleNamePairing=agent` (`ExampleNames.pairedByAgent`), not a setting. | Indexing |
+| 2026-12-24 | Verification dashboards promoted (decided by the user, from the chat 261 promotion review), reversing 2026-12-23's tidy-up of them: a `-VERIFY` dashboard is moved with the index it searches and re-pointed for production (the production index in place of a test index, no StreamId term, the last 7 days through today, run on open), linked as the result's step to check the index. Only one on an index the agent made itself to test with, with no production index behind it, is still a test document. | Promotion |
 | 2026-12-24 | Forms and cluster-admin steps (decided by the user): `verify_index`'s dashboard form gives the columns as one tick list (`Consent.Request.withTicks`, an array field), not a yes or no question for each; a form's question is asked before its values to edit (`create_index_doc`'s cluster before the names it decides are free); `propose_index_template`/`check_index_template` show the commit request right above the "Committed to the cluster?" form in the chat, and on "Committed, check it" with the template not on the cluster ask "Check again" / "Not yet" in the same call, up to 5 asks; every Elasticsearch request for the cluster admin is copy-only (no Done, nothing pending), promotion's drop included, as Stroom can't tell the admin ran it. | Indexing |
 | 2026-12-24 | Promotion's Starting processing is short and links every filter's pipeline: a new pipeline's entry keeps only the facts to act on (filter id and state, what it reads, the drop request in code, and which filter's reprocessing comes first), `#### Indexes` lists only the promoted indexes (no Source notes, Source types or pipeline Documentation docs, which the layout shows), dropped when empty, and every filter the user is shown (there, in `before_enabling`, `disable_first`, `next_steps`, and create_processor_filter's and wait_for_processing's enable hints) is `filter N on [pipeline](link)`, never a bare id or quoted name; the agent closes a promotion in a sentence or two of plain words pointing at the table (no tool names, statuses, counts, versions or ids beyond it), and in the chat retells neither the filters nor a tidy-up that had no failure (decided by the user) | Promotion |
 | 2026-12-24 | A model call refused for an API usage limit (told from the error's message: a usage, spend or billing limit, or a quota, reached; no provider-specific parsing) is never asked again: a side call isn't retried without the temperature or schema, and the run's other side calls fail at once with the same reason; a turn ended by it says once, first in its error and in plain words, which checks the turn's tools skipped because of it (their `couldn't be had` lines) and that the user can ask to retry them once access is back (`UsageLimits`) (decided by the user) | Side calls |

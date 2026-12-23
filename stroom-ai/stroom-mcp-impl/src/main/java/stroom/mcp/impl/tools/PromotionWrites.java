@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
+import stroom.dashboard.shared.DashboardDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
 import stroom.documentation.shared.DocumentationDoc;
@@ -78,6 +79,49 @@ class PromotionWrites {
     /// @return What its step says was done.
     static String leftInTheWorkspace(final DocRef ref) {
         return "left " + ref.getType() + " '" + ref.getName() + "' in the workspace";
+    }
+
+    /// Each verification dashboard the promotion moved, re-pointed for production use
+    /// ([IndexChecks#promotedDashboard]): the production index rather than a test index, every stream, the last few
+    /// days. One that can't be read or written is said, and left as it is.
+    ///
+    /// @param plan             The promotion's steps, carried out.
+    /// @param productionByTest Each test index doc's UUID, with the UUID of the production index doc it stood in for.
+    /// @return What was done to each, for the user.
+    List<String> repointVerificationDashboards(final List<PromotionLayout.Step> plan,
+                                               final Map<String, String> productionByTest) {
+        final List<String> done = new ArrayList<>();
+        for (final PromotionLayout.Step step : plan) {
+            if (!PromotionLayout.MOVE.equals(step.action()) || !isVerificationDashboard(step.doc())) {
+                continue;
+            }
+            final DocRef ref = PromoteBuildTool.ref(step.doc());
+            try {
+                final DashboardDoc doc = documentAccess.read(ref, DashboardDoc.class)
+                        .orElseThrow(() -> new IllegalStateException("it couldn't be read"));
+                if (doc.getDashboardConfig() == null) {
+                    continue;
+                }
+                final DocumentActionHandler<DashboardDoc> handler = documentAccess.handler(DashboardDoc.TYPE)
+                        .orElseThrow(() -> new IllegalStateException("Stroom has no Dashboard store"));
+                handler.writeDocument(doc.copy()
+                        .dashboardConfig(IndexChecks.promotedDashboard(doc.getDashboardConfig(), productionByTest))
+                        .build());
+                done.add("set verification dashboard '" + ref.getName() + "' to search every stream of its index "
+                         + "over the last 7 days");
+            } catch (final RuntimeException e) {
+                done.add("left verification dashboard '" + ref.getName() + "' searching the build's streams: "
+                         + NullSafe.nonBlankStringElse(e.getMessage(), e.getClass().getSimpleName()));
+            }
+        }
+        return done;
+    }
+
+    /// @param doc A document, as the build lists it.
+    /// @return True for a verification dashboard (named as [VerifyIndexTool#dashboardName] names one).
+    static boolean isVerificationDashboard(final Map<String, Object> doc) {
+        return DashboardDoc.TYPE.equals(doc.get("type"))
+               && String.valueOf(doc.get("name")).endsWith(PromotionTidyUp.VERIFY);
     }
 
     /// One step, carried out: what was done.

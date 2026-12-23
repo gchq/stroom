@@ -4843,8 +4843,8 @@ Where each document goes (`plan`):
 * `keep` for a document UUID leaves it in the workspace (e.g. a test feed made while fixing, which has nowhere to go but
   production, so the agent can still promote the fix). A build on existing feeds keeps its feeds there unless given a
   folder. The build's test feed (named `-MCP-TEST`, or recorded `output_for` the feeds it works from), its test
-  indexes (`test_index_for`) and its `-VERIFY` dashboards (whatever index they search: each query is pinned to the
-  build's test streams) are never promoted, whatever the
+  indexes (`test_index_for`) and the `-VERIFY` dashboards on an index the agent made itself to test with are never
+  promoted, whatever the
   destinations say (`PromotionTidyUp.testDocs`), so the agent doesn't list the test feed under Events and
   ask the user whether to promote it. The layout ends with the tidy-up (below), or, for a test feed not tidied up,
   saying it stays in the workspace.
@@ -4931,7 +4931,11 @@ Where each document goes (`plan`):
   `-TEST`, `-TEST2`, `-MCP-TEST`) is walked too: nothing promoted writing to it, and no index plan of the build (by
   its `index_name`) nor the feed's registry (by UUID) naming it, it is the agent's own test index, kept and tidied up
   with the build's test indexes, and so are the `-VERIFY` dashboards searching only such indexes (so an agent's `-TEST` and `-TEST2` indexes and their dashboards
-  aren't promoted beside the new version's pipeline). Any other index is promoted, whatever writes to it.
+  aren't promoted beside the new version's pipeline). Any other index is promoted, whatever writes to it. Any other
+  `-VERIFY` dashboard is promoted with the index it searches and re-pointed once moved
+  (`PromotionWrites.repointVerificationDashboards`): the production index in place of a test index that stood in for
+  it, no StreamId term, its time range the last 7 days through today (`IndexChecks.PROMOTED_WINDOW`), run on open;
+  `promoted` says so (`set verification dashboard '<name>' to search every stream of its index over the last 7 days`).
 * **A folder of the source's own** (`SourceFolders`): the source is the feed the build works from, else its
   registry's feed, else its one new feed. Where that feed's folder is a parent of sources (a subfolder of it, not a
   role or version subfolder, holds a feed: the siblings' convention), the build's documents go in
@@ -5021,8 +5025,8 @@ streams are never touched), and what was made from those at any depth (by `Paren
 way, then those filters deleted logically, as the Processors tab deletes them (`the build's test processing`,
 `streams_marked_deleted`, `filters_deleted`); a stream the pipeline made with no filter recorded can't be told
 apart and is listed, not deleted, (2) each Lucene test index's shards deleted on every node (`IndexResource.reset`, as the Index Shards
-screen deletes them; the review gives their count), (3) the documents deleted as the user: dashboards (every
-`-VERIFY` dashboard, whatever index it searches: its query is pinned to the build's test streams), then index
+screen deletes them; the review gives their count), (3) the documents deleted as the user: dashboards (a
+`-VERIFY` dashboard on an index the agent made itself to test with), then index
 docs (an Elastic Index doc recorded as a test index is deleted as a doc only, never its index on the cluster), then
 feeds, then the build's survey doc (a later build of the feed surveys it afresh; nothing reads an earlier build's
 survey or record). A failure is kept to its item: its later steps are skipped and it stays (a dashboard stays while an index it

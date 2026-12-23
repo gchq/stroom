@@ -185,8 +185,9 @@ class PromotionTidyUp {
 
     /// The build's test documents, never promoted: its test feeds (named as the tools name one,
     /// [OutputFeeds#TEST_FEED], or recorded as the Events output of the feeds the build works from, not a source
-    /// type group's own output feed), its test indexes ([BuildTestIndexes]), and its verification dashboards, whatever
-    /// index they search (their queries are pinned to the build's test streams, which the tidy-up deletes).
+    /// type group's own output feed), its test indexes ([BuildTestIndexes]), and the verification dashboards on a
+    /// test index with no production index behind it. Any other verification dashboard is promoted, re-pointed at the
+    /// production index ([PromotionWrites#repointVerificationDashboards]).
     ///
     /// @param build       The build.
     /// @param docs        Its documents, as the plan lists them.
@@ -226,10 +227,11 @@ class PromotionTidyUp {
                 .map(doc -> String.valueOf(doc.get("uuid")))
                 .forEach(indexes::add);
         out.addAll(indexes);
-        // A verification dashboard, whatever index it searches: its query is pinned to the build's test streams.
+        // A verification dashboard on a test index the agent made to test with: nothing in production to search.
         docs.stream()
-                .filter(doc -> DashboardDoc.TYPE.equals(doc.get("type"))
-                               && String.valueOf(doc.get("name")).endsWith(VERIFY))
+                .filter(PromotionWrites::isVerificationDashboard)
+                .filter(doc -> searched(ref(doc)).stream()
+                        .anyMatch(uuid -> indexes.contains(uuid) && !testIndexes.containsKey(uuid)))
                 .forEach(doc -> out.add(String.valueOf(doc.get("uuid"))));
         return out;
     }
@@ -260,8 +262,10 @@ class PromotionTidyUp {
                 .forEach(step -> kept.add(String.valueOf(step.doc().get("uuid"))));
         // What the promotion moves to production: what of it uses a test document uses it from production.
         final Map<String, String> moving = new LinkedHashMap<>();
+        // A verification dashboard is re-pointed at production as it is promoted: it no longer searches a test index.
         steps.stream()
-                .filter(step -> PromotionLayout.MOVE.equals(step.action()))
+                .filter(step -> PromotionLayout.MOVE.equals(step.action())
+                                && !PromotionWrites.isVerificationDashboard(step.doc()))
                 .forEach(step -> moving.put(String.valueOf(step.doc().get("uuid")),
                         String.valueOf(step.doc().get("type"))));
         final Set<String> sourceNames = new HashSet<>();

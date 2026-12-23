@@ -107,6 +107,8 @@ class IndexChecks {
     static final long ENDS = 1_000;
     /// The columns kept hidden on a verification dashboard, for its text pane and for tracing hits.
     static final List<String> IDS = List.of("StreamId", "EventId");
+    /// Where a promoted verification dashboard's time range starts: the last 7 days, through the end of today.
+    static final String PROMOTED_WINDOW = "day()-7d";
     /// The key of a check that is false when the Events give no count for it.
     static final String INDEPENDENT = "independent";
     /// The conditions a search takes, as a dashboard's.
@@ -383,6 +385,74 @@ class IndexChecks {
                 .timeRange(new TimeRange("All time", Condition.BETWEEN, null, null))
                 .modelVersion(MODEL_VERSION)
                 .build();
+    }
+
+    /// A verification dashboard as promoted: searching the production index rather than the build's test index that
+    /// stood in for it, every stream rather than those verified (each StreamId term dropped), and over the
+    /// [#PROMOTED_WINDOW] rather than from the sample's earliest event (its time range term made relative, the query
+    /// run on open). Its columns, layout and the rest are kept.
+    ///
+    /// @param config           The verification dashboard's settings.
+    /// @param productionByTest Each test index doc's UUID, with the UUID of the production index doc it stood in for.
+    /// @return The settings as promoted.
+    static DashboardConfig promotedDashboard(final DashboardConfig config,
+                                             final Map<String, String> productionByTest) {
+        final List<ComponentConfig> components = new ArrayList<>();
+        for (final ComponentConfig component : NullSafe.list(config.getComponents())) {
+            if (component.getSettings() instanceof final QueryComponentSettings query) {
+                final ExpressionOperator expression = withoutStreams(query.getExpression());
+                final boolean timed = expression != null && NullSafe.list(expression.getChildren()).stream()
+                        .anyMatch(item -> item instanceof final ExpressionTerm term
+                                          && term.getCondition() == Condition.BETWEEN);
+                components.add(component.copy().settings(query.copy()
+                        .dataSource(production(query.getDataSource(), productionByTest))
+                        .expression(expression)
+                        .automate(Automate.builder().open(timed).refresh(false).build())
+                        .build()).build());
+            } else if (component.getSettings() instanceof final TableComponentSettings table) {
+                components.add(component.copy().settings(table.copy()
+                        .dataSourceRef(production(table.getDataSourceRef(), productionByTest))
+                        .build()).build());
+            } else {
+                components.add(component);
+            }
+        }
+        return config.copy().components(components).build();
+    }
+
+    // The production index doc a test index doc stood in for, or the doc itself.
+    private static DocRef production(final DocRef source, final Map<String, String> productionByTest) {
+        if (source == null || !productionByTest.containsKey(source.getUuid())) {
+            return source;
+        }
+        return new DocRef(source.getType(), productionByTest.get(source.getUuid()));
+    }
+
+    // The query without its StreamId terms (nor an operator holding only those), its time range from
+    // PROMOTED_WINDOW through the end of today.
+    private static ExpressionOperator withoutStreams(final ExpressionOperator expression) {
+        if (expression == null) {
+            return null;
+        }
+        final List<ExpressionItem> kept = new ArrayList<>();
+        for (final ExpressionItem item : NullSafe.list(expression.getChildren())) {
+            if (item instanceof final ExpressionTerm term) {
+                if (IDS.getFirst().equals(term.getField())) {
+                    continue;
+                }
+                kept.add(term.getCondition() == Condition.BETWEEN
+                        ? term.copy().value(PROMOTED_WINDOW + ",day()+1d").build()
+                        : term);
+            } else if (item instanceof final ExpressionOperator operator) {
+                final ExpressionOperator inner = withoutStreams(operator);
+                if (!NullSafe.list(inner.getChildren()).isEmpty()) {
+                    kept.add(inner);
+                }
+            } else {
+                kept.add(item);
+            }
+        }
+        return expression.copy().children(kept).build();
     }
 
     /// @param name An index field.
