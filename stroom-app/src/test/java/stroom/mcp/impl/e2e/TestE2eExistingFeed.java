@@ -297,12 +297,14 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         // streams were marked deleted (as Stroom's Data screen does: retention purges them), then the test feed
         // deleted. The promoted pipeline, the source feed's streams and another build's test feed are untouched.
         assertThat(lastShown()).containsIgnoringCase("test feed '" + TEST_FEED + "'");
-        assertThat(list(promoted, "tidied_up")).filteredOn(item -> String.valueOf(item.get("document"))
-                .startsWith("Feed ")).singleElement().satisfies(item -> {
-            assertThat(item).containsEntry("document", "Feed '" + TEST_FEED + "'");
-            assertThat(number(item.get("streams_marked_deleted"))).isEqualTo(events.size());
-            assertThat(item).containsEntry("deleted", true);
-        });
+        assertThat(list(promoted, "tidied_up"))
+                .filteredOn(item -> String.valueOf(item.get("document")).startsWith("Feed "))
+                .singleElement()
+                .satisfies(item -> {
+                    assertThat(item).containsEntry("document", "Feed '" + TEST_FEED + "'");
+                    assertThat(number(item.get("streams_marked_deleted"))).isEqualTo(events.size());
+                    assertThat(item).containsEntry("deleted", true);
+                });
         assertThat(events).allSatisfy(meta -> assertThat(status(meta.getId())).isEqualTo(Status.DELETED));
         assertThat(streamsOf(TEST_FEED)).isEmpty();
         assertThat(exists((String) named.get("uuid"))).as("the test feed doc is gone").isFalse();
