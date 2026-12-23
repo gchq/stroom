@@ -81,6 +81,9 @@ class TestE2eEvalReference extends AbstractEvalTest {
         final String tag = id.split("_", 2)[0];
         final String feed = "EVAL-" + tag;
         final long startMs = System.currentTimeMillis();
+        if (!EvalCases.strings(evalCase.get("measure")).isEmpty()) {
+            client.measureSaved();
+        }
         try {
             if (EvalCases.isQuestion(evalCase)) {
                 runQuestionReference(evalCase, score);
@@ -105,6 +108,12 @@ class TestE2eEvalReference extends AbstractEvalTest {
             score.problem(e.getClass().getSimpleName() + ": " + firstLines(e.getMessage()));
         }
         score.note("ran in " + (System.currentTimeMillis() - startMs) / 1000 + " s");
+        try {
+            noteSizes(evalCase, score);
+        } catch (final RuntimeException e) {
+            // Measuring is a note: it never fails a case.
+            LOGGER.info(() -> id + " sizes not measured", e);
+        }
         write(RESULTS, id, score.toMap());
         LOGGER.info(score::summary);
         assertThat(score.passed()).as(score.summary()).isTrue();

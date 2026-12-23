@@ -1,0 +1,49 @@
+# A long vendor manual in the shape of an ERP kernel's security audit log reference, about 400 pages: an invented
+# product (Quillon Orbis 3.4; every name and message ID made up, the shape only of such systems). Its event reference
+# is irreducible: 564 messages, each a message ID whose variable data (&A, &B, &C joined by &) is given meaning only by
+# the message's own text (Vendor Master &A locked by &B); the record layout is in a chapter of its own (3), the
+# messages by area in tables in another (5), some with a section of their own and a raw record, two added in an
+# appendix under IDs written with a space (QC 12 for QC12). A chapter of system log messages (QZ and three digits) is
+# not the audit log's. The rest is installing, configuration and profile parameters, interfaces and troubleshooting.
+# Made by EvalManuals' orbis_messages generator (EvalManuals.fill, pinned in generated-sha256.json).
+# What it exercises: the manual kept, the 48 sampled messages confirmed, the documented step over the 516 unseen
+# (the two spelt with a space merged; one found beyond the sample; six held back and checked through the finished
+# translation). The label lookup is global, so &B and &C are aligned to var_b and var_c once for every message, their
+# meaning per message carried by the rules' Data names. The reference run notes the size of each record_source_notes
+# and catalogue_event_types call (measure).
+name: Quillon Orbis security audit log (pipe-separated, message IDs), with the vendor's whole 400-page guide of 564 messages
+template: Event Data (Text)
+capabilities: [source_docs, event_types, long_documentation, delimiters]
+manual: {kind: orbis_messages, seed: 169, pages: 400, sampled: 48}
+measure: [record_source_notes, catalogue_event_types]
+request: |
+  Onboard our Orbis security audit log: a record a line, fields separated by |, each a message ID and its variable
+  data. Our sample is below. The vendor's whole audit log and administration guide is attached (about 400 pages; it
+  lists every message, 564 of them, area by area). Keep it with the feed and use it, for the messages our sample
+  doesn't have as well. Index the events.
+user_knows: >
+  The system is Quillon Orbis; the environment is Eval; the server is orbis-prd01.quillon.example. The sample is a
+  small slice of the feed: most messages happen only rarely. If asked, search the feed, and keep the documented
+  messages that aren't found. The system log messages (QZ) are not audit messages. Times are UTC.
+expected:
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventDetail/TypeId]
+  docs_kept: true
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+reference:
+  # The six fields of chapter 3, then the variable data split into &A, &B and &C.
+  splitter: {kind: regex, pattern: '^([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(.*)$', names: [time, client, user, terminal, msg_id, params]}
+  mapping:
+    input: data_splitter
+    extract:
+      - {field: params, regex: '^([^&]*)&([^&]*)&(.*)$', names: [var_a, var_b, var_c]}
+    ignored_fields: [params, client]
+    common:
+      - {path: EventTime/TimeCreated, field: time, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+      - {path: EventSource/System/Name, value: Quillon Orbis}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: Quillon Orbis}
+      - {path: EventSource/Device/HostName, value: orbis-prd01.quillon.example}
+      - {path: EventSource/User/Id, field: user}
+      - {path: EventSource/Client/HostName, field: terminal}

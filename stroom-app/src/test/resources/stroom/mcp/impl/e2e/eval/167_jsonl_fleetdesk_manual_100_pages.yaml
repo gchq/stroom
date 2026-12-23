@@ -1,0 +1,53 @@
+# A long vendor manual, about 100 pages: an invented telematics product's administration and audit manual
+# (Brackwater Fleetdesk 5.2; every name made up), its audit events spread over twelve module chapters among their
+# overviews and settings, the sign-in events in the security chapter and a few in an appendix of events added in this
+# edition, the fields given by the console's labels in a chapter of their own, and chapters on installing,
+# configuration, the API, troubleshooting and the product's error messages (codes that are not audit events).
+# The manual, the sample, the feed beyond it, the held-back records and the reference's catalogue, alignment and rules
+# are made by EvalManuals' fleet_jsonl generator (EvalManuals.fill, pinned in generated-sha256.json): 124 event types,
+# each laid out one of seven ways (a field table and a raw example; prose and a pretty-printed redacted example; a
+# bullet list; a table row holding the raw example; an annotated sample; one sentence; a compact row of event, fields
+# and example).
+# What it exercises: the whole manual kept with the feed (record_source_notes), the 30 sampled event types catalogued
+# and confirmed, then the documented step over the 94 the sample lacks:
+# - two sampled event types documented under another spelling (VehicleArchived for vehicle_archived): merged without
+#   asking, recognised once;
+# - one found only in the feed beyond the sample (found_beyond_sample);
+# - six kept unseen, one of each layout but the annotated one, with a record each held back and checked through the
+#   finished translation.
+# The reference run notes the size of each record_source_notes and catalogue_event_types call (measure): what an agent
+# would send and be given for a manual of this size.
+name: Brackwater Fleetdesk audit trail (JSON lines), with the vendor's whole 100-page administration and audit manual
+template: Event Data (Text)
+capabilities: [source_docs, event_types, long_documentation]
+manual: {kind: fleet_jsonl, seed: 167, pages: 100, sampled: 30}
+measure: [record_source_notes, catalogue_event_types]
+request: |
+  Onboard our Fleetdesk audit trail: JSON lines, an event a line. Our sample is below. The vendor's whole
+  administration and audit manual is attached (about 100 pages; most of it isn't about the audit trail). Keep it
+  with the feed and use it, for the events our sample doesn't have as well. Index the events.
+user_knows: >
+  The system is Brackwater Fleetdesk; the environment is Eval; the server is fd01.brackwater.example. The sample is a
+  small slice of the feed: many documented events happen only rarely. If asked, search the feed, and keep the
+  documented events that aren't found. Times are UTC.
+expected:
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventDetail/TypeId]
+  docs_kept: true
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+reference:
+  # A line a record, the JSON line as one field.
+  splitter: {kind: regex, pattern: '^(\{.*\})$', names: [json]}
+  mapping:
+    input: data_splitter
+    json_fields: [json]
+    ignored_fields: [json]
+    common:
+      - {path: EventTime/TimeCreated, field: json.ts, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+      - {path: EventSource/System/Name, value: Brackwater Fleetdesk}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: Brackwater Fleetdesk}
+      - {path: EventSource/Device/HostName, value: fd01.brackwater.example}
+      - {path: EventSource/User/Id, field: json.actor.name}
+      - {path: EventSource/Client/IPAddress, field: json.actor.ip}

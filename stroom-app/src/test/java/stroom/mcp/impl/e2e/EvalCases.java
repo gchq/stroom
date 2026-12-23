@@ -118,7 +118,9 @@ final class EvalCases {
             "157_jsonl_event_source_values_standardised", "158_mixed_formats_told_apart_by_header",
             "159_chat_event_source_names_declined_then_given", "160_chat_long_values_changed_in_the_catalogue",
             "161_chat_disabled_filter_explained", "162_jsonl_mft_elastic_own_committed_template",
-            "163_xml_windows_documented_log_cleared_unseen", "166_mixed_vendor_documented_vault_audit");
+            "163_xml_windows_documented_log_cleared_unseen", "166_mixed_vendor_documented_vault_audit",
+            "167_jsonl_fleetdesk_manual_100_pages", "168_kv_gatehouse_manual_300_pages",
+            "169_orbis_message_catalogue_manual_564_types");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");
@@ -158,7 +160,7 @@ final class EvalCases {
     }
 
     /// @param id The case's id, e.g. `01_csv_vpn`.
-    /// @return The case, as its YAML reads.
+    /// @return The case, as its YAML reads (a long manual's case filled from its generator, [EvalManuals#fill]).
     static Map<String, Object> load(final String id) {
         try (final InputStream in = EvalCases.class.getResourceAsStream("eval/" + id + ".yaml")) {
             if (in == null) {
@@ -167,6 +169,8 @@ final class EvalCases {
             final Map<String, Object> evalCase = new LinkedHashMap<>(YamlUtil.getVanillaMapper()
                     .readValue(in, Map.class));
             evalCase.put("id", id);
+            // A long vendor manual's case: its manual, records and reference made by the manual's generator.
+            EvalManuals.fill(evalCase);
             return evalCase;
         } catch (final IOException e) {
             throw new UncheckedIOException(e);

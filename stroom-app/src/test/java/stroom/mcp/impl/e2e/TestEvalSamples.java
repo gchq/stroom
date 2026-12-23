@@ -42,8 +42,17 @@ class TestEvalSamples {
         final Map<String, String> expected = expectedHashes();
         final Map<String, String> made = new LinkedHashMap<>();
         for (final String id : EvalCases.IDS) {
-            for (final EvalCases.SampleFile file : EvalCases.files(EvalCases.load(id))) {
+            final Map<String, Object> evalCase = EvalCases.load(id);
+            for (final EvalCases.SampleFile file : EvalCases.files(evalCase)) {
                 made.put(id + "/" + file.name(), sha256(file.data()));
+            }
+            if (evalCase.get(EvalManuals.KEY) != null) {
+                // A long manual's case: its manual, sample, the feed beyond it and its reference, as generated.
+                for (final String key : List.of("source_docs", "sample", "beyond_sample")) {
+                    made.put(id + "/" + key, sha256(((String) evalCase.get(key)).getBytes(StandardCharsets.UTF_8)));
+                }
+                made.put(id + "/reference", sha256(JsonUtil.writeValueAsString(evalCase.get("reference"), false)
+                        .getBytes(StandardCharsets.UTF_8)));
             }
         }
 
@@ -121,7 +130,7 @@ class TestEvalSamples {
 
     @Test
     void theCasesAreAllThere() {
-        assertThat(EvalCases.IDS).hasSize(164).doesNotHaveDuplicates();
+        assertThat(EvalCases.IDS).hasSize(167).doesNotHaveDuplicates();
         assertThat(EvalCases.load("35_xml_fragments_secretserver_messages"))
                 .containsEntry("id", "35_xml_fragments_secretserver_messages")
                 .containsKeys("request", "expected", "reference", "sample");

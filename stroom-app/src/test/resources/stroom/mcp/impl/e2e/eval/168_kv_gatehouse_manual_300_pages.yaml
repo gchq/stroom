@@ -1,0 +1,44 @@
+# A long vendor manual, about 300 pages: an invented API gateway's operations, integration and audit guide
+# (Pellinor Gatehouse 9.1; every name made up). Most of it is not about events: installing on six platforms, long
+# configuration and API reference chapters, troubleshooting, and an error message catalogue whose codes look like
+# event codes but are written to the service log, not the audit trail. The audit events are spread over 24 object
+# chapters, the security chapter and an appendix; the fields by the console's labels in a chapter of their own.
+# Made by EvalManuals' gateway_kv generator (EvalManuals.fill, pinned in generated-sha256.json): 244 event types, a
+# key=value line each behind a timestamp, host and program, each section laid out one of seven ways.
+# What it exercises, as case 167 does at three times the size: the manual kept, the 40 sampled event types confirmed,
+# the documented step over the 204 unseen (two documented under another spelling, ApiKey.Lock for api_key.lock,
+# merged; one found beyond the sample; six held back and checked through the finished translation). The reference
+# run notes the size of each record_source_notes and catalogue_event_types call (measure).
+name: Pellinor Gatehouse audit trail (key=value), with the vendor's whole 300-page operations and audit guide
+template: Event Data (Text)
+capabilities: [source_docs, event_types, long_documentation, delimiters]
+manual: {kind: gateway_kv, seed: 168, pages: 300, sampled: 40}
+measure: [record_source_notes, catalogue_event_types]
+request: |
+  Onboard our Gatehouse audit trail: each line a time, the node, the program and key=value pairs. Our sample is below.
+  The vendor's whole operations, integration and audit guide is attached (about 300 pages; most of it isn't about the
+  audit trail). Keep it with the feed and use it, for the events our sample doesn't have as well. Index the events.
+user_knows: >
+  The system is Pellinor Gatehouse; the environment is Eval. The sample is a small slice of the feed: many documented
+  events happen only rarely. If asked, search the feed, and keep the documented events that aren't found. The error
+  messages chapter is the service log's, not the audit trail's. Times are UTC.
+expected:
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventDetail/TypeId]
+  docs_kept: true
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+reference:
+  # The time, host and program, then the key=value pairs (read by the generator's pairs entry).
+  splitter: {kind: regex, pattern: '^(\S+) (\S+) ([^:]+): (.*)$', names: [time, host, app, body]}
+  mapping:
+    input: data_splitter
+    ignored_fields: [app, body]
+    common:
+      - {path: EventTime/TimeCreated, field: time, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+      - {path: EventSource/System/Name, value: Pellinor Gatehouse}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, field: app}
+      - {path: EventSource/Device/HostName, field: host}
+      - {path: EventSource/User/Id, field: kv_usr}
+      - {path: EventSource/Client/IPAddress, field: kv_ip}

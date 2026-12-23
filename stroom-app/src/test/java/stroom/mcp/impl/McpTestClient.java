@@ -48,6 +48,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -82,6 +83,9 @@ public final class McpTestClient {
 
     // A confirmation or approval's details, shown first even where it is bound to a table shown.
     private static final Pattern CONSENT_DETAIL = Pattern.compile("a short form asks the user to (confirm|approve): ");
+    // The jq query giving the sizes, in chars, of a saved result: the whole, and each of its top-level entries.
+    private static final String SIZES_QUERY = "{whole: (tostring | length)} + (to_entries | map({(.key): (.value | "
+                                              + "tostring | length)}) | add)";
 
     private final McpTools mcpTools;
     private final SecurityContext securityContext;
@@ -91,6 +95,10 @@ public final class McpTestClient {
     private final List<CreateMessageRequest> samplingRequests = Collections.synchronizedList(new ArrayList<>());
     private final List<Called> called = Collections.synchronizedList(new ArrayList<>());
     private final List<String> tablesShown = Collections.synchronizedList(new ArrayList<>());
+    // The sizes of each outlined result's saved file, by its call's place in called(): measured as the call returns,
+    // since the tool's next outlined result is saved over it ([#measureSaved]).
+    private final Map<Integer, Map<String, Object>> savedSizes = new ConcurrentHashMap<>();
+    private volatile boolean measuringSaved;
     // How the user answers each form: held apart from the client, so the stand-in exchange's answers don't refer to
     // the client (which refers to the exchange): Mockito keeps each mock weakly with its answers held strongly, so an
     // answer reaching the mock keeps it, its client and the whole app behind the client's tools for the life of the
@@ -284,7 +292,44 @@ public final class McpTestClient {
                 () -> mcpTools.call(session, exchange, request));
         LOGGER.info(() -> LogUtil.message("{} {} -> {}", tool, sent, abbreviated(text(result))));
         called.add(new Called(tool, sent, result, System.currentTimeMillis()));
+        if (measuringSaved) {
+            measureSaved(called.size() - 1, result);
+        }
         return result;
+    }
+
+    /// From now on, measures each outlined result's saved file as its call returns ([#savedSizes]).
+    public void measureSaved() {
+        measuringSaved = true;
+    }
+
+    /// @param index The call's place in [#called].
+    /// @return For an outlined result measured ([#measureSaved]), the sizes in chars of its saved file: the whole
+    ///         (`whole`) and each of its top-level entries; else empty.
+    public Map<String, Object> savedSizes(final int index) {
+        return savedSizes.getOrDefault(index, Map.of());
+    }
+
+    // The sizes of an outlined result's saved file, read with jq straight away and not kept as a call.
+    @SuppressWarnings("unchecked")
+    private void measureSaved(final int index, final CallToolResult result) {
+        final String text = text(result);
+        if (Boolean.TRUE.equals(result.isError()) || !text.contains("\"whole_result\"")) {
+            return;
+        }
+        try {
+            final Map<String, Object> answer = JsonUtil.readValue(text, Map.class);
+            if (answer.get("whole_result") instanceof final Map<?, ?> note) {
+                final CallToolRequest request = new CallToolRequest("jq", Map.of(
+                        "path", String.valueOf(note.get("saved")),
+                        "query", SIZES_QUERY));
+                final CallToolResult sizes = securityContext.asUserResult(session.owner(),
+                        () -> mcpTools.call(session, exchange, request));
+                savedSizes.put(index, JsonUtil.readValue(text(sizes), Map.class));
+            }
+        } catch (final RuntimeException e) {
+            savedSizes.put(index, Map.of("unread", String.valueOf(e.getMessage())));
+        }
     }
 
     /// A pipeline's documentation as an agent following the documentation guide writes it: the sections

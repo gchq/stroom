@@ -2693,6 +2693,59 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return built;
     }
 
+    /// Notes the size of each call a case names to be measured (`measure: [record_source_notes,
+    /// catalogue_event_types]`): its arguments and its result in characters as sent and given, its status, what its
+    /// arguments held (proposals, an alignment, a confirmation), and for a result given in outline its whole size and
+    /// each outlined part's, measured from the saved file as the call returned ([McpTestClient#measureSaved]). For
+    /// the long manuals' cases (167 to 169): what an agent would send and be given, with no model.
+    ///
+    /// @param evalCase The case.
+    /// @param score    Its score, the sizes added as notes.
+    @SuppressWarnings("unchecked")
+    void noteSizes(final Map<String, Object> evalCase, final EvalScore score) {
+        final List<String> measured = EvalCases.strings(evalCase.get("measure"));
+        if (measured.isEmpty() || client == null) {
+            return;
+        }
+        final List<McpTestClient.Called> calls = client.called();
+        for (int i = 0; i < calls.size(); i++) {
+            final McpTestClient.Called call = calls.get(i);
+            if (!measured.contains(call.tool()) || call.result() == null) {
+                continue;
+            }
+            final String text = McpTestClient.text(call.result());
+            final String arguments = JsonUtil.writeValueAsString(NullSafe.map(call.arguments()), false);
+            final List<String> given = NullSafe.map(call.arguments()).keySet().stream()
+                    .filter(key -> List.of("proposals", "confirm", "documented_alignment", "documented",
+                            "documents", "fields").contains(key))
+                    .toList();
+            final StringBuilder sb = new StringBuilder("size: ").append(call.tool()).append(" call ").append(i + 1)
+                    .append(given.isEmpty()
+                            ? ""
+                            : " " + given).append(": arguments ").append(arguments.length()).append(" chars, result ")
+                    .append(text.length()).append(" chars");
+            if (Boolean.TRUE.equals(call.result().isError())) {
+                sb.append(", refused: ").append(firstLines(text));
+            } else {
+                try {
+                    final Map<String, Object> answer = JsonUtil.readValue(text, Map.class);
+                    sb.append(", status ").append(answer.get("status"));
+                    if (answer.get("whole_result") instanceof final Map<?, ?> note) {
+                        // Measured as the call returned: a later call of the tool saves over the file.
+                        final Map<String, Object> sizes = client.savedSizes(i);
+                        sb.append(", outlined; whole ").append(sizes.get("whole"));
+                        for (final Object part : NullSafe.list((List<Object>) note.get("outlined"))) {
+                            sb.append(", ").append(part).append(' ').append(sizes.get(String.valueOf(part)));
+                        }
+                    }
+                } catch (final RuntimeException e) {
+                    sb.append(", not JSON");
+                }
+            }
+            score.note(sb.toString());
+        }
+    }
+
     // The case's held-back records (expected.held_back), never shown to the agent, checked through the finished
     // translation: stored in the feed once everything else is scored, processed by the build's pipeline, and the
     // events written of them scored ([EvalScore#scoreHeldBack]).
