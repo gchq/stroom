@@ -9094,8 +9094,13 @@ Where the chat differs from `/mcp` by design, the replay follows the chat and lo
 Where Stroom's state can't be the run's, the replay maps it: a stream id the run took from no result (its streams are
 numbered from an empty Stroom) is the replay's stream made in the same order since the case began; Stroom's jobs run
 every few seconds and before each call; a case whose documents are made first waits for the Explorer's search to find
-them. A script holds what the tools did when its run was made, so a tool changed since diverges on `/mcp` as in the
-chat until the run is made again: a divergence at a step whose tool has changed since the run is read as that first.
+them.
+
+A script holds what the tools did when its run was made, so each script is also replayed over `/mcp` on the current
+code with no model (the same replayer making the calls through an MCP client, forms and side calls answered as in the
+chat), before its chat replay. That control tells a tool changed since the run from a chat-path difference: where it
+differs from the run at or before the call the chat does (or loses the same checks), both are reported as RE-RECORD
+NEEDED (the test aborted, not failed); only a difference the chat makes that `/mcp` on the same code doesn't fails.
 
 ### Chat-path coverage
 
@@ -9470,7 +9475,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
-| 2026-12-23 | The chat path is tested by replaying passing `/mcp` evaluation runs through the real chat with a scripted model (asked for by the user; real-model chat evals wait for a model endpoint). The replay follows the chat where it differs by design (forms as cards, shown-and-asked in one call, side calls answered from the run's stand-in answers, tool groups turned on first, large results read back from the workspace) and fails on any other difference at the call it shows in. | Testing: Chat replay |
+| 2026-12-23 | The chat path is tested by replaying passing `/mcp` evaluation runs through the real chat with a scripted model (asked for by the user; real-model chat evals wait for a model endpoint). The replay follows the chat where it differs by design (forms as cards, shown-and-asked in one call, side calls answered from the run's stand-in answers, tool groups turned on first, large results read back from the workspace) and fails on any other difference at the call it shows in, unless the same script replayed over `/mcp` on the same code (no model) differs there too: then the tools have changed since the run and the script is reported for recording again (decided by the user). | Testing: Chat replay |
 | 2026-12-23 | The tools that work differently in the chat (forms, side calls, workspace, links, chat place, time zone, read from their own classes' sources) are each reached by a chat test, or listed in `TestChatPathCoverage`'s `UNCOVERED` until they are; the list fails when a listed tool becomes reached, so it only shrinks (asked for by the user: chat-path testing was manual) | Testing: Chat-path coverage |
 | 2026-12-23 | A chat tool call is kept as failed (its record, audit and card) by the tool's own error flag, as /mcp reports it, or by text starting `Error` where a result has no flag: a refusal's own words (e.g. '... Nothing was written.') had been kept as a successful call (fix; found by the chat replay). TestMcpAgentChat | Agent chat |
 | 2026-12-23 | Promotion's legacy-filter warning still leaves out filters with a Pipeline condition (the change naming them reverted): a Pipeline condition names a pipeline by UUID and takes only the streams it wrote, and every pipeline a build promotes is a new document (a new feed's, or a new version beside the old), so no filter from before the build can name one, and one naming another pipeline never takes the build's output; naming them gave only false warnings. TestLegacyFilters, TestCreateProcessorFilterTool | Promotion |

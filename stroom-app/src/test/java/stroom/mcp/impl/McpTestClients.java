@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl;
 
+import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.security.api.SecurityContext;
 import stroom.util.shared.UserRef;
 
@@ -58,5 +59,13 @@ public final class McpTestClients {
                                   final boolean canShowForms,
                                   final Function<CreateMessageRequest, String> model) {
         return new McpTestClient(mcpTools, securityContext, owner, canShowForms, model);
+    }
+
+    /// Answers the side calls of every client that doesn't offer MCP sampling with a test's model, as a client that
+    /// samples would answer them, until set back to null.
+    ///
+    /// @param standIn The model, or null for none.
+    public void standInForSampling(final ModelSideCalls standIn) {
+        mcpTools.standInForSampling(standIn);
     }
 }

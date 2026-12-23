@@ -19,6 +19,7 @@ package stroom.mcp.impl.e2e;
 import stroom.ai.impl.EvalChat;
 import stroom.ai.impl.FakeModelServer;
 import stroom.ai.impl.tools.FeedDocNames;
+import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -28,6 +29,7 @@ import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.mcp.impl.McpTerminal;
 import stroom.mcp.impl.McpTestClient;
+import stroom.mcp.impl.McpTestClients;
 import stroom.mcp.impl.e2e.ChatReplayScript.Outcome;
 import stroom.mcp.impl.e2e.ChatReplayScript.SideAnswer;
 import stroom.mcp.impl.e2e.ChatReplayScript.Turn;
@@ -48,9 +50,12 @@ import stroom.util.logging.LogUtil;
 
 import com.google.inject.Injector;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import jakarta.inject.Inject;
 import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
@@ -61,6 +66,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -70,6 +76,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -114,8 +121,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// case began; Stroom's jobs run every few seconds and before each call (the run's ran on their own schedule); a case
 /// whose documents were made before the chat waits until the Explorer's search finds them.
 ///
-/// A script holds what the tools did when the run was made: where a tool has changed since, the replay diverges
-/// there, on `/mcp` as in the chat, until the run is made again.
+/// A script holds what the tools did when the run was made, so each script is replayed twice: first over `/mcp` on
+/// this code with no model (the run's calls made by the same replayer through an MCP client, its forms and side
+/// calls answered as in the chat), then in the chat. Where the `/mcp` control already differs from the run (at or
+/// before the call the chat does, or losing the same checks), the tools have changed since the run: both are
+/// reported (the test aborted) as RE-RECORD NEEDED, not failed. Only a difference the chat makes that `/mcp` on the
+/// same code doesn't fails the chat's replay.
 ///
 /// Scored as the run's build is, from Stroom, with what this suite can reach: the Events (stage 1), the build's
 /// checks, the catalogue, the source types, the forms and the documentation, the Lucene index's verification, and
@@ -135,6 +146,13 @@ class TestE2eChatReplay extends AbstractEvalTest {
     private static final Set<String> MAKES_FILTERS = Set.of("create_processor_filter", "reprocess_streams");
     private static final String PROMOTE = "promote_build";
     private static final Pattern ERROR_LINE = Pattern.compile("\\b(ERROR|FATAL)\\b");
+    private static final String OVER_MCP = "over /mcp";
+    private static final String IN_CHAT = "in the chat";
+    private static final int MOST_CALLS_A_TURN = 500;
+    // Over /mcp the client lists every tool: no group to turn on first.
+    private static final Map<String, Object> NO_TOOLS_LISTED = Map.of("tools", List.of());
+    // What each script's /mcp control did, for its chat replay after it.
+    private static final Map<String, Result> CONTROLS = new ConcurrentHashMap<>();
 
     @Inject
     private Injector injector;
@@ -174,15 +192,22 @@ class TestE2eChatReplay extends AbstractEvalTest {
                 .toList();
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("scripts")
-    void aPassingMcpRunReplaysThroughTheChat(final String name) throws Exception {
+    /// @return Each script's two replays, its /mcp control first: each script's name and where it is replayed.
+    static Stream<Arguments> replays() {
+        return scripts().stream().flatMap(name -> Stream.of(Arguments.of(name, OVER_MCP),
+                Arguments.of(name, IN_CHAT)));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("replays")
+    void aPassingMcpRunReplaysThroughTheChat(final String name, final String where) throws Exception {
         final ChatReplayScript script = ChatReplayScript.load(name);
         final Map<String, Object> evalCase = EvalCases.load(script.evalCase());
         Assumptions.assumeThat(EvalCases.streams(evalCase).isEmpty() && EvalCases.forwarding(evalCase) == null
                    && EvalCases.elasticIndex(evalCase).isEmpty() && !EvalCases.isQuestion(evalCase))
                 .as("a case with data in its feed first, a forwarder, Elasticsearch or a question isn't replayed")
                 .isTrue();
+        final boolean overMcp = OVER_MCP.equals(where);
         final String tag = script.evalCase().split("_", 2)[0];
         final String build = script.build();
         final String feed = script.feed();
@@ -210,6 +235,93 @@ class TestE2eChatReplay extends AbstractEvalTest {
                 TimeUnit.MILLISECONDS);
         final ReplayForms forms = new ReplayForms(script.forms());
         final Sides sides = new Sides(script.sides());
+        final Replayed replayed;
+        try {
+            replayed = overMcp
+                    ? replayOverMcp(name, script, replay, forms, sides, before)
+                    : replayInChat(name, script, replay, forms, sides, before);
+        } finally {
+            jobs.shutdownNow();
+            jobs.awaitTermination(1, TimeUnit.MINUTES);
+            FileUtil.deleteDir(workdir);
+            site.forEach(this::delete);
+        }
+        final ChatReplayer replayer = replayed.replayer();
+        final List<String> differences = new ArrayList<>(replayer.differences());
+        forms.unmatched().forEach(form -> differences.add("a form the run never asked, accepted as proposed: "
+                                                          + form));
+        forms.unasked().forEach(form -> differences.add("a form the run answered that " + where
+                                                        + " never asked: " + form));
+        forms.notes().forEach(note -> differences.add("a form's answer fitted: " + note));
+        differences.add(sides.said());
+        LOGGER.info("{} {}: by design, it differed from the /mcp run:\n  {}", name, where,
+                String.join("\n  ", differences));
+
+        List<String> lost = List.of();
+        if (replayer.divergence() == null && replayed.failed() == null) {
+            final EvalScore score = new EvalScore(script.evalCase());
+            if (handWritten != null) {
+                scoreHandWritten(evalCase, score, build, handWritten, replayed.made());
+            } else {
+                scoreBuild(evalCase, score, build, feed, setup, replayed.made(), forms.answered(),
+                        replay.beyondStream());
+                scoreLegacyFilter(evalCase, score, legacy);
+            }
+            LOGGER.info(score::summary);
+            final List<String> notScored = new ArrayList<>();
+            lost = compared(script.outcome(), score.toMap(), notScored);
+            LOGGER.info("{} {}: checks the /mcp run scored that the replay doesn't: {}", name, where, notScored);
+        }
+        final Result result = new Result(replayer.divergence(), replayed.failed(), lost);
+        if (overMcp) {
+            CONTROLS.put(name, result);
+            Assumptions.assumeThat(result.differs())
+                    .as(() -> name + ": RE-RECORD NEEDED: /mcp on this code no longer does what the run recorded "
+                              + "(the tools have changed since): " + result.describe())
+                    .isFalse();
+            return;
+        }
+        judged(name, result, CONTROLS.get(name));
+    }
+
+    /// Fails on a difference the chat makes that /mcp on the same code doesn't; one both make is the tools' change
+    /// since the run, reported (the test aborted) as the script to record again.
+    ///
+    /// @param name    The script.
+    /// @param chat    Where the chat's replay differed.
+    /// @param control Where the /mcp control's differed, or null if it wasn't replayed.
+    static void judged(final String name, final Result chat, final Result control) {
+        if (!chat.differs()) {
+            return;
+        }
+        if (control == null) {
+            LOGGER.warn("{}: no /mcp control was replayed, so every difference fails", name);
+        } else {
+            final boolean bothDiffer = control.differs() && control.stoppedAt() <= chat.stoppedAt()
+                                       && (control.stoppedAt() < chat.stoppedAt()
+                                           || control.lost().containsAll(chat.lost()));
+            Assumptions.assumeThat(bothDiffer)
+                    .as(() -> name + ": RE-RECORD NEEDED: the chat differs from the run where /mcp on this code "
+                              + "does too: " + chat.describe() + "\n/mcp: " + control.describe())
+                    .isFalse();
+        }
+        assertThat(chat.describe())
+                .as(() -> name + ": the chat differs from the run where /mcp on this code doesn't"
+                          + (control == null
+                        ? ""
+                        : " (/mcp: " + (control.differs()
+                                ? control.describe()
+                                : "as the run") + ")"))
+                .isEmpty();
+    }
+
+    // The script's calls made through the chat, its model the replayer.
+    private Replayed replayInChat(final String name,
+                                  final ChatReplayScript script,
+                                  final Replay replay,
+                                  final ReplayForms forms,
+                                  final Sides sides,
+                                  final long before) throws Exception {
         final List<AiChatMessage> messages = new ArrayList<>();
         final ChatReplayer replayer;
         final int chatId;
@@ -224,9 +336,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
                     path -> saved(chat.getId(), path),
                     n -> nthStreamSince(before, n),
                     replay::beforeCall);
-            replay.replayer = replayer;
-            replay.runBeyond = script.beyondStream();
-            replay.beyondFirst = script.beyondFirst();
+            replay.start(replayer, script);
             server.answeringAgentTurns(replayer).answeringSideRequests(sides);
             for (int t = 0; t < script.turns().size(); t++) {
                 final Turn turn = script.turns().get(t);
@@ -248,39 +358,102 @@ class TestE2eChatReplay extends AbstractEvalTest {
                     break;
                 }
             }
-        } finally {
-            jobs.shutdownNow();
-            jobs.awaitTermination(1, TimeUnit.MINUTES);
-            FileUtil.deleteDir(workdir);
-            site.forEach(this::delete);
         }
-        final List<String> differences = new ArrayList<>(replayer.differences());
-        forms.unmatched().forEach(form -> differences.add("a form the run never asked, accepted as proposed: "
-                                                          + form));
-        forms.unasked().forEach(form -> differences.add("a form the run answered that the chat never asked: "
-                                                        + form));
-        forms.notes().forEach(note -> differences.add("a form's answer fitted: " + note));
-        differences.add(sides.said());
-        LOGGER.info("{}: by design, the chat differed from /mcp:\n  {}", name, String.join("\n  ", differences));
-        assertThat(replayer.divergence())
-                .as(() -> name + " diverged from the /mcp run at "
-                          + Objects.requireNonNull(replayer.divergence()).describe())
-                .isNull();
-        assertThat(failed).as(name).isNull();
+        return new Replayed(replayer, failed, made(EvalChat.calls(messages), chatId));
+    }
 
-        final List<McpTestClient.Called> made = made(EvalChat.calls(messages), chatId);
-        final EvalScore score = new EvalScore(script.evalCase());
-        if (handWritten != null) {
-            scoreHandWritten(evalCase, score, build, handWritten, made);
-        } else {
-            scoreBuild(evalCase, score, build, feed, setup, made, forms.answered(), replay.beyondStream());
-            scoreLegacyFilter(evalCase, score, legacy);
+    // The script's calls made over /mcp on this code, as the run's agent made them, with no model: each form
+    // answered and each side call answered as in the chat. What it does is the control the chat is judged by.
+    private Replayed replayOverMcp(final String name,
+                                   final ChatReplayScript script,
+                                   final Replay replay,
+                                   final ReplayForms forms,
+                                   final Sides sides,
+                                   final long before) {
+        final McpTestClients clients = injector.getInstance(McpTestClients.class);
+        final McpTestClient mcp = clients.client(admin, true);
+        mcp.answeringWith(form -> answered(form, forms));
+        final List<EvalChat.Call> calls = Collections.synchronizedList(new ArrayList<>());
+        final ChatReplayer replayer = new ChatReplayer(script, () -> List.copyOf(calls), replay::played,
+                path -> null,
+                n -> nthStreamSince(before, n),
+                replay::beforeCall).over("/mcp on this code");
+        replay.start(replayer, script);
+        String failed = null;
+        clients.standInForSampling(sides.standIn());
+        try {
+            for (int t = 0; t < script.turns().size() && failed == null && replayer.divergence() == null; t++) {
+                final Turn turn = script.turns().get(t);
+                userMessage(turn, replay, replayer);
+                replayer.startTurn(t);
+                LOGGER.info("{} over /mcp, turn {}", name, t);
+                failed = turnOverMcp(t, mcp, replayer, calls);
+            }
+        } finally {
+            clients.standInForSampling(null);
         }
-        LOGGER.info(score::summary);
-        final List<String> notScored = new ArrayList<>();
-        final List<String> lost = compared(script.outcome(), score.toMap(), notScored);
-        LOGGER.info("{}: checks the /mcp run scored that the replay doesn't: {}", name, notScored);
-        assertThat(lost).as(name + " scored differently from the /mcp run:\n" + score.summary()).isEmpty();
+        return new Replayed(replayer, failed, mcp.called());
+    }
+
+    // One turn's calls over /mcp: each the replayer makes, until it answers; what failed, or null.
+    private static String turnOverMcp(final int turn,
+                                      final McpTestClient mcp,
+                                      final ChatReplayer replayer,
+                                      final List<EvalChat.Call> calls) {
+        for (int made = 0; made < MOST_CALLS_A_TURN; made++) {
+            final FakeModelServer.Reply reply = replayer.apply(NO_TOOLS_LISTED);
+            if (reply.tool() == null) {
+                return null;
+            }
+            final CallToolResult result;
+            try {
+                result = mcp.callOnce(reply.tool(), arguments(reply.argumentsJson()));
+            } catch (final RuntimeException e) {
+                return "turn " + turn + ": " + reply.tool() + " failed over /mcp: " + e;
+            }
+            final String text = McpTestClient.text(result);
+            calls.add(new EvalChat.Call(0, reply.tool(), reply.argumentsJson(),
+                    Boolean.TRUE.equals(result.isError()) || text.startsWith("Error"), text, List.of()));
+        }
+        return "turn " + turn + ": more than " + MOST_CALLS_A_TURN + " calls";
+    }
+
+    // A form over /mcp answered as the run's user answered it: its approval of a call given, else the run's
+    // answer, typed as the form's fields are.
+    private static ElicitResult answered(final ElicitFormRequest form, final ReplayForms forms) {
+        if (ReplayForms.APPROVAL.matcher(String.valueOf(form.message())).find()) {
+            return McpTestClient.agree(form);
+        }
+        final Map<String, Object> schema = cast(Objects.requireNonNullElse(form.requestedSchema(), Map.of()));
+        final Map<String, String> content = forms.apply(new EvalChat.Form(0, null, form.message(), schema,
+                List.of()));
+        if (content == null) {
+            return McpTestClient.decline(form);
+        }
+        final Map<String, Object> fields = EvalCases.map(schema.get("properties"));
+        final Map<String, Object> typed = new LinkedHashMap<>();
+        content.forEach((field, value) -> typed.put(field, typed(value, EvalCases.map(fields.get(field)))));
+        return new ElicitResult(ElicitResult.Action.ACCEPT, typed, null);
+    }
+
+    // A form's answer as its field's type takes it (the chat's forms take every answer as text).
+    private static Object typed(final String value, final Map<String, Object> field) {
+        return switch (String.valueOf(field.get("type"))) {
+            case "boolean" -> Boolean.parseBoolean(value);
+            case "integer" -> Long.parseLong(value.strip());
+            case "number" -> Double.parseDouble(value.strip());
+            case "array" -> value.strip().startsWith("[")
+                    ? JsonUtil.readValue(value, List.class)
+                    : List.of(value);
+            default -> value;
+        };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> arguments(final String json) {
+        return json == null || json.isBlank()
+                ? new LinkedHashMap<>()
+                : JsonUtil.readValue(json, Map.class);
     }
 
     /// What the replay's score lost of the run's: stage 1 or indexing, the Events' count or event types, or a check
@@ -825,6 +998,13 @@ class TestE2eChatReplay extends AbstractEvalTest {
             }
         }
 
+        // Starts the replay of a script's calls by the replayer.
+        private void start(final ChatReplayer replayer, final ChatReplayScript script) {
+            this.replayer = replayer;
+            this.runBeyond = script.beyondStream();
+            this.beyondFirst = script.beyondFirst();
+        }
+
         private synchronized List<String> ranSinceTold() {
             final List<String> since = List.copyOf(ran.subList(told, ran.size()));
             told = ran.size();
@@ -852,11 +1032,39 @@ class TestE2eChatReplay extends AbstractEvalTest {
         }
 
         @Override
-        public synchronized String apply(final Map<String, Object> request) {
+        public String apply(final Map<String, Object> request) {
             final Map<String, Object> schema = schema(request);
-            if (schema == null) {
-                return null;
-            }
+            return schema == null
+                    ? null
+                    : answer(schema);
+        }
+
+        // The side calls over /mcp, of a client that doesn't sample: answered as in the chat; one with no schema
+        // can't be.
+        private ModelSideCalls standIn() {
+            return new ModelSideCalls() {
+                @Override
+                public boolean available() {
+                    return true;
+                }
+
+                @Override
+                public String via() {
+                    return "the run's stand-in answers";
+                }
+
+                @Override
+                public Answer ask(final Question question) {
+                    if (question.schema() == null || question.schema().isBlank()) {
+                        throw new SideCallException("the replay answers only side calls with a schema");
+                    }
+                    return new Answer(answer(map(JsonUtil.readValue(question.schema(), Map.class))), 0, 0);
+                }
+            };
+        }
+
+        // The answer to a side call asking for an answer of this schema.
+        private synchronized String answer(final Map<String, Object> schema) {
             final Map<String, Object> properties = map(schema.get("properties"));
             final List<String> keys = new ArrayList<>(new TreeSet<>(properties.keySet()));
             for (int i = 0; i < answers.size(); i++) {
@@ -899,6 +1107,47 @@ class TestE2eChatReplay extends AbstractEvalTest {
             return value instanceof final Map<?, ?> map
                     ? cast(map)
                     : Map.of();
+        }
+    }
+
+    // How a replay went: its replayer, what failed, or null, and the calls made.
+    private record Replayed(ChatReplayer replayer, String failed, List<McpTestClient.Called> made) {
+
+    }
+
+    /// Where a replay differed from the run: the call it diverged at, a turn that failed, or the checks its score
+    /// lost; none if it didn't.
+    ///
+    /// @param divergence The call it diverged at, or null.
+    /// @param failed     A turn that failed, or null.
+    /// @param lost       What its score lost of the run's.
+    record Result(ChatReplayer.Divergence divergence, String failed, List<String> lost) {
+
+        private boolean differs() {
+            return divergence != null || failed != null || !lost.isEmpty();
+        }
+
+        // How far it followed the run: the call it diverged at; past every call where a turn failed or the score
+        // differed.
+        private int stoppedAt() {
+            if (divergence != null) {
+                return divergence.call();
+            }
+            return failed != null
+                    ? Integer.MAX_VALUE - 1
+                    : Integer.MAX_VALUE;
+        }
+
+        private String describe() {
+            if (divergence != null) {
+                return "diverged from the /mcp run at " + divergence.describe();
+            }
+            if (failed != null) {
+                return failed;
+            }
+            return lost.isEmpty()
+                    ? ""
+                    : "scored differently from the /mcp run: " + lost;
         }
     }
 }

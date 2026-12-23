@@ -25,6 +25,7 @@ import stroom.mcp.impl.e2e.ChatReplayScript.UserKind;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
+import org.opentest4j.TestAbortedException;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -32,6 +33,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestChatReplayConverter {
 
@@ -328,5 +331,47 @@ class TestChatReplayConverter {
 
     private static String finished(final String text) {
         return JsonUtil.writeValueAsString(Map.of("type", "result", "result", text), false);
+    }
+
+    @Test
+    void aDivergenceOnlyTheChatMakesFails() {
+        final TestE2eChatReplay.Result chat = diverged(12);
+
+        assertThatThrownBy(() -> TestE2eChatReplay.judged("s", chat, new TestE2eChatReplay.Result(null, null,
+                List.of()))).isInstanceOf(AssertionError.class).hasMessageContaining("where /mcp on this code doesn't");
+        assertThatThrownBy(() -> TestE2eChatReplay.judged("s", chat, diverged(20)))
+                .isInstanceOf(AssertionError.class);
+        assertThatThrownBy(() -> TestE2eChatReplay.judged("s", chat, null)).isInstanceOf(AssertionError.class);
+    }
+
+    @Test
+    void aDivergenceMcpMakesTooAtOrBeforeTheChatsIsReportedForRecordingAgain() {
+        assertThatThrownBy(() -> TestE2eChatReplay.judged("s", diverged(12), diverged(12)))
+                .isInstanceOf(TestAbortedException.class).hasMessageContaining("RE-RECORD NEEDED");
+        assertThatThrownBy(() -> TestE2eChatReplay.judged("s", diverged(12), diverged(5)))
+                .isInstanceOf(TestAbortedException.class);
+    }
+
+    @Test
+    void aLostCheckIsTheChatsOnlyWhereMcpKeptIt() {
+        final TestE2eChatReplay.Result chat = new TestE2eChatReplay.Result(null, null, List.of("indexed"));
+
+        assertThatThrownBy(() -> TestE2eChatReplay.judged("s", chat, new TestE2eChatReplay.Result(null, null,
+                List.of()))).isInstanceOf(AssertionError.class);
+        assertThatThrownBy(() -> TestE2eChatReplay.judged("s", chat, new TestE2eChatReplay.Result(null, null,
+                List.of("indexed")))).isInstanceOf(TestAbortedException.class);
+        assertThatThrownBy(() -> TestE2eChatReplay.judged("s", chat, diverged(3)))
+                .isInstanceOf(TestAbortedException.class);
+    }
+
+    @Test
+    void aReplayThatFollowedTheRunPasses() {
+        assertThatCode(() -> TestE2eChatReplay.judged("s", new TestE2eChatReplay.Result(null, null, List.of()),
+                diverged(3))).doesNotThrowAnyException();
+    }
+
+    private static TestE2eChatReplay.Result diverged(final int call) {
+        return new TestE2eChatReplay.Result(new ChatReplayer.Divergence(call, 0, "t", "{}", "ran",
+                "the chat refused it", "Error"), null, List.of());
     }
 }

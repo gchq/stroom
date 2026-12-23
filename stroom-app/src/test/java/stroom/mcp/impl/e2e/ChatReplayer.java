@@ -85,6 +85,7 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     private Step sent;
     private int sentIndex = -1;
     private boolean activating;
+    private String where = "the chat";
     private Divergence divergence;
 
     /// @param script    The script.
@@ -148,6 +149,15 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
         return divergence;
     }
 
+    /// Names where the calls are made, for the divergences: `the chat` unless said otherwise.
+    ///
+    /// @param where Where, e.g. `/mcp on this code`.
+    /// @return This replayer.
+    ChatReplayer over(final String where) {
+        this.where = where;
+        return this;
+    }
+
     /// @return What the chat did differently from `/mcp` by design, as the replay met it.
     synchronized List<String> differences() {
         return List.copyOf(differences);
@@ -182,7 +192,7 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     private Reply takeResult() {
         final List<EvalChat.Call> calls = chatCalls.get();
         if (calls.size() <= seenCalls) {
-            diverge(sentIndex, sent, "the chat ran no call for it");
+            diverge(sentIndex, sent, where + " ran no call for it");
             return null;
         }
         seenCalls = calls.size();
@@ -204,7 +214,7 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
         final boolean stoppedInRun = ChatReplayConverter.shownFirst(sent.status());
         final boolean json = parsed instanceof Map<?, ?> || parsed instanceof List<?>;
         if (!sent.error() && sent.json() && !call.error() && !json) {
-            diverge(sentIndex, sent, "the chat answered in words where the run's call gave a result");
+            diverge(sentIndex, sent, where + " answered in words where the run's call gave a result");
             return null;
         }
         if (sent.error() != call.error() || (!sent.error() && !stoppedInRun
@@ -217,10 +227,10 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
                                 + "had shown and asked it in one call before");
             } else {
                 diverge(sentIndex, sent, call.error()
-                        ? "the chat refused it"
+                        ? where + " refused it"
                         : sent.error()
-                                ? "the chat ran it, where the run's was refused"
-                                : "the chat's result has status " + status);
+                                ? where + " ran it, where the run's was refused"
+                                : where + "'s result has status " + status);
                 return null;
             }
         }
@@ -536,7 +546,7 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
         String describe() {
             return "call " + call + " (turn " + turn + ", " + tool + "): the /mcp run's call " + run + "; " + chat
                    + "\n  arguments: " + arguments.substring(0, Math.min(1_500, arguments.length()))
-                   + "\n  the chat's result: " + (result == null
+                   + "\n  the replay's result: " + (result == null
                     ? "none"
                     : result.substring(0, Math.min(4_000, result.length())));
         }

@@ -42,7 +42,8 @@ final class ReplayForms implements Function<EvalChat.Form, Map<String, String>> 
     private static final int MATCHED_CHARS = 48;
     private static final Pattern LINK = Pattern.compile("\\[([^\\]]*)]\\([^)]*\\)");
     private static final Pattern URL = Pattern.compile("https?://\\S+|\\?action=open-doc\\S*");
-    private static final Pattern APPROVAL = Pattern.compile("wants to use Stroom's \\S+ tool");
+    // /mcp's approval of a call, as its form asks it.
+    static final Pattern APPROVAL = Pattern.compile("wants to use Stroom's \\S+ tool");
     private static final String DETAILS = "Details are in the chat above.";
 
     private final List<RecordedForm> recorded;
