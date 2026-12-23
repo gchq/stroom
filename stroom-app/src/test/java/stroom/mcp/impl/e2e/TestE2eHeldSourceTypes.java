@@ -183,8 +183,10 @@ class TestE2eHeldSourceTypes extends AbstractE2eTest {
 
     // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
+        // A new feed promoted with the build keeps its uploaded streams (tidy_up=false): they stand in for the data it
+        // received, which a later build reads; tidy-up would mark a new feed's uploaded samples deleted.
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
-                destinations));
+                destinations, "tidy_up", !destinations.containsKey("Feed")));
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
     }
 

@@ -258,7 +258,10 @@ class TestE2eTranslation extends AbstractE2eTest {
 
     // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private Map<String, Object> promote(final String build, final Map<String, Object> destinations) {
-        return json("promote_build", args("build", build, "destinations", destinations));
+        // A new feed promoted with the build keeps its uploaded streams (tidy_up=false): they stand in for the data it
+        // received, which a later build reads; tidy-up would mark a new feed's uploaded samples deleted.
+        return json("promote_build", args("build", build, "destinations", destinations, "tidy_up",
+                !destinations.containsKey("Feed")));
     }
 
     // Documents of a type whose name starts with the given text.

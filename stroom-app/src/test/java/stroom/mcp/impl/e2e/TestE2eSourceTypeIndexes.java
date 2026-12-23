@@ -897,7 +897,9 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
     // promote_build: one call, the layout shown right above the approval form, promoted once the user agrees in it.
     private void promote(final String build, final Map<String, Object> destinations) {
-        promote(build, destinations, true);
+        // A new feed promoted with the build keeps its uploaded streams (tidy_up=false): they stand in for the data it
+        // received, which a later build reads; tidy-up would mark a new feed's uploaded samples deleted.
+        promote(build, destinations, !destinations.containsKey("Feed"));
     }
 
     // Promoted, its test data tidied up after or kept.
