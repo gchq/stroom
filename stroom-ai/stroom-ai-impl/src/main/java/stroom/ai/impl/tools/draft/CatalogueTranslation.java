@@ -96,6 +96,8 @@ final class CatalogueTranslation {
     private static final String FIELDS = "fields";
     private static final String WHEN = "when";
     private static final String NAME = "name";
+    // The children of the schema's UserComplexType that identify the user (each optional, any one of them).
+    private static final Set<String> USER_IDENTIFIERS = Set.of("Id", "Name", "EmailAddress");
     private static final Pattern NOT_NAME = Pattern.compile("[^A-Za-z0-9]+");
     // Where a word starts inside a name written in camel case (SearchQuery, HTTPRequest, Win32Process).
     private static final Pattern WORD_START = Pattern.compile("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
@@ -803,8 +805,8 @@ final class CatalogueTranslation {
                         .findFirst()
                         .orElse(null);
         if ("Authenticate".equals(detail) && user != null && !hasPath(fields, "EventDetail/Authenticate/User/Id")
-            && fields.stream().map(field -> ToolText.str(field.get(PATH))).noneMatch(path -> Stream.of("User/",
-                "Device/", "Group/").anyMatch(object -> path.startsWith(prefix + object)))) {
+            && fields.stream().map(field -> ToolText.str(field.get(PATH))).noneMatch(path -> givesWho(prefix,
+                path))) {
             // Unless a placement gives who (or what) authenticated: one of the schema's choice.
             // The schema wants the user authenticating: the one the event is about.
             fields.add(at("EventDetail/Authenticate/User/Id", user));
@@ -1379,6 +1381,20 @@ final class CatalogueTranslation {
             fields.removeIf(field -> path.equals(field.get(PATH)));
             fields.add(entry(PATH, path, FIELD, success));
         }
+    }
+
+    // Whether a placement's path under the action element gives who (or what) authenticated: a Device or Group, or a
+    // User's identifying element (UserComplexType's Id, Name or EmailAddress). A User's descriptive child (its Domain,
+    // say) doesn't: the user it describes is still to be given.
+    private static boolean givesWho(final String prefix, final String path) {
+        if (path.startsWith(prefix + "Device/") || path.startsWith(prefix + "Group/")) {
+            return true;
+        }
+        if (!path.startsWith(prefix + "User/")) {
+            return false;
+        }
+        final String child = path.substring((prefix + "User/").length()).split("/")[0];
+        return USER_IDENTIFIERS.contains(child);
     }
 
     // The draft's own rule that took most of the way's records; null when none did.

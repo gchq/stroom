@@ -339,6 +339,36 @@ class TestCatalogueTranslation extends DraftFixtures {
     }
 
     @Test
+    void aUsersDomainPlacedUnderAuthenticateLeavesTheUserAuthenticatingToBeGivenItsId() {
+        final String logons = """
+                {"time":"2026-10-01T08:00:00Z","host":"dc01","op":"4624","user":"alice","TargetDomainName":"CORP"}
+                {"time":"2026-10-01T08:01:00Z","host":"dc01","op":"4624","user":"bob","TargetDomainName":"CORP"}
+                {"time":"2026-10-01T08:02:00Z","host":"dc01","op":"4625","user":"carol","TargetDomainName":"CORP"}
+                """;
+        final Map<String, Object> logon = type("Authenticate-Logon", "Logon", "Authenticate", "Logon", "true",
+                way(eq("op", "4624")));
+        logon.put("placements", List.of(Map.of("path", "User/Domain", "field", "TargetDomainName")));
+        final Map<String, Object> failed = type("Authenticate-LogonFailed", "Logon failed", "Authenticate", "Logon",
+                "false", way(eq("op", "4625")));
+        failed.put("placements", List.of(Map.of("path", "User/Name", "field", "user")));
+
+        final Map<String, Object> draft = draft(logons, notes(List.of(logon, failed), true));
+
+        final Map<String, Map<String, Object>> rules = new LinkedHashMap<>();
+        JsonValues.maps(mappingOf(draft).get("events")).forEach(rule -> rules.put(String.valueOf(fields(rule)
+                .get("EventDetail/TypeId").get("value")), rule));
+        // The Domain describes the user; who authenticated is still given, beside it.
+        assertThat(fields(rules.get("Authenticate-Logon")).get("EventDetail/Authenticate/User/Domain"))
+                .containsEntry("field", "TargetDomainName");
+        assertThat(fields(rules.get("Authenticate-Logon")).get("EventDetail/Authenticate/User/Id"))
+                .containsEntry("field", "user");
+        // A Name identifies the user: nothing more is added.
+        assertThat(fields(rules.get("Authenticate-LogonFailed"))).doesNotContainKey(
+                "EventDetail/Authenticate/User/Id");
+        assertThat(generate(mappingOf(draft)).problems()).as("generates").isEmpty();
+    }
+
+    @Test
     void anEventTypeTheUserChoseAFixedDescriptionForWritesItInPlaceOfTheMessageKeptAsData() {
         final String messages = """
                 {"time":"2026-10-01T08:00:00Z","host":"a","op":"login","user":"alice","message":"Logon OK"}
