@@ -84,9 +84,9 @@ step them all, and survey_feed with those stream_ids shows every kind of event t
 any_of; to fix one, build_translation_xslt changes= only what changes, not the whole mapping again, from the first save
 on: changes= on the draft draft_translation_mapping made, never a mapping written by hand in its place.
 
-Vendor documentation in a file on the user's disk, however long: record_source_notes documents=[{title, text, part,
-parts}], a part a call read with your file tool, each sent once. Stroom keeps it whole and gives you its sections, so
-never condense it into notes yourself, nor ask the user to attach or paste it.
+Vendor documentation already in Stroom (a Documentation doc), however long: record_source_notes documents=[{uuid}].
+Stroom reads it whole and gives you its sections, so never read or condense it yourself, nor ask the user to attach or
+paste it. Only short text the user has to hand goes as text, in numbered parts if long.
 
 Whole feed: a sample can miss rare kinds of event. Never claim more coverage than survey_feed's: where it read part of a
 stream, say how much (and that the user chose to stop there), not that every kind was found. Once a feed has been processed (or indexed) whole, review_coverage

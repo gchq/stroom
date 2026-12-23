@@ -7094,9 +7094,10 @@ docs are updated, not made twice: earlier fields stay unless given again, and th
 **Stroom holds every manual** (`KeptManuals`), whatever its size, so the model never sends one back: a file in the
 session's workspace by `path` (a chat's attachment in `/attachments/`, or `/outputs/`, `/documents/`), read by Stroom,
 text or Markdown only (a PDF or binary file is refused, asking the user to convert it); over /mcp a manual too long for
-one call goes as `text` in numbered parts (`part`, `parts`), a call each, each sent once (the description, capped at
-1,350 characters by a test, and the server instructions say so in a sentence each: a manual on the user's disk goes so
-however long, never condensed by the agent, nor the user asked to attach or paste it). The parts are kept in the one
+one call goes as `text` in numbered parts (`part`, `parts`), a call each, each sent once, for short text the user has to
+hand (the description, capped at 1,375 characters by a test, and the server instructions say in a sentence each that a
+manual already in Stroom goes in by its `uuid`, read whole by Stroom and its sections given back, never read or condensed
+by the agent, nor the user asked to attach or paste it). The parts are kept in the one
 Reference doc in their order after its heading, as they arrive; the notes block's `document_parts` keeps, by doc name,
 the count, the heading's length and each part's characters and SHA-256, so a part sent again with the same text
 changes nothing (`already_kept`), one with other text takes its place, and the result names the `missing_parts`. Once

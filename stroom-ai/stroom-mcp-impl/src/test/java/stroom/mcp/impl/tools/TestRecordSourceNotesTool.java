@@ -69,8 +69,8 @@ class TestRecordSourceNotesTool {
     private static final String FIELDS = "[{\"field\": \"evt\", \"meaning\": \"Event id\"}, {\"field\": \"usr\", "
                                          + "\"meaning\": \"Account name\", \"event_logging_path\": "
                                          + "\"EventSource/User/Id\"}]";
-    // The description's cap: its length with the numbered parts sentence, and a little room.
-    private static final int MAX_DESCRIPTION_CHARS = 1_350;
+    // The description's cap: its length with the manual-by-uuid sentence, and a little room.
+    private static final int MAX_DESCRIPTION_CHARS = 1_375;
     @TempDir
     Path tempDir;
     private final BuildWorld world = new BuildWorld();
@@ -93,15 +93,18 @@ class TestRecordSourceNotesTool {
     }
 
     @Test
-    void theDescriptionSaysAManualOnTheUsersDiskGoesInNumberedPartsAndStaysShort() {
-        // Over /mcp an agent with a long manual on the user's disk read it all itself and kept condensed notes, or
-        // asked the user to attach it, so Stroom never held it and its sections were never read. One sentence says
-        // how it goes; the description stays within its cap (every tool's description is paid on every call).
+    void theDescriptionSaysAManualInStroomGoesInByItsUuidAndStaysShort() {
+        // Over /mcp an agent read a long manual itself and kept condensed notes, or asked the user to attach it, so
+        // Stroom never held it whole and its sections were never read. One sentence says a manual already in Stroom
+        // goes in by its uuid; the description stays within its cap (every tool's description is paid on every
+        // call).
         final String description = tool.definition().description();
 
-        assertThat(description).contains("A manual on the user's disk, however long, goes as text in numbered "
-                                         + "parts (part, parts), each sent once")
-                .contains("Stroom keeps it whole and gives you its sections, so never condense it yourself.");
+        assertThat(description).contains("A manual already in Stroom goes in by its uuid (documents=[{uuid}]): "
+                                         + "Stroom reads it whole and gives you its sections, so never read or "
+                                         + "condense it yourself.")
+                .contains("Only short text the user has to hand goes as text, in numbered parts if long.")
+                .doesNotContain("on the user's disk");
         assertThat(description.length())
                 .as("record_source_notes' description length")
                 .isLessThanOrEqualTo(MAX_DESCRIPTION_CHARS);
