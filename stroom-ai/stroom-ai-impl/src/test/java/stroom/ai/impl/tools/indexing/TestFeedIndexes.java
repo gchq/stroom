@@ -451,8 +451,26 @@ class TestFeedIndexes {
         assertThat(text).contains("## Indexes", "Shared by every build of the feed: backend lucene, fields named by "
                                                 + "the stroom-flat convention",
                 "Each source type group has an index of its own, unless the user chose to share one.",
-                "* Index `pega-events` (lucene), 5 field(s), for group(s) PEGA security, Events in feed(s) PEGA.");
+                "* Index `pega-events` (lucene), 5 field(s), for group(s) PEGA security; it indexes the Events in "
+                + "feed(s) PEGA.");
         assertThat(SourceTypeRegistry.read(text)).containsKey(FeedIndexes.INDEXES);
+    }
+
+    @Test
+    void theRegistryCountsAnIndexsFieldsAsItsTemplateMapsThem() {
+        // A field of objects is a field of the index per item (users.login, users.domain), as the promotion's
+        // approval counts them: the registry said fewer fields than the index has.
+        final Map<String, Object> registry = registry();
+        FeedIndexes.record(registry, SECURITY, FEED, plan(INDEX, field("EventTime", "date", "EventTime/TimeCreated"),
+                objects("users", "EventDetail//User", field("login", "keyword", "Id"),
+                        field("domain", "keyword", "Domain"))), null, FIRST);
+
+        final String text = SourceTypeRegistry.render(registry);
+
+        assertThat(text).contains("* Index `pega-events` (lucene), 3 field(s), for group(s) PEGA security; it indexes "
+                                  + "the Events in feed(s) PEGA.");
+        // No group named for the Events' feed.
+        assertThat(text).doesNotContain("for group(s) PEGA security, Events");
     }
 
     // --- fixtures ---

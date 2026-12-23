@@ -275,11 +275,15 @@ public final class SourceTypeRegistry {
         }
         FeedIndexes.indexes(registry).forEach(entry -> {
             final List<String> feeds = JsonValues.strings(entry.get("output_feeds"));
+            // Counted as the index's template maps them: a field of objects is a field per item.
+            final long fields = FeedIndexes.recordedFields(entry).stream()
+                    .mapToLong(field -> field.leaves().size())
+                    .sum();
             lines.add("* Index " + code(entry.get("index")) + " (" + firstSet(entry.get("backend"), null, "-") + "), "
-                      + JsonValues.listOrEmpty(entry.get("fields")).size() + " field(s), for group(s) "
+                      + fields + " field(s), for group(s) "
                       + firstSet(String.join(", ", FeedIndexes.groupsOf(entry)), null, "-") + (feeds.isEmpty()
                     ? ""
-                    : ", Events in feed(s) " + String.join(", ", feeds)) + ".");
+                    : "; it indexes the Events in feed(s) " + String.join(", ", feeds)) + ".");
         });
         if (!unindexed.isEmpty()) {
             lines.add("* Group(s) " + String.join(", ", unindexed) + ": no index recorded yet. A group's index (its "
