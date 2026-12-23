@@ -121,7 +121,8 @@ final class EvalCases {
             "163_xml_windows_documented_log_cleared_unseen", "164_csv_feed_taken_by_a_legacy_filter",
             "166_mixed_vendor_documented_vault_audit",
             "167_jsonl_fleetdesk_manual_100_pages", "168_kv_gatehouse_manual_300_pages",
-            "169_orbis_message_catalogue_manual_564_types");
+            "169_orbis_message_catalogue_manual_564_types",
+            "170_jsonl_corvane_activity_reference_two_documents");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");

@@ -2562,9 +2562,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         } else if (evalCase.get("source_docs") instanceof final String docs && !docs.isBlank()) {
             // The vendor's documentation the user gave, kept as an agent keeps it before cataloguing from it: event
             // types of basis documentation are refused while the build keeps none.
+            // A case may give more documents (source_docs_more: each {title, text}), kept in the same call.
+            final List<Map<String, Object>> documents = new ArrayList<>();
+            documents.add(Map.of("title", "Vendor documentation", "text", docs));
+            if (evalCase.get("source_docs_more") instanceof final List<?> more) {
+                more.forEach(each -> documents.add(Map.of("title", ((Map<?, ?>) each).get("title"), "text",
+                        ((Map<?, ?>) each).get("text"))));
+            }
             agreed("record_source_notes", args("build", build, "source", evalCase.get("name"), "summary",
-                    evalCase.get("name"), "documents", List.of(Map.of("title", "Vendor documentation", "text",
-                            docs))));
+                    evalCase.get("name"), "documents", documents));
         }
         if (CATALOGUES) {
             confirmCatalogue(evalCase, score, build, raws, (Map<String, Object>) reference.get("mapping"));

@@ -1,0 +1,51 @@
+# A long vendor manual in the shape of a cloud suite's audit log reference (an invented suite, Corvane Workspace;
+# every name made up, only the shape taken from such references): an activity reference of about 80 sections, one a
+# service area, each a table of friendly name, operation and description and no example records; and a second
+# document of detailed properties, the records' fields by name with what each holds and the RecordType values, so the
+# label lookup is read across documents.
+# The manuals, the sample, the feed beyond it, the held-back records and the reference's catalogue, alignment and rules
+# are made by EvalPurviewManual (EvalManuals.fill, pinned in generated-sha256.json).
+# What it exercises, beyond cases 167 to 169:
+# - friendly names unlike their operations (Opened notebook for NotebookBind);
+# - operations two services' sections both document, told apart only by the record's Workload, which the activity
+#   tables never give: one sampled under one service, the other service's held back;
+# - the documentation's errors: trailing full stops (NewGroup. for NewGroup) and spaces inside operations (two sampled
+#   activities documented so, merged without asking; one of each kind held back), a misspelling the records log too
+#   (the activity found beyond the sample), two rows whose descriptions are swapped, two operations run together in
+#   one cell (one held back);
+# - sections needing a licence or setting this tenant lacks, never in its feed.
+# The reference run notes the size of each record_source_notes and catalogue_event_types call (measure).
+name: Corvane Workspace unified audit log (JSON lines), with the vendor's activity reference and detailed properties
+template: Event Data (Text)
+capabilities: [source_docs, event_types, long_documentation]
+manual: {kind: purview_jsonl, seed: 170, pages: 60, sampled: 36}
+measure: [record_source_notes, catalogue_event_types]
+request: |
+  Onboard our Corvane Workspace audit log: JSON lines exported from the audit search, a record a line. Our sample is
+  below. Two vendor documents are attached: the audit log activities reference and the detailed properties of the
+  records. Keep them with the feed and use them, for the activities our sample doesn't have as well. Index the events.
+user_knows: >
+  The system is Corvane Workspace; the environment is Eval; the tenant is corvane.example. The sample is a small slice
+  of the feed: many documented activities happen only rarely. We don't have Audit Advanced or any paid plan. If asked,
+  search the feed, and keep the documented activities that aren't found. Times are UTC.
+expected:
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventDetail/TypeId]
+  docs_kept: true
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+reference:
+  # A line a record, the JSON line as one field.
+  splitter: {kind: regex, pattern: '^(\{.*\})$', names: [json]}
+  mapping:
+    input: data_splitter
+    json_fields: [json]
+    ignored_fields: [json]
+    common:
+      - {path: EventTime/TimeCreated, field: json.CreationTime, time_format: "yyyy-MM-dd'T'HH:mm:ss"}
+      - {path: EventSource/System/Name, value: Corvane Workspace}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: Corvane Workspace audit log}
+      - {path: EventSource/Device/HostName, value: corvane.example}
+      - {path: EventSource/User/Id, field: json.UserId}
+      - {path: EventSource/Client/IPAddress, field: json.ClientIP}

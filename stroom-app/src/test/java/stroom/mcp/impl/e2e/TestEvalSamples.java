@@ -53,6 +53,10 @@ class TestEvalSamples {
                 }
                 made.put(id + "/reference", sha256(JsonUtil.writeValueAsString(evalCase.get("reference"), false)
                         .getBytes(StandardCharsets.UTF_8)));
+                if (evalCase.get("source_docs_more") != null) {
+                    made.put(id + "/source_docs_more", sha256(JsonUtil.writeValueAsString(evalCase.get(
+                            "source_docs_more"), false).getBytes(StandardCharsets.UTF_8)));
+                }
             }
         }
 
@@ -130,7 +134,7 @@ class TestEvalSamples {
 
     @Test
     void theCasesAreAllThere() {
-        assertThat(EvalCases.IDS).hasSize(168).doesNotHaveDuplicates();
+        assertThat(EvalCases.IDS).hasSize(169).doesNotHaveDuplicates();
         assertThat(EvalCases.load("35_xml_fragments_secretserver_messages"))
                 .containsEntry("id", "35_xml_fragments_secretserver_messages")
                 .containsKeys("request", "expected", "reference", "sample");

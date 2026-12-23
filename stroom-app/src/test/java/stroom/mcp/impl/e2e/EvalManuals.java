@@ -41,6 +41,7 @@ import java.util.stream.IntStream;
 /// - `orbis_messages`: Quillon Orbis, an ERP kernel's security audit log in the shape of a message catalogue: a
 ///   message ID a record, its variable data `&A&B&C` given meaning by each message's text (`Vendor Master &A locked
 ///   by &B`), the record layout in a chapter of its own; 20 areas of 28 messages, and four sign-in messages.
+/// - `purview_jsonl`: a cloud suite's activity reference in two documents, made by [EvalPurviewManual].
 ///
 /// Each event type's section is laid out in one of several ways (a field table and a raw example, prose and a
 /// pretty-printed redacted example, a bullet list, a table row holding the raw example, an annotated sample, one
@@ -200,6 +201,10 @@ final class EvalManuals {
     @SuppressWarnings("unchecked")
     static void fill(final Map<String, Object> evalCase) {
         if (!(evalCase.get(KEY) instanceof final Map<?, ?> spec)) {
+            return;
+        }
+        if (EvalPurviewManual.KIND.equals(spec.get("kind"))) {
+            EvalPurviewManual.fill(evalCase);
             return;
         }
         final Manual manual = generate((Map<String, Object>) spec);
