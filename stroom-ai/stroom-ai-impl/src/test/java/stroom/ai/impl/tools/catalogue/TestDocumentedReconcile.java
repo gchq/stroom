@@ -30,6 +30,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// agent, and a documented example checked as a record of the feed.
 class TestDocumentedReconcile {
 
+    // The vendor's example of a 1102 as an agent copied it from the documentation: one event on one line.
+    private static final String WINDOWS_1102 =
+            "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\""
+            + "Microsoft-Windows-Eventlog\" Guid=\"{fc65ddd8-d6ef-4962-83d5-6e5cfe9ce148}\" /><EventID>1102</Ev"
+            + "entID><Level>4</Level><Task>104</Task><Channel>Security</Channel><Computer>WIN-R9H529RIO4Y</Comp"
+            + "uter><Security /></System><UserData><LogFileCleared xmlns=\"http://manifests.microsoft.com/win/2"
+            + "004/08/windows/eventlog\"><SubjectUserSid>S-1-5-21-1004336348-1177238915-682003330-500</SubjectU"
+            + "serSid><SubjectUserName>Administrator</SubjectUserName><SubjectDomainName>WIN-R9H529RIO4Y</Subje"
+            + "ctDomainName><SubjectLogonId>0x169e9</SubjectLogonId></LogFileCleared></UserData></Event>";
     private static final TranslationMapping JSON = CatalogueSample.reading("json", null, null, List.of(), null,
             null, null);
 
@@ -122,6 +131,30 @@ class TestDocumentedReconcile {
         assertThat(pristine.fields()).contains("SubjectUserName");
         assertThat(notRecognised.recognised()).isFalse();
         assertThat(unread.pristine()).isFalse();
+    }
+
+    @Test
+    void aSingleCompleteEventIsOneRecordOfAnXmlFragmentsFeedSoItsExampleIsPristine() {
+        final TranslationMapping fragments = CatalogueSample.reading("xml_fragments", "Event",
+                "http://schemas.microsoft.com/win/2004/08/events/event", null, null, null, null);
+        final EventType cleared = EventType.builder()
+                .typeId("Clear-AuditLog")
+                .title("Audit log cleared")
+                .eventDetail("Delete")
+                .recognisedBy(List.of(new Way(List.of(equalsTo("System/EventID", "1102")), List.of())))
+                .basis(EventType.DOCUMENTATION)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+
+        final DocumentedReconcile.ExampleCheck checked = DocumentedReconcile.checkExample(cleared,
+                CatalogueSample.read(fragments, WINDOWS_1102 + "\n", null, 0, null));
+
+        assertThat(checked.pristine()).as("pristine").isTrue();
+        assertThat(checked.recognised()).as("recognised").isTrue();
+        // Not complete: not one record.
+        assertThat(DocumentedReconcile.checkExample(cleared, CatalogueSample.read(fragments,
+                WINDOWS_1102.substring(0, 200) + "\n", null, 0, null)).pristine()).isFalse();
     }
 
     @Test

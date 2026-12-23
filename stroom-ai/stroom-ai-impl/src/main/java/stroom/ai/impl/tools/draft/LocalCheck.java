@@ -571,7 +571,10 @@ public final class LocalCheck {
             }
         }
         if ("xml_fragments".equals(mapping.input()) || root == null) {
-            final List<XmlTree.Element> fragments = SampleProfiler.xmlFragments(text);
+            // A feed of fragments reads one complete element as one record, as Stroom's fragment parser does.
+            final List<XmlTree.Element> fragments = "xml_fragments".equals(mapping.input())
+                    ? SampleProfiler.fragmentElements(text)
+                    : SampleProfiler.xmlFragments(text);
             if (fragments == null || fragments.isEmpty()) {
                 return new SampleRecords(new ArrayList<>(), "the sample is not XML a parser could read");
             }

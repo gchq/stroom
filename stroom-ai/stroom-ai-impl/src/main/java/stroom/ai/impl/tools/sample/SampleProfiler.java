@@ -340,6 +340,16 @@ public final class SampleProfiler {
     /// line), a prefix they use undeclared read in its placeholder namespace ([XmlFragmentWrap]); null for a single
     /// document or anything that isn't XML.
     public static List<XmlTree.Element> xmlFragments(final String text) {
+        final List<XmlTree.Element> elements = fragmentElements(text);
+        return elements != null && elements.size() > 1
+                ? elements
+                : null;
+    }
+
+    /// @param text A text read as XML fragments (a feed whose input is `xml_fragments`).
+    /// @return Its top-level elements, read as [#xmlFragments] reads them, however many: one complete element is one
+    /// record of such a feed; null for anything that isn't XML.
+    public static List<XmlTree.Element> fragmentElements(final String text) {
         final String body = ToolText.subFirst(XML_DECL, "", text);
         final XmlTree.Element root;
         try {
@@ -349,10 +359,7 @@ public final class SampleProfiler {
         } catch (final XmlTree.XmlException e) {
             return null;
         }
-        final List<XmlTree.Element> elements = root.elements();
-        return elements.size() > 1
-                ? elements
-                : null;
+        return root.elements();
     }
 
     /// @param namespace The Events namespace: `event-logging:3`, or an environment's fork's.
