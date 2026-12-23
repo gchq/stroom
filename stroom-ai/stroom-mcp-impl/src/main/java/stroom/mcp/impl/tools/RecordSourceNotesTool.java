@@ -61,6 +61,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /// `record_source_notes` - keeps the user's vendor or event reference documentation in Stroom, and the notes condensed
@@ -559,6 +560,26 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
             final Map<String, WriteGuard.BuildDoc> contents = contents(build);
             final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
             final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
+            written(context.session(), contents, build, notesName, textWithCatalogue(NullSafe.nonBlankStringElse(
+                    text(earlier.get("source")), build), earlier, Map.of(ManualSections.KEY, sections)));
+        }
+    }
+
+    /// Changes the notes' manuals read by section as they are when written, read and written under the notes' lock,
+    /// so an entry another call wrote meanwhile is kept.
+    ///
+    /// @param context The call's context.
+    /// @param build   The build.
+    /// @param change  Makes the notes' [ManualSections#KEY] from the one they hold (an empty map for none).
+    void changeManualSections(final ToolCallContext context,
+                              final String build,
+                              final UnaryOperator<Map<String, Object>> change) {
+        synchronized (notesLock(build)) {
+            final Map<String, WriteGuard.BuildDoc> contents = contents(build);
+            final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
+            final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
+            final Map<String, Object> sections = change.apply(new LinkedHashMap<>(JsonValues.mapOrEmpty(earlier.get(
+                    ManualSections.KEY))));
             written(context.session(), contents, build, notesName, textWithCatalogue(NullSafe.nonBlankStringElse(
                     text(earlier.get("source")), build), earlier, Map.of(ManualSections.KEY, sections)));
         }

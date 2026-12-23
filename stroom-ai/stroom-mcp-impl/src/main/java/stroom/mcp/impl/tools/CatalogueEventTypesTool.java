@@ -72,6 +72,7 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -374,6 +375,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         this.documented = new DocumentedTypes(consent, notes, builds, plan, buildRecords, clock);
         this.manualSections = new ManualSections(notes, consent);
         documented.setManuals(manualSections);
+    }
+
+    /// How long a section's side-call extraction is waited for before the agent is given the text instead
+    /// ([FocusedLooks#WAIT_SECONDS] unless set, as tests do to give up on one sooner).
+    ///
+    /// @param wait The wait.
+    void setSectionExtractionWait(final Duration wait) {
+        manualSections.setExtractionWait(wait);
     }
 
     /// The source type groups (set by injection; none in tests that make the tool themselves): a group build's

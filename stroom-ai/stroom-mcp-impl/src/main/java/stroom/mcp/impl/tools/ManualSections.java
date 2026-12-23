@@ -23,10 +23,12 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.catalogue.DocumentedReconcile;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.Condition;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.mcp.impl.tools.manual.DocumentedManual;
 import stroom.mcp.impl.tools.manual.ExtractionEntry;
 import stroom.mcp.impl.tools.manual.ManualLookup;
@@ -35,6 +37,7 @@ import stroom.mcp.impl.tools.manual.ManualSection;
 import stroom.mcp.impl.tools.manual.SectionKind;
 import stroom.util.shared.NullSafe;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -72,6 +75,11 @@ final class ManualSections implements ManualLookup {
     private static final String DONE = "done";
     private static final String SHA256 = "sha256";
     private static final String TYPES = "types";
+    // A manual's sections extracted by a side call: by section id, the section's hash, the model and the entries'
+    // flags (a shared value, a likely documentation error), so the documented step flags their types.
+    private static final String EXTRACTED = "extracted";
+    private static final String BY = "by";
+    private static final String FLAGGED = "flagged";
     private static final String ALL_OPTION = "All chapters";
     private static final Pattern ID = Pattern.compile("\\bs\\d+\\b");
     private static final Pattern GIVEN = Pattern.compile("^(?:(.+):)?(s\\d+)$");
@@ -83,6 +91,7 @@ final class ManualSections implements ManualLookup {
 
     private final RecordSourceNotesTool notes;
     private final Consent consent;
+    private volatile Duration extractionWait = Duration.ofSeconds(FocusedLooks.WAIT_SECONDS);
     private final Map<String, ManualOutline> outlines = new LinkedHashMap<>(MOST_OUTLINES, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(final Map.Entry<String, ManualOutline> eldest) {
@@ -95,6 +104,11 @@ final class ManualSections implements ManualLookup {
     ManualSections(final RecordSourceNotesTool notes, final Consent consent) {
         this.notes = notes;
         this.consent = consent;
+    }
+
+    /// @param wait How long a section's side-call extraction is waited for.
+    void setExtractionWait(final Duration wait) {
+        this.extractionWait = wait;
     }
 
     /// A manual's entry in [#KEY], as record_source_notes makes it once the manual is whole.
@@ -123,7 +137,7 @@ final class ManualSections implements ManualLookup {
             final Map<String, Object> was = JsonValues.mapOrEmpty(out.get(name));
             final Map<String, Object> now = new LinkedHashMap<>(JsonValues.mapOrEmpty(entry));
             if (JsonValues.text(was.get(UUID)).equals(JsonValues.text(now.get(UUID)))) {
-                for (final String key : List.of(PICKED, LEFT_OUT, DONE)) {
+                for (final String key : List.of(PICKED, LEFT_OUT, DONE, EXTRACTED)) {
                     if (was.get(key) != null) {
                         now.put(key, was.get(key));
                     }
@@ -164,8 +178,11 @@ final class ManualSections implements ManualLookup {
                 for (final String value : values.isEmpty()
                         ? List.of(typeId)
                         : values) {
+                    final ExtractionEntry flags = flags(manual, section, value);
                     entries.add(new ExtractionEntry(section, value, type.title(), type.description(), List.of(),
-                            List.of(), List.of(), false, null));
+                            List.of(), List.of(), flags != null && flags.sharedValue(), flags == null
+                                    ? null
+                                    : flags.documentationError()));
                 }
             }
         });
@@ -205,7 +222,7 @@ final class ManualSections implements ManualLookup {
                                           .orElse("Every section picked is done."));
         }
         if (proposals == null) {
-            return Optional.of(read(build, notesNow, manual, section));
+            return Optional.of(read(context, build, notesNow, manual, section));
         }
         if (proposals.isEmpty()) {
             final Map<String, Object> out = new LinkedHashMap<>();
@@ -264,8 +281,10 @@ final class ManualSections implements ManualLookup {
                 .findFirst();
     }
 
-    // The section's text, the fields the agent recorded above it, and how far the agent is.
-    private Map<String, Object> read(final String build,
+    // The section's text, the fields the agent recorded above it, and how far the agent is; in the chat, an event
+    // section's types extracted by a side call in place of its text.
+    private Map<String, Object> read(final ToolCallContext context,
+                                     final String build,
                                      final Map<String, Object> notesNow,
                                      final Held manual,
                                      final ManualSection section) {
@@ -287,7 +306,20 @@ final class ManualSections implements ManualLookup {
         if (from < section.startLine()) {
             out.put("before", manual.outline().text(from, section.startLine()).strip());
         }
-        out.put("text", manual.outline().text(section));
+        final String text = manual.outline().text(section);
+        final List<String> fields = JsonValues.maps(notesNow.get("fields")).stream()
+                .map(field -> JsonValues.text(field.get("field")))
+                .filter(name -> !name.isBlank())
+                .toList();
+        // Not counted against the call's time limit, as other side calls aren't.
+        final Optional<SectionExtraction.Extracted> extracted = ToolDeadline.paused(() -> SectionExtraction.of(
+                context.sideCalls(), section, text, shared, fields, extractionWait));
+        if (extracted.isPresent() && extracted.get().failed() == null) {
+            return extracted(context, build, manual, section, text, extracted.get(), out);
+        }
+        extracted.ifPresent(failed -> out.put("extraction_failed", "No side call's extraction (" + failed.failed()
+                                                                  + "): read the text yourself."));
+        out.put("text", text);
         final Map<String, Object> progress = progress(manual);
         out.put(PROGRESS, progress);
         out.put("hint", switch (section.kind()) {
@@ -299,6 +331,84 @@ final class ManualSections implements ManualLookup {
                         + " section=" + section.id() + " proposals=[...] (basis documentation), or proposals=[] "
                         + "where it documents none. Then read the next.");
         return out;
+    }
+
+    // The section's event types as a side call extracted them, in place of its text; the model and the entries'
+    // flags kept in the notes.
+    private Map<String, Object> extracted(final ToolCallContext context,
+                                          final String build,
+                                          final Held manual,
+                                          final ManualSection section,
+                                          final String text,
+                                          final SectionExtraction.Extracted extracted,
+                                          final Map<String, Object> out) {
+        final Map<String, Object> now = new LinkedHashMap<>();
+        now.put(SHA256, section.sha256());
+        now.put(BY, extracted.by());
+        now.put(FLAGGED, extracted.entries().stream()
+                .filter(ExtractionEntry::unverified)
+                .map(one -> {
+                    final Map<String, Object> flag = new LinkedHashMap<>();
+                    flag.put("value", one.value());
+                    if (one.sharedValue()) {
+                        flag.put("shared_value", true);
+                    }
+                    if (!one.documentationError().isBlank()) {
+                        flag.put("documentation_error", one.documentationError());
+                    }
+                    return flag;
+                })
+                .toList());
+        // Written by this call's thread once the side call is done, the notes read again under their lock: the side
+        // call itself writes nothing, and an entry another call wrote while it ran is kept.
+        final Map<String, Object> entry = new LinkedHashMap<>(manual.entry());
+        notes.changeManualSections(context, build, sections -> {
+            final Map<String, Object> current = new LinkedHashMap<>(JsonValues.mapOrEmpty(sections.get(
+                    manual.name())));
+            if (current.isEmpty()) {
+                return sections;
+            }
+            final Map<String, Object> all = new LinkedHashMap<>(JsonValues.mapOrEmpty(current.get(EXTRACTED)));
+            all.put(section.id(), now);
+            current.put(EXTRACTED, all);
+            sections.put(manual.name(), current);
+            entry.clear();
+            entry.putAll(current);
+            return sections;
+        });
+        out.put("text_chars", text.length());
+        out.put(EXTRACTED, extracted.entries().stream().map(one -> SectionExtraction.said(one, text)).toList());
+        out.put("extracted_by", extracted.by());
+        if (!extracted.leftOut().isEmpty()) {
+            out.put("extraction_left_out", extracted.leftOut());
+        }
+        out.put(PROGRESS, progress(new Held(manual.name(), entry, manual.outline())));
+        out.put("hint", "The section's event types as a side call (" + extracted.by() + ") extracted them, its "
+                        + "text not shown: map each to a proposal (TypeId, action, placements; recognised_by as "
+                        + "given, else the field its value is in; examples from example_texts; basis "
+                        + "documentation): " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build + " section="
+                        + section.id() + " proposals=[...], or proposals=[] where none apply. Then read the next.");
+        return out;
+    }
+
+    // The flags a side call's extraction gave the value in the section, where it is still of the section's text.
+    private static ExtractionEntry flags(final Held manual, final String sectionId, final String value) {
+        final Map<String, Object> extracted = JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(manual.entry().get(
+                EXTRACTED)).get(sectionId));
+        final boolean current = manual.outline().sections().stream()
+                .anyMatch(section -> section.id().equals(sectionId) && section.sha256().equals(extracted.get(
+                        SHA256)));
+        if (!current) {
+            return null;
+        }
+        final String plain = DocumentedReconcile.normalised(value);
+        return JsonValues.maps(extracted.get(FLAGGED)).stream()
+                .filter(flag -> DocumentedReconcile.normalised(JsonValues.text(flag.get("value"))).equals(plain))
+                .findFirst()
+                .map(flag -> new ExtractionEntry(sectionId, value, null, null, null, null, null,
+                        JsonValues.truthy(flag.get("shared_value")), JsonValues.text(flag.get(
+                        "documentation_error"))))
+                .orElse(null);
     }
 
     // The build's recorded summary and fields, short, as given above each section.

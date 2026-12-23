@@ -6862,7 +6862,19 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   checked as any are, then the section is marked done with its TypeIds and hash; `proposals: []` marks it done empty
   without a listing. A section is done while its hash is the one marked, so a changed section is read again. The
   documented step pages by the sections (`ManualLookup`): each documented type's section is the one whose TypeIds
-  test for its values. Refused: a section that isn't an id (`section is a section's id from the manual's outline, such
+  test for its values.
+  **In the chat**, where a side call can be made (`ModelSideCalls`; never over /mcp without sampling), an event
+  section of at most 60,000 characters is read by a side call (`SectionExtraction`) instead: the result gives
+  `extracted` (each type's `value`, `title`, `description`, `recognised_by` where the field the value is in is
+  one the build recorded, `labels`, `examples` as pointers with their `example_texts` copied from the manual,
+  `shared_value`, `documentation_error`), `extracted_by` (the model), `extraction_left_out` (what failed a check:
+  a value not in the section's text, a field not recorded, a pointer off the text) and `text_chars`, not the
+  `text`; the agent maps the entries to proposals. Extraction only: the side call names no TypeIds or actions. An
+  answer is kept by the model, the section's hash, what was above it and the extraction version; one that couldn't be
+  had, or not within the wait, gives the `text` with `extraction_failed`. The side call writes nothing; the call
+  writes after it, under the notes' lock. The model and the entries' flags (a shared value, a likely
+  documentation error) are kept in the section's `manual_sections` entry (`extracted`), so the documented step
+  flags the types proposed from it unverified. Refused: a section that isn't an id (`section is a section's id from the manual's outline, such
   as 's12'`), one not in the outline, a build with no manual read by section, a plain id where the build holds
   several, a `sections` id not in the outline.
 * **Large, outside Stroom** (`CatalogueOutline`): `not_in_sample` and `catalogue`

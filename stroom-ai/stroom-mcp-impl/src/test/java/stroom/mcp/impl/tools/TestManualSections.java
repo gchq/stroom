@@ -17,8 +17,12 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolName;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
@@ -34,6 +38,7 @@ import org.mockito.Mockito;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -178,6 +183,112 @@ class TestManualSections {
         assertThat(map(call(Map.of("build", BUILD, "section", id("3. Records")), BuildToolCalls.context())
                 .get(ManualSections.PROGRESS))).containsEntry("done",
                 "sections done 1 of 2 event-reference sections picked");
+    }
+
+    @Test
+    void inTheChatASideCallExtractsAnEventSectionsTypesInPlaceOfItsTextAndItsFlagsReachTheDocumentedStep() {
+        final List<ModelSideCalls.Question> asked = new ArrayList<>();
+        final ModelSideCalls model = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "the side-call model (manual-sections)";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                asked.add(question);
+                return new Answer("{\"types\": [{\"value\": \"login\", \"title\": \"Logon\", \"field\": "
+                                  + "\"user\", \"documentation_error\": \"listed twice\"}, {\"value\": "
+                                  + "\"logout\", \"title\": \"Logoff\"}]}", 0, 0);
+            }
+        };
+        final ToolCallContext chat = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "chat-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .userQuestions(UserQuestions.NONE)
+                .sideCalls(model)
+                .build();
+
+        final Map<String, Object> read = call(Map.of("build", BUILD, "section", id("2. Sessions"), "sections",
+                List.of("all")), chat);
+
+        assertThat(read).doesNotContainKey("text").containsEntry("extracted_by",
+                "the side-call model (manual-sections)").containsEntry("text_chars", outline.text(section(
+                "2. Sessions")).length());
+        assertThat(read.get("extracted")).isEqualTo(List.of(
+                Map.of("value", "login", "title", "Logon", "recognised_by", List.of(Map.of("when", List.of(Map.of(
+                        "field", "user", "equals", "login")), "names", List.of())), "documentation_error",
+                        "listed twice"),
+                Map.of("value", "logout", "title", "Logoff")));
+        assertThat((String) read.get("hint")).startsWith("The section's event types as a side call");
+        assertThat(asked).singleElement().satisfies(question -> assertThat(question.user())
+                .contains("Times are UTC.", "Record fields: user", "| login | A user logged on |"));
+
+        // Proposed from the entries: the documented step's manual carries the extraction's flag.
+        call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(logon())), chat);
+        final DocumentedManual manual = new ManualSections(notesTool, consent).manual(BUILD, notesTool.notesOf(
+                BUILD));
+        assertThat(manual.entries()).singleElement().satisfies(entry -> assertThat(entry.documentationError())
+                .isEqualTo("listed twice"));
+        // Read again unchanged: the answer kept, the model not asked again.
+        call(Map.of("build", BUILD, "section", id("2. Sessions")), chat);
+        assertThat(asked).filteredOn(question -> question.system().startsWith("You read one section")).hasSize(1);
+    }
+
+    @Test
+    void aSideCallGivenUpOnWritesNothingTheSectionsTextIsGivenAndTheNotesAreUnchanged() throws Exception {
+        final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch answered = new java.util.concurrent.CountDownLatch(1);
+        final ModelSideCalls slow = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "a slow model (manual-sections)";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                if (question.system().startsWith("You read one section")) {
+                    try {
+                        release.await();
+                    } catch (final InterruptedException e) {
+                        // Given up on: answers all the same, late.
+                    }
+                    answered.countDown();
+                }
+                return new Answer("{\"types\": [{\"value\": \"login\", \"title\": \"Logon\", "
+                                  + "\"documentation_error\": \"late\"}]}", 0, 0);
+            }
+        };
+        final ToolCallContext chat = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "chat-2",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .userQuestions(UserQuestions.NONE)
+                .sideCalls(slow)
+                .build();
+        // The pick made first, without side calls: then nothing more is written by reading.
+        call(Map.of("build", BUILD, "section", id("2. Sessions"), "sections", List.of("all")),
+                BuildToolCalls.context());
+        final Map<String, Object> notesBefore = notesTool.notesOf(BUILD);
+        tool.setSectionExtractionWait(java.time.Duration.ofMillis(200));
+
+        // Read with a wait that passes before the answer: the section's text, said so.
+        final Map<String, Object> read = call(Map.of("build", BUILD, "section", id("2. Sessions")), chat);
+        release.countDown();
+        assertThat(answered.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        Thread.sleep(200);
+
+        assertThat(read).containsKey("text").doesNotContainKey("extracted");
+        assertThat((String) read.get("extraction_failed")).startsWith("No side call's extraction (no answer within");
+        assertThat(notesTool.notesOf(BUILD)).isEqualTo(notesBefore);
     }
 
     @Test
