@@ -6992,6 +6992,129 @@ Settled with the user before building (2026-12-23):
   held-back 1102 record checked through the final translation) and a documented type whose documented name differs
   from its logged value, which must be reconciled with the sampled type, not flagged unseen or catalogued twice.
 
+#### Long vendor manuals: chunked extraction and a parsed-documentation cache (proposed, 2026-12-23)
+
+Proposed, not built. Why: a reference manual for a large system (SAP's security audit log is the model) runs to
+hundreds of pages and hundreds of event types, most of its chapters not about events, and cannot be cut down without
+losing the event and field reference the build needs. Today the model reads the manual whole and sends it back whole.
+
+**Measured.** Eval cases 167 to 169 (`EvalManuals`, generated from a seed: invented vendors with a SAP-like shape,
+layouts varying, events spread across chapters, a field reference by labels, a few dozen types in the sample, held-back
+records of six unseen types, two types logged under another spelling, one found only beyond the sample). Reference
+runs (no model) pass all three, 57 checks each, held-back records included; sizes from `AbstractEvalTest.noteSizes`:
+
+| | 167 Fleetdesk (JSON lines) | 168 Gatehouse (key=value) | 169 Orbis (SAP-like messages) |
+|---|---|---|---|
+| Manual | 311,509 chars (~78k tokens), 104 pages | 920,066 chars (~230k tokens), 307 pages | 1,205,505 chars (~301k tokens), 402 pages |
+| Headings (chapters) | 428 (23) | 1,119 (35) | 1,574 (13) |
+| Largest section without a sub-heading | 15,410 | 48,833 (error messages) | 112,058 (system log messages, not audit) |
+| Event types documented / sampled / unseen | 124 / 30 / 94 | 244 / 40 / 204 | 564 / 48 / 516 |
+| `record_source_notes` `documents` argument | 321,464 chars | 940,181 | 1,231,076 |
+| `catalogue_event_types` first listing | 18,621 | 19,727 | 18,683 |
+| `proposals` argument (every documented type) | 49,507 | 94,661 | 219,487 |
+| Its result (whole / shown) | 66,063 / 31,618 | 112,345 / 34,143 | 263,750 / 37,032 |
+| Documented step (`documented_step`, whole / shown) | 30,926 / 30,926 | 60,902 / 32,543 | 138,184 / 36,820 |
+| Keep-or-leave table of the unseen types | 20,615 | 41,778 | 87,605 |
+| Catalogue in the notes block | 13,469 | 25,683 | 59,757 |
+| Reference run | 117 s | 140 s | 210 s |
+
+Where today's tools break is the model's side, not Stroom's: nothing was refused; a 1.2 MB Documentation doc stores
+and reads back (`doc.data` is a longblob; `max_allowed_packet` is 64 MiB, MySQL 8's default, in the test
+database); the notes block grows about 106
+chars a type. But (1) the manual goes into Stroom only as a tool argument the model writes out verbatim (78k to 301k
+tokens of output, in parts as the description says) after reading it in workspace reads of 20,000 chars (16 to 61
+reads); (2) the proposals are one argument of every documented type at about 390 chars a type, written after reading
+the whole manual, with nothing kept if the turn or session ends midway; (3) results past 40,000 chars are outlined
+(`LargeResults`), so for 169 the documented step shows 37k of 138k chars and the agent must page the rest with `jq`
+itself, and the keep-or-leave table put to the user is 88k chars; (4) the documented step's label lookup is
+feed-wide (`documented_alignment.labels`), while a message catalogue gives each message's variable data its own
+meaning ("&A is the transaction code" for one message, "&A is the RFC function module" for the next), which the
+reference solution can only write as per-type rules; (5) chapters of non-audit messages (169's 112k-char chapter of
+system log messages with codes of the same shape) are easily taken for event types.
+
+Proposal, in the existing tools (no new tool):
+
+1. **(a) Stroom holds the manual.** `record_source_notes` `documents[]` takes `path` (a workspace file: an
+   attachment in the chat, a file the client wrote over /mcp) beside `text` and `uuid`; Stroom reads the file, keeps
+   it verbatim as today's Reference doc and the model never sends the text. The result gives an outline
+   (`ManualOutline`, new, not a tool): sections by heading (a heading-less run, such as a PDF's text, cut at blank
+   lines near 8,000 chars), tables and fenced or indented example blocks never split, a small overlap (the section's
+   heading path and the last paragraph before it), and per section its id, heading path, chars, a hash and a guessed
+   kind: `event_reference` (a table or run of headings of codes, an example record matching the feed's splitter),
+   `field_reference`, `glossary`, `other`. For 169 the outline is about 1,600 entries, so the result gives the
+   counts by kind and the event and field reference sections only (some 200 lines), the rest by `jq` on the saved
+   outline.
+2. **(b) Shared reference first.** The agent reads the field-reference and glossary sections and records the label
+   lookup and conventions (time format, "variable data" notation, how an object is named) in
+   `record_source_notes` `fields` as today plus `conventions`; Stroom carries both, short, into every later
+   section's read (`read_document` of a section returns them above the text).
+3. **(c) A section at a time.** `catalogue_event_types` `proposals` takes `section` (the outline id) and each
+   proposal's examples by pointer (`{section, line, lines}`), and Stroom copies the vendor's exact text from the doc,
+   so no example is retyped. Labels may be per type (`labels` on a proposal) as well as feed-wide. Stroom keeps which
+   sections are done, by hash, in the cache (g), so a later call, a later session or another agent carries on from the
+   first section not done; `listed` says "sections done 37 of 112 event-reference sections". A section of
+   `other` kind is not asked for; a section the agent finds holds no types is marked done empty.
+4. **(d) Merging.** Proposals from different sections for one condition value are merged by the normalisation the
+   documented step already uses (`DocumentedReconcile.normalised`); a type described differently in two places
+   (title, action or labels differ) is kept once and put to the user in one table, as for the vendor's description
+   against a merged type's.
+5. **(e) Then the existing stages**, unchanged but paged: the documented step (`DocumentedTypes.stage`) gives 50
+   unseen types a page (14k to 17k chars a page at today's 270 to 330 chars a type; 169 is 11 pages), each page aligned
+   before the next is shown; the keep-or-leave form is a page's types with a "the same for the rest of this chapter"
+   option rather than one 88k-char table.
+6. **(f) Who reads the sections.** In the Stroom chat, an option: `record_source_notes` with `extract=true` runs a
+   side call a section (`ModelSideCalls`, `stroom.ai.sideCalls.modelRef`), each given the section and the shared
+   reference (b), asked to extract (codes, titles, conditions, labels, example pointers), never to map; answers are
+   checked as the agent's are (pointers must land on text in the section, codes on the conditions) and cached by
+   `SideCallCache` as well as (g). Over /mcp (no sampling in Claude Code) the agent itself works section by section
+   with the same calls, the progress kept by Stroom (c).
+7. **(g) The parsed-documentation cache.** A Documentation doc beside each Reference doc,
+   `<feed> - Reference - <title> - Parsed`, its own doc because the Reference doc stays verbatim and the source notes'
+   JSON block should not grow by the whole extraction (169: about 220k chars of proposals against 60k of catalogue). It
+   holds a JSON block (as the notes do) keyed by the Reference doc's uuid, the SHA-256 of its text and an extraction
+   version (`ManualExtraction.VERSION`, raised when the outline or extraction rules change); a hash a section; the
+   outline; the shared reference; each section's entries (examples as pointers); and provenance: when, by which model
+   (the chat's or side call's model, or "agent over /mcp" with its client name), by whom. It is not in the build
+   record: it is carried into a build and written back the way the notes are (`CatalogueNotes.carryBesideFeeds`,
+   with promotion moving it beside the feed). A changed manual re-extracts only the sections whose hash changed;
+   pointers into unchanged sections are kept, those into changed ones dropped with their entries. An extraction by a
+   weaker model stays until the manual changes or the user asks (`re_extract=true`, a whole manual or named
+   sections); the listing says which model made it. Sizes: well inside a doc (169's would be about 300k chars); the
+   notes block itself does not change.
+8. **(h) "Too large"** is set from measurement, not guessed: once real-model runs of 167 to 169 (and a second seed of
+   169 at 800 pages) have been made with the chunked path, the threshold is where per-section recall of the held-back
+   types falls below the 100-page case's, or the extraction's cost or time passes a limit the user sets. Above it,
+   `record_source_notes` says the manual is too large to read whole and asks the user for its audit event
+   reference, field reference and examples only (chapters named from the outline's kinds), before any extraction.
+   Until then the reference runs above are the only numbers: all three fit Stroom; none fits one model turn.
+
+Classes touched: `RecordSourceNotesTool` (`path`, the outline, `extract`, `re_extract`, the threshold),
+`CatalogueEventTypesTool` and `DocumentedTypes` (`section`, pointers, per-type labels, paging),
+`DocumentedReconcile` (merging across sections), `CatalogueNotes` (carrying the cache), `ModelSideCalls` and
+`SideCallCache` (per-section side calls), `DocumentedFields` (per-type labels for the draft), new `ManualOutline`
+and `ManualExtraction` (not tools), TOOLS.md and the server instructions (under their 20,000-char cap). Tool
+descriptions: about +350 chars on `record_source_notes` (1,466 today) and +250 on `catalogue_event_types` (3,947
+today), some 150 tokens a call, paid by every build; the outline and paging hints come in results only when a manual
+is long.
+
+Open questions for the user:
+
+* **(i) Threshold or always chunk?** Should a manual over a size (say 100k chars, 30 pages) always take the chunked
+  path, or should the agent ask first, with the outline's counts and an estimate of the calls it will take?
+* Is a side call a section in the chat (f) wanted, and on which model: the chat's, or the side-call model, and is a
+  weaker side-call model's extraction acceptable to cache (g) without the user's say?
+* Should the cache be shared across feeds (two feeds of one vendor manual find it by the text's hash wherever the
+  user can read it), or kept per feed as the notes are?
+* When the manual changes, should types confirmed from changed sections be re-asked, or kept and only new ones
+  added?
+* Where two sections describe one type differently, ask the user each time (one table), or prefer the more specific
+  section (the event reference over an overview chapter)?
+* Page the documented step by 50 types, or by the manual's own chapters?
+* PDFs: should Stroom accept only text or Markdown (converted outside Stroom), or take a PDF's text with page numbers
+  as the outline's sections?
+* Should the "too large" answer (h) let the user give chapters by name from the outline, Stroom then keeping only
+  those chapters as the Reference doc?
+
 #### Translation
 
 * `draft_translation_mapping` makes one rule per (event type, way of recognising it), in catalogue order, then the
@@ -9129,6 +9252,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | 2026-12-23 | Mapping documentation-only unseen event types stays bulk to the agent (variant 1, as built), decided by the user after the trial of four ways (cases 68, 163, 166; Haiku and Sonnet; 3-6 runs each): bulk translated the held-back records 100% on 163 (both models), 96% (Haiku) and 100% (Sonnet) on 166, 100% on 68, at the lowest cost ($0.001-0.002 a run on Haiku for 163/166, $0.018 for 68's 180 types); side calls per type (variant 2) and the hybrids (3, 4) were no more accurate (68 on Haiku 88-98%, with 2-25 invalid paths; 163 hybrid on Haiku 67-83%) and cost more; batched side calls with the nearest placements pre-filled (variant 4+pre) are the fallback should bulk stop fitting. With it, the field check: once the documentation is aligned, every field the mapping reads for an event type kept from the documentation with no sampled record (its actor's, its placements') must be one the records name or a pristine example names as the feed reads it (`SourceNotes.DOCUMENTED_EXAMPLE_FIELDS`, `DocumentedTypes.pristineFields`); otherwise draft_translation_mapping is refused, each field said with the fields it likely is (those ending in it as a path, else in its last part: `detail.revoked_by.name` -> `json.detail.revoked_by.name`), to be fixed in the type's placements or actor. It bites at the draft, where every source of such a field (placements given at proposal, before the examples were aligned; the actor; later updates) meets the aligned examples; the documented step's labels are said back, not refused (a label alone reads nothing). TestCatalogueTranslation (`aFieldATypeKeptFromTheDocumentationReadsThatNeitherTheRecordsNorAPristineExampleNameRefusesTheDraft`), TestDocumentedFields | Event type catalogue |
 | 2026-12-23 | A documented field label's field given by a bare name (`SubjectUserName`) that ends exactly one record field (else one example field), compared normalised, is taken as that field and said; one in neither the records nor an example is kept and said back with the fields ending in its name, never refused; the documented step's hint gives its example field as `record_fields` names it (decided while building, from the eval batch's labels kept as neither). TestCatalogueDocumentedStage (`aLabelsBareNameEndingOneRecordFieldIsTakenAsItAndOneInNeitherIsSaidWithTheLikelyFields`) | Event type catalogue |
 | 2026-12-23 | A merged documented type's description is compared with the vendor's by where it comes from, not replaced (decided by the user; replaces "the vendor's description replaces the sampled type's on a merge" of the row below): a record field whose logged values vary is kept, not compared; a constant logged message or the catalogue's confirmed text is compared with `DocumentedReconcile.normalised` (only punctuation, case and spacing set aside); equal is kept silently; different goes into one table form for the build (current, logged or confirmed; vendor's; the agent's suggestion from `documented_alignment.descriptions`), each row choosing Suggested (the default, as the suggested placements' form applies its suggestions), Logged/Current or Vendor; a chosen text over a logged message is written as fixed text in place of it, the message kept as Data (`SourceNotes.FIXED_DESCRIPTIONS`). Decided while building: more rows than a form holds get one choice for all, or the chat for each; a type with no description takes the vendor's silently. TestCatalogueDocumentedStage, TestDocumentedReconcile, TestCatalogueTranslation. | [Documented event types after the catalogue](#documented-event-types-after-the-catalogue-built-2026-12-23) (8); TOOLS.md (catalogue_event_types) |
+| 2026-12-23 | Long vendor manuals (proposed, not built): Stroom reads the manual from a workspace file and keeps it, never re-sent by the model; an outline by headings (tables and examples whole) with each section's kind; the field reference and glossary read first and carried into every section; event types extracted a section at a time through `catalogue_event_types` (`section`, examples by pointer), progress kept by Stroom; merged across sections by today's normalisation; the documented step paged 50 types a page; a per-section side call in the chat as an option; a parsed-documentation cache doc beside the Reference doc keyed by its uuid, text hash, section hashes and an extraction version, with provenance, carried like the notes; the "too large" threshold to be set from real-model runs of eval cases 167 to 169 (reference runs pass; sizes measured). Open questions put to the user. | [Long vendor manuals](#long-vendor-manuals-chunked-extraction-and-a-parsed-documentation-cache-proposed-2026-12-23) |
 | 2026-12-23 | Documented event types after the catalogue, built: documented types the sample has no record of wait until the sampled sets and the catch-all are confirmed; one logged under another spelling (equal once normalised) is merged into the sampled type without asking; the documented step (`documented_step`) takes the agent's alignment (`documented_alignment`: same, labels, examples), puts looser matches to the user in one form, keeps the label-to-field lookup and pristine examples (check records only) the draft reads a kept-unseen type's fields from; the Events documentation and `review_coverage` (`kept_unseen`) say which are kept from the vendor documentation, not seen in the data. Replaces the part of the 2026-12-05 row "Documented event types the sample has no record of are searched for" that asked at the first listing or confirmation (its (1)); the search, keep and leave-out forms stand. TestCatalogueDocumentedStage, TestDocumentedReconcile, TestCatalogueDocumentedTypes, TestDocumentedFields, TestEventFieldDocs, TestReviewCoverageTool, TestCoverageReads, TestMappingSampleCheck; eval cases 163, 166. | [Documented event types after the catalogue](#documented-event-types-after-the-catalogue-built-2026-12-23); TOOLS.md (catalogue_event_types, review_coverage) |
 | 2026-12-23 | Documented event types get their own stage after the catalogue of sampled types is confirmed: reconciled with the confirmed types (names and field labels) before any is called unseen, the feed searched only for what's left, the rest mapped from the documentation (agent, tool-guided; examples that don't parse used as far as they go, the type unverified without a pristine one) (decided by the user; built the same day, see the next row) | [Documented event types after the catalogue](#documented-event-types-after-the-catalogue-built-2026-12-23) |
 | 2026-12-23 | Only Elasticsearch's own `index_not_found_exception` answer to `_resolve/index` means an index name stands for nothing (decided by the user). Any other HTTP 404, such as a reverse proxy's in front of the cluster, is not known: the existing-index lookup (the drop step's check) says UNKNOWN with the status and that it wasn't Elasticsearch's index-not-found answer, never "Not needed" or done; the concrete indices behind an Elastic Index doc fail rather than come back as none; the template read says it beside the template found by pattern. Checked on Elasticsearch 9.5: a missing name, or a list with a missing name, is 404 `index_not_found_exception`; a wildcard matching nothing is 200 with empty lists; an unknown remote cluster is 404 `no_such_remote_cluster_exception` | [Indexing runs (built)](#indexing-runs-built) |
