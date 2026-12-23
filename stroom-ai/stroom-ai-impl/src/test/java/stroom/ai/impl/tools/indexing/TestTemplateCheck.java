@@ -372,7 +372,7 @@ class TestTemplateCheck {
                                                 && n.contains("user.name -> User.Id"))
                 .anyMatch(n -> n.startsWith("not in the example, named in its style (PascalCase")
                                && n.contains("source.ip -> Client.IPAddress"))
-                .anyMatch(n -> n.startsWith("in the example but not in this source") && n.contains("Keyfob.Serial")
+                .anyMatch(n -> n.startsWith("the example's names not paired with a path") && n.contains("Keyfob.Serial")
                                && n.contains("User.Name"));
 
         final Built built = fromExample(planTemplate(named.fields()), IndexingFixtures.json(KEYFOB), base);
@@ -428,7 +428,7 @@ class TestTemplateCheck {
                 .containsEntry("EventSource/Device/HostName", "hostName")
                 .containsEntry("EventSource/Client/IPAddress", "clientIpAddress")
                 .containsEntry("EventDetail/Description", "message");
-        assertThat(named.notes()).anyMatch(n -> n.startsWith("in the example but not in this source")
+        assertThat(named.notes()).anyMatch(n -> n.startsWith("the example's names not paired with a path")
                                                 && n.contains("lastModified") && n.contains("user.createdOn")
                                                 && n.contains("userName"));
         final Built built = fromExample(planTemplate(named.fields()), camel, Map.of());

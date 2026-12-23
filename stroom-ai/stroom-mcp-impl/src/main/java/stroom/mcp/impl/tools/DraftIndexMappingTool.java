@@ -38,6 +38,7 @@ import stroom.ai.impl.tools.generation.XsltStyle;
 import stroom.ai.impl.tools.indexing.Discovery;
 import stroom.ai.impl.tools.indexing.EcsSchema;
 import stroom.ai.impl.tools.indexing.ExampleNames;
+import stroom.ai.impl.tools.indexing.ExampleTemplates;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.GroupedFields;
@@ -948,6 +949,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         if (draft.exampleTemplate != null) {
             withExtras(fields, extras, draftNotes);
+            // Named after the example first, so a path one is given for may already be read by a field the tool
+            // named: the given one takes the path over, so no path is indexed twice.
+            ExamplePlans.takeOverPaths(fields, extras.stream().map(PlannedField::name).toList(), draftNotes);
             tools.removeAll(extras.stream().map(PlannedField::name).toList());
         }
         // Nested Data (a structured old/new value), named as the plan names its fields: after the example, so its names
@@ -960,7 +964,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 .map(PlannedField::name)
                 .findFirst()
                 .orElse("EventTime");
-        if (FieldPlan.ELASTICSEARCH.equals(backend) && fields.stream().noneMatch(f -> "@timestamp".equals(f.name()))) {
+        // A data stream's documents need @timestamp; an example with neither names the time its own way (EventTime).
+        if (FieldPlan.ELASTICSEARCH.equals(backend) && fields.stream().noneMatch(f -> "@timestamp".equals(f.name()))
+            && (draft.composedExample == null || ExamplePlans.timestamped(draft.composedExample))) {
             fields.add(PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"));
             timeField = "@timestamp";
         }
@@ -1045,6 +1051,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 : replaced(replaces, plan, populated);
         memory.keepPlanPopulation(plan.indexName(), withNames);
         memory.keepPlanStreams(plan.indexName(), streamIds);
+        memory.keepPlanExample(plan.indexName(), FieldPlan.ELASTICSEARCH.equals(backend)
+                ? draft.composedExample
+                : null);
         final Map<String, Object> reply = new LinkedHashMap<>(plans.reply(plan, withNames, written));
         plans.keepForBuild(buildOf(context, streamIds), plan);
         // No XSLT here: save_xslt index_plan= generates it, and half the reply was code the agent never reads.
@@ -1055,6 +1064,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         redrafted.ifPresent(again -> result.put("redrafted", again.said()));
         for (final String key : List.of("plan", "problems", "rendered")) {
             result.put(key, reply.remove(key));
+        }
+        if (FieldPlan.ELASTICSEARCH.equals(backend) && draft.composedExample != null) {
+            result.put("rendered", exampleRendered(plan, draft.composedExample));
         }
         result.put("convention_paths_not_in_sample", unused);
         result.putAll(reply);
@@ -1356,6 +1368,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             return wanted;
         }
         final Map<String, Object> composed = TemplateMappings.compose(example, components).body();
+        draft.composedExample = composed;
         final Map<String, Set<String>> known = new LinkedHashMap<>();
         profiles.values().forEach(other -> fieldMap(other).forEach((path, spec) ->
                 known.computeIfAbsent(path, k -> new LinkedHashSet<>()).add(String.valueOf(spec.get("name")))));
@@ -1748,6 +1761,14 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         final PlanSources.Collapsed anyAction = PlanSources.anyActionData(plan.fields());
         plan = plan.withFields(anyAction.fields());
+        final Map<String, Object> example = plan.isElasticsearch()
+                ? memory.planExample(indexName)
+                : null;
+        final List<String> exampleNotes = new ArrayList<>();
+        if (example != null) {
+            plan = ExamplePlans.pairedWithExample(plan, ExamplePlans.changedNames(changes), example,
+                    exampleNotes);
+        }
         refuseRecipientsAsActor(plan, NullSafe.map(memory.planPopulation(indexName)).keySet());
         // The streams given, else those the plan was drafted from.
         final List<Long> planStreams = streamIds.isEmpty()
@@ -1780,6 +1801,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 inputs.translationWrites(streamIds.isEmpty()
                         ? memory.planStreams(indexName)
                         : streamIds)));
+        if (example != null) {
+            result.put("rendered", exampleRendered(amended, example));
+        }
         // The build's latest plan for the index, kept in its record: the saved indexing XSLT is behind it until saved
         // again (otherwise an amended namespace is lost behind the plan kept with the XSLT).
         final String build = pipelineUuid != null
@@ -1790,6 +1814,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             plans.behind(pipelineUuid).ifPresent(behind -> result.put("indexing_xslt", behind));
         }
         final List<String> amendNotes = new ArrayList<>(anyAction.notes());
+        amendNotes.addAll(exampleNotes);
         amendNotes.addAll(grouped.notes());
         if (!amendNotes.isEmpty()) {
             result.put("draft_notes", amendNotes);
@@ -1798,6 +1823,19 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             result.put("feed_index", feedIndex);
         }
         return result;
+    }
+
+    // The plan's index template as propose_index_template builds it from the example: the example's settings,
+    // components and mapping style, and no convention's (ecs@mappings) the example doesn't compose.
+    private Map<String, Object> exampleRendered(final FieldPlan plan, final Map<String, Object> composed) {
+        final Map<String, Object> full = castMap(plan.elasticTemplate(plan.indexName(), null, false, plans.ecs())
+                .get("body"));
+        final ExampleTemplates.Built built = ExampleTemplates.fromExample(full, composed, Map.of(), false,
+                List.of(), List.of(), IndexingHelpers.ecsBase(composed), plans.ecs());
+        final Map<String, Object> rendered = new LinkedHashMap<>();
+        rendered.put("name", plan.indexName());
+        rendered.put("body", built.body());
+        return rendered;
     }
 
     // The fields a translation's repeated group writes (each recipient one User with its Id and Domain): one field
@@ -1938,6 +1976,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         private IndexExamples.FromIndex followed;
         private String likeNote;
         private String readDoc;
+        // The example's template composed with its components, once read: what the plan's preview follows.
+        private Map<String, Object> composedExample;
 
         private Draft(final ToolCall call) {
             convention = stringArg(call, CONVENTION_ARG);

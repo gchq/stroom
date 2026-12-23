@@ -11246,10 +11246,23 @@ action (not `authenticate.*`, `copy.*`). Under ECS a Data element whose name is 
 written another way (`source_ip`, `SourceIp` as `source.ip`) is planned under that name (`ecs_data_elements`);
 abbreviations are not guessed. With an example, fields take the example's names for the same data and the rest are
 named in its style (`ExampleNames.namesFromExample`), its components composed as Elasticsearch composes them;
-`subobjects: false` in the example is kept in the plan. Without an example, `extra_fields` go in before the tool's
-own fields: one reading a path alone takes it (no field of the tool's for it; a union of paths takes none), and one
-named as a field already planned replaces it (`draft_notes` says so); with an example they are added after it, also
-replacing by name. For Elasticsearch `@timestamp` from `EventTime/TimeCreated` if not planned. Where a name is a value
+`subobjects: false` in the example is kept in the plan. An example name that is one path's elements whole is that
+path's (`UserId` the actor's `EventSource/User/Id`, not a recipient's `Send/Destination/User/Id`, whose trailing
+elements it also is). Names that fit only by meaning (`Email.Recipient.Id` for `Send/Destination/User/Id`: each
+side of an exchange by any of its names, Sender/From/Client as source, Recipient/To/Target as destination; a path
+fitting a name most closely of all the plan reads or the sample populates) are paired by the draft and noted
+(`paired by meaning`) for the user to confirm or amend in the plan table; the example's names left unpaired are
+listed (`the example's names not paired with a path of this source`) for the agent to pair with `changes=`, never
+said to be missing from the sample. The example's time name (Stroom flat `EventTime`, a convention's name for
+`EventTime/TimeCreated` it maps as a date) names the time field, with no `@timestamp` unless the example maps it or
+is a data stream; the reply's `rendered` is the template the example gives (its settings, components and keyword
+style, no `ecs@mappings` it doesn't compose), for an amendment too. Without an example, `extra_fields` go in before
+the tool's own fields: one reading a path alone takes it (no field of the tool's for it; a union of paths takes
+none), and one named as a field already planned replaces it (`draft_notes` says so); with an example they are added
+after it, also replacing by name, and each takes over the path it reads from any field the tool named for it, so no
+path is indexed twice. A `changes=` to a plan drafted from an example does the same, and types a field the example
+maps as the example types it (`draft_notes` says both). For Elasticsearch `@timestamp` from `EventTime/TimeCreated`
+if not planned (with an example, only as above). Where a name is a value
 and also the object holding another, the tool's own field is renamed (`name.value`, or joined at the clash:
 `user.id` under `user` becomes `user_id`) and the draft kept, said in `draft_notes`; a clash between fields given or
 the convention's is refused, naming where each came from. A tool field whose path ends as one a planned field reads

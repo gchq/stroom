@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.IndexingHelpers.TemplateTarget;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.indexing.TemplateCheck;
+import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules.ComponentRule;
 import stroom.ai.impl.tools.instructions.InstructionRules.ComponentRules;
@@ -991,6 +992,64 @@ class TestIndexTemplateTools {
         assertThat(indexes.otherIndex(build, "acme-v1", null)).isEmpty();
         indexDoc("acme-2026");
         assertThat(indexes.otherIndex(build, "acme-{_year}", null)).isEmpty();
+    }
+
+    // A Stroom flat example whose emails are objects (Email.Recipient.Id): the template built from it keeps them as
+    // objects, maps them as the example does, and takes the example's settings and priority, with no ecs@mappings.
+    @Test
+    void testAFlatExampleWithObjectFieldsKeepsThemAsObjects() {
+        keepingExamples("MAIL");
+        final String flat = """
+                PUT _index_template/mail-relay-v1
+                {"index_patterns": ["mail-relay-v1*"], "priority": 150,
+                 "template": {"settings": {"index": {"number_of_shards": 1, "number_of_replicas": 0,
+                                                     "refresh_interval": "5s", "codec": "best_compression"}},
+                              "mappings": {"dynamic": true, "properties": {
+                                "StreamId": {"type": "long"}, "EventId": {"type": "long"},
+                                "EventTime": {"type": "date"},
+                                "UserId": {"type": "keyword", "ignore_above": 256},
+                                "SourceIp": {"type": "ip"},
+                                "Email": {"type": "object", "properties": {
+                                  "Sender": {"type": "object", "properties": {
+                                    "Id": {"type": "keyword", "ignore_above": 256}}},
+                                  "Recipient": {"type": "object", "properties": {
+                                    "Id": {"type": "keyword", "ignore_above": 256},
+                                    "Domain": {"type": "keyword", "ignore_above": 256}}}}}}}}}""";
+        documents = TemplateCheck.jsonXmlDocuments("""
+                <?xml version="1.1"?><array xmlns="http://www.w3.org/2005/xpath-functions">
+                <map><number key="StreamId">7</number><number key="EventId">1</number><string key="EventTime">\
+                2026-09-28T10:00:00.000Z</string><string key="UserId">alice</string>\
+                <string key="SourceIp">10.0.0.1</string><string key="Verdict">clean</string>\
+                <map key="Email"><map key="Sender"><string key="Id">alice@corp.example</string></map>\
+                <map key="Recipient"><string key="Id">bob@partner.example</string>\
+                <string key="Domain">partner.example</string></map></map></map></array>""".strip());
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "EventTime", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("EventTime", "date", "EventTime/TimeCreated"),
+                PlannedField.of("UserId", "keyword", "EventSource/User/Id"),
+                PlannedField.of("SourceIp", "ip", "EventSource/Client/IPAddress"),
+                PlannedField.of("Verdict", "keyword", "EventDetail/Send/Data[@Name='verdict']/@Value"),
+                PlannedField.of("Email.Sender.Id", "keyword", "EventDetail/Send/Source/User/Id"),
+                PlannedField.of("Email.Recipient.Id", "keyword", "EventDetail/Send/Destination/User/Id"),
+                PlannedField.of("Email.Recipient.Domain", "keyword", "EventDetail/Send/Destination/User/Domain")));
+        final ProposeIndexTemplateTool tool = proposeTool();
+        tool.setConsent(world.feeds.consent);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> shown = run(tool, ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", "p1",
+                "plan", plan.toJson(), "example_template", flat), user);
+
+        assertThat(shown).containsEntry("agreed", true);
+        @SuppressWarnings("unchecked") final Map<String, Object> template = (Map<String, Object>) shown.get("template");
+        assertThat(template).doesNotContainKey("composed_of").containsEntry("priority", 150);
+        final Map<String, Map<String, Object>> mapped = TemplateMappings.readMappingFields(template);
+        assertThat(mapped.get("Email")).containsEntry("type", "object");
+        assertThat(mapped.get("Email.Recipient")).containsEntry("type", "object");
+        assertThat(mapped.get("Email.Recipient.Domain")).containsEntry("type", "keyword")
+                .containsEntry("ignore_above", 256);
+        // New to the index, mapped as the example maps keywords.
+        assertThat(mapped.get("Verdict")).containsEntry("ignore_above", 256);
+        assertThat(mapped).doesNotContainKey("Email.Recipient.Id.keyword");
     }
 
     // The world's own examples, kept in its build, whose feeds are those given (none: a build with no feed yet).

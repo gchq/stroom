@@ -65,6 +65,7 @@ class IndexingMemory {
     private final Map<String, Map<String, Object>> plans = bounded();
     private final Map<String, Map<String, Double>> planPopulations = bounded();
     private final Map<String, List<Long>> planStreams = bounded();
+    private final Map<String, Map<String, Object>> planExamples = bounded();
     private final Map<String, Timed<Map<String, Map<String, Object>>>> passed = bounded();
     private final Map<String, ShownPlan> shownPlans = bounded();
     private final Map<String, String> confirmedPlans = bounded();
@@ -306,6 +307,25 @@ class IndexingMemory {
         }
     }
 
+    /// Keeps the example index template (composed with its components) a plan was drafted from, so an amendment
+    /// follows it too.
+    ///
+    /// @param indexName The plan's index name.
+    /// @param example   The example's body; null forgets any kept (a plan drafted without one).
+    void keepPlanExample(final String indexName, final Map<String, Object> example) {
+        if (example == null) {
+            planExamples.remove(user() + "\n" + indexName);
+        } else {
+            planExamples.put(user() + "\n" + indexName, example);
+        }
+    }
+
+    /// @param indexName A plan's index name.
+    /// @return The example index template this user's plan for it was drafted from, or null.
+    Map<String, Object> planExample(final String indexName) {
+        return planExamples.get(user() + "\n" + indexName);
+    }
+
     /// @param indexName A plan's index name.
     /// @return The Events streams this user's plan for it was last checked against, or none.
     List<Long> planStreams(final String indexName) {
@@ -323,6 +343,7 @@ class IndexingMemory {
         final String user = user();
         copy(planPopulations, user + "\n" + from, user + "\n" + to);
         copy(planStreams, user + "\n" + from, user + "\n" + to);
+        copy(planExamples, user + "\n" + from, user + "\n" + to);
         copy(standIns, user + "\n" + from, user + "\n" + to);
         copy(standInFields, user + "\n" + from, user + "\n" + to);
         copy(times, user + "\n" + from, user + "\n" + to);

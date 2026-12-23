@@ -26,9 +26,11 @@ import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.generation.FieldGroup;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.indexing.Discovery;
+import stroom.ai.impl.tools.indexing.ExampleNames;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
+import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader.RawHead;
 import stroom.ai.impl.tools.streams.StreamSummaries;
@@ -92,6 +94,28 @@ class TestDraftIndexMappingTool {
 
     // A recipient's element, written once per recipient by the translation's repeated group.
     private static final String RECIPIENT = "EventDetail/Send/Destination/User";
+    // A sibling mail source's index template in Stroom's flat style, its emails objects (Email.Recipient.Id), with
+    // the cluster's settings and keyword style and no ecs@mappings.
+    private static final String FLAT = "PUT _index_template/mail-relay-v1\n" + ToolJson.dumps(ordered(
+            "index_patterns", List.of("mail-relay-v1*"), "priority", 150L, "template", ordered(
+                    "settings", Map.of("index", ordered("number_of_shards", 1L, "number_of_replicas", 0L)),
+                    "mappings", Map.of("properties", ordered(
+                            "StreamId", Map.of("type", "long"), "EventId", Map.of("type", "long"),
+                            "EventTime", Map.of("type", "date"),
+                            "HostName", Map.of("type", "keyword", "ignore_above", 256L),
+                            "UserId", Map.of("type", "keyword", "ignore_above", 256L),
+                            "SourceIp", Map.of("type", "ip"),
+                            "Email", ordered("type", "object", "properties", ordered(
+                                    "Sender", ordered("type", "object", "properties", ordered(
+                                            "Id", Map.of("type", "keyword", "ignore_above", 256L))),
+                                    "Recipient", ordered("type", "object", "properties", ordered(
+                                            "Id", Map.of("type", "keyword", "ignore_above", 256L),
+                                            "Domain", Map.of("type", "keyword", "ignore_above", 256L))))))))));
+    // The paths a mail gateway's Events populated, % of events.
+    private static final Map<String, Integer> MAIL = ordered("EventTime/TimeCreated", 100,
+            "EventSource/System/Name", 100, "EventSource/Device/HostName", 100, "EventSource/User/Id", 100,
+            "EventSource/Client/IPAddress", 100, "EventDetail/TypeId", 100, "EventDetail/Description", 100,
+            "EventDetail/Send/Source/User/Id", 100, RECIPIENT + "/Id", 100, RECIPIENT + "/Domain", 100);
 
     private final IndexingWorld world = new IndexingWorld();
 
@@ -1331,6 +1355,106 @@ class TestDraftIndexMappingTool {
         assertThat(extra).doesNotContainKey("renamed_from");
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void aFlatExamplesNamesArePairedByMeaningAndItsTimeFieldFollowed() {
+        // Its UserId must not be taken by the recipient (whose trailing elements, User/Id, it also is), nor its object
+        // fields be said not to be in the sample when the sample has senders and recipients.
+        world.populated(MAIL, Map.of());
+
+        final Map<String, Object> result = draft("mail-v1", Map.of("example_template", FLAT), IndexingWorld.noForms());
+
+        assertThat(names(result)).containsEntry("EventSource/User/Id", "UserId")
+                .containsEntry("EventSource/Client/IPAddress", "SourceIp")
+                .containsEntry("EventTime/TimeCreated", "EventTime")
+                .containsEntry("EventDetail/Send/Source/User/Id", "Email.Sender.Id")
+                .containsEntry(RECIPIENT + "/Id", "Email.Recipient.Id")
+                .containsEntry(RECIPIENT + "/Domain", "Email.Recipient.Domain");
+        assertThat(fieldNames(result)).doesNotContain("@timestamp").doesNotHaveDuplicates();
+        assertThat(((Map<String, Object>) result.get("plan")).get("time_field")).isEqualTo("EventTime");
+        final List<String> notes = (List<String>) result.get("from_example");
+        assertThat(notes).noneMatch(note -> note.contains("not in this source's sample"))
+                .anyMatch(note -> note.startsWith("paired by meaning") && note.contains("Email.Recipient.Id <- "
+                                                                                       + RECIPIENT + "/Id"));
+        // The preview is the example's: no ecs@mappings, its keyword style and settings, its objects.
+        final Map<String, Object> body = (Map<String, Object>) ((Map<String, Object>) result.get("rendered"))
+                .get("body");
+        assertThat(body).doesNotContainKey("composed_of").doesNotContainKey("data_stream")
+                .containsEntry("priority", 150);
+        final Map<String, Map<String, Object>> mapped = TemplateMappings.readMappingFields(body);
+        assertThat(mapped.get("Email.Recipient")).containsEntry("type", "object");
+        assertThat(mapped.get("Email.Recipient.Id")).containsEntry("ignore_above", 256);
+        assertThat(mapped.get("HostName")).containsEntry("ignore_above", 256);
+        assertThat(mapped).doesNotContainKey("Email.Recipient.Id.keyword");
+        // Written nested, as the example maps them.
+        final String xslt = FieldPlan.fromJson((Map<String, Object>) result.get("plan")).xslt();
+        assertThat(xslt).contains("<map key=\"Email\">", "<map key=\"Recipient\">");
+    }
+
+    @Test
+    void anExampleFieldTheAgentGivesTakesOverThePathItReads() {
+        // Otherwise the tool's own field for the path stays beside it (ClientIPAddress and the agent's SourceIp both
+        // reading the client's address), and the path is indexed twice.
+        world.populated(MAIL, Map.of());
+
+        final Map<String, Object> result = draft("mail-v1", Map.of("example_template", FLAT, "extra_fields", List.of(
+                ordered("name", "ClientAddress", "type", "ip", "source", "EventSource/Client/IPAddress"),
+                ordered("name", "Email.To.Id", "type", "keyword", "source", RECIPIENT + "/Id"))),
+                IndexingWorld.noForms());
+
+        final Map<String, String> names = names(result);
+        assertThat(names).containsEntry("EventSource/Client/IPAddress", "ClientAddress")
+                .containsEntry(RECIPIENT + "/Id", "Email.To.Id");
+        assertThat(fieldNames(result)).doesNotContain("SourceIp", "Email.Recipient.Id").doesNotHaveDuplicates();
+        assertThat(sources(result)).doesNotHaveDuplicates();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pairedByTheAgentOnlyUnambiguousNamesArePairedAndItsChangesTakeOverThePaths() {
+        world.populated(MAIL, Map.of());
+        System.setProperty(ExampleNames.PAIRING_PROPERTY, ExampleNames.PAIRED_BY_AGENT);
+        try {
+            final Map<String, Object> drafted = draft("mail-v1", Map.of("example_template", FLAT),
+                    IndexingWorld.noForms());
+
+            // The actor's UserId is its path's own elements whole; the objects fit only by meaning: for the agent.
+            assertThat(names(drafted)).containsEntry("EventSource/User/Id", "UserId")
+                    .containsEntry("EventTime/TimeCreated", "EventTime");
+            assertThat(fieldNames(drafted)).doesNotContain("Email.Recipient.Id", "Email.Sender.Id", "SourceIp");
+            assertThat((List<String>) drafted.get("from_example")).anyMatch(note -> note.startsWith(
+                    "the example's names not paired with a path of this source: ") && note.contains(
+                    "'Email.Recipient.Id'") && note.contains("changes="));
+
+            final Map<String, Object> amended = draft("mail-v1", Map.of("changes", Map.of("fields", List.of(
+                    ordered("name", "SourceIp", "type", "keyword", "source", "EventSource/Client/IPAddress"),
+                    ordered("name", "Email.Sender.Id", "type", "keyword", "source",
+                            "EventDetail/Send/Source/User/Id"),
+                    ordered("name", "Email.Recipient.Id", "type", "keyword", "source", RECIPIENT + "/Id"),
+                    ordered("name", "Email.Recipient.Domain", "type", "keyword", "source",
+                            RECIPIENT + "/Domain")))), IndexingWorld.noForms());
+
+            assertThat(names(amended)).containsEntry("EventSource/Client/IPAddress", "SourceIp")
+                    .containsEntry("EventDetail/Send/Source/User/Id", "Email.Sender.Id")
+                    .containsEntry(RECIPIENT + "/Id", "Email.Recipient.Id")
+                    .containsEntry(RECIPIENT + "/Domain", "Email.Recipient.Domain");
+            assertThat(sources(amended)).doesNotHaveDuplicates();
+            // Checked against the example: its SourceIp is an ip.
+            assertThat(((List<Map<String, Object>>) ((Map<String, Object>) amended.get("plan")).get("fields")))
+                    .filteredOn(field -> "SourceIp".equals(field.get("name")))
+                    .extracting(field -> field.get("type"))
+                    .containsExactly("ip");
+            assertThat((List<String>) amended.get("draft_notes")).anyMatch(note -> note.startsWith(
+                    "'Email.Recipient.Id' takes over " + RECIPIENT + "/Id from "));
+            final Map<String, Object> body = (Map<String, Object>) ((Map<String, Object>) amended.get("rendered"))
+                    .get("body");
+            assertThat(body).doesNotContainKey("composed_of");
+            assertThat(TemplateMappings.readMappingFields(body).get("Email.Sender")).containsEntry("type", "object");
+        } finally {
+            System.clearProperty(ExampleNames.PAIRING_PROPERTY);
+        }
+    }
+
     private Map<String, Object> draft(final Map<String, Object> arguments, final ToolCallContext context) {
         return draft("firewall-edge-v1", arguments, context);
     }
@@ -1523,6 +1647,13 @@ class TestDraftIndexMappingTool {
             names.put(String.valueOf(field.get("source")), String.valueOf(field.get("name")));
         }
         return names;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> sources(final Map<String, Object> result) {
+        return ((List<Map<String, Object>>) ((Map<String, Object>) result.get("plan")).get("fields")).stream()
+                .map(f -> String.valueOf(f.get("source")))
+                .toList();
     }
 
     @SuppressWarnings("unchecked")
