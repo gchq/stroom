@@ -49,7 +49,7 @@ class TestKeptManuals {
     @Test
     void aShortManualIsReadWholeAndNothingIsOutlined() {
         final Map<String, Object> read = KeptManuals.reading("ACME - Reference - Codes", "u1", "## Codes\n",
-                new KeptManuals.Threshold(100, "a test"), null, null);
+                new KeptManuals.Threshold(100, "a test"), null);
 
         assertThat(read).isEqualTo(Map.of("name", "ACME - Reference - Codes", "uuid", "u1", "chars", 9, "read",
                 "whole"));
@@ -60,11 +60,12 @@ class TestKeptManuals {
     void aLongManualWithoutAWorkspaceIsOutlinedButNotSaved() {
         final Map<String, Object> read = KeptManuals.reading("ACME - Reference - Codes", "u1",
                 "## Events\n\n" + "Event A1, B2 and C3. ".repeat(10), new KeptManuals.Threshold(100, "a test"),
-                null, null);
+                null);
 
         assertThat(read).containsEntry("read", "by section").containsKey("outline");
         assertThat((Map<String, Object>) read.get("outline")).doesNotContainKey("saved");
-        assertThat((String) read.get("how")).contains("from your copy of the manual").doesNotContain("jq");
+        assertThat((String) read.get("how")).contains("catalogue_event_types section=<id>").doesNotContain("jq");
+        assertThat((Map<String, Object>) read.get("outline")).doesNotContainKey("event_reference");
     }
 
     private static ToolCallContext context() {

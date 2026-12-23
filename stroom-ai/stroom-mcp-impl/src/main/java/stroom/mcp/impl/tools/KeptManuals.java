@@ -20,6 +20,7 @@ import stroom.ai.impl.AiCompactionConfig;
 import stroom.ai.impl.extraction.ExtractionChange;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.workspace.SessionWorkspace;
@@ -62,13 +63,14 @@ final class KeptManuals {
     static final String DOCUMENT_PARTS = "document_parts";
     /// The folder a long manual's outline is saved in, for jq.
     static final String FOLDER = "/outputs/record_source_notes/";
-    /// The most event-reference sections a result lists; the rest are in the saved outline.
-    static final int MOST_LISTED = 150;
+    /// The most field-reference or glossary sections a result lists; the rest are in the saved outline.
+    static final int MOST_LISTED = 40;
     /// The most bytes a manual read from the workspace may have.
     static final long MAX_FILE_BYTES = 64L * 1024 * 1024;
 
     private static final String PARTS = "parts";
-    private static final String HEADER_CHARS = "header_chars";
+    /// The key of the characters of a Reference doc's heading, before the manual's text.
+    static final String HEADER_CHARS = "header_chars";
     private static final String RECEIVED = "received";
     private static final int MOST_NAME_CHARS = 100;
 
@@ -263,14 +265,12 @@ final class KeptManuals {
     /// @param uuid      Its UUID.
     /// @param manual    The manual's text (without the doc's heading).
     /// @param threshold The threshold for the model.
-    /// @param path      The workspace file it was read from, or null.
     /// @param workspace The session's workspace, to save a long manual's outline in, or null.
     /// @return What the result says of it.
     static Map<String, Object> reading(final String name,
                                        final String uuid,
                                        final String manual,
                                        final Threshold threshold,
-                                       final String path,
                                        final SessionWorkspace workspace) {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("name", name);
@@ -292,29 +292,25 @@ final class KeptManuals {
                 .map(chapter -> chapter.id() + " " + chapter.title() + ": " + chapter.sections() + " sections, "
                                 + chapter.chars() + " chars, " + chapter.eventSections() + " event_reference")
                 .toList());
-        summary.put(SectionKind.FIELD_REFERENCE.id(), lines(outline, SectionKind.FIELD_REFERENCE, Integer.MAX_VALUE));
-        summary.put(SectionKind.GLOSSARY.id(), lines(outline, SectionKind.GLOSSARY, Integer.MAX_VALUE));
-        final List<String> events = lines(outline, SectionKind.EVENT_REFERENCE, MOST_LISTED);
-        summary.put(SectionKind.EVENT_REFERENCE.id(), events);
-        final int more = outline.countsByKind().get(SectionKind.EVENT_REFERENCE) - events.size();
-        if (more > 0) {
-            summary.put("event_reference_more", more);
-        }
+        summary.put(SectionKind.FIELD_REFERENCE.id(), lines(outline, SectionKind.FIELD_REFERENCE, MOST_LISTED));
+        summary.put(SectionKind.GLOSSARY.id(), lines(outline, SectionKind.GLOSSARY, MOST_LISTED));
+        // The event sections only by jq on the saved outline, or a section at a time from catalogue_event_types: a
+        // list of hundreds would be as long as the manual's threshold.
         final String saved = saved(name, uuid, outline, workspace);
         if (saved != null) {
             summary.put("saved", saved);
         }
         out.put("outline", summary);
         out.put("how", "Past the " + threshold.chars() + " characters read whole with " + threshold.basis()
-                       + ": never read it whole or send it back. Read its field_reference and glossary sections "
-                       + "first, then its event_reference sections a few at a time by their lines ("
-                       + (path == null
-                ? "from your copy of the manual"
-                : "read_file path=" + path + " start_line= line_count=")
-                       + "), proposing each one's event types through catalogue_event_types before the next."
+                       + ": never read it whole or send it back. Stroom gives it a section at a time: "
+                       + ToolName.CATALOGUE_EVENT_TYPES.id() + " section=<id> (its text, the fields you recorded "
+                       + "above it). Read the field_reference and glossary sections first and record their fields "
+                       + "here. Then the event sections: the user picks the chapters that apply, and each section's "
+                       + "reply names the next; propose each section's event types with section=<id> "
+                       + "proposals=[...] (proposals=[] where it has none) before reading the next."
                        + (saved == null
                 ? ""
-                : " Every section is in " + saved + " (jq)."));
+                : " The whole outline is in " + saved + " (jq '.sections[] | select(.kind==\"event_reference\")')."));
         return out;
     }
 

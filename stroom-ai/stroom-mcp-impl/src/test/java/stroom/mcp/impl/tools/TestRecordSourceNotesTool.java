@@ -505,12 +505,13 @@ class TestRecordSourceNotesTool {
         assertThat(read).containsEntry("read", "by section").containsEntry("threshold_chars", 160);
         final Map<String, Object> outline = (Map<String, Object>) read.get("outline");
         assertThat(outline.get("field_reference")).isEqualTo(List.of("s2 Guide > 1. Fields (lines 3-8, 69 chars)"));
-        assertThat(outline.get("event_reference")).isEqualTo(List.of("s4 2. Events > 2.1 Logon (USER_LOGON) "
-                                                                      + "(lines 11-14, 309 chars)"));
+        // The event sections a section at a time, or by jq on the saved outline: never listed.
+        assertThat(outline).doesNotContainKey("event_reference");
         assertThat((List<?>) outline.get("glossary")).hasSize(1);
         assertThat(outline.get("saved")).isEqualTo("/outputs/record_source_notes/acme-reference-guide-outline.json");
         assertThat((String) read.get("how")).contains("your context window of 2000 tokens",
-                "never read it whole or send it back", "read_file path=/attachments/7.md");
+                "never read it whole or send it back", "catalogue_event_types section=<id>",
+                "select(.kind==\"event_reference\")");
         Mockito.verify(chats).write(eq(1), eq(WorkspacePath.parse(
                 "/outputs/record_source_notes/acme-reference-guide-outline.json")), anyString(), anyString());
     }

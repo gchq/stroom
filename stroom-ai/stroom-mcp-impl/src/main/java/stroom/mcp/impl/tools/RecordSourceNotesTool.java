@@ -58,6 +58,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -258,7 +259,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         // clients send tool calls in parallel, and two parts of a manual each read the notes before the other wrote
         // them, one part lost.
         final Map<String, Object> result;
-        synchronized (guard.buildDocLock(build, FeedDocNames.name(feed, FeedDocNames.SOURCE_NOTES))) {
+        synchronized (notesLock(build)) {
             result = recorded(call, context, build, source, feed, givenSummary, givenFields, pathProblems, documents);
         }
         return plan.withNext(context, build, result);
@@ -298,9 +299,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
 
         final DocumentationDoc notesDoc = written(context.session(), contents, build, notesName,
                 notesText(source, summary, fields, List.copyOf(references), List.copyOf(keptNames),
-                        catalogueKept(earlier, kept.parts().isEmpty()
-                                ? Map.of()
-                                : Map.of(KeptManuals.DOCUMENT_PARTS, kept.parts()))));
+                        catalogueKept(earlier, keptManuals(earlier, kept))));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("type", DocumentationDoc.TYPE);
         result.put("uuid", notesDoc.getUuid());
@@ -366,6 +365,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> keptDocs = new ArrayList<>();
         final List<Map<String, Object>> manuals = new ArrayList<>();
         final Map<String, Object> parts = new LinkedHashMap<>(earlierParts);
+        // The manuals read by section, for catalogue_event_types to give a section at a time.
+        final Map<String, Object> bySection = new LinkedHashMap<>();
         for (final Map<String, Object> document : documents) {
             final String uuid = text(document.get("uuid"));
             if (NullSafe.isNonEmptyString(uuid)) {
@@ -379,8 +380,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                 entry.put("name", existing.getName());
                 entry.put("already_in_stroom", true);
                 keptDocs.add(entry);
-                manuals.add(KeptManuals.reading(existing.getName(), uuid, BuildRecords.bodyText(existing),
-                        threshold, null, workspace));
+                manuals.add(sectioned(KeptManuals.reading(existing.getName(), uuid, BuildRecords.bodyText(
+                        existing), threshold, workspace), 0, bySection));
             }
         }
         // A document sent in parts: each of its parts in this call added in turn, the doc written once.
@@ -424,9 +425,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                         ? ""
                         : "\n"));
                 keptDocs.add(Map.of("uuid", kept.getUuid(), "name", kept.getName()));
-                manuals.add(KeptManuals.reading(kept.getName(), kept.getUuid(), manual, threshold, path.isEmpty()
-                        ? null
-                        : path, workspace));
+                manuals.add(sectioned(KeptManuals.reading(kept.getName(), kept.getUuid(), manual, threshold,
+                        workspace), header.length(), bySection));
             }
         }
         assembled.forEach((name, after) -> {
@@ -446,10 +446,35 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
             }
             keptDocs.add(entry);
             if (after.manual() != null) {
-                manuals.add(KeptManuals.reading(name, uuid, after.manual(), threshold, null, workspace));
+                manuals.add(sectioned(KeptManuals.reading(name, uuid, after.manual(), threshold, workspace),
+                        ManualSections.number(after.entry().get(KeptManuals.HEADER_CHARS)), bySection));
             }
         });
-        return new KeptDocs(keptDocs, parts, manuals);
+        return new KeptDocs(keptDocs, parts, manuals, bySection);
+    }
+
+    // A manual's reading, noted as read by section where it is: its doc, and where the manual starts in the doc.
+    private static Map<String, Object> sectioned(final Map<String, Object> reading,
+                                                 final int headerChars,
+                                                 final Map<String, Object> bySection) {
+        if ("by section".equals(reading.get("read"))) {
+            bySection.put(text(reading.get("name")), ManualSections.entry(text(reading.get("uuid")), headerChars,
+                    ManualSections.number(reading.get("threshold_chars"))));
+        }
+        return reading;
+    }
+
+    // The notes block's keys of the manuals kept in this call: those sent in parts, and those read by section (each
+    // one's pick and sections done kept while it is the same doc).
+    private static Map<String, Object> keptManuals(final Map<String, Object> earlier, final KeptDocs kept) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        if (!kept.parts().isEmpty()) {
+            out.put(KeptManuals.DOCUMENT_PARTS, kept.parts());
+        }
+        if (!kept.bySection().isEmpty()) {
+            out.put(ManualSections.KEY, ManualSections.merged(earlier.get(ManualSections.KEY), kept.bySection()));
+        }
+        return out;
     }
 
     // What the hint says first of the manuals: parts still to send, then how to read each whole one.
@@ -518,6 +543,45 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                         final String source,
                                         final Catalogue catalogue,
                                         final Map<String, Object> confirming) {
+        synchronized (notesLock(build)) {
+            return recordedCatalogue(context, build, source, catalogue, confirming);
+        }
+    }
+
+    /// Records where the build's long manuals stand ([ManualSections#KEY]: each one's chapters picked and sections
+    /// done) in its source notes, the rest of the notes kept.
+    ///
+    /// @param context  The call's context.
+    /// @param build    The build.
+    /// @param sections The manuals read by section, by name, as [ManualSections] keeps them.
+    void recordManualSections(final ToolCallContext context, final String build, final Map<String, Object> sections) {
+        synchronized (notesLock(build)) {
+            final Map<String, WriteGuard.BuildDoc> contents = contents(build);
+            final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
+            final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
+            written(context.session(), contents, build, notesName, textWithCatalogue(NullSafe.nonBlankStringElse(
+                    text(earlier.get("source")), build), earlier, Map.of(ManualSections.KEY, sections)));
+        }
+    }
+
+    /// @param uuid A Documentation doc's UUID.
+    /// @return Its text, where it exists and the user can read it.
+    Optional<String> documentationText(final String uuid) {
+        return documentAccess.read(new DocRef(DocumentationDoc.TYPE, uuid), DocumentationDoc.class)
+                .map(BuildRecords::bodyText);
+    }
+
+    // The lock a read-add-write of the build's source notes is made under.
+    private Object notesLock(final String build) {
+        return guard.buildDocLock(build, FeedDocNames.name(NullSafe.string(BuildDocFeed.of(plan, build)),
+                FeedDocNames.SOURCE_NOTES));
+    }
+
+    private Map<String, Object> recordedCatalogue(final ToolCallContext context,
+                                                  final String build,
+                                                  final String source,
+                                                  final Catalogue catalogue,
+                                                  final Map<String, Object> confirming) {
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
         final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
         final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
@@ -591,7 +655,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final Map<String, Object> out = new LinkedHashMap<>();
         // The other groups' entries, and the group the build's is for.
         for (final String key : List.of(GroupCatalogues.CATALOGUES, GroupCatalogues.VIEW_GROUP,
-                FieldPlacements.KEY, KeptManuals.DOCUMENT_PARTS)) {
+                FieldPlacements.KEY, KeptManuals.DOCUMENT_PARTS, ManualSections.KEY)) {
             final Object value = given.containsKey(key)
                     ? given.get(key)
                     : earlier.get(key);
@@ -1045,9 +1109,11 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     /// @param docs    Each doc kept or named, as the result lists it.
     /// @param parts   The manuals sent in parts, as the notes block keeps them ([KeptManuals#DOCUMENT_PARTS]).
     /// @param manuals How each manual held whole is read ([KeptManuals#reading]).
+    /// @param bySection The manuals read by section, by name ([ManualSections#KEY]'s entries).
     private record KeptDocs(List<Map<String, Object>> docs,
                             Map<String, Object> parts,
-                            List<Map<String, Object>> manuals) {
+                            List<Map<String, Object>> manuals,
+                            Map<String, Object> bySection) {
 
     }
 }

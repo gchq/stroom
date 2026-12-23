@@ -325,6 +325,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private final CatalogueCatchAll catchAllForms;
     // Documented event types the sample has no record of: the user's decision, the feed searched for them.
     private final DocumentedTypes documented;
+    // A long manual a section at a time: the pick of its chapters, each section's text and the sections done.
+    private final ManualSections manualSections;
     private Provider<CatalogueNotes> catalogueNotesProvider;
     private Provider<SourceTypeGroups> sourceTypeGroupsProvider;
     private Provider<ExistingTranslations> existingProvider;
@@ -370,6 +372,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         this.recordReading = new CatalogueReading(sampleStreamTexts, plan, builds, buildRecords);
         this.catchAllForms = new CatalogueCatchAll(notes);
         this.documented = new DocumentedTypes(consent, notes, builds, plan, buildRecords, clock);
+        this.manualSections = new ManualSections(notes, consent);
+        documented.setManuals(manualSections);
     }
 
     /// The source type groups (set by injection; none in tests that make the tool themselves): a group build's
@@ -608,6 +612,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                                                           + "changed the answer they "
                                                                                           + "gave earlier for this "
                                                                                           + "build.")
+                        .addStringProperty(ManualSections.SECTION_ARG, "A section of a manual read by section "
+                                                                       + "(s12): alone, its text; with proposals, "
+                                                                       + "its event types ([] for none).")
+                        .addProperty(ManualSections.SECTIONS_ARG, ArraySchema.builder()
+                                .description("Only where no form could ask it: the manual's chapters the user "
+                                             + "picked in the chat ('all', or chapter ids; '-s12' leaves one out).")
+                                .items(StringSchema.builder().build())
+                                .build())
                         .addBooleanProperty(ANSWERED_ARG, "With confirm, after the user wrote a question in the "
                                                           + "form instead of amendments: true once you've "
                                                           + "answered it; the set is put to them again as it is.")
@@ -664,6 +676,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .orElse(asCalled);
         final List<Map<?, ?>> proposals = RecordSourceNotesTool.objects(call, PROPOSALS_ARG);
         final List<String> explain = CatalogueExplanations.explainArg(call);
+        final String section = stringArg(call, ManualSections.SECTION_ARG);
+        if (section != null) {
+            final Optional<Map<String, Object>> bySection = manualSections.beforeProposals(call, context, build,
+                    section, argsMap(call).containsKey(PROPOSALS_ARG)
+                            ? proposals
+                            : null);
+            if (bySection.isPresent()) {
+                return plan.withNext(context, build, bySection.get());
+            }
+        }
         if (!explain.isEmpty() && (!proposals.isEmpty() || isTrue(argsMap(call).get(CONFIRM_ARG)))) {
             throw new ToolRefusal(EXPLAIN_ARG + "= changes nothing, so it is given alone, without proposals or "
                                   + "confirm: explain first, answer the user in the chat, then call again.");
@@ -696,6 +718,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         : isTrue(argsMap(call).get(CONFIRM_ARG))
                                 ? confirmedInCall(calling)
                                 : listed(calling);
+        if (section != null && !proposals.isEmpty() && explain.isEmpty()) {
+            result.put(ManualSections.PROGRESS, manualSections.done(context, build, section, proposals));
+        } else {
+            manualSections.progress(build, notes.notesOf(build)).ifPresent(progress -> result.put(
+                    ManualSections.PROGRESS, progress));
+        }
         unsurveyed.ifPresent(why -> result.put("survey", why));
         carried.ifPresent(said -> result.put("carried", said));
         carriedIn.ifPresent(carriedNow -> result.put("carried_from_registry", carriedNow.said()));

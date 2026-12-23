@@ -6823,7 +6823,11 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `reading` (a mapping's reading keys only: `input`, `root`, `record`, `xml_namespace`, `json_layout`,
   `json_fields`, `xml_fields`, `pairs`, `extract`, `nil_values`, `for_each` (each item a record); any other key, or a
   reading that doesn't parse, refused: how a source with no mapping yet is read);
-  `proposals` (`[{op: add | change | remove | adopt, type_id, ...}]`, adopt with `from_group`); `confirm`; `catch_all` (`{allow_unknown}` with
+  `proposals` (`[{op: add | change | remove | adopt, type_id, ...}]`, adopt with `from_group`); `section` (a section
+  of a manual read by section, `s12`, or `<Reference doc name or uuid>:s12` where the build holds several: alone, its
+  text; with proposals, the event types documented in it, `[]` for none); `sections` (the user's pick of chapters
+  given in the chat, only where no form could ask it: `all`, chapters by their first section's id, `-s12` leaving
+  one out); `confirm`; `catch_all` (`{allow_unknown}` with
   confirm; `{translation: {type_id, event_detail, action, description}}`, what the uncatalogued records become in the
   user's words); `reviewed` (with confirm, for a client without forms).
 * **Returns**: `status` (`listed`, `checked`, `needs_showing`, `needs_confirmation`, `needs_review`,
@@ -6839,7 +6843,23 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   restyled with the confirmation's after it); confirmation: `table` (and `review_id`), `confirmed_now`, `amendments` and `amended`, `check`; `read_with`,
   `scope`, `survey`, `since_promoted`, `carried`, `carried_from_registry`, `other_groups`, `across_groups`,
   `ways_dropped`, `placed_before`, `documented_unseen`, `documented`, `search`, `decided`;
-  `hint`; `next` (`step: catalogue`, the call, then).
+  `manual_progress` (with a manual read by section not yet done: `manual`, `picked`, `done` "sections done N of M
+  event-reference sections picked", `next` the next section's id, heading and size); `hint`; `next` (`step:
+  catalogue`, the call, then).
+* **A manual a section at a time** (`ManualSections`): `section` alone gives the section's `text` (verbatim from the
+  Reference doc), the paragraph `before` it, its `heading`, `kind`, `lines` and `chars`, the build's
+  `recorded_fields` above it (the notes' summary and fields, at most 3,000 characters: the shared reference, so a
+  section's codes and labels read as its field reference says), and `manual_progress`. The first event section read
+  or proposals sent with `section` asks the user which chapters apply: one form (`Consent.pick`, one list however
+  many chapters) of the outline's chapters that have event sections plus "All chapters", and a box for sections to
+  leave out (ids); without forms `status: needs_choice` with the `chapters` to ask in the chat, the answer sent in
+  `sections`. A section outside the pick is refused (its event types aren't kept). Proposals with `section` are
+  checked as any are, then the section is marked done with its TypeIds and hash; `proposals: []` marks it done empty
+  without a listing. A section is done while its hash is the one marked, so a changed section is read again. The
+  documented step pages by the sections (`ManualLookup`): each documented type's section is the one whose TypeIds
+  test for its values. Refused: a section that isn't an id (`section is a section's id from the manual's outline, such
+  as 's12'`), one not in the outline, a build with no manual read by section, a plain id where the build holds
+  several, a `sections` id not in the outline.
 * **Large, outside Stroom** (`CatalogueOutline`): `not_in_sample` and `catalogue`
   counted (by status, TypeIds listed as they fit), the check's counts summed and `order` left out (problems, overlaps,
   uncatalogued, several kept whole); the set's `table` (its summary, `CatalogueSummary`) cut last, by lines, its first
@@ -7015,10 +7035,16 @@ a manual is whole (given whole, by path, by uuid, or its last part in), the resu
 `read: whole` up to the threshold, else `read: by section` with its outline (`ManualOutline`: sections by Markdown or
 numbered headings, a heading-less run cut at a blank line near 8,000 characters, never inside a table or an example
 block, each with a guessed kind `event_reference`, `field_reference`, `glossary` or `other`): counts by kind, the
-top-level chapters, the field-reference and glossary sections and up to 150 event-reference sections by id, heading
-and lines, the whole outline saved to `/outputs/record_source_notes/<doc>-outline.json` for jq, and a `how` (read the
-field reference and glossary first, then the event sections a few at a time, proposing each one's types before the
-next). The threshold (`ManualThreshold`) is 4% of the model's budget (its context window less the reply reserve, as
+top-level chapters, up to 40 field-reference and 40 glossary sections by id, heading and lines (the event sections
+only through `catalogue_event_types` `section`, or by jq: a list of hundreds would be as long as the threshold), the
+whole outline saved to `/outputs/record_source_notes/<doc>-outline.json`, and a `how` (read the field reference and
+glossary first, a section at a time from `catalogue_event_types`, then the event sections, proposing each one's
+types before the next). Such a manual is noted in the notes block's `manual_sections` (its doc's uuid, where the
+manual starts in it, the threshold), where `catalogue_event_types` keeps the user's pick and the sections done; kept
+again as the same doc, the pick and sections done stay. Each call's read-add-write of the notes (and the Reference
+docs whose parts they track) is made under a lock of the build and notes doc (`WriteGuard.buildDocLock`, a fixed set
+as for folders): clients send tool calls in parallel, and two parts of a manual each read the notes before the other
+wrote them. The threshold (`ManualThreshold`) is 4% of the model's budget (its context window less the reply reserve, as
 compaction works it out, `ChatCompactor.budget`), at 4 characters a token: about 20,000 characters on a 131k model.
 The window is `context_tokens` where the agent gives it, else the chat's model's, else 131,072 (over /mcp, where
 Stroom doesn't know the client's model); no setting of its own.

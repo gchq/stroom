@@ -1,0 +1,260 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.ai.impl.tools.validation.HeldSchemas;
+import stroom.mcp.impl.tools.manual.DocumentedManual;
+import stroom.mcp.impl.tools.manual.ManualOutline;
+import stroom.mcp.impl.tools.manual.ManualSection;
+import stroom.util.json.JsonUtil;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// A long manual read a section at a time through catalogue_event_types: the pick of its chapters, each section's
+/// text with the recorded fields above it, and the sections done kept in the source notes.
+class TestManualSections {
+
+    private static final String BUILD = "acme";
+    private static final long SAMPLE_STREAM = 7L;
+    private static final String MANUAL = """
+            # Acme guide
+
+            ## 1. Fields
+
+            | Field | Meaning |
+            | --- | --- |
+            | action | What was done |
+            | user | Who did it |
+
+            ## 2. Sessions
+
+            | Event | Description |
+            | --- | --- |
+            | login | A user logged on |
+            | logout | A user logged off |
+
+            ## 3. Records
+
+            | Event | Description |
+            | --- | --- |
+            | purge | Records were purged |
+
+            ## 4. Troubleshooting
+
+            Restart it.
+            """;
+
+    private final BuildWorld world = new BuildWorld();
+    private final HeldSchemas heldSchemas = Mockito.mock(HeldSchemas.class);
+    private final SampleStreamTexts sampleStreamTexts = SampleStreamTextsMocks.mock();
+    private final Consent consent = new Consent(() -> Mockito.mock(AiAuditLog.class));
+    private final FakeBuildFacts facts = new FakeBuildFacts();
+    private final BuildPlan plan = new BuildPlan(facts, world.guard(), consent, new BuildMemory());
+    private final EventVersions eventVersions = new EventVersions(heldSchemas, consent, new BuildMemory(),
+            world::guard, world::records, () -> Mockito.mock(EventsTargetInference.class));
+    private final RecordSourceNotesTool notesTool = new RecordSourceNotesTool(world.guard(), world.documentAccess,
+            new DocumentWrites(world.documentAccess), eventVersions, plan);
+    private final TranslationBuilds builds = Mockito.mock(TranslationBuilds.class);
+    private final CatalogueEventTypesTool tool = new CatalogueEventTypesTool(notesTool, sampleStreamTexts, consent,
+            plan, builds, world::records, () -> 1_800_000_000_000L);
+    private final ManualOutline outline = ManualOutline.of(MANUAL.strip() + "\n");
+
+    @BeforeEach
+    void setUp() {
+        Mockito.when(heldSchemas.eventVersions()).thenReturn(List.of("4.1.0"));
+        Mockito.when(heldSchemas.eventSchema("4.1.0")).thenReturn(schema());
+        Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("feed", "ACME")));
+        Mockito.when(sampleStreamTexts.read(List.of(SAMPLE_STREAM))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", kv("login", "u1") + kv("logout", "u1") + kv("purge", "u2")), List.of()));
+        facts.docs.add(FakeBuildFacts.doc("Feed", "f", "ACME"));
+        // A 2,000-token window: past 160 characters a manual is read by section.
+        final Map<String, Object> kept = BuildToolCalls.json(ShownFirst.execute(notesTool, BuildToolCalls.call(
+                ToolName.RECORD_SOURCE_NOTES.id(), JsonUtil.writeValueAsString(Map.of("build", BUILD, "source",
+                        BUILD, "summary", "Times are UTC.", "context_tokens", 2000, "fields", List.of(Map.of(
+                                "field", "user", "meaning", "Who did it")), "documents", List.of(Map.of("title",
+                                "Guide", "text", MANUAL))), false)), BuildToolCalls.context()).text());
+        assertThat(String.valueOf(kept.get("manuals"))).contains("by section");
+    }
+
+    @Test
+    void aFieldSectionIsReadWithTheRecordedFieldsAboveItAndNoPick() {
+        final Map<String, Object> read = call(Map.of("build", BUILD, "section", id("1. Fields")),
+                BuildToolCalls.context());
+
+        assertThat(read).containsEntry("manual", "ACME - Reference - Guide")
+                .containsEntry("recorded_fields", "Times are UTC.\nuser: Who did it");
+        assertThat((String) read.get("text")).startsWith("## 1. Fields").contains("| user | Who did it |");
+        assertThat(map(read.get("section"))).containsEntry("kind", "field_reference");
+        assertThat((String) read.get("hint")).startsWith("Record its fields and conventions");
+        assertThat(map(read.get(ManualSections.PROGRESS))).containsEntry("event_sections", 2);
+    }
+
+    @Test
+    void theFirstEventSectionAsksThePickAndEachSectionDoneNamesTheNext() {
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("picked", List.of(id("2. Sessions")
+                                                                                          + " 2. Sessions"), "text",
+                ""));
+
+        final Map<String, Object> read = call(Map.of("build", BUILD, "section", id("2. Sessions")), user.context());
+
+        assertThat(user.shown()).singleElement().asString().startsWith("Which chapters of 'ACME - Reference - Guide'");
+        assertThat((String) read.get("text")).contains("| login | A user logged on |");
+        assertThat(map(read.get(ManualSections.PROGRESS)))
+                .containsEntry("done", "sections done 0 of 1 event-reference sections picked")
+                .containsEntry("next", id("2. Sessions") + " Acme guide > 2. Sessions (" + section("2. Sessions")
+                        .chars() + " chars)");
+
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "section", id("2. Sessions"), "proposals", List.of(logon())), user.context());
+
+        assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true);
+        assertThat(map(proposed.get(ManualSections.PROGRESS)))
+                .containsEntry("done", "sections done 1 of 1 event-reference sections picked")
+                .doesNotContainKey("next");
+        // The chapter left out: its types aren't kept.
+        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CATALOGUE_EVENT_TYPES.id(),
+                JsonUtil.writeValueAsString(Map.of("build", BUILD, "section", id("3. Records")), false)),
+                user.context()).text()).startsWith(id("3. Records") + " (Acme guide > 3. Records) is in a part of "
+                                                   + "'ACME - Reference - Guide' the user left out");
+        // The documented step finds the type's section by its value.
+        final DocumentedManual manual = new ManualSections(notesTool, consent).manual(BUILD, notesTool.notesOf(
+                BUILD));
+        assertThat(manual.sections()).hasSize(outline.sections().size());
+        assertThat(manual.entries()).singleElement().satisfies(entry -> assertThat(entry.section())
+                .isEqualTo(id("2. Sessions")));
+    }
+
+    @Test
+    void withoutFormsThePickIsAskedInTheChatAndASectionWithNoTypesIsDoneEmpty() {
+        final Map<String, Object> asked = call(Map.of("build", BUILD, "section", id("2. Sessions")),
+                BuildToolCalls.context());
+
+        assertThat(asked).containsEntry("status", "needs_choice");
+        assertThat(asked.get("chapters")).isEqualTo(List.of(id("2. Sessions") + " 2. Sessions: 1 event sections",
+                id("3. Records") + " 3. Records: 1 event sections"));
+
+        final Map<String, Object> read = call(Map.of("build", BUILD, "section", id("2. Sessions"), "sections",
+                List.of("all")), BuildToolCalls.context());
+        assertThat(map(read.get(ManualSections.PROGRESS)))
+                .containsEntry("done", "sections done 0 of 2 event-reference sections picked");
+
+        final Map<String, Object> done = call(Map.of("build", BUILD, "section", id("2. Sessions"), "proposals",
+                List.of()), BuildToolCalls.context());
+        assertThat(map(done.get(ManualSections.PROGRESS)))
+                .containsEntry("done", "sections done 1 of 2 event-reference sections picked")
+                .containsEntry("next", id("3. Records") + " Acme guide > 3. Records (" + section("3. Records")
+                        .chars() + " chars)");
+        // Kept in the notes: a later session carries on from the next section.
+        assertThat(map(call(Map.of("build", BUILD, "section", id("3. Records")), BuildToolCalls.context())
+                .get(ManualSections.PROGRESS))).containsEntry("done",
+                "sections done 1 of 2 event-reference sections picked");
+    }
+
+    @Test
+    void aSectionNotInTheOutlineOrNotAnIdIsRefused() {
+        assertThat(text(Map.of("build", BUILD, "section", "s99"))).startsWith("'ACME - Reference - Guide' has no "
+                                                                              + "section s99: its sections are s1 to");
+        assertThat(text(Map.of("build", BUILD, "section", "Sessions"))).startsWith("section is a section's id from "
+                                                                                   + "the manual's outline");
+    }
+
+    @Test
+    void theManualKeptAgainKeepsItsPickAndSectionsDone() {
+        final Map<String, Object> earlier = Map.of("Guide", Map.of("uuid", "u1", "picked", List.of("all"), "done",
+                Map.of("s3", Map.of())));
+
+        final Map<String, Object> same = ManualSections.merged(earlier, Map.of("Guide", ManualSections.entry("u1",
+                10, 160)));
+        final Map<String, Object> other = ManualSections.merged(earlier, Map.of("Guide", ManualSections.entry("u2",
+                10, 160)));
+
+        assertThat(map(same.get("Guide"))).containsEntry("picked", List.of("all")).containsKey("done");
+        assertThat(map(other.get("Guide"))).doesNotContainKeys("picked", "done").containsEntry("uuid", "u2");
+    }
+
+    private String id(final String heading) {
+        return section(heading).id();
+    }
+
+    private ManualSection section(final String heading) {
+        return outline.sections().stream()
+                .filter(section -> section.headingPath().getLast().equals(heading))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static Map<String, Object> logon() {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("op", "add");
+        out.put("type_id", "Authenticate-Logon");
+        out.put("title", "Logon");
+        out.put("description", "A user logged on.");
+        out.put("event_detail", "Authenticate");
+        out.put("basis", EventType.DOCUMENTATION);
+        out.put("confidence", "high");
+        out.put("placements", List.of(Map.of("path", "Action", "value", "Logon"), Map.of("path", "User/Id",
+                "field", "user")));
+        out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", "login")),
+                "names", List.of())));
+        return out;
+    }
+
+    private static String kv(final String action, final String user) {
+        return "time=2026-12-01T10:00:00Z action=" + action + " user=" + user + "\n";
+    }
+
+    private Map<String, Object> call(final Map<String, Object> arguments, final ToolCallContext context) {
+        final String text = ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CATALOGUE_EVENT_TYPES.id(),
+                JsonUtil.writeValueAsString(arguments, false)), context).text();
+        assertThat(text).as("a JSON result").startsWith("{");
+        return BuildToolCalls.json(text);
+    }
+
+    private String text(final Map<String, Object> arguments) {
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.CATALOGUE_EVENT_TYPES.id(),
+                JsonUtil.writeValueAsString(arguments, false)), BuildToolCalls.context()).text();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(final Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    private static EventSchema schema() {
+        try (final InputStream in = TestManualSections.class.getResourceAsStream("event-logging-v4.1.0.xsd")) {
+            return EventSchema.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

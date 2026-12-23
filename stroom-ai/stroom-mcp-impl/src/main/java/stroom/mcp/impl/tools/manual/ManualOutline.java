@@ -139,6 +139,14 @@ public final class ManualOutline {
         return String.join("\n", lines.subList(section.startLine(), section.endLine()));
     }
 
+    /// @param from The first line (from 0).
+    /// @param to   The line after the last.
+    /// @return The manual's lines from `from` to `to`, verbatim, each within the manual.
+    public String text(final int from, final int to) {
+        final int start = Math.clamp(from, 0, lines.size());
+        return String.join("\n", lines.subList(start, Math.clamp(to, start, lines.size())));
+    }
+
     /// @param section One of the outline's sections.
     /// @return The line its overlap starts at: the start of the last paragraph before it (the section's own first
     /// line for the first section), to read with it so a sentence leading into it isn't lost.

@@ -16,11 +16,13 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.AiCompactionConfig;
 import stroom.ai.impl.EvalChat;
 import stroom.ai.impl.FakeModelServer;
 import stroom.ai.impl.UserActionLookup;
 import stroom.ai.impl.UserActionRecord;
 import stroom.ai.impl.UserActions;
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.indexing.FieldPlan;
@@ -67,6 +69,9 @@ import stroom.kafka.shared.KafkaConfigDoc;
 import stroom.mcp.impl.McpTerminal;
 import stroom.mcp.impl.McpTestClient;
 import stroom.mcp.impl.tools.BuildRecords;
+import stroom.mcp.impl.tools.manual.ManualOutline;
+import stroom.mcp.impl.tools.manual.ManualThreshold;
+import stroom.mcp.impl.tools.manual.SectionKind;
 import stroom.meta.api.MetaProperties;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.FindMetaCriteria;
@@ -2596,6 +2601,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
             parted.forEach(calls -> calls.forEach(part -> agreed("record_source_notes", args("build", build,
                     "source", evalCase.get("name"), "summary", evalCase.get("name"), "documents", List.of(part)))));
+            documents.forEach((title, text) -> readBySection(score, build, feed, title, text));
         }
         if (CATALOGUES) {
             confirmCatalogue(evalCase, score, build, raws, (Map<String, Object>) reference.get("mapping"));
@@ -2777,6 +2783,35 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 "survey_feed"));
         scoreHeldBack(evalCase, score, build, feed, pipeline);
         return built;
+    }
+
+    // A manual read by section, read as an agent reads it: its first field-reference section, then (the user picking
+    // every chapter) its first event section, each given by catalogue_event_types with its text. Nothing proposed:
+    // the reference's proposals come later, as for a manual read whole.
+    private void readBySection(final EvalScore score,
+                               final String build,
+                               final String feed,
+                               final String title,
+                               final String text) {
+        final ManualOutline outline = ManualOutline.of(text);
+        if (text.length() <= ManualThreshold.longManualChars(ManualThreshold.DEFAULT_WINDOW_TOKENS,
+                new AiCompactionConfig())) {
+            return;
+        }
+        final String manual = FeedDocNames.reference(feed, title) + ":";
+        for (final SectionKind kind : List.of(SectionKind.FIELD_REFERENCE, SectionKind.EVENT_REFERENCE)) {
+            outline.sections().stream()
+                    .filter(section -> section.kind() == kind)
+                    .findFirst()
+                    .ifPresent(section -> {
+                        final Map<String, Object> read = agreed("catalogue_event_types", args("build", build,
+                                "section", manual + section.id()));
+                        if (!outline.text(section).equals(read.get("text"))) {
+                            score.problem("flow: section " + section.id() + " of '" + title + "' not given as the "
+                                          + "manual has it: " + firstLines(String.valueOf(read)));
+                        }
+                    });
+        }
     }
 
     /// A document cut into the parts an agent sends it in over /mcp, each of at most [#MANUAL_PART_CHARS]
