@@ -20,6 +20,9 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSampleUploadsConfig;
 import stroom.ai.impl.McpEndpointConfig;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.docref.DocRef;
+import stroom.feed.shared.FeedDoc;
+import stroom.mcp.impl.tools.BuildRecords;
 import stroom.mcp.impl.tools.FeedUploads;
 import stroom.mcp.impl.tools.SampleUploads;
 import stroom.mcp.impl.tools.SampleUploadsDb;
@@ -63,6 +66,7 @@ class TestMcpUploadServlet {
     private final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
     private final AiConfig aiConfig = Mockito.mock(AiConfig.class);
     private final FeedUploads feedUploads = Mockito.mock(FeedUploads.class);
+    private final BuildRecords buildRecords = Mockito.mock(BuildRecords.class);
     private SampleUploadsDb db;
     private SampleUploads sampleUploads;
     private final List<String> sent = new ArrayList<>();
@@ -95,6 +99,7 @@ class TestMcpUploadServlet {
                 });
         final McpUploadServlet servlet = new McpUploadServlet(() -> sampleUploads, () -> feedUploads,
                 securityContext, () -> aiConfig);
+        servlet.setBuildRecords(() -> buildRecords);
 
         jetty = new Server();
         final ServerConnector connector = new ServerConnector(jetty);
@@ -127,6 +132,9 @@ class TestMcpUploadServlet {
                 body.length()));
         assertThat(sent).containsExactly("FORTIOS-EVENTS-V1.0|Raw Events|{Type=Raw Events, MyHost=ws01}|"
                                          + "sample-data/fortios/001_1.json|" + body);
+        // Kept as the build's upload: promotion's tidy-up takes it for a sample, and no other uploaded stream.
+        Mockito.verify(buildRecords).addUploadedStream("fortios", new DocRef(FeedDoc.TYPE, "f1",
+                "FORTIOS-EVENTS-V1.0"), 77L);
     }
 
     @Test

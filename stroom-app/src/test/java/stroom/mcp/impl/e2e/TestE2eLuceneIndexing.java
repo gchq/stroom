@@ -25,6 +25,8 @@ import stroom.index.shared.FindIndexShardCriteria;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.mcp.impl.McpTestClient;
+import stroom.mcp.impl.tools.FeedUploads;
+import stroom.meta.shared.Status;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.Selection;
@@ -34,6 +36,8 @@ import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,6 +63,8 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
     // The run stamp put in every name; the test database is fresh for each run.
     private static final String STAMP = "101";
     private static final String SOURCE_USER = "EventSource/User/Id";
+    // A real historical file someone uploads to the promoted feed, not one of the build's samples.
+    private static final String CSV_HISTORICAL = "time,user,action\n2025-01-01T00:00:00Z,carol,logon\n";
 
     @Inject
     private IndexShardService indexShardService;
@@ -66,6 +72,8 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
     private ExplorerService explorerService;
     @Inject
     private ExplorerNodeService explorerNodeService;
+    @Inject
+    private FeedUploads feedUploads;
 
     @Test
     void luceneIndexingFromConventionToPromotion() {
@@ -454,6 +462,12 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
                 "Dashboard")) {
             destinations.put(type, "System/" + folder);
         }
+        // Someone uploads a real historical file to the new feed through Stroom's Upload, as the build's samples went
+        // in: it carries UploadedBy too, but isn't the build's, so the tidy-up keeps it.
+        final Long other = asUser(admin, () -> feedUploads.send(csv.feed(), "Raw Events", Map.of("Type",
+                "Raw Events"), "historical.csv", new ByteArrayInputStream(CSV_HISTORICAL.getBytes(
+                StandardCharsets.UTF_8)), 1_000_000L).streamId());
+        assertThat(other).as("the other upload's stream").isNotNull();
         final Map<String, Object> result = agreed("promote_build", Map.of("build", csv.build(),
                 "destinations", destinations));
         dump("promote_build", result);
@@ -462,6 +476,9 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
         // before_enabling says to empty the index first, and nothing of waiting for the build's streams to be
         // processed again, there being none.
         final String said = jsonOf(result);
+        assertThat(status(csv.raw())).as("the build's uploaded sample").isEqualTo(Status.DELETED);
+        assertThat(status(other)).as("the stream someone else uploaded").isEqualTo(Status.UNLOCKED);
+        assertThat(said).contains("1 other uploaded stream(s) kept");
         assertThat(said).contains("streams_marked_deleted", "delete the shards of index")
                 .doesNotContain("has processed what the build processed again");
     }

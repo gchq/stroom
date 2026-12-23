@@ -19,6 +19,9 @@ package stroom.mcp.impl;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.McpEndpointConfig;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.docref.DocRef;
+import stroom.feed.shared.FeedDoc;
+import stroom.mcp.impl.tools.BuildRecords;
 import stroom.mcp.impl.tools.FeedUploads;
 import stroom.mcp.impl.tools.SampleUploads;
 import stroom.meta.api.StandardHeaderArguments;
@@ -75,6 +78,7 @@ public class McpUploadServlet extends HttpServlet implements IsServlet {
     private final Provider<FeedUploads> feedUploadsProvider;
     private final SecurityContext securityContext;
     private final Provider<AiConfig> aiConfigProvider;
+    private Provider<BuildRecords> buildRecordsProvider;
 
     @Inject
     McpUploadServlet(final Provider<SampleUploads> sampleUploadsProvider,
@@ -85,6 +89,13 @@ public class McpUploadServlet extends HttpServlet implements IsServlet {
         this.feedUploadsProvider = feedUploadsProvider;
         this.securityContext = securityContext;
         this.aiConfigProvider = aiConfigProvider;
+    }
+
+    /// @param buildRecordsProvider Keeps each stream a build's upload made in the build's record, so promotion's
+    ///                             tidy-up tells the build's samples from other streams uploaded to the feed.
+    @Inject
+    void setBuildRecords(final Provider<BuildRecords> buildRecordsProvider) {
+        this.buildRecordsProvider = buildRecordsProvider;
     }
 
     /// @return Where the files are posted.
@@ -147,6 +158,7 @@ public class McpUploadServlet extends HttpServlet implements IsServlet {
                     receipt, file, data, limit);
             stored = true;
             markStored(uploads, claim, sent.streamId());
+            rememberUpload(pending, sent.streamId());
             LOGGER.info(() -> LogUtil.message("{} uploaded '{}' to feed {}: stream {}, {} bytes",
                     securityContext.getUserIdentityForAudit(), forLog(file), pending.feed(), sent.streamId(),
                     sent.bytes()));
@@ -179,6 +191,21 @@ public class McpUploadServlet extends HttpServlet implements IsServlet {
 
     // The file is stored whatever happens here: a failure to record it is logged, not answered as a failed upload
     // (which would have the user send it again). Its claim then goes stale and the file could be sent again.
+    // The stream kept in the build's record as the build's upload: promotion's tidy-up takes it for a sample, and no
+    // other stream uploaded to the feed. Not kept, it is left at promotion, so a failure here doesn't fail the upload.
+    private void rememberUpload(final SampleUploads.Pending pending, final Long streamId) {
+        if (buildRecordsProvider == null || streamId == null || NullSafe.isBlankString(pending.build())) {
+            return;
+        }
+        try {
+            buildRecordsProvider.get().addUploadedStream(pending.build(), new DocRef(FeedDoc.TYPE,
+                    pending.feedUuid(), pending.feed()), streamId);
+        } catch (final RuntimeException e) {
+            LOGGER.warn(() -> LogUtil.message("Stream {} uploaded to {} not kept as build {}'s: {}", streamId,
+                    pending.feed(), pending.build(), e.getMessage()), e);
+        }
+    }
+
     private static void markStored(final SampleUploads uploads, final SampleUploads.Claim claim, final Long streamId) {
         try {
             uploads.stored(claim, streamId);

@@ -95,7 +95,7 @@ class TestUploadSampleTool {
 
     @Test
     void pastedTextGoesToTheBuildsFeedAsTheUser() {
-        feeds.buildFeed("acme", "ACME-EVENTS");
+        final DocRef feed = feeds.buildFeed("acme", "ACME-EVENTS");
 
         final Map<String, Object> result = json(call("{\"feed\": \"ACME-EVENTS\", \"sample\": \"a=1 b=2\\n\", "
                                                      + "\"headers\": {\"MyHost\": \"ws01\"}}"));
@@ -105,6 +105,9 @@ class TestUploadSampleTool {
         assertThat(String.valueOf(result.get("hint"))).startsWith("One stream per sample file");
         assertThat(new String(sent.getFirst(), StandardCharsets.UTF_8)).isEqualTo("a=1 b=2\n");
         assertThat(receipt()).isEqualTo(Map.of("Type", "Raw Events", "MyHost", "ws01"));
+        // Kept as the build's upload: promotion's tidy-up takes it for a sample, and no other uploaded stream.
+        assertThat(feeds.world.records().entry("acme", feed.getUuid()).get(BuildRecords.UPLOADED_STREAMS))
+                .isEqualTo(List.of(77));
     }
 
     @Test

@@ -300,7 +300,7 @@ class PromotionTidyUp {
                 movedPipelines.add(uuid);
             }
         });
-        // A new feed the promotion moves: the sample streams uploaded to it while it was the build's, and what the
+        // A new feed the promotion moves: the sample streams the build uploaded to it or stepped, and what the
         // build's pipelines made from them, go; the feed itself is promoted.
         final Set<String> pipelines = new HashSet<>();
         docs.stream()
@@ -316,7 +316,7 @@ class PromotionTidyUp {
                 if (!build.equals(guard.buildOf(ref).orElse(null)) || !guard.tags(ref).contains(WriteGuard.MANAGED)) {
                     continue;
                 }
-                sampleItem(ref, pipelines).ifPresent(items::add);
+                sampleItem(build, ref, pipelines, passedOver).ifPresent(items::add);
             } catch (final TooManyStreams e) {
                 passedOver.add(Kind.SAMPLE_STREAMS.said() + " '" + ref.getName() + "': " + e.getMessage());
             } catch (final RuntimeException e) {
@@ -625,10 +625,15 @@ class PromotionTidyUp {
         return false;
     }
 
-    // A new feed's sample streams: its raw streams Stroom's Upload stored (the UploadedBy receipt header), never a
-    // stream received from a source, with the streams the build's pipelines made from them; empty for none, or where
-    // its streams' headers can't be read.
-    private Optional<Item> sampleItem(final DocRef feed, final Set<String> pipelines) {
+    // A new feed's sample streams: its raw streams Stroom's Upload stored (the UploadedBy receipt header) that the
+    // build uploaded or stepped as its sample (BuildRecords#buildSampleStreams), never a stream received from a
+    // source or one someone else uploaded (real historical data goes in through the same Upload), with the streams
+    // the build's pipelines made from them; empty for none, or where its streams' headers can't be read. Other
+    // uploaded streams are kept, and said in passedOver where none is the build's.
+    private Optional<Item> sampleItem(final String build,
+                                      final DocRef feed,
+                                      final Set<String> pipelines,
+                                      final List<String> passedOver) {
         if (streamReaderProvider == null) {
             return Optional.empty();
         }
@@ -644,19 +649,29 @@ class PromotionTidyUp {
                                      + "from (they stay with the feed: delete them in Stroom's Data screen)");
         }
         final StreamReader streamReader = streamReaderProvider.get();
+        final Set<Long> builds = records.buildSampleStreams(build, feed.getUuid());
         final List<Long> uploaded = new ArrayList<>();
+        int others = 0;
         for (final Meta meta : raw) {
             final Object headers = streamReader.streamAttributes(meta.getId()).get("attributes");
             if (headers instanceof final Map<?, ?> map && map.containsKey(UPLOADED_BY)) {
-                uploaded.add(meta.getId());
+                if (builds.contains(meta.getId())) {
+                    uploaded.add(meta.getId());
+                } else {
+                    others++;
+                }
             }
         }
         if (uploaded.isEmpty()) {
+            if (others > 0) {
+                passedOver.add(Kind.SAMPLE_STREAMS.said() + " '" + feed.getName() + "': " + Samples.kept(others)
+                               + "; none is one the build uploaded or stepped");
+            }
             return Optional.empty();
         }
         final List<Long> outputs = outputsOf(uploaded, pipelines);
         return Optional.of(new Item(Kind.SAMPLE_STREAMS, feed, uploaded.size() + outputs.size(), null, 0,
-                Set.of(), new Samples(List.copyOf(uploaded), Set.copyOf(pipelines))));
+                Set.of(), new Samples(List.copyOf(uploaded), Set.copyOf(pipelines), others)));
     }
 
     // The streams the build's pipelines made from the given streams, at any depth (Events, then what reads those):
@@ -799,7 +814,7 @@ class PromotionTidyUp {
         ELASTIC_INDEX("test index doc"),
         /// A verification dashboard on test indexes: deleted.
         DASHBOARD("verification dashboard"),
-        /// A new feed the build promotes: the sample streams uploaded to it while it was the build's, and what the
+        /// A new feed the build promotes: the sample streams the build uploaded to it or stepped, and what the
         /// build's pipelines made from them, marked deleted; the feed itself is promoted.
         SAMPLE_STREAMS("new feed's sample streams");
 
@@ -848,7 +863,7 @@ class PromotionTidyUp {
                 case LUCENE_INDEX -> named + ": its shards deleted, then the index doc deleted";
                 case ELASTIC_INDEX -> named + ": deleted (its index on the cluster is left as it is)";
                 case DASHBOARD -> named + ": deleted";
-                case SAMPLE_STREAMS -> named + ": the streams uploaded to it while it was the build's, and what the "
+                case SAMPLE_STREAMS -> named + ": the streams the build uploaded to it or stepped, and what the "
                                        + "build's pipelines made from them, marked deleted (the feed is promoted)";
             };
         }
@@ -868,16 +883,25 @@ class PromotionTidyUp {
                                        + (streams - samples.uploaded().size()) + " stream(s) the build's pipelines "
                                        + "made from them marked deleted, as Stroom's Data screen deletes them (data "
                                        + "retention purges them later); the feed is promoted, and any other stream "
-                                       + "in it is left";
+                                       + "in it is left" + (samples.othersKept() > 0
+                        ? ": " + Samples.kept(samples.othersKept()) + ", not uploaded or stepped by the build"
+                        : "");
             };
         }
     }
 
     /// A new feed's sample streams ([Kind#SAMPLE_STREAMS]).
     ///
-    /// @param uploaded  The raw streams Stroom's Upload stored in it, by id.
-    /// @param pipelines The build's pipelines, by UUID: only what they made from the samples goes with them.
-    record Samples(List<Long> uploaded, Set<String> pipelines) {
+    /// @param uploaded   The raw streams Stroom's Upload stored in it that the build uploaded or stepped, by id.
+    /// @param pipelines  The build's pipelines, by UUID: only what they made from the samples goes with them.
+    /// @param othersKept The other streams uploaded to it, kept.
+    record Samples(List<Long> uploaded, Set<String> pipelines, int othersKept) {
+
+        /// @param others Streams uploaded to a new feed that aren't the build's.
+        /// @return Them, as the review says they are kept.
+        static String kept(final int others) {
+            return others + " other uploaded stream(s) kept";
+        }
 
     }
 

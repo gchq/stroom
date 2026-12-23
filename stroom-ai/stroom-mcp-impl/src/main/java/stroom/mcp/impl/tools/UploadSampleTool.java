@@ -41,6 +41,9 @@ import stroom.meta.api.StandardHeaderArguments;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
@@ -59,6 +62,8 @@ import java.util.Map;
 /// user pasted is sent at once ([FeedUploads]); files on the user's disk are given a command each, for the user's
 /// terminal, that posts the file to `/mcp/upload` as the user ([SampleUploads]), never through the model.
 class UploadSampleTool extends AbstractBuiltInTool {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UploadSampleTool.class);
 
     static final String FEED_ARG = "feed";
     static final String SAMPLE_ARG = "sample";
@@ -299,6 +304,7 @@ class UploadSampleTool extends AbstractBuiltInTool {
                 new ByteArrayInputStream(data), workspaceFile == null
                         ? Math.max(sampleUploads.maxBytes(), data.length)
                         : sampleUploads.maxBytes());
+        rememberUpload(match, sent);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", feed);
         if (sent.streamId() == null) {
@@ -370,6 +376,7 @@ class UploadSampleTool extends AbstractBuiltInTool {
         final byte[] data = ContextSamples.zip(parts);
         final FeedUploads.Sent sent = feedUploads.send(feed, streamType, receipt, ContextSamples.FILE_NAME,
                 new ByteArrayInputStream(data), Math.max(sampleUploads.maxBytes(), data.length));
+        rememberUpload(match, sent);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", feed);
         result.putAll(sent.toMap());
@@ -384,6 +391,21 @@ class UploadSampleTool extends AbstractBuiltInTool {
                            + "stream_id=" + sent.streamId() + " child_type='Context' reads them (first_record the "
                            + "part). propose_context_lookup finds how the records' fields pick out a context entry.");
         return plan.withNext(context, plan.buildOf(match).orElse(null), result);
+    }
+
+    // A stream the upload made in a build's feed, kept in the build's record as the build's: promotion's tidy-up
+    // takes it for a sample, and no other stream uploaded to the feed. Not kept, it is left at promotion, so a failure
+    // here doesn't fail the upload.
+    private void rememberUpload(final DocRef feed, final FeedUploads.Sent sent) {
+        if (sent.streamId() == null) {
+            return;
+        }
+        try {
+            guard.buildOf(feed).ifPresent(build -> records.addUploadedStream(build, feed, sent.streamId()));
+        } catch (final RuntimeException e) {
+            LOGGER.warn(() -> LogUtil.message("Stream {} uploaded to {} not kept as the build's: {}",
+                    sent.streamId(), feed.getName(), e.getMessage()), e);
+        }
     }
 
     // upload_sample with files=: the files waiting for this user, and a curl command per file, for their terminal.

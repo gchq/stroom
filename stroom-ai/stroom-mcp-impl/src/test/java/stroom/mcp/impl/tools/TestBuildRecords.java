@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.feed.shared.FeedDoc;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
@@ -107,6 +108,25 @@ class TestBuildRecords {
         records.rememberMovedWithoutFilters(BUILD, List.of());
         assertThat(records.movedWithoutFilters(BUILD)).isEmpty();
         assertThat(records.movedWithoutFilters(null)).isEmpty();
+    }
+
+    @Test
+    void theStreamsTheBuildUploadedAndSteppedAreItsSamplesAndNoOthers() {
+        final DocRef feed = new DocRef(FeedDoc.TYPE, "nf", "ACME");
+        assertThat(records.buildSampleStreams(BUILD, "nf")).isEmpty();
+        records.addUploadedStream(BUILD, feed, 1L);
+        records.addUploadedStream(BUILD, feed, 2L);
+        records.addUploadedStream(BUILD, feed, 1L);
+        // A user's own upload of a sample, once a pipeline of the build stepped it.
+        records.update(BUILD, P, entry -> entry.put("stepped_streams", List.of(5, 6)));
+        // Another feed's uploads aren't this feed's.
+        records.addUploadedStream(BUILD, new DocRef(FeedDoc.TYPE, "of", "OTHER"), 9L);
+
+        assertThat(new BuildWorldReader(world).records().entry(BUILD, "nf").get(BuildRecords.UPLOADED_STREAMS))
+                .isEqualTo(List.of(1, 2));
+        assertThat(new BuildWorldReader(world).records().buildSampleStreams(BUILD, "nf"))
+                .containsExactlyInAnyOrder(1L, 2L, 5L, 6L);
+        assertThat(records.buildSampleStreams(null, "nf")).isEmpty();
     }
 
     @Test

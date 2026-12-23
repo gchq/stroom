@@ -320,12 +320,13 @@ class TestPromotionTidyUp {
 
     @Test
     void aNewFeedsUploadedSamplesAndTheBuildsOutputsFromThemGoWhileTheFeedIsPromoted() {
-        // The build's new feed is promoted: its sample streams (uploaded through Stroom's Upload) and the Events and
-        // Error streams the build's pipelines made from them are marked deleted, or the promoted filters, once
-        // enabled, process the samples into production; a stream received from the source (no UploadedBy), and what
-        // a pipeline outside the build made, are left.
+        // The build's new feed is promoted: its sample streams (those the build uploaded, or stepped as its sample)
+        // and the Events and Error streams the build's pipelines made from them are marked deleted, or the promoted
+        // filters, once enabled, process the samples into production; a stream received from the source (no
+        // UploadedBy), a stream someone else uploaded through Stroom's Upload (real historical data, say), and what a
+        // pipeline outside the build made, are left.
         final DocRef feed = inBuild(FeedDoc.TYPE, "ACME", "nf");
-        inBuild(PipelineDoc.TYPE, "ACME-Events", "ev");
+        final DocRef events = inBuild(PipelineDoc.TYPE, "ACME-Events", "ev");
         inBuild(PipelineDoc.TYPE, "ACME-Indexing", "ix");
         final StreamReader streamReader = Mockito.mock(StreamReader.class);
         tidyUp.setStreamReader(() -> streamReader);
@@ -338,6 +339,12 @@ class TestPromotionTidyUp {
         metas.put(11L, meta(11L, 1L, "ev"));
         metas.put(12L, meta(12L, 11L, "ix"));
         metas.put(13L, meta(13L, 2L, "elsewhere"));
+        // Uploaded through Stroom's Upload by someone else, and the build's Events from it.
+        metas.put(4L, meta(4L, null, null));
+        metas.put(14L, meta(14L, 4L, "ev"));
+        // 1 uploaded by upload_sample; 2 uploaded by the user in Stroom, then stepped by the build as its sample.
+        world.records().addUploadedStream(BUILD, feed, 1L);
+        world.records().update(BUILD, events, entry -> entry.put("stepped_streams", List.of(2)));
         Mockito.when(streamReader.streamAttributes(Mockito.anyLong())).thenAnswer(inv -> {
             final long id = inv.getArgument(0);
             return Map.of("attributes", id == 3L
@@ -363,7 +370,8 @@ class TestPromotionTidyUp {
                                                 + "and 2 stream(s) the build's pipelines made from them marked "
                                                 + "deleted, as Stroom's Data screen deletes them (data retention "
                                                 + "purges them later); the feed is promoted, and any other stream in "
-                                                + "it is left");
+                                                + "it is left: 1 other uploaded stream(s) kept, not uploaded or "
+                                                + "stepped by the build");
         assertThat(plan.items()).singleElement().extracting(PromotionTidyUp.Item::doc).isEqualTo(feed);
 
         // Once promoted: those four, and nothing else, marked deleted; the feed itself kept.
@@ -384,6 +392,32 @@ class TestPromotionTidyUp {
         assertThat(PromotionTidyUp.samplesTidied(plan, List.of())).isEmpty();
         assertThat(PromotionTidyUp.samplesTidied(plan, List.of(Map.of("document", "Feed 'ACME'", "deleted", false,
                 "failed", "marking its sample streams deleted: no")))).isEmpty();
+    }
+
+    @Test
+    void aNewFeedsStreamsSomeoneElseUploadedAreKeptAndSaid() {
+        // Real historical files go in through the same Upload screen: a stream carrying UploadedBy that the build
+        // neither uploaded nor stepped isn't its sample, so the tidy-up leaves it, and says so.
+        inBuild(FeedDoc.TYPE, "ACME", "nf");
+        inBuild(PipelineDoc.TYPE, "ACME-Events", "ev");
+        final StreamReader streamReader = Mockito.mock(StreamReader.class);
+        tidyUp.setStreamReader(() -> streamReader);
+        Mockito.when(streamReader.streamAttributes(Mockito.anyLong())).thenReturn(Map.of("attributes",
+                Map.of("Feed", "ACME", "UploadedBy", "bob")));
+        Mockito.when(metaService.find(any(FindMetaCriteria.class))).thenAnswer(inv ->
+                terms(inv.getArgument(0, FindMetaCriteria.class).getExpression()).containsKey("Parent Id")
+                        ? new ResultPage<>(List.of())
+                        : new ResultPage<>(List.of(meta(4L, null, null))));
+        final List<PromotionLayout.Step> moved = docs.stream()
+                .map(doc -> new PromotionLayout.Step(doc, PromotionLayout.MOVE, "System/Feeds/Acme", null))
+                .toList();
+
+        final PromotionTidyUp.Plan plan = tidyUp.plan(BUILD, docs, moved, Set.of(), List.of());
+
+        assertThat(plan.items()).isEmpty();
+        assertThat(plan.passedOver()).containsExactly("new feed's sample streams 'ACME': 1 other uploaded stream(s) "
+                                                      + "kept; none is one the build uploaded or stepped");
+        Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
     }
 
     @Test

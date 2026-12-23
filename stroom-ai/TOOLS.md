@@ -4999,7 +4999,10 @@ marked deleted (`MetaService.updateStatus` with the feed's Data tab expression, 
 as the Data screen's Delete marks them: logical, data retention purges them; the review gives their count and total
 `File Size`), (1b) a new feed the build promotes (moved by the plan, in the build's workspace, tagged `mcp-managed`):
 its sample streams, the raw streams with no parent carrying the `UploadedBy` receipt header Stroom's Upload sets (the
-Data screen's Upload, and `upload_sample` through it), never one received from a source, and the streams the
+Data screen's Upload, and `upload_sample` through it) that the build uploaded (`uploaded_streams` in the feed's
+entry of the build's record: `upload_sample`'s text and the files its commands posted) or a pipeline of the build
+last stepped clean (`stepped_streams`), never one received from a source or uploaded by anyone else (kept, and said:
+`N other uploaded stream(s) kept`), and the streams the
 build's pipelines made from them at any depth (by `Parent Id` and the pipeline that made each, read again once
 promoted), marked deleted the same way; the feed itself is promoted, and a feed of more than 200 streams is passed
 over, said (`new feed's sample streams`, `streams_marked_deleted`, no `deleted`), (2) each Lucene test index's shards deleted on every node (`IndexResource.reset`, as the Index Shards

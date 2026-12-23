@@ -73,7 +73,7 @@ import java.util.regex.Pattern;
 /// A record is `{"docs": {uuid: entry}}`, with `source_feeds` once a build works from existing feeds and
 /// `event_logging_version` (`version`, `how`) once the version its translation writes is settled; an entry may
 /// hold `type`, `name`, `copy_of`, `version_of`, `stepped`, `verified`, `validated` (lists of digests),
-/// `stepped_streams`, `indexed_streams` and `sample_files`.
+/// `stepped_streams`, `indexed_streams`, `sample_files` and `uploaded_streams`.
 @Singleton
 public class BuildRecords {
 
@@ -138,6 +138,10 @@ public class BuildRecords {
     /// The record's key for the pipelines a promotion moved out of the build before it stopped part way, given no
     /// filter yet: the next promotion of the build makes theirs.
     public static final String MOVED_WITHOUT_FILTERS = "moved_without_filters";
+    /// In a feed's entry: the streams the build uploaded to it, by id ([#addUploadedStream]).
+    public static final String UPLOADED_STREAMS = "uploaded_streams";
+    /// In a pipeline's entry: the streams it last stepped clean, by id.
+    static final String STEPPED_STREAMS = "stepped_streams";
     /// The record's key for the indexing choices the user made in forms (`backend`, `naming`).
     public static final String INDEXING_CHOICES = "indexing_choices";
     /// The key of the roots the user chose for each role's documents at promotion.
@@ -287,6 +291,43 @@ public class BuildRecords {
             LOGGER.debug(() -> LogUtil.message("No version read for {}: {}", ref, e.getMessage()));
             return Optional.empty();
         }
+    }
+
+    /// Keeps a stream the build uploaded to one of its feeds (upload_sample's text, or a file its commands posted to
+    /// `/mcp/upload`) in the feed's entry ([#UPLOADED_STREAMS]), so promotion's tidy-up tells the build's samples
+    /// from other streams uploaded to the feed.
+    ///
+    /// @param build    A build's name.
+    /// @param feed     The build's feed.
+    /// @param streamId The stream the upload made.
+    /// @return The record as saved.
+    public Map<String, Object> addUploadedStream(final String build, final DocRef feed, final long streamId) {
+        return update(build, feed, entry -> {
+            final Set<Long> ids = new LinkedHashSet<>(streamIds(entry.get(UPLOADED_STREAMS)));
+            ids.add(streamId);
+            entry.put(UPLOADED_STREAMS, new ArrayList<>(ids));
+        });
+    }
+
+    /// The streams the build put in a feed or took as its sample: those it uploaded to the feed
+    /// ([#UPLOADED_STREAMS]), and those any of its pipelines last stepped clean (`stepped_streams`, which a user's
+    /// own upload of the samples becomes once the build steps it).
+    ///
+    /// @param build    A build's name, or null.
+    /// @param feedUuid The feed's UUID.
+    /// @return Their ids; empty for none, or `build` null.
+    public Set<Long> buildSampleStreams(final String build, final String feedUuid) {
+        if (NullSafe.isBlankString(build)) {
+            return Set.of();
+        }
+        final Set<Long> ids = new LinkedHashSet<>();
+        for (final Object value : docs(load(build)).values()) {
+            if (value instanceof final Map<?, ?> entry) {
+                ids.addAll(streamIds(entry.get(STEPPED_STREAMS)));
+            }
+        }
+        ids.addAll(streamIds(entry(build, feedUuid).get(UPLOADED_STREAMS)));
+        return ids;
     }
 
     /// @param build A build's name, or null.
