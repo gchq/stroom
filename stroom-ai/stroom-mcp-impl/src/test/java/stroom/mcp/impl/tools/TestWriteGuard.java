@@ -65,6 +65,16 @@ class TestWriteGuard {
     }
 
     @Test
+    void aBuildsDocIsWrittenUnderAFixedLockOfItsBuildAndName() {
+        final Set<Object> locks = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = 0; i < 1_000; i++) {
+            locks.add(guard.buildDocLock("build", "doc " + i));
+            assertThat(guard.buildDocLock("build", "doc " + i)).isSameAs(guard.buildDocLock("build", "doc " + i));
+        }
+        assertThat(locks).hasSizeLessThanOrEqualTo(WriteGuard.FOLDER_LOCKS);
+    }
+
+    @Test
     void refusalsAreAudited() {
         final DocRef generatedOnly = world.add(XsltDoc.TYPE, "ACME-VPN-Events-V1.0", "0", "x-1",
                 WriteGuard.GENERATED).docRef();

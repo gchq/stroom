@@ -33,6 +33,7 @@ import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -45,9 +46,12 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -438,6 +442,38 @@ class TestRecordSourceNotesTool {
         final Map<String, Object> notes = SourceNotes.readNotes(world.body(String.valueOf(first.get("uuid"))));
         assertThat((Map<String, Object>) notes.get(KeptManuals.DOCUMENT_PARTS))
                 .containsOnlyKeys("ACME - Reference - Manual");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void twoPartsSentAtOnceAreBothKept() throws InterruptedException {
+        // Clients send tool calls in parallel: each part's call read the notes before the other's wrote them.
+        world.beforeSave = () -> ThreadUtil.sleepIgnoringInterrupts(50);
+        final CountDownLatch start = new CountDownLatch(1);
+        final List<ToolResult> results = Collections.synchronizedList(new ArrayList<>());
+        final List<Thread> threads = List.of(1, 2).stream()
+                .map(part -> Thread.ofPlatform().start(() -> {
+                    try {
+                        start.await();
+                        results.add(call(part(part, part == 1
+                                ? "first half,\n"
+                                : "second half\n")));
+                    } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }))
+                .toList();
+        start.countDown();
+        for (final Thread thread : threads) {
+            thread.join(10_000);
+        }
+
+        assertThat(results).hasSize(2).allSatisfy(result -> assertThat(result.isError()).as(result.text()).isFalse());
+        final Map<String, Object> kept = (Map<String, Object>) ((List<?>) json(results.getLast())
+                .get("documents_kept")).getFirst();
+        assertThat(world.body(String.valueOf(kept.get("uuid")))).isEqualTo("# Manual\n\nfirst half,\nsecond half\n");
+        assertThat(world.created).filteredOn(made -> made.contains("Reference")).containsExactly(
+                "Documentation:ACME - Reference - Manual");
     }
 
     @Test

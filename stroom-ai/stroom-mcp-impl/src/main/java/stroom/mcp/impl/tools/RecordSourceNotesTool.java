@@ -254,6 +254,26 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> givenFields = notes(call, FIELDS_ARG, FIELD_KEYS, FIELD_REQUIRED);
         final List<Map<String, Object>> pathProblems = unknownPaths(context, build, givenFields);
         final List<Map<String, Object>> documents = documents(call);
+        // One call's read-add-write of the build's notes (and the Reference docs whose parts they track) at a time:
+        // clients send tool calls in parallel, and two parts of a manual each read the notes before the other wrote
+        // them, one part lost.
+        final Map<String, Object> result;
+        synchronized (guard.buildDocLock(build, FeedDocNames.name(feed, FeedDocNames.SOURCE_NOTES))) {
+            result = recorded(call, context, build, source, feed, givenSummary, givenFields, pathProblems, documents);
+        }
+        return plan.withNext(context, build, result);
+    }
+
+    // The notes and documents recorded, read from and written to the build: under the notes' lock.
+    private Map<String, Object> recorded(final ToolCall call,
+                                         final ToolCallContext context,
+                                         final String build,
+                                         final String source,
+                                         final String feed,
+                                         final String givenSummary,
+                                         final List<Map<String, Object>> givenFields,
+                                         final List<Map<String, Object>> pathProblems,
+                                         final List<Map<String, Object>> documents) {
         // A build working from a feed with notes beside it adds to them: carried in first, as catalogue_event_types
         // carries them.
         carryBesideFeeds(build);
@@ -307,7 +327,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                            + "draft_translation_mapping with build= drafts from these notes. The event types the "
                            + "documentation describes go through " + ToolName.CATALOGUE_EVENT_TYPES.id() + " (basis "
                            + "documentation): checked against the records and confirmed by the user.");
-        return plan.withNext(context, build, result);
+        return result;
     }
 
     // Why nothing is recorded for a build with no feed yet: its notes and kept documents are named for its feed.

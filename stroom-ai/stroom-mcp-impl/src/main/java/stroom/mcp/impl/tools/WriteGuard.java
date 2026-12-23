@@ -104,6 +104,9 @@ public class WriteGuard {
     // no folder and each made one. A fixed set of locks, each parent and name always the same one (a lock per
     // name, never removed, grew with every folder ever made).
     private final Object[] folderLocks = folderLocks();
+    // One read-add-write at a time of a build's doc of a name (a manual's numbered parts sent in parallel each read
+    // the doc and notes before the other wrote them, and one part was lost). The same fixed set of locks' pattern.
+    private final Object[] buildDocLocks = folderLocks();
 
     /// @param explorerServiceProvider     Creates, moves, tags and deletes documents, as the user.
     /// @param explorerNodeServiceProvider Reads the explorer tree.
@@ -183,6 +186,14 @@ public class WriteGuard {
     /// @return The lock a folder of that name is made under in that parent: always the same one, of a fixed set.
     Object folderLock(final String parentUuid, final String name) {
         return folderLocks[Math.floorMod((parentUuid + "/" + name).hashCode(), folderLocks.length)];
+    }
+
+    /// @param build A build.
+    /// @param name  The name of one of its docs.
+    /// @return The lock a read-add-write of the build's doc of that name is made under: always the same one, of a
+    ///         fixed set.
+    Object buildDocLock(final String build, final String name) {
+        return buildDocLocks[Math.floorMod((build + "/" + name).hashCode(), buildDocLocks.length)];
     }
 
     private static Object[] folderLocks() {
