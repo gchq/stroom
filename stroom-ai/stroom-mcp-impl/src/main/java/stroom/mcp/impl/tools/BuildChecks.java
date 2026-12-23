@@ -149,8 +149,8 @@ class BuildChecks {
                 return Optional.of("Source notes '" + name + "': event type(s) "
                                    + String.join(", ", fromDocumentation) + " rest on vendor documentation (basis "
                                    + "documentation) the notes neither keep nor reference: record_source_notes "
-                                   + "build=<this build> with documents=[{title, "
-                                   + "text}] for text the user pasted or attached (kept verbatim beside the feed), or "
+                                   + "build=<this build> with documents=[{title, path}] for an attached file, "
+                                   + "[{title, text}] for pasted text (kept verbatim beside the feed), or "
                                    + "references=[...] for a Stroom doc or web link they named" + BLOCKS);
             }
         }

@@ -4666,7 +4666,7 @@ promotion step's `next` lists those checks first (`promotion_waits_for`).
 **Vendor documentation given is kept** (`BuildChecks.documentationNotKept`): where the
 build's source notes have event types proposed from documentation (`basis: documentation`, the notes' own catalogue
 or any source type group's) and neither keep a document (`documents`) nor reference one (`references`), a check that
-promotion waits for asks for record_source_notes: `documents=[{title, text}]` for text the user pasted or attached
+promotion waits for asks for record_source_notes: `documents=[{title, path}]` for an attached file, `[{title, text}]` for pasted text
 (kept verbatim beside the feed), `references` for a Stroom doc or web link they named. The basis is the signal that
 documentation was given: recorded with each event type as it is proposed and kept in the notes, whatever the chat
 (an external /mcp client's too), and set only where the agent says the event type comes from documentation; reading
@@ -6971,8 +6971,8 @@ drafts nothing.
 
 Content · write (Documentation docs in the build) · checks View and Edit; docs created and changed as the user; a
 document given by uuid is read as the user · changes only its build · chat group build · Classes:
-`RecordSourceNotesTool`, `SourceNotes` (`stroom.ai.impl.tools.draft`), `WriteGuard`, `DocumentWrites`,
-`EventVersions`
+`RecordSourceNotesTool`, `KeptManuals`, `SourceNotes` (`stroom.ai.impl.tools.draft`), `WriteGuard`,
+`DocumentWrites`, `EventVersions`, `ManualOutline` and `ManualThreshold` (`stroom.mcp.impl.tools.manual`)
 
 Keeps vendor or event reference documentation the user gave in Stroom, and the notes condensed from it, as
 Documentation docs in the build: each document verbatim as `<feed> - Reference - <title>` (or, given a `uuid`, the
@@ -6987,9 +6987,27 @@ same notes doc (its "Event types" table and the JSON block's `event_types`, `cat
 A call giving `events` is refused, nothing recorded, pointing at `catalogue_event_types` with the proposal's shape.
 The notes feed `draft_translation_mapping build=` (fields where the dictionary puts them, else where another source
 type group placed them, `field_placements`) and `write_documentation`
-(source fields with their meanings). Promotion puts them beside the feed. Called again for the same source (a long
-manual a part at a time), the docs are updated, not made twice: earlier fields stay unless given again, and the
-catalogue is kept as it is.
+(source fields with their meanings). Promotion puts them beside the feed. Called again for the same source, the
+docs are updated, not made twice: earlier fields stay unless given again, and the catalogue is kept as it is.
+
+**Stroom holds every manual** (`KeptManuals`), whatever its size, so the model never sends one back: a file in the
+session's workspace by `path` (a chat's attachment in `/attachments/`, or `/outputs/`, `/documents/`), read by Stroom,
+text or Markdown only (a PDF or binary file is refused, asking the user to convert it); over /mcp a manual too long for
+one call goes as `text` in numbered parts (`part`, `parts`), a call each, each sent once. The parts are kept in the one
+Reference doc in their order after its heading, as they arrive; the notes block's `document_parts` keeps, by doc name,
+the count, the heading's length and each part's characters and SHA-256, so a part sent again with the same text
+changes nothing (`already_kept`), one with other text takes its place, and the result names the `missing_parts`. Once
+a manual is whole (given whole, by path, by uuid, or its last part in), the result's `manuals` says how to read it:
+`read: whole` up to the threshold, else `read: by section` with its outline (`ManualOutline`: sections by Markdown or
+numbered headings, a heading-less run cut at a blank line near 8,000 characters, never inside a table or an example
+block, each with a guessed kind `event_reference`, `field_reference`, `glossary` or `other`): counts by kind, the
+top-level chapters, the field-reference and glossary sections and up to 150 event-reference sections by id, heading
+and lines, the whole outline saved to `/outputs/record_source_notes/<doc>-outline.json` for jq, and a `how` (read the
+field reference and glossary first, then the event sections a few at a time, proposing each one's types before the
+next). The threshold (`ManualThreshold`) is 4% of the model's budget (its context window less the reply reserve, as
+compaction works it out, `ChatCompactor.budget`), at 4 characters a token: about 20,000 characters on a 131k model.
+The window is `context_tokens` where the agent gives it, else the chat's model's, else 131,072 (over /mcp, where
+Stroom doesn't know the client's model); no setting of its own.
 
 **A feed's one notes doc** (`GroupCatalogues`): the JSON block keeps the catalogue as `catalogues`, a
 list with one entry a source type group (`group`, then `event_types`, `catch_all`, `scope`, `checked_feeds`,
@@ -7009,9 +7027,12 @@ allowed where each stops).
 * **Arguments**: `build`, `source`, `summary` (required); `fields` (each `field` and `meaning` required, then `type`,
   `example`, `event_logging_path`, `values`, `column` (the field's column from 1, where a positional Data Splitter
   writes the cells unnamed: the draft names that column by the field; a whole number, else refused), `basis`,
-  `confidence`); `references`; `documents` (each `title` and its
-  `text`, or a `uuid`; `source` optional). Lists may be one object, or JSON text.
-* **Returns**: `type`, `uuid`, `name` of the notes doc, `fields` count, `documents_kept`, `to_review`,
+  `confidence`); `references`; `documents` (each `title` and one of its
+  `text`, a workspace `path` or a `uuid`; `part` and `parts` together with `text` for a numbered part; `source`
+  optional); `context_tokens` (the agent's context window, over /mcp). Lists may be one object, or JSON text.
+* **Returns**: `type`, `uuid`, `name` of the notes doc, `fields` count, `documents_kept` (a doc sent in parts with
+  `parts`, `missing_parts`, `already_kept`), `manuals` (each whole manual's `name`, `uuid`, `chars`, `read`, and for
+  one read by section `threshold_chars`, `outline` and `how`), `to_review`,
   `path_problems`, a `hint` (event types go through `catalogue_event_types`), and `next`.
 * **Refuses**: `events` given (`Nothing recorded: record_source_notes keeps fields and documents only. Propose the
   event types ... through catalogue_event_types ...`); a build with no feed yet (`Nothing recorded: build <b> has no
@@ -7019,7 +7040,10 @@ allowed where each stops).
   argument; a note missing a required key
   (`fields[0].meaning is required`), not an object, or a list given as text that isn't JSON; a `basis` other than
   `documentation` or `agent_knowledge`, or the agent's note without a confidence; a document without `title`, or
-  without text or uuid; a uuid not in this Stroom.
+  without exactly one of text, path or uuid; `part` without `parts` (or the other way), a part outside 1 to `parts`, a
+  part without text, a part count other than the one the document was begun with, a part of a Reference doc changed
+  since; a path outside `/attachments/`, `/outputs/` and `/documents/`, a file that can't be read, isn't text, is
+  empty or is over 64 MB, or a path in a session with no workspace; a uuid not in this Stroom.
 * **Notes**: an existing notes or reference doc is changed only when it is the tools' own and in the build
   (`WriteGuard.checkInBuild`). Names are cut to 200 characters.
 

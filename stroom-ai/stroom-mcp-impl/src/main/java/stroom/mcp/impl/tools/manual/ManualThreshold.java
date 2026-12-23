@@ -27,8 +27,10 @@ import stroom.ai.impl.ContextBudget;
 /// model reads it.
 public final class ManualThreshold {
 
-    /// The share of the model's budget, as a percentage, a manual may take to be read whole.
-    public static final int PERCENT_OF_BUDGET = 12;
+    /// The share of the model's whole budget, as a percentage, a manual may take to be read whole: about 20,000
+    /// characters on a 131k-token model, kept small as the prompt and tools already take much of a small model's
+    /// budget.
+    public static final int PERCENT_OF_BUDGET = 4;
     /// The characters a token is taken for, Stroom's simple estimate.
     public static final int CHARS_PER_TOKEN = 4;
     /// The context window taken where the model's isn't known: over /mcp, where Stroom doesn't know the client's

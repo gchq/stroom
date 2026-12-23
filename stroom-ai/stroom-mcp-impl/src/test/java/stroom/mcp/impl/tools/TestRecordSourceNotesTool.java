@@ -18,26 +18,41 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.FeedDocNames;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
+import stroom.ai.impl.workspace.ChatWorkspace;
+import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.WorkspaceException;
+import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 
 /// record_source_notes, and what `TestE2eSourceDocs` (stroom-app) expects of it.
 class TestRecordSourceNotesTool {
@@ -45,6 +60,8 @@ class TestRecordSourceNotesTool {
     private static final String FIELDS = "[{\"field\": \"evt\", \"meaning\": \"Event id\"}, {\"field\": \"usr\", "
                                          + "\"meaning\": \"Account name\", \"event_logging_path\": "
                                          + "\"EventSource/User/Id\"}]";
+    @TempDir
+    Path tempDir;
     private final BuildWorld world = new BuildWorld();
     private final HeldSchemas heldSchemas = Mockito.mock(HeldSchemas.class);
     private final FakeBuildFacts facts = new FakeBuildFacts();
@@ -119,7 +136,9 @@ class TestRecordSourceNotesTool {
                                                                                  + "failed to log on |\n");
         assertThat(noted).containsEntry("type", "Documentation").containsEntry("name", "ACME - Source notes")
                 .containsEntry("fields", 2).containsKey("next");
-        assertThat(noted.get("hint")).isEqualTo("draft_translation_mapping with build= drafts from these notes. The "
+        assertThat(noted.get("hint")).isEqualTo("Stroom holds each manual: read one marked read=whole once, whole "
+                                                + "(read_document uuid=), and never send its text again. "
+                                                + "draft_translation_mapping with build= drafts from these notes. The "
                                                 + "event types the documentation describes go through "
                                                 + "catalogue_event_types (basis documentation): checked against the "
                                                 + "records and confirmed by the user.");
@@ -257,10 +276,22 @@ class TestRecordSourceNotesTool {
     void whatCantBeKeptIsRefusedSayingWhy() {
         assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
                         + "\"t\", \"text\": \"x\", \"uuid\": \"u\"}]}").text())
-                .isEqualTo("documents[0]: give the document's text, or the uuid of the Documentation doc holding "
-                           + "it, not both");
+                .isEqualTo("documents[0]: give one of the document's path (a file in this session's workspace, "
+                           + "e.g. an attachment), its text, or the uuid of the Documentation doc holding it");
         assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
-                        + "\"t\"}]}").text()).startsWith("documents[0]: give the document's text");
+                        + "\"t\"}]}").text()).startsWith("documents[0]: give one of the document's path");
+        assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
+                        + "\"t\", \"text\": \"x\", \"part\": 1}]}").text())
+                .startsWith("documents[0]: give part and parts together");
+        assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
+                        + "\"t\", \"text\": \"x\", \"part\": 4, \"parts\": 3}]}").text())
+                .isEqualTo("documents[0].part is from 1 to parts (3), not 4");
+        assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
+                        + "\"t\", \"uuid\": \"u\", \"part\": 1, \"parts\": 2}]}").text())
+                .isEqualTo("documents[0]: part and parts go with text, the part's own text");
+        assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
+                        + "\"t\", \"text\": \"x\", \"part\": \"one\", \"parts\": 2}]}").text())
+                .isEqualTo("documents[0].part is a whole number, not 'one'");
         assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"fields\": [{\"field\": "
                         + "\"x\"}]}").text()).isEqualTo("fields[0].meaning is required");
         assertThat(call("{\"build\": \"acme\", \"summary\": \"s\"}").text()).isEqualTo("Give source");
@@ -330,6 +361,148 @@ class TestRecordSourceNotesTool {
         assertThat(tool.confirmsItself()).isFalse();
         assertThat(tool.changesOnlyItsBuild()).isTrue();
         assertThat(tool.category().name()).isEqualTo("CONTENT");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anAttachedManualIsReadByItsPathAndKeptVerbatimWithoutTheModelSendingIt() throws IOException {
+        final String manual = "## 1. Events\n\n| Event | Meaning |\n| --- | --- |\n| 4625 | Failed logon |\n";
+        final ChatWorkspace chats = workspaceHolding("/attachments/12.md", manual);
+
+        final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"Acme\", \"summary\": "
+                                                    + "\"s\", \"documents\": [{\"title\": \"Event reference\", "
+                                                    + "\"path\": \"/attachments/12.md\"}]}", chats));
+
+        final Map<String, Object> kept = (Map<String, Object>) ((List<?>) noted.get("documents_kept")).getFirst();
+        assertThat(world.body(String.valueOf(kept.get("uuid")))).isEqualTo("# Event reference\n\n" + manual);
+        // Short enough for the model to read whole, once.
+        assertThat((List<?>) noted.get("manuals")).singleElement().isEqualTo(Map.of("name",
+                "ACME - Reference - Event reference", "uuid", kept.get("uuid"), "chars", manual.length(), "read",
+                "whole"));
+        assertThat((String) noted.get("hint")).startsWith("Stroom holds each manual: read one marked read=whole "
+                                                         + "once");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aManualThatIsntTextOrIsntInTheWorkspaceIsRefused() throws IOException {
+        final ChatWorkspace chats = workspaceHolding("/attachments/3.md", "%PDF-1.7 binary");
+        final String start = "{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
+                             + "\"t\", \"path\": ";
+
+        assertThat(call(start + "\"/attachments/3.md\"}]}", chats).text()).isEqualTo("documents[0].path "
+                + "'/attachments/3.md' isn't text: a manual is kept as text or Markdown only. Ask the user to convert "
+                + "it (a PDF to text or Markdown) and attach that.");
+        assertThat(call(start + "\"/memories/a.md\"}]}", chats).text()).startsWith("documents[0].path is a file "
+                                                                                    + "in /attachments/");
+        assertThat(call(start + "\"/attachments/4.md\"}]}", chats).text()).startsWith("documents[0].path "
+                                                                                       + "'/attachments/4.md' can't "
+                                                                                       + "be read");
+        assertThat(call(start + "\"/attachments/3.md\"}]}").text()).startsWith("documents[0].path is a file in "
+                                                                               + "this session's workspace, which "
+                                                                               + "it has none of");
+        assertThat(world.created).filteredOn(made -> made.contains("Reference")).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aManualSentInNumberedPartsIsKeptOnceWholeEachPartSentOnce() {
+        final Map<String, Object> second = json(call(part(2, "second half\n")));
+
+        assertThat((List<?>) second.get("documents_kept")).singleElement().satisfies(doc -> assertThat(
+                (Map<String, Object>) doc)
+                .containsEntry("parts", 2).containsEntry("missing_parts", List.of(1)));
+        assertThat(second).doesNotContainKey("manuals");
+        assertThat((String) second.get("hint")).startsWith("Send the missing parts [1] of 'ACME - Reference - "
+                                                          + "Manual', each once");
+
+        final Map<String, Object> first = json(call(part(1, "first half,\n")));
+        final Map<String, Object> kept = (Map<String, Object>) ((List<?>) first.get("documents_kept")).getFirst();
+        // Its parts in their order, verbatim, in one doc.
+        assertThat(world.body(String.valueOf(kept.get("uuid")))).isEqualTo("# Manual\n\nfirst half,\nsecond half\n");
+        assertThat(kept).doesNotContainKey("missing_parts");
+        assertThat((List<?>) first.get("manuals")).singleElement().satisfies(manual -> assertThat(
+                (Map<String, Object>) manual)
+                .containsEntry("chars", 24).containsEntry("read", "whole"));
+        assertThat(world.created).filteredOn(made -> made.contains("Reference")).containsExactly(
+                "Documentation:ACME - Reference - Manual");
+
+        // A part sent again changes nothing; one of another count is refused.
+        final Map<String, Object> again = json(call(part(2, "second half\n")));
+        assertThat((Map<String, Object>) ((List<?>) again.get("documents_kept")).getFirst())
+                .containsEntry("already_kept",
+                true);
+        assertThat(world.body(String.valueOf(kept.get("uuid")))).isEqualTo("# Manual\n\nfirst half,\nsecond half\n");
+        assertThat(call(part(1, "x").replace("\"parts\": 2", "\"parts\": 3")).text())
+                .startsWith("documents[0]: this document was begun in 2 parts, not 3");
+        final Map<String, Object> notes = SourceNotes.readNotes(world.body(String.valueOf(first.get("uuid"))));
+        assertThat((Map<String, Object>) notes.get(KeptManuals.DOCUMENT_PARTS))
+                .containsOnlyKeys("ACME - Reference - Manual");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aPartReplacedWithOtherTextTakesItsPlace() {
+        json(call(part(1, "one\n")));
+        json(call(part(2, "two\n")));
+
+        final Map<String, Object> changed = json(call(part(1, "ONE, again\n")));
+
+        final Map<String, Object> kept = (Map<String, Object>) ((List<?>) changed.get("documents_kept")).getFirst();
+        assertThat(world.body(String.valueOf(kept.get("uuid")))).isEqualTo("# Manual\n\nONE, again\ntwo\n");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aManualTooLongToReadWholeIsOutlinedAndItsOutlineSaved() throws IOException {
+        final String manual = "# Guide\n\n## 1. Fields\n\n| Label | What it holds |\n| --- | --- |\n| User | Who |\n\n"
+                              + "## 2. Events\n\n### 2.1 Logon (USER_LOGON)\n\n" + "Words. ".repeat(40) + "\n\n"
+                              + "## Appendix A. Glossary\n\nTerms.\n";
+        final ChatWorkspace chats = workspaceHolding("/attachments/7.md", manual);
+
+        // A 2,000-token window: a 1,000-token budget, 4% of it 40 tokens, 160 characters.
+        final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"Acme\", \"summary\": "
+                                                    + "\"s\", \"context_tokens\": 2000, \"documents\": [{\"title\": "
+                                                    + "\"Guide\", \"path\": \"/attachments/7.md\"}]}", chats));
+
+        final Map<String, Object> read = (Map<String, Object>) ((List<?>) noted.get("manuals")).getFirst();
+        assertThat(read).containsEntry("read", "by section").containsEntry("threshold_chars", 160);
+        final Map<String, Object> outline = (Map<String, Object>) read.get("outline");
+        assertThat(outline.get("field_reference")).isEqualTo(List.of("s2 Guide > 1. Fields (lines 3-8, 69 chars)"));
+        assertThat(outline.get("event_reference")).isEqualTo(List.of("s4 2. Events > 2.1 Logon (USER_LOGON) "
+                                                                      + "(lines 11-14, 309 chars)"));
+        assertThat((List<?>) outline.get("glossary")).hasSize(1);
+        assertThat(outline.get("saved")).isEqualTo("/outputs/record_source_notes/acme-reference-guide-outline.json");
+        assertThat((String) read.get("how")).contains("your context window of 2000 tokens",
+                "never read it whole or send it back", "read_file path=/attachments/7.md");
+        Mockito.verify(chats).write(eq(1), eq(WorkspacePath.parse(
+                "/outputs/record_source_notes/acme-reference-guide-outline.json")), anyString(), anyString());
+    }
+
+    private ToolResult call(final String arguments, final ChatWorkspace chats) {
+        return ShownFirst.execute(tool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(), arguments),
+                ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
+                                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                        .userQuestions(UserQuestions.NONE)
+                        .workspace(new SessionWorkspace(chats, 1))
+                        .build());
+    }
+
+    private ChatWorkspace workspaceHolding(final String path, final String text) throws IOException {
+        final Path file = Files.createTempFile(tempDir, "manual", ".md");
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+        final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(chats.size(eq(1), any())).thenThrow(new WorkspaceException("No such file"));
+        Mockito.when(chats.localFile(eq(1), any())).thenThrow(new WorkspaceException("No such file"));
+        Mockito.doReturn(Files.size(file)).when(chats).size(1, WorkspacePath.parse(path));
+        Mockito.doReturn(file).when(chats).localFile(1, WorkspacePath.parse(path));
+        return chats;
+    }
+
+    private static String part(final int part, final String text) {
+        return "{\"build\": \"acme\", \"source\": \"Acme\", \"summary\": \"s\", \"documents\": [{\"title\": "
+               + "\"Manual\", \"part\": " + part + ", \"parts\": 2, \"text\": " + JsonUtil.writeValueAsString(text)
+               + "}]}";
     }
 
     private ToolResult call(final String arguments) {

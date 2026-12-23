@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.AiCompactionConfig;
+import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
@@ -38,6 +40,7 @@ import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
@@ -57,6 +60,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /// `record_source_notes` - keeps the user's vendor or event reference documentation in Stroom, and the notes condensed
 /// from it, as Documentation docs in the build, named for the build's feed: each document verbatim
@@ -75,6 +79,11 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     static final String FIELDS_ARG = "fields";
     static final String REFERENCES_ARG = "references";
     static final String DOCUMENTS_ARG = "documents";
+    static final String CONTEXT_TOKENS_ARG = "context_tokens";
+    // A document's workspace file, and the numbered part of it a text is.
+    private static final String PATH = "path";
+    private static final String PART = "part";
+    private static final String PARTS = "parts";
     // The argument event types were once given in: they go through catalogue_event_types now.
     private static final String EVENTS = "events";
 
@@ -113,6 +122,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     private final BuildPlan plan;
     // Carries the feed's promoted notes into a build that has none yet; none in tests that make the tool themselves.
     private Provider<CatalogueNotes> catalogueNotes;
+    // The compaction settings a long manual's threshold is worked out with; the defaults where none is set.
+    private Provider<AiConfig> aiConfig;
 
     @Inject
     RecordSourceNotesTool(final WriteGuard guard,
@@ -135,6 +146,14 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     @Inject
     void setCatalogueNotes(final Provider<CatalogueNotes> catalogueNotes) {
         this.catalogueNotes = catalogueNotes;
+    }
+
+    /// The compaction settings a manual's threshold for reading it whole is worked out with (set by injection).
+    ///
+    /// @param aiConfig Stroom AI's settings.
+    @Inject
+    void setAiConfig(final Provider<AiConfig> aiConfig) {
+        this.aiConfig = aiConfig;
     }
 
     @Override
@@ -196,6 +215,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                                          + "as Documentation docs '<feed> - Reference - <title>', "
                                                          + "to read and search later (find_in_content pattern=an "
                                                          + "event id).", referenceDocument()))
+                        .addIntegerProperty(CONTEXT_TOKENS_ARG, "Over /mcp: your context window in tokens, if "
+                                                                + "not ~131k.")
                         .required(BUILD_ARG, SOURCE_ARG, SUMMARY_ARG)
                         .build())
                 .build();
@@ -236,13 +257,14 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         // A build working from a feed with notes beside it adds to them: carried in first, as catalogue_event_types
         // carries them.
         carryBesideFeeds(build);
-        // Called again for the same source (a long manual sent a part at a time), the build's docs are updated, not
-        // made twice: the build refuses a second doc of one name.
+        // Called again for the same source (a manual sent a part at a time), the build's docs are updated, not made
+        // twice: the build refuses a second doc of one name.
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
-        final List<Map<String, Object>> keptDocs = keep(context.session(), contents, build, feed, documents);
-
         final String notesName = notesName(contents, feed);
         final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
+        final KeptDocs kept = keep(context, contents, build, feed, documents,
+                JsonValues.mapOrEmpty(earlier.get(KeptManuals.DOCUMENT_PARTS)), intArg(call, CONTEXT_TOKENS_ARG));
+        final List<Map<String, Object>> keptDocs = kept.docs();
         final String summary = NullSafe.isBlankString(givenSummary)
                 ? text(earlier.get("summary"))
                 : givenSummary;
@@ -256,13 +278,19 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
 
         final DocumentationDoc notesDoc = written(context.session(), contents, build, notesName,
                 notesText(source, summary, fields, List.copyOf(references), List.copyOf(keptNames),
-                        catalogueKept(earlier, Map.of())));
+                        catalogueKept(earlier, kept.parts().isEmpty()
+                                ? Map.of()
+                                : Map.of(KeptManuals.DOCUMENT_PARTS, kept.parts()))));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("type", DocumentationDoc.TYPE);
         result.put("uuid", notesDoc.getUuid());
         result.put("name", notesDoc.getName());
         result.put("fields", fields.size());
         result.put("documents_kept", keptDocs);
+        if (!kept.manuals().isEmpty()) {
+            // How each manual Stroom now holds whole is read: whole, or past the model's threshold by section.
+            result.put("manuals", kept.manuals());
+        }
         final List<String> review = toReview(fields, "field");
         if (!review.isEmpty()) {
             // The agent's own notes it is least sure of: for the user to confirm or correct first.
@@ -271,7 +299,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         if (!pathProblems.isEmpty()) {
             result.put("path_problems", pathProblems);
         }
-        result.put("hint", (pathProblems.isEmpty()
+        result.put("hint", manualsHint(kept) + (pathProblems.isEmpty()
                 ? ""
                 : pathProblems.size() + " event_logging_path(s) aren't in the event-logging schema and were left "
                   + "out (path_problems says what is allowed where each stops): call again with just those fields "
@@ -303,35 +331,139 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         }
     }
 
-    // The user's documents: those already in Stroom named, the others kept verbatim in the build.
-    private List<Map<String, Object>> keep(final ToolSession session,
-                                           final Map<String, WriteGuard.BuildDoc> contents,
-                                           final String build,
-                                           final String feed,
-                                           final List<Map<String, Object>> documents) {
+    // The user's documents: those already in Stroom named; a workspace file read by its path; text kept whole, or put
+    // together from its numbered parts, each part sent once. Each manual, once whole, is said to be read whole or,
+    // past the model's threshold, by section.
+    private KeptDocs keep(final ToolCallContext context,
+                          final Map<String, WriteGuard.BuildDoc> contents,
+                          final String build,
+                          final String feed,
+                          final List<Map<String, Object>> documents,
+                          final Map<String, Object> earlierParts,
+                          final Integer contextTokens) {
+        final KeptManuals.Threshold threshold = KeptManuals.threshold(context, contextTokens, compactionConfig());
+        final SessionWorkspace workspace = context.workspace().orElse(null);
         final List<Map<String, Object>> keptDocs = new ArrayList<>();
+        final List<Map<String, Object>> manuals = new ArrayList<>();
+        final Map<String, Object> parts = new LinkedHashMap<>(earlierParts);
         for (final Map<String, Object> document : documents) {
-            if (NullSafe.isNonEmptyString(text(document.get("uuid")))) {
+            final String uuid = text(document.get("uuid"));
+            if (NullSafe.isNonEmptyString(uuid)) {
                 // Already in Stroom (uploaded by the user): kept where it is, and named in the notes.
-                keptDocs.add(alreadyInStroom(text(document.get("uuid"))));
-            }
-        }
-        for (final Map<String, Object> document : documents) {
-            if (NullSafe.isEmptyString(text(document.get("uuid")))) {
-                final String title = text(document.get("title"));
-                final String name = cut(FeedDocNames.reference(feed, title));
-                final String origin = text(document.get("source"));
-                final String body = "# " + title + "\n\n" + (origin.isEmpty()
-                        ? ""
-                        : "Source: " + origin + "\n\n") + text(document.get("text")).strip() + "\n";
-                final DocumentationDoc kept = written(session, contents, build, name, body);
+                final DocumentationDoc existing = documentAccess.read(new DocRef(DocumentationDoc.TYPE, uuid),
+                                DocumentationDoc.class)
+                        .orElseThrow(() -> new ToolRefusal(FeedNames.notFound("No Documentation doc '" + uuid
+                                                                              + "'")));
                 final Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("uuid", kept.getUuid());
-                entry.put("name", kept.getName());
+                entry.put("uuid", uuid);
+                entry.put("name", existing.getName());
+                entry.put("already_in_stroom", true);
                 keptDocs.add(entry);
+                manuals.add(KeptManuals.reading(existing.getName(), uuid, BuildRecords.bodyText(existing),
+                        threshold, null, workspace));
             }
         }
-        return keptDocs;
+        // A document sent in parts: each of its parts in this call added in turn, the doc written once.
+        final Map<String, KeptManuals.Assembled> assembled = new LinkedHashMap<>();
+        final Set<String> changed = new LinkedHashSet<>();
+        for (int i = 0; i < documents.size(); i++) {
+            final Map<String, Object> document = documents.get(i);
+            if (NullSafe.isNonEmptyString(text(document.get("uuid")))) {
+                continue;
+            }
+            final String title = text(document.get("title"));
+            final String name = cut(FeedDocNames.reference(feed, title));
+            final String origin = text(document.get("source"));
+            final String header = "# " + title + "\n\n" + (origin.isEmpty()
+                    ? ""
+                    : "Source: " + origin + "\n\n");
+            final String where = DOCUMENTS_ARG + "[" + i + "]";
+            if (document.get(PARTS) instanceof final Integer total) {
+                final KeptManuals.Assembled before = assembled.get(name);
+                final String existing = before == null
+                        ? bodyOf(contents, name)
+                        : before.body();
+                final Map<String, Object> entry = before == null
+                        ? JsonValues.map(parts.get(name))
+                        : before.entry();
+                final KeptManuals.Assembled after = KeptManuals.withPart(existing, existing == null
+                                ? null
+                                : entry, header, (Integer) document.get(PART), total, text(document.get("text")),
+                        where);
+                assembled.put(name, after);
+                if (!after.already()) {
+                    changed.add(name);
+                }
+            } else {
+                final String path = text(document.get(PATH));
+                final String manual = path.isEmpty()
+                        ? text(document.get("text")).strip()
+                        : KeptManuals.workspaceText(context, path, where + "." + PATH);
+                final DocumentationDoc kept = written(context.session(), contents, build, name, header + manual
+                                                                                              + (manual.endsWith("\n")
+                        ? ""
+                        : "\n"));
+                keptDocs.add(Map.of("uuid", kept.getUuid(), "name", kept.getName()));
+                manuals.add(KeptManuals.reading(kept.getName(), kept.getUuid(), manual, threshold, path.isEmpty()
+                        ? null
+                        : path, workspace));
+            }
+        }
+        assembled.forEach((name, after) -> {
+            final String uuid = changed.contains(name)
+                    ? written(context.session(), contents, build, name, after.body()).getUuid()
+                    : contents.get(DocumentationDoc.TYPE + "\n" + name).uuid();
+            parts.put(name, after.entry());
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("uuid", uuid);
+            entry.put("name", name);
+            entry.put(PARTS, after.entry().get(PARTS));
+            if (!after.missing().isEmpty()) {
+                entry.put("missing_parts", after.missing());
+            }
+            if (!changed.contains(name)) {
+                entry.put("already_kept", true);
+            }
+            keptDocs.add(entry);
+            if (after.manual() != null) {
+                manuals.add(KeptManuals.reading(name, uuid, after.manual(), threshold, null, workspace));
+            }
+        });
+        return new KeptDocs(keptDocs, parts, manuals);
+    }
+
+    // What the hint says first of the manuals: parts still to send, then how to read each whole one.
+    private static String manualsHint(final KeptDocs kept) {
+        final List<String> says = new ArrayList<>();
+        kept.docs().stream()
+                .filter(doc -> doc.get("missing_parts") != null)
+                .forEach(doc -> says.add("Send the missing parts " + doc.get("missing_parts") + " of '"
+                                         + doc.get("name") + "', each once: Stroom keeps the parts sent."));
+        if (kept.manuals().stream().anyMatch(manual -> "whole".equals(manual.get("read")))) {
+            says.add("Stroom holds each manual: read one marked read=whole once, whole (read_document uuid=), and "
+                     + "never send its text again.");
+        }
+        if (kept.manuals().stream().anyMatch(manual -> "by section".equals(manual.get("read")))) {
+            says.add("A manual marked read='by section' is too long to read whole here: its 'how' says how to read "
+                     + "it.");
+        }
+        return says.isEmpty()
+                ? ""
+                : String.join(" ", says) + " ";
+    }
+
+    // The text of the build's Documentation doc of a name, or null when there is none.
+    private String bodyOf(final Map<String, WriteGuard.BuildDoc> contents, final String name) {
+        final WriteGuard.BuildDoc there = contents.get(DocumentationDoc.TYPE + "\n" + name);
+        return there == null
+                ? null
+                : documentAccess.read(there.docRef(), DocumentationDoc.class).map(BuildRecords::bodyText).orElse(null);
+    }
+
+    private AiCompactionConfig compactionConfig() {
+        return aiConfig == null
+                ? new AiCompactionConfig()
+                : NullSafe.getOrElse(aiConfig.get(), AiConfig::getCompaction, new AiCompactionConfig());
     }
 
     // The given fields' paths the build's event-logging schema doesn't have, each left out of its note; none when
@@ -439,7 +571,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final Map<String, Object> out = new LinkedHashMap<>();
         // The other groups' entries, and the group the build's is for.
         for (final String key : List.of(GroupCatalogues.CATALOGUES, GroupCatalogues.VIEW_GROUP,
-                FieldPlacements.KEY)) {
+                FieldPlacements.KEY, KeptManuals.DOCUMENT_PARTS)) {
             final Object value = given.containsKey(key)
                     ? given.get(key)
                     : earlier.get(key);
@@ -508,17 +640,6 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                     e.getMessage()), e);
             return null;
         }
-    }
-
-    private Map<String, Object> alreadyInStroom(final String uuid) {
-        final DocumentationDoc existing = documentAccess.read(new DocRef(DocumentationDoc.TYPE, uuid),
-                        DocumentationDoc.class)
-                .orElseThrow(() -> new ToolRefusal(FeedNames.notFound("No Documentation doc '" + uuid + "'")));
-        final Map<String, Object> entry = new LinkedHashMap<>();
-        entry.put("uuid", uuid);
-        entry.put("name", existing.getName());
-        entry.put("already_in_stroom", true);
-        return entry;
     }
 
     // The build's Documentation doc of the name written with the text: the one already there, else a new one.
@@ -721,17 +842,53 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
             if (NullSafe.isEmptyString(text(document.get("title")))) {
                 throw new ToolRefusal(DOCUMENTS_ARG + "[" + i + "].title is required");
             }
-            if (text(document.get("text")).isBlank() == text(document.get("uuid")).isEmpty()) {
-                throw new ToolRefusal(DOCUMENTS_ARG + "[" + i + "]: give the document's text, or the uuid of the "
-                                      + "Documentation doc holding it, not both");
+            final String where = DOCUMENTS_ARG + "[" + i + "]";
+            final long ways = Stream.of("text", "uuid", PATH)
+                    .filter(key -> !text(document.get(key)).isBlank())
+                    .count();
+            if (ways != 1) {
+                throw new ToolRefusal(where + ": give one of the document's path (a file in this session's "
+                                      + "workspace, e.g. an attachment), its text, or the uuid of the Documentation "
+                                      + "doc holding it");
+            }
+            final Integer part = whole(document.get(PART), where + "." + PART);
+            final Integer parts = whole(document.get(PARTS), where + "." + PARTS);
+            if ((part == null) != (parts == null)) {
+                throw new ToolRefusal(where + ": give part and parts together: this text's part, from 1, and how "
+                                      + "many parts there are");
+            }
+            if (parts != null && text(document.get("text")).isBlank()) {
+                throw new ToolRefusal(where + ": part and parts go with text, the part's own text");
+            }
+            if (parts != null && (part < 1 || part > parts)) {
+                throw new ToolRefusal(where + ".part is from 1 to parts (" + parts + "), not " + part);
             }
             final Map<String, Object> kept = new LinkedHashMap<>();
-            for (final String key : List.of("title", "text", "uuid", "source")) {
+            for (final String key : List.of("title", "text", "uuid", "source", PATH)) {
                 kept.put(key, text(document.get(key)));
+            }
+            if (parts != null) {
+                kept.put(PART, part);
+                kept.put(PARTS, parts);
             }
             documents.add(kept);
         }
         return documents;
+    }
+
+    // A whole number given as a number or its digits; null when not given.
+    private static Integer whole(final Object value, final String where) {
+        if (value == null || value instanceof final String text && text.isBlank()) {
+            return null;
+        }
+        if (value instanceof final Number number && number.doubleValue() == number.intValue()) {
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).strip());
+        } catch (final NumberFormatException e) {
+            throw new ToolRefusal(where + " is a whole number, not '" + value + "'");
+        }
     }
 
     // An argument's JSON objects: a list of them, or one alone, or either as JSON text.
@@ -841,10 +998,13 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         return ObjectSchema.builder()
                 .addStringProperty("title", "The document's title, e.g. 'Acme door controller event reference "
                                             + "v3'.")
-                .addStringProperty("text", "Its text, verbatim, as Markdown or plain text, as the user gave it "
-                                           + "(attached in their client). A document too long for one call goes in "
-                                           + "parts, one call each, titled '<title> part 1', '<title> part 2' and "
-                                           + "so on.")
+                .addStringProperty("text", "Its text, verbatim, as Markdown or plain text, as the user gave it. "
+                                           + "Too long for one call: numbered parts (part, parts), a call each, "
+                                           + "each sent once; Stroom keeps them.")
+                .addStringProperty(PATH, "Instead of text: a workspace file (an attachment, e.g. "
+                                         + "'/attachments/12.md'), read by Stroom, never sent by you.")
+                .addIntegerProperty(PART, "Its part number, from 1.")
+                .addIntegerProperty(PARTS, "Its number of parts.")
                 .addStringProperty("uuid", "Instead of text: a Documentation doc already in Stroom holding it (one "
                                            + "the user made in the Stroom UI, say).")
                 .addStringProperty("source", "Where it came from: a URL or file name.")
@@ -858,5 +1018,16 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Give " + name);
         }
         return value;
+    }
+
+    /// What a call kept of the user's documents.
+    ///
+    /// @param docs    Each doc kept or named, as the result lists it.
+    /// @param parts   The manuals sent in parts, as the notes block keeps them ([KeptManuals#DOCUMENT_PARTS]).
+    /// @param manuals How each manual held whole is read ([KeptManuals#reading]).
+    private record KeptDocs(List<Map<String, Object>> docs,
+                            Map<String, Object> parts,
+                            List<Map<String, Object>> manuals) {
+
     }
 }

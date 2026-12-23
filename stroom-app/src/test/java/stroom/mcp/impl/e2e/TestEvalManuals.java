@@ -16,6 +16,11 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.AiCompactionConfig;
+import stroom.mcp.impl.tools.manual.ManualOutline;
+import stroom.mcp.impl.tools.manual.ManualThreshold;
+import stroom.mcp.impl.tools.manual.SectionKind;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -24,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -142,6 +148,45 @@ class TestEvalManuals {
         assertThat(rules).hasSize(manual.types().size());
         assertThat(rules.stream().map(rule -> rule.get("name")).distinct()).hasSize(rules.size());
         assertThat(EvalCases.map(evalCase.get("reference")).get("mapping")).isInstanceOf(Map.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"167_jsonl_fleetdesk_manual_100_pages", "168_kv_gatehouse_manual_300_pages",
+            "169_orbis_message_catalogue_manual_564_types"})
+    void theOutlinePutsEveryDocumentedTypeInAnEventSectionAndNoErrorMessages(final String id) {
+        final Map<String, Object> evalCase = EvalCases.load(id);
+        final EvalManuals.Manual manual = EvalManuals.generate(EvalCases.map(evalCase.get(EvalManuals.KEY)));
+        final ManualOutline outline = ManualOutline.of(manual.docs());
+        final String events = outline.sections().stream()
+                .filter(section -> section.kind() == SectionKind.EVENT_REFERENCE)
+                .map(outline::text)
+                .collect(Collectors.joining("\n"));
+
+        assertThat(manual.types()).allSatisfy(type -> assertThat(events).as(type.docName())
+                .contains(type.docName()));
+        assertThat(outline.sections()).filteredOn(section -> String.join(" ", section.headingPath())
+                        .matches(".*(Error messages|System log messages).*"))
+                .isNotEmpty()
+                .allSatisfy(section -> assertThat(section.kind()).isNotEqualTo(SectionKind.EVENT_REFERENCE));
+        assertThat(outline.chapters()).hasSizeGreaterThan(8);
+        assertThat(outline.sections()).filteredOn(section -> section.kind() == SectionKind.FIELD_REFERENCE)
+                .isNotEmpty();
+        // Long enough that a 131k model reads it by section.
+        assertThat(manual.docs().length()).isGreaterThan(ManualThreshold.longManualChars(
+                ManualThreshold.DEFAULT_WINDOW_TOKENS, new AiCompactionConfig()));
+    }
+
+    @Test
+    void aLongManualGoesInPartsThatJoinedAreTheManual() {
+        final String docs = (String) EvalCases.load("167_jsonl_fleetdesk_manual_100_pages").get("source_docs");
+
+        final List<String> parts = AbstractEvalTest.manualParts(docs);
+
+        assertThat(parts).hasSizeGreaterThan(5).allSatisfy(part -> assertThat(part.length())
+                .isLessThanOrEqualTo(AbstractEvalTest.MANUAL_PART_CHARS));
+        assertThat(String.join("", parts)).isEqualTo(docs);
+        assertThat(parts.subList(0, parts.size() - 1)).allSatisfy(part -> assertThat(part).endsWith("\n"));
+        assertThat(AbstractEvalTest.manualParts("short")).containsExactly("short");
     }
 
     @Test

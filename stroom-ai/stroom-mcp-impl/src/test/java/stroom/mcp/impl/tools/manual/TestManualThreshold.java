@@ -26,10 +26,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestManualThreshold {
 
     @Test
-    void aManualMayTakeTwelvePercentOfTheModelsBudgetToBeReadWhole() {
-        // 131,072 less the 4,096 reply reserve: 126,976 tokens; 12% of them is 15,237 tokens, 60,948 characters.
-        assertThat(ManualThreshold.longManualChars(131_072, new AiCompactionConfig())).isEqualTo(60_948);
-        assertThat(ManualThreshold.longManualChars(new ContextBudget(100_000, 80))).isEqualTo(48_000);
+    void aManualMayTakeFourPercentOfTheModelsBudgetToBeReadWhole() {
+        // 131,072 less the 4,096 reply reserve: 126,976 tokens; 4% of them is 5,079 tokens, 20,316 characters.
+        assertThat(ManualThreshold.longManualChars(131_072, new AiCompactionConfig())).isEqualTo(20_316);
+        assertThat(ManualThreshold.longManualChars(new ContextBudget(100_000, 80))).isEqualTo(16_000);
     }
 
     @Test
@@ -46,8 +46,8 @@ class TestManualThreshold {
     void aLargerReplyReserveLeavesLessToReadWhole() {
         final AiCompactionConfig reserved = new AiCompactionConfig(null, null, null, 29_562, null, null);
 
-        // The 131,262-token model with a reserve leaving 101,700 tokens: 48,816 characters.
-        assertThat(ManualThreshold.longManualChars(131_262, reserved)).isEqualTo(48_816);
+        // The 131,262-token model with a reserve leaving 101,700 tokens: 16,272 characters.
+        assertThat(ManualThreshold.longManualChars(131_262, reserved)).isEqualTo(16_272);
     }
 
     @Test

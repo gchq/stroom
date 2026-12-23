@@ -199,6 +199,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // Events read and checked a stream; a larger stream's are read in blocks of BLOCK, spread over it.
     private static final int READ_EVENTS = 300;
     private static final int BLOCK = 50;
+    /// The most characters a reference run sends of a document in one record_source_notes call: longer ones go in
+    /// numbered parts, as an agent over /mcp sends a long manual.
+    static final int MANUAL_PART_CHARS = 40_000;
     // The most documents a bulk request sends.
     private static final int BULK_BATCH = 5_000;
     private static final Pattern SAMPLED_VALUES = Pattern.compile("Sample values are what the [1-9]\\d* documents");
@@ -2563,14 +2566,35 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             // The vendor's documentation the user gave, kept as an agent keeps it before cataloguing from it: event
             // types of basis documentation are refused while the build keeps none.
             // A case may give more documents (source_docs_more: each {title, text}), kept in the same call.
-            final List<Map<String, Object>> documents = new ArrayList<>();
-            documents.add(Map.of("title", "Vendor documentation", "text", docs));
+            final Map<String, String> documents = new LinkedHashMap<>();
+            documents.put("Vendor documentation", docs);
             if (evalCase.get("source_docs_more") instanceof final List<?> more) {
-                more.forEach(each -> documents.add(Map.of("title", ((Map<?, ?>) each).get("title"), "text",
-                        ((Map<?, ?>) each).get("text"))));
+                more.forEach(each -> documents.put(String.valueOf(((Map<?, ?>) each).get("title")),
+                        String.valueOf(((Map<?, ?>) each).get("text"))));
             }
-            agreed("record_source_notes", args("build", build, "source", evalCase.get("name"), "summary",
-                    evalCase.get("name"), "documents", documents));
+            // A document too long for one call goes as an agent over /mcp sends it: in numbered parts, a call each,
+            // each part sent once, Stroom putting them together.
+            final List<Map<String, Object>> whole = new ArrayList<>();
+            final List<List<Map<String, Object>>> parted = new ArrayList<>();
+            documents.forEach((title, text) -> {
+                final List<String> parts = manualParts(text);
+                if (parts.size() == 1) {
+                    whole.add(Map.of("title", title, "text", text));
+                } else {
+                    final List<Map<String, Object>> calls = new ArrayList<>();
+                    for (int i = 0; i < parts.size(); i++) {
+                        calls.add(Map.of("title", title, "text", parts.get(i), "part", i + 1, "parts",
+                                parts.size()));
+                    }
+                    parted.add(calls);
+                }
+            });
+            if (!whole.isEmpty()) {
+                agreed("record_source_notes", args("build", build, "source", evalCase.get("name"), "summary",
+                        evalCase.get("name"), "documents", whole));
+            }
+            parted.forEach(calls -> calls.forEach(part -> agreed("record_source_notes", args("build", build,
+                    "source", evalCase.get("name"), "summary", evalCase.get("name"), "documents", List.of(part)))));
         }
         if (CATALOGUES) {
             confirmCatalogue(evalCase, score, build, raws, (Map<String, Object>) reference.get("mapping"));
@@ -2752,6 +2776,26 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 "survey_feed"));
         scoreHeldBack(evalCase, score, build, feed, pipeline);
         return built;
+    }
+
+    /// A document cut into the parts an agent sends it in over /mcp, each of at most [#MANUAL_PART_CHARS]
+    /// characters and ending at a line's end where it can: one part for a document that fits.
+    ///
+    /// @param text The document's text.
+    /// @return Its parts, which joined are the text.
+    static List<String> manualParts(final String text) {
+        final List<String> parts = new ArrayList<>();
+        int at = 0;
+        while (text.length() - at > MANUAL_PART_CHARS) {
+            final int lineEnd = text.lastIndexOf('\n', at + MANUAL_PART_CHARS - 1);
+            final int end = lineEnd > at
+                    ? lineEnd + 1
+                    : at + MANUAL_PART_CHARS;
+            parts.add(text.substring(at, end));
+            at = end;
+        }
+        parts.add(text.substring(at));
+        return parts;
     }
 
     /// Notes the size of each call a case names to be measured (`measure: [record_source_notes,

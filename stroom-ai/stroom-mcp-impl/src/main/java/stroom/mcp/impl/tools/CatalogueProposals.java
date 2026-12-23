@@ -576,8 +576,9 @@ final class CatalogueProposals {
         }
         return "basis documentation is for event types from documentation the build keeps or references, and its "
                + "source notes keep and reference none: propose it as agent_knowledge (what you know of the "
-               + "product), or record the documentation first (record_source_notes documents=[{title, text}] for "
-               + "text the user gave, references=[...] for a doc or link they named), then propose it again";
+               + "product), or record the documentation first (record_source_notes documents=[{title, path}] for "
+               + "an attached file, [{title, text}] for pasted text, references=[...] for a doc or link they "
+               + "named), then propose it again";
     }
 
     // The user's basis is given only by the user's form (or with the user's drop): never in another proposal.
