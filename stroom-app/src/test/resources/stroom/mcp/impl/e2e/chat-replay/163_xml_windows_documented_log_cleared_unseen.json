@@ -15,7 +15,8 @@
         "samples" : [ "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1234567Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data><Data Name=\"IpAddress\">10.0.0.5</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4672</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1250000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"PrivilegeList\">SeBackupPrivilege SeDebugPrivilege</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4625</EventID><TimeCreated SystemTime=\"2026-10-02T08:03:12.0000000Z\"/><Channel>Security</Channel><Computer>dc02.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">bob</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">10</Data><Data Name=\"IpAddress\">203.0.113.9</Data><Data Name=\"FailureReason\">%%2313</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4688</EventID><TimeCreated SystemTime=\"2026-10-02T08:05:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"NewProcessName\">C:\\Windows\\System32\\cmd.exe</Data><Data Name=\"CommandLine\">cmd.exe /c whoami</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T09:30:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">svc_backup</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">5</Data><Data Name=\"IpAddress\">-</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4634</EventID><TimeCreated SystemTime=\"2026-10-02T10:00:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data></EventData></Event>" ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_feed",
       "said" : "The sample profiles as XML fragments with the Windows event namespace, so it needs the XML fragment wrapper. Next I'll create the feed under the name you gave.",
@@ -28,7 +29,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_feed",
       "said" : "Here is the feed to be created:\n\n- **Build:** eval-163-163012\n- **Feed name:** EVAL-163-163012\n- **Encoding:** UTF-8\n- **Stream type:** Raw Events\n\nCalling again so the confirmation form can be shown.",
@@ -40,7 +42,8 @@
         "encoding" : "UTF-8"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "upload_sample",
       "said" : "The sample came in as text in your message rather than as files, so I'll upload it directly.",
@@ -49,7 +52,8 @@
         "sample" : "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1234567Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data><Data Name=\"IpAddress\">10.0.0.5</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4672</EventID><TimeCreated SystemTime=\"2026-10-02T08:00:00.1250000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"PrivilegeList\">SeBackupPrivilege SeDebugPrivilege</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4625</EventID><TimeCreated SystemTime=\"2026-10-02T08:03:12.0000000Z\"/><Channel>Security</Channel><Computer>dc02.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">bob</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">10</Data><Data Name=\"IpAddress\">203.0.113.9</Data><Data Name=\"FailureReason\">%%2313</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4688</EventID><TimeCreated SystemTime=\"2026-10-02T08:05:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"SubjectUserName\">alice</Data><Data Name=\"SubjectDomainName\">CORP</Data><Data Name=\"NewProcessName\">C:\\Windows\\System32\\cmd.exe</Data><Data Name=\"CommandLine\">cmd.exe /c whoami</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-02T09:30:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">svc_backup</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">5</Data><Data Name=\"IpAddress\">-</Data></EventData></Event>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4634</EventID><TimeCreated SystemTime=\"2026-10-02T10:00:00.0000000Z\"/><Channel>Security</Channel><Computer>dc01.corp.example.org</Computer></System><EventData><Data Name=\"TargetUserName\">alice</Data><Data Name=\"TargetDomainName\">CORP</Data><Data Name=\"LogonType\">2</Data></EventData></Event>"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "save_text_converter",
       "said" : "The sample is XML fragments, so the converter is the XML fragment wrapper rather than a Data Splitter. I'll save that.",
@@ -60,18 +64,21 @@
         "code" : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<!DOCTYPE records [\n<!ENTITY fragment SYSTEM \"fragment\">\n]>\n<records xmlns=\"records:2\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n         xsi:schemaLocation=\"records:2 file://records-v2.0.xsd\" version=\"2.0\">\n&fragment;\n</records>\n"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "survey_feed",
       "arguments" : {
         "feed" : "EVAL-163-163012",
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c3:/stream_id",
+          "was" : 1
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "record_source_notes",
       "said" : "The survey found five kinds of event (4624, 4625, 4634, 4672, 4688), all in the sample. Before cataloguing, I'll keep the 1102 vendor documentation with the feed, so the catalogue and translation can use it for the event that isn't in the sample.",
@@ -114,19 +121,22 @@
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The vendor documentation is saved with the feed. Next, the catalogue: I'll look at the evidence first.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c5:/streams_read/0",
+          "was" : 1
         } ]
       },
       "error" : false,
       "status" : "listed",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "read_document",
       "said" : "The sample gives five kinds of event. I'll check which action elements the event-logging schema offers before proposing types.",
@@ -134,7 +144,8 @@
         "element" : "EventDetail"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "read_document",
       "said" : "Schema 4.1.0 is in use. I'll check the allowed actions for the Authorise and Process elements, since 4672 and 4688 need one.",
@@ -142,14 +153,16 @@
         "element" : "EventDetail/Authorise, EventDetail/Process, EventDetail/Authenticate"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "I have what I need for the proposals. The five sampled kinds map onto Authenticate (4624, 4625, 4634, 4672) and Process (4688). The 1102 type is documentation-only, so I'll mark its confidence accordingly.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "add",
@@ -381,14 +394,16 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The refusals are mechanical: \"sample\" isn't a valid basis (the sample is the evidence, the basis is where the type came from), and one placement used a key that doesn't exist. I'll resend with `agent_knowledge` for the five sampled types, and drop the LogonId placement since unplaced fields are kept as Data anyway.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "add",
@@ -616,14 +631,16 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "Two kinds of correction. Placement paths are relative to the action element (so `User/Id`, not `Authenticate/User/Id`), and the common entries already write EventSource Client and User fields, so I'll leave those out. I'll also rename Logoff to `End-Logon`, since the TypeId has to be Verb-Object.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "add",
@@ -836,14 +853,16 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "Most of the set is now recorded. The remaining problems are small: Outcome needs a leaf (`Outcome/Success`), Delete needs an object, and the unplaced fields need an account. I'll resend the two refused types and the corrections together.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "add",
@@ -1000,14 +1019,16 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "All six recorded. The reviewer's findings are sound, so I'll take them: the 4625 failure code goes to `Outcome/Reason` (with `%%2313` mapped to IncorrectUsernameOrPassword), and the implied success outcome goes on the logon and privilege types.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "change",
@@ -1039,92 +1060,106 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The catalogue checks clean: every sampled record is recognised, and the only unaccounted field is the always-`Security` channel. Next, I'll put the set to you for confirmation.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "Here is the set for your confirmation:\n\n**High-confidence event types**\n\n| Action | Event type | Records | Recognised by |\n| --- | --- | --- | --- |\n| Authenticate | `Elevate-Privilege` Special privileges assigned | 1 | System/EventID is 4672 and System/Provider/@Name is … |\n|  | `End-Logon` Logoff | 1 | System/EventID is 4634 and System/Provider/@Name is … |\n|  | `Logon-Failure` Logon failed | 1 | System/EventID is 4625 and System/Provider/@Name is … |\n|  | `Logon-Success` Logon succeeded | 2 | System/EventID is 4624 and System/Provider/@Name is … |\n| Process | `Execute-Process` Process created | 1 | System/EventID is 4688 and System/Provider/@Name is … |\n\nEach is in the sample, with its own description. The 1102 type (`Clear-AuditLog`) is documentation-only and comes up next.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "needs_confirmation",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "You've said to keep the five as catalogued and to keep the 1102 type. I'll record that and put the set to you once more so the five are confirmed.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true,
         "answered" : true
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The five types are shown again for the form to accept.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The five types are accepted. The only open point is the timeline role for Elevate-Privilege, which I'd set to \"not shown on the timeline\", since a privilege grant isn't user activity.\n\n| Event type | Proposed timeline role |\n| --- | --- |\n| Elevate-Privilege | not shown on the timeline |",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "sampled_confirmed",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "documented_step",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The documentation's 1102 type has no record in the sample, so I'll align its labels to the XML element names and give the vendor's example XML.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true,
         "documented_alignment" : {
@@ -1150,14 +1185,16 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The documentation's 1102 type is the one event the sample doesn't hold. Here is the table for the form:\n\nThe documentation lists 1 event type(s) the build's sample has no record of:\n\n- Clear-AuditLog (Security audit log cleared)",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true,
         "documented_alignment" : {
@@ -1183,66 +1220,76 @@
       },
       "error" : false,
       "status" : "documented_searched",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The feed has no 1102 record, as expected. You asked for it to be kept, so I'll put the keep-or-leave-out choice to you in the form to make it explicit.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "Here is the table for that form:\n\n1 documented event type(s) not found in the feed (1 stream(s) and 6 record(s) read, newest first; every stream read):\n\n- **Clear-AuditLog:** System/EventID (equals '1102'): closest '4672' (1 records, 3 edit(s) away), '4624' (2 records, 4 edit(s) away), '4625' (1 records, 4 edit(s) away)",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "documented_settled",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "You've chosen to keep Clear-AuditLog as documented. Continuing to the catch-all for uncatalogued records.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The catch-all is confirmed. The one open item is Clear-AuditLog, which is medium-confidence because its fields come from the documentation. Here is that row:\n\n| Action | Event type | Records | Recognised by | Worth a look because |\n| --- | --- | --- | --- | --- |\n| Delete | `Clear-AuditLog` Security audit log cleared | 0 (not in the sample) | System/EventID is 1102 and System/Provider/@Name is Microsoft-Windows-Eventlog | Not in the sample: the placements come from the vendor documentation (UserData/LogFileCleared, namespace http://manifests.microsoft.com/win/2004/08/windows/eventlog) and are unverified until a 1102 record is seen. |",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "confirmed",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "The catalogue is done. Next is the translation: I'll draft the mapping from the catalogue and the sample.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "source_name" : "Windows Security events (domain controllers)",
         "system_name" : "Windows Security",
@@ -1251,27 +1298,31 @@
         }
       },
       "error" : true,
-      "continues" : false
+      "continues" : false,
+      "json" : false
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "The splitter argument is for text formats only, and this is XML, so I'll leave it out.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "source_name" : "Windows Security events (domain controllers)",
         "system_name" : "Windows Security"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "The draft is complete: one rule per event type, the catch-all, and the 1102 rule reading UserData. Two EventSource values (System/Name and Environment) are still TODOs, so I'll draft again with suggested values for the form to offer you.",
       "arguments" : {
         "build" : "eval-163-163012",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "source_name" : "Windows Security events (domain controllers)",
         "system_name" : "Windows Security",
@@ -1290,7 +1341,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "build_translation_xslt",
       "said" : "The redraft kept the stroom choice for System/Name (Active Directory) and Environment (Unknown). Environment needs your answer, so I'll leave it to the form when the XSLT is built. Next I'll save the XSLT from this draft.",
@@ -1299,7 +1351,8 @@
         "name" : "EVAL-163-163012 Events",
         "schema_version" : "4.1.0",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "feeds" : [ "EVAL-163-163012" ],
         "change" : "First translation: Windows Security events (4624, 4625, 4634, 4672, 4688) from the drafted catalogue, plus 1102 Clear-AuditLog from the vendor documentation (not in the sample).",
@@ -1308,7 +1361,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "build_translation_xslt",
       "said" : "Two real problems and one that is expected. The 1102 XPaths select nothing in the sample because there are no 1102 records (that's the documented path, and it will be checked on the first real one). The real problem: the svc_backup logon has `IpAddress` of `-`, which fails the IP schema pattern, so that value must be left out. I'll map the IP with a nil value for `-`.",
@@ -1317,7 +1371,8 @@
         "name" : "EVAL-163-163012 Events",
         "schema_version" : "4.1.0",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "feeds" : [ "EVAL-163-163012" ],
         "change" : "First translation: Windows Security events (4624, 4625, 4634, 4672, 4688) from the drafted catalogue, plus 1102 Clear-AuditLog from the vendor documentation (not in the sample). The client address '-' (no address) is left out.",
@@ -1330,7 +1385,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "get_instructions",
       "said" : "The `nil_values` key wasn't honoured at entry level. I'll check the mapping guide for how a placeholder value is left out.",
@@ -1338,7 +1394,8 @@
         "guide" : "mapping"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : false
     }, {
       "tool" : "get_instructions",
       "said" : "The guide's entry section should describe how to leave a placeholder out.",
@@ -1347,7 +1404,8 @@
         "section" : "An entry"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : false
     }, {
       "tool" : "build_translation_xslt",
       "said" : "The `map` modifier can replace the placeholder with nothing, which leaves the element out.",
@@ -1356,7 +1414,8 @@
         "name" : "EVAL-163-163012 Events",
         "schema_version" : "4.1.0",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "feeds" : [ "EVAL-163-163012" ],
         "change" : "First translation: Windows Security events (4624, 4625, 4634, 4672, 4688) from the drafted catalogue, plus 1102 Clear-AuditLog from the vendor documentation (not in the sample). The client address '-' (no address) is left out.",
@@ -1371,7 +1430,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "find_pipeline_templates",
       "said" : "The XSLT is saved with its mapping. System/Environment is still the draft's \"Unknown\" placeholder; I'll flag that for you at the end. Next is the pipeline, so I'll find the translation template.",
@@ -1379,7 +1439,8 @@
         "stage" : "translation"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_pipeline",
       "arguments" : {
@@ -1402,7 +1463,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_pipeline",
       "said" : "Here is the pipeline to be created:\n\n- **Build:** eval-163-163012\n- **Pipeline name:** EVAL-163-163012-V1.0-Events\n- **Template:** Event Data (XML)\n- **Sets:** xmlFragmentParser.textConverter, translationFilter.xslt\n- **Parser:** XMLFragmentParser in place of the template's XMLParser",
@@ -1425,17 +1487,20 @@
         } ]
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "step_sample",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "build_translation_xslt",
       "said" : "The blocking error is the `-` case: the map left an empty element, which the schema rejects. I'll switch to an XPath that selects only a value that looks like an IPv4 or IPv6 address, so `-` selects nothing and the element is left out.",
@@ -1452,64 +1517,76 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "step_sample",
       "said" : "The XPath fix is saved. Stepping the sample again.",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_processor_filter",
       "said" : "Clean: all six sample records step with no errors. Next is processing, which the tool asks you to approve in a form.",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ]
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_processor_filter",
       "said" : "Here is the processing to be approved:\n\n- **Pipeline:** EVAL-163-163012-V1.0-Events\n- **Scope:** streams [1] (the sample)",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ]
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "wait_for_processing",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "filter_id" : {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c42:/filter_id",
+          "was" : 1
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "check_events",
       "said" : "Processing gave one Events stream (2) from the one sample stream. Next, validation against the schema and quality rules.",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c43:/streams/0/events/0"
+          "$ref" : "c43:/streams/0/events/0",
+          "was" : 2
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "The Events are schema-valid with no quality findings across all six records. Next, the Events pipeline's documentation. I'll write the body; the Field mapping section is generated from the mapping.",
@@ -1517,14 +1594,16 @@
         "build" : "eval-163-163012",
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "change" : "Created",
         "markdown" : "# EVAL-163-163012-V1.0-Events\n\n## Purpose and data\n\nWindows Security event log entries from the domain controllers (dc01, dc02), forwarded to Stroom as Windows event XML: one `<Event>` per line, with no root element, each in the `http://schemas.microsoft.com/win/2004/08/events/event` namespace. Feed: EVAL-163-163012 (Raw Events).\n\nEvent kinds in the sample (all from Microsoft-Windows-Security-Auditing):\n\n- 4624 logon (Logon-Success)\n- 4625 failed logon (Logon-Failure)\n- 4634 logoff (End-Logon)\n- 4672 special privileges assigned (Elevate-Privilege)\n- 4688 process creation (Execute-Process)\n\nEvent 1102 (the Security audit log was cleared) is documented, from Microsoft-Windows-Eventlog, and carried as Clear-AuditLog. It is not in the sample: its placements come from the vendor documentation (UserData/LogFileCleared) and are checked on the first 1102 record that arrives. The vendor documentation is kept with the feed: EVAL-163-163012 - Reference - Event 1102: the Security audit log was cleared.\n\n## Processing\n\n- Input is read with an XML fragment parser: a text converter wraps the fragments in a `records:2` root, one record per `<Event>`.\n- Each record is recognised by System/EventID together with System/Provider/@Name (see the catalogue of event types in the source notes).\n- Records no rule recognises are written as Unknown, with their fields kept as Data.\n- A client IP is written only when the IpAddress field holds an address; the `-` a service logon writes is left out.\n\n## Output\n\nEvents in event-logging 4.1.0. Event actions: Authenticate (logon, logoff, privileges, failed logon), Process (Execute), and Delete (Clear-AuditLog, when it arrives).\n\n## Conformance\n\nChecked on the six sample records: schema valid, no quality findings, no records unrecognised, no blocking step errors.\n\n## Open items\n\n- System/Name is \"Active Directory\" and System/Environment is \"Unknown\". The environment (for example Production or Test) needs confirming before this feed is promoted.\n- Clear-AuditLog's placements (UserData/LogFileCleared) are unverified until a 1102 record is seen.\n"
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "The documentation needs one-line descriptions for each field. I'll give the first 25 now, as the tool asks, and the remaining ones in the next round.",
@@ -1532,7 +1611,8 @@
         "build" : "eval-163-163012",
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ],
         "change" : "Created",
         "field_descriptions" : {
@@ -1565,7 +1645,8 @@
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "build_translation_xslt",
       "said" : "Two descriptions remain. The second is a mapping artifact: the 1102 rule's pair entry reads a list that the 1102 record doesn't have, so it creates an odd Data element named `EventData/Data`. I'll remove that entry and keep the 1102 SID and logon ID as Data instead, since the vendor documents both.",
@@ -1597,63 +1678,75 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "step_sample",
       "said" : "The mapping is saved. The change touches only the 1102 rule, and no sampled record is a 1102, so the sample's Events are unchanged. I'll re-step the sample to confirm it's still clean with the saved XSLT.",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "reprocess_streams",
       "said" : "The sample is still clean. Its earlier Events predate the last code change, so I'll reprocess the sample to keep them consistent with the saved XSLT.",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ]
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "reprocess_streams",
       "said" : "Here is the reprocessing to approve:\n\n- **Pipeline:** EVAL-163-163012-V1.0-Events\n- **Streams:** 1\n- **Earlier outputs:** superseded; Stroom marks them deleted once the new ones are written",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c7:/sample_streams/streams/0",
+          "was" : 1
         } ]
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "wait_for_processing",
       "arguments" : {
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c50:/streams/0",
+          "was" : 1
         } ],
         "filter_id" : {
-          "$ref" : "c43:/streams/0/events/0"
+          "$ref" : "c50:/filter_id",
+          "was" : 2
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "check_events",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "Events stream 3 is schema-valid and clean. Next I'll finish the documentation, giving the last descriptions. The 1102 SID and logon ID are new Data fields, so the tool may ask for them too.",
@@ -1661,7 +1754,8 @@
         "build" : "eval-163-163012",
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c50:/streams/0",
+          "was" : 1
         } ],
         "change" : "Created; 1102 Data (SID, logon ID) added, 1102 pair removed",
         "field_descriptions" : {
@@ -1671,14 +1765,16 @@
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "arguments" : {
         "build" : "eval-163-163012",
         "pipeline_uuid" : "${c37:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c3:/stream_id"
+          "$ref" : "c50:/streams/0",
+          "was" : 1
         } ],
         "field_descriptions" : {
           "EventDetail/Delete/Data[@Name='SubjectLogonId']/@Value" : "The logon session the Security log was cleared in (hexadecimal); the 4624 logon of that session has the same ID. Event 1102 only.",
@@ -1686,7 +1782,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "get_field_conventions",
       "said" : "The Events pipeline's documentation is written. Stage 2 is indexing. You asked for the stroom-flat convention in Lucene, so I'll look up that profile.",
@@ -1695,7 +1792,8 @@
         "backend" : "lucene"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "draft_index_mapping",
       "said" : "The stroom-flat profile maps the common event-logging paths to flat names. Next I'll draft the index plan from the current Events (stream 3).",
@@ -1704,12 +1802,14 @@
         "index_name" : "EVAL-163-163012 Index",
         "convention" : "stroom-flat",
         "events_stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "time_field" : "EventTime"
       },
       "error" : true,
-      "continues" : false
+      "continues" : false,
+      "json" : false
     }, {
       "tool" : "draft_index_mapping",
       "arguments" : {
@@ -1717,12 +1817,14 @@
         "index_name" : "EVAL-163-163012 Index",
         "convention" : "stroom-flat",
         "events_stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "draft_index_mapping",
       "said" : "The plan covers the event fields. Two sources aren't indexed: the account's name and domain under `EventSource/User` (for process creation and 1102). I'll add them under distinct names so the 1102 account can be searched, then put the plan to you.",
@@ -1731,7 +1833,8 @@
         "index_name" : "EVAL-163-163012 Index",
         "convention" : "stroom-flat",
         "events_stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "changes" : {
           "fields" : [ {
@@ -1747,7 +1850,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "draft_index_mapping",
       "said" : "The plan now includes the two added account fields. Here are the rows that changed:\n\n| # | Field | Type | Source path |\n| --- | --- | --- | --- |\n| 22 | `UserName` | keyword | `EventSource/User/Name` |\n| 23 | `SubjectDomain` | keyword | `EventSource/User/Domain` |\n\nThe other 21 fields are as shown before. Putting the plan to you to accept or amend.",
@@ -1756,13 +1860,15 @@
         "index_name" : "EVAL-163-163012 Index",
         "convention" : "stroom-flat",
         "events_stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "draft_index_mapping",
       "said" : "Here is the index plan for confirmation:\n\n- **Index:** EVAL-163-163012 Index\n- **Fields:** 23, as the index field plan shows them",
@@ -1771,13 +1877,15 @@
         "index_name" : "EVAL-163-163012 Index",
         "convention" : "stroom-flat",
         "events_stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "confirmed",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "create_index_doc",
       "said" : "The plan is accepted. Next I'll create the Lucene index doc.",
@@ -1789,7 +1897,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_index_doc",
       "said" : "Here is the index doc to be created:\n\n- **Build:** eval-163-163012\n- **Backend:** lucene\n- **Index doc:** EVAL-163-163012 Index\n- **Time field:** EventTime\n- **Volume group:** Default Volume Group\n- **Fields:** 23, as the index field plan shows them",
@@ -1800,7 +1909,8 @@
         "time_field" : "EventTime"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "save_xslt",
       "said" : "The index doc is created with all 23 fields. Next, the indexing XSLT generated from the plan.",
@@ -1811,14 +1921,16 @@
         "change" : "Indexing XSLT for the 23-field stroom-flat plan, from the Events of EVAL-163-163012"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "find_pipeline_templates",
       "arguments" : {
         "stage" : "indexing"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_indexing_pipeline",
       "arguments" : {
@@ -1828,12 +1940,14 @@
         "index_uuid" : "${c62:/uuid#0}",
         "template_uuid" : "${c64:/candidates/0/uuid#0}",
         "events_stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_indexing_pipeline",
       "said" : "Here is the indexing pipeline to be created:\n\n- **Build:** eval-163-163012\n- **Pipeline name:** EVAL-163-163012-V1.0-Indexing\n- **Template:** Indexing\n- **Sets:** xsltFilter.xslt, indexingFilter.index",
@@ -1844,61 +1958,72 @@
         "index_uuid" : "${c62:/uuid#0}",
         "template_uuid" : "${c64:/candidates/0/uuid#0}",
         "events_stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "step_sample",
       "said" : "The indexing pipeline is created. Stepping its XSLT over the Events before indexing.",
       "arguments" : {
         "pipeline_uuid" : "${c66:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_processor_filter",
       "said" : "Clean. Next I'll create the processor filter for indexing, reading from the Events pipeline.",
       "arguments" : {
         "pipeline_uuid" : "${c66:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "source_pipeline_uuid" : "${c37:/uuid#0}"
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_processor_filter",
       "said" : "Here is the processing to approve:\n\n- **Pipeline:** EVAL-163-163012-V1.0-Indexing\n- **Scope:** stream [3] only, and only Events from pipeline EVAL-163-163012-V1.0-Events",
       "arguments" : {
         "pipeline_uuid" : "${c66:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "source_pipeline_uuid" : "${c37:/uuid#0}"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "wait_for_processing",
       "arguments" : {
         "pipeline_uuid" : "${c66:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "filter_id" : {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c69:/filter_id",
+          "was" : 3
         },
         "expect_events" : false
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "verify_index",
       "said" : "The indexing filter ran with no errors. Next is verification through Stroom's own searches. I'll use the columns you'd expect a SOC analyst to look at, and check exact matches on a logon type and an account.",
@@ -1907,7 +2032,8 @@
         "index_uuid" : "${c62:/uuid#0}",
         "backend" : "lucene",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "expected_documents" : 6,
         "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "ProcessAction", "OutcomeSuccess" ],
@@ -1944,7 +2070,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "verify_index",
       "said" : "The table is ready, but one of my searches is wrong: the process-creation type is `Execute-Process`, not `Process-Created`. I'll correct that before the form.",
@@ -1953,7 +2080,8 @@
         "index_uuid" : "${c62:/uuid#0}",
         "backend" : "lucene",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "expected_documents" : 6,
         "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "ProcessAction", "OutcomeSuccess" ],
@@ -1993,7 +2121,8 @@
         }
       },
       "error" : true,
-      "continues" : true
+      "continues" : true,
+      "json" : false
     }, {
       "tool" : "verify_index",
       "arguments" : {
@@ -2001,7 +2130,8 @@
         "index_uuid" : "${c62:/uuid#0}",
         "backend" : "lucene",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c51:/streams/0/events/0",
+          "was" : 3
         } ],
         "expected_documents" : 6,
         "fields" : [ "EventTime", "UserId", "HostName", "ClientIPAddress", "TypeId", "AuthenticateAction", "ProcessAction", "OutcomeSuccess" ],
@@ -2041,7 +2171,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "Verification passed: all six events are indexed, and every exact-match and search check returned the count the Events give. The dashboard `EVAL-163-163012 Index-VERIFY` is saved too. Next, the indexing pipeline's documentation.",
@@ -2049,14 +2180,16 @@
         "build" : "eval-163-163012",
         "pipeline_uuid" : "${c66:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c73:/checks/0/trace/stream",
+          "was" : 3
         } ],
         "change" : "Created",
         "markdown" : "# EVAL-163-163012-V1.0-Indexing\n\n## Purpose and data\n\nIndexes the Events of EVAL-163-163012-V1.0-Events (Windows Security events from the domain controllers) into the Lucene index EVAL-163-163012 Index, with the stroom-flat field convention. The index's time field is EventTime.\n\n## Processing\n\n- Reads only the Events of EVAL-163-163012-V1.0-Events (the filter selects that pipeline's output).\n- Writes 23 fields: the common fields (EventTime, System, Environment, Generator, HostName, UserId, ClientIPAddress, TypeId, Description), the Authenticate fields (action, logon type, outcome, user domain and ID), the Process fields (action, type, command, arguments) and the account name and domain under EventSource/User (UserName, SubjectDomain).\n- Event 1102 (Clear-AuditLog) writes UserId and SubjectDomain from the account that cleared the log. It is not in the sample, so the verification checked the other event types only.\n\n## Output\n\nA Lucene index, no output stream. Events' Data fields (channel, raw codes, privilege list, the 1102 SID and logon ID) are not indexed; they remain in the Events.\n\n## Conformance\n\nVerified through Stroom on the six sample Events (verification dashboard EVAL-163-163012 Index-VERIFY): document count 6, every exact-match and search check matched the Events.\n\n## Open items\n\n- The environment (System/Environment) is Unknown until confirmed, and it is indexed as that value.\n- The 1102 fields are unverified until a 1102 record is indexed.\n"
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "The index needs 21 descriptions. I'll give them all in one call.",
@@ -2064,7 +2197,8 @@
         "build" : "eval-163-163012",
         "pipeline_uuid" : "${c66:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c51:/streams/0/events/0"
+          "$ref" : "c73:/checks/0/trace/stream",
+          "was" : 3
         } ],
         "field_descriptions" : {
           "EventTime" : "When Windows created the event, in UTC; the index's time field.",
@@ -2091,7 +2225,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "build_status",
       "said" : "Both pipelines are documented and the index is verified. You asked me to stop there and not promote, so I'll confirm the build's state rather than go on to promotion.",
@@ -2099,7 +2234,8 @@
         "build" : "eval-163-163012"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     } ],
     "answer" : "The Windows Security source is onboarded through indexing and verified, with both pipelines documented. I stopped there and did not promote the build, as you asked.\n\n**What's in place**\n- **Build:** `eval-163-163012`. **Feed:** `EVAL-163-163012` (Raw Events, UTF-8).\n- **Converter:** an XML fragment wrapper, so each `<Event>` line is read as its own record.\n- **Event types:** Logon-Success (4624), Logon-Failure (4625), End-Logon (4634), Elevate-Privilege (4672) and Execute-Process (4688), all from the sample. Every sampled record is recognised, and each type maps to the right event-logging action element (Authenticate or Process).\n- **1102:** Clear-AuditLog is catalogued from your vendor documentation, which is kept with the feed. It reads the account from `UserData/LogFileCleared` (name, domain) and keeps the SID and logon ID as Data. It is not yet confirmed against a real 1102 record. Any record that matches neither a known type nor the 1102 rule is kept as Unknown, not dropped.\n- **Events pipeline:** `EVAL-163-163012-V1.0-Events`. All six sample records step clean, and the Events pass schema validation with no quality findings.\n- **Index:** Lucene, `EVAL-163-163012 Index`, stroom-flat convention, time field `EventTime`, 23 fields. I added `UserName` and `SubjectDomain` so the account under `EventSource/User` is searchable.\n- **Indexing pipeline:** `EVAL-163-163012-V1.0-Indexing`. The verification passed: 6 documents, and every exact and search check matched the Events. The verification dashboard is `EVAL-163-163012 Index-VERIFY`.\n- **Documentation:** written for both pipelines.\n\n**Things to look at before promotion**\n1. **System/Environment is `Unknown`.** The sample doesn't say whether these are production or test controllers, so this is a placeholder. Tell me the value (I'd expect Production) and I'll change it.\n2. **A logon's client address is left out when the field is `-`.** The svc_backup service logon has no address, and the schema rejects `-` as an IP, so that element is skipped.\n3. **The processing filters are scoped to the sample only.** The three filters I created cover stream 1 and its Events, and the index filter reads only the sample's Events. Live feed data isn't processed yet. Promotion hands the filters over disabled, so you'll enable them in Stroom.\n4. **Clear-AuditLog is unverified.** Its fields come from the vendor documentation. The first real 1102 should be checked against it, which the translation and index will handle once one arrives."
   }, {
@@ -2319,5 +2455,6 @@
         "held back 1102: holds CORP" : true
       }
     }
-  }
+  },
+  "beyondFirst" : false
 }

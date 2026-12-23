@@ -38,7 +38,11 @@ import java.util.Objects;
 /// - `${c<k>:<pointer>#<n>}` inside a string: the n-th UUID (from 0) in the text at the JSON pointer of the
 ///   result of call k (the script's calls numbered from 0 over every turn); an empty pointer is the whole result.
 /// - `${c<k>:<pointer>}` inside a string: the whole value at the pointer, as text.
-/// - `{"$ref": "c<k>:<pointer>"}` in place of a value: the value at the pointer, as it is (a number).
+/// - `{"$ref": "c<k>:<pointer>", "was": <n>}` in place of a value: the value at the pointer, as it is (a number);
+///   `was` is the run's value, so the replay learns which of its ids stands for the run's.
+/// - `{"$stream": <n>}` in place of a stream's id no earlier result gave (one the user's upload made, say): the
+///   replay's stream that stands for the run's stream n (learnt from the references, or the n-th stream made since
+///   the case began, as the run's ids count from an empty Stroom).
 ///
 /// @param evalCase The evaluation case's id, e.g. `01_csv_vpn`.
 /// @param source   Which run it was made from: its transcript's file name and the batch it was in.
@@ -48,6 +52,9 @@ import java.util.Objects;
 /// @param forms    The forms the run's user answered, in order.
 /// @param sides    The answers the run's side calls were given (a stand-in model's), in order.
 /// @param outcome  How the run was scored.
+/// @param beyondStream The stream the run stored the case's records beyond the sample in, by its id in the run; null
+///                     if it stored none.
+/// @param beyondFirst  Whether the run stored them before its first sample (an earlier run's way), not after.
 public record ChatReplayScript(String evalCase,
                                String source,
                                String build,
@@ -55,7 +62,9 @@ public record ChatReplayScript(String evalCase,
                                List<Turn> turns,
                                List<RecordedForm> forms,
                                List<SideAnswer> sides,
-                               Outcome outcome) {
+                               Outcome outcome,
+                               Long beyondStream,
+                               boolean beyondFirst) {
 
     /// The folder of the scripts, beside this class's test resources.
     static final String FOLDER = "chat-replay/";
@@ -144,7 +153,14 @@ public record ChatReplayScript(String evalCase,
     /// @param continues True if it made again the call before it, whose result stopped to show the user something
     ///                  first (`needs_showing`, `needs_review`): the chat shows it and asks in the same call, so
     ///                  this call is made only where the chat's result stopped as the run's did.
-    public record Step(String tool, String said, Object arguments, boolean error, String status, boolean continues) {
+    /// @param json      Whether its result in the run was JSON (a tool's result), not words (a refusal, say).
+    public record Step(String tool,
+                       String said,
+                       Object arguments,
+                       boolean error,
+                       String status,
+                       boolean continues,
+                       boolean json) {
 
     }
 

@@ -16,7 +16,8 @@
         "kind" : "events"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_feed",
       "arguments" : {
@@ -27,7 +28,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_feed",
       "said" : "Here is the feed I'm about to create:\n\n- **Build:** eval-56-140858\n- **Feed name:** EVAL-56-140858\n- **Encoding:** UTF-8\n- **Stream type:** Raw Events",
@@ -38,7 +40,8 @@
         "stream_type" : "Raw Events"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "upload_sample",
       "arguments" : {
@@ -46,7 +49,8 @@
         "files" : [ "m365-audit.json" ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     } ],
     "answer" : "The sample file needs to go up from your terminal, since it's on your disk. Please run this in the folder where `m365-audit.json` is, with your `STROOM_API_KEY` set:\n\n```\ncurl -sS --fail-with-body -H \"Authorization: Bearer $STROOM_API_KEY\" -H 'Content-Type: application/octet-stream' --data-binary '@m365-audit.json' 'http://localhost:8080/mcp/upload/obU1ym5AjRcm?file=m365-audit.json'\n```\n\nOn Windows PowerShell, use the `curl.exe` version from the upload instructions instead. It prints JSON with a `stream_id`. Paste that id back to me and I'll profile the sample and continue. The command expires in about 14 minutes."
   }, {
@@ -56,11 +60,14 @@
       "arguments" : {
         "source_name" : "Microsoft 365 unified audit log",
         "build" : "eval-56-140858",
-        "stream_ids" : [ 1 ],
+        "stream_ids" : [ {
+          "$stream" : 1
+        } ],
         "kind" : "events"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "survey_feed",
       "said" : "The sample profiles as 400 JSON lines, with `Workload` as the field that tells the workloads apart. You told me this feed aggregates several sources, so I'll survey it with `Workload` as the source type field.",
@@ -68,14 +75,16 @@
         "feed" : "EVAL-56-140858",
         "build" : "eval-56-140858",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c4:/next/call/arguments/stream_ids/0",
+          "was" : 1
         } ],
         "aggregated" : true,
         "source_type_field" : "Workload"
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "survey_feed",
       "said" : "Here is what the survey found for the source type field:\n\n| Field | Values (share of 400 records) | Told apart by |\n| --- | --- | --- |\n| Workload | SharePoint 34%, ExchangeOnline 28%, AzureActiveDirectory 18%, MicrosoftTeams 12%, +1 more | event.IsManagedDevice, event.ItemType, event.ListId, +9 more only in SharePoint, OneDrive; event.Actor, event.ApplicationId, event.DeviceProperties, +3 more only in AzureActiveDirectory; event.ClientInfoString, event.ExternalAccess, event.LogonType, +2 more only in ExchangeOnline |\n\nRead from the first 400 records of 1 stream (the newest, 1) so far.\nOnce confirmed, each source type is profiled, and you choose the ones this build covers.",
@@ -83,13 +92,15 @@
         "feed" : "EVAL-56-140858",
         "build" : "eval-56-140858",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c5:/next/arguments/stream_ids/0",
+          "was" : 1
         } ],
         "aggregated" : true,
         "source_type_field" : "Workload"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "record_source_types",
       "said" : "The survey found five source types: SharePoint, ExchangeOnline, AzureActiveDirectory, MicrosoftTeams and OneDrive. Next I'll profile them and set up the \"Messaging\" group.",
@@ -100,7 +111,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "record_source_types",
       "said" : "Here is the source type table:\n\n| Source type | Match | Records | Top kinds | Signals | Suggested |\n| --- | --- | --- | --- | --- | --- |\n| SharePoint | = SharePoint | about 34.0% (136 in 1 stream(s) of the sample) | FileAccessed 53, SharingSet 34, FileDownloaded 26 | actor 100.0%, client_address 100.0%, access_words 100.0% | security audit (high; profiled from 136 of 136 records, 1 stream(s)) |\n| ExchangeOnline | = ExchangeOnline | about 28.2% (113 in 1 stream(s) of the sample) | MailItemsAccessed 44, New-InboxRule 30, MoveToDeletedItems 20 | actor 100.0%, client_address 100.0%, access_words 84.1% | security audit (high; profiled from 113 of 113 records, 1 stream(s)) |\n| AzureActiveDirectory | = AzureActiveDirectory | about 18.0% (72 in 1 stream(s) of the sample) | UserLoggedIn 27, UserLoginFailed 17, Add member to role. 16 | actor 100.0%, client_address 100.0%, outcome 100.0%, access_words 62.5% | security audit (high; profiled from 72 of 72 records, 1 stream(s)) |\n| MicrosoftTeams | = MicrosoftTeams | about 12.0% (48 in 1 stream(s) of the sample) | MessageSent 23, MeetingParticipantDetail 15, TeamMemberAdded 10 | actor 100.0%, client_address 100.0%, outcome 4.2%, access_words 27.1%, heartbeats 4.2% | security audit (medium; profiled from 48 of 48 records, 1 stream(s)) |\n| OneDrive | = OneDrive | about 7.8% (31 in 1 stream(s) of the sample) | SharingSet 11, FileAccessed 11, FileModified 5 | actor 100.0%, client_address 100.0%, access_words 100.0% | security audit (high; profiled from 31 of 31 records, 1 stream(s)) |",
@@ -110,7 +122,8 @@
         "group" : "Messaging"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "survey_feed",
       "said" : "The Messaging group now holds ExchangeOnline and MicrosoftTeams. Next I'll survey the sample's records for that group.",
@@ -118,20 +131,23 @@
         "feed" : "EVAL-56-140858",
         "build" : "eval-56-140858",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c8:/next/call/arguments/stream_ids/0",
+          "was" : 1
         } ],
         "aggregated" : true,
         "source_type_field" : "Workload"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The survey covered the group: 161 records across seven kinds of event, all from ExchangeOnline and MicrosoftTeams. Next I'll propose the event types for the catalogue, each recognised by its `Operation`.",
       "arguments" : {
         "build" : "eval-56-140858",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "add",
@@ -246,14 +262,16 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The proposals were refused on the condition key: it should be `equals`, not `value`. The `action` fields also aren't needed for these action elements, so I've dropped them. Resending with those corrections.",
       "arguments" : {
         "build" : "eval-56-140858",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "add",
@@ -361,14 +379,16 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "Most of the catalogue is in, but three things still need fixing. `Modify` isn't a valid action element, so the team-member event becomes a `Create`. The `Send` and `View` events need the required Source, Destination and object placements. I'll send those corrections in one go.",
       "arguments" : {
         "build" : "eval-56-140858",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "add",
@@ -432,14 +452,16 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The review says a team-membership change belongs under `Authorise`, with the member as the user and the team under `AddGroups`. I'll switch that event over and add the two remaining placements.",
       "arguments" : {
         "build" : "eval-56-140858",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "proposals" : [ {
           "op" : "change",
@@ -467,7 +489,8 @@
       },
       "error" : false,
       "status" : "checked",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "The catalogue checks clean now: every record is recognised by one event type, with no overlaps and nothing left uncatalogued. Next I'll put the event types to you for confirmation.",
@@ -477,7 +500,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "Here is the event type set for you to accept:\n\n**High-confidence event types**\n\n| Action | Event type | Records | Recognised by |\n| --- | --- | --- | --- |\n| Create | `Create-InboxRule` Inbox rule created | 30 | Operation is New-InboxRule |\n| Move | `Move-ToDeletedItems` Mail moved to Deleted Items | 20 | Operation is MoveToDeletedItems |\n| Send | `Send-Mail` Mail sent | 19 | Operation is Send |\n|  | `Send-TeamsMessage` Teams message sent | 23 | Operation is MessageSent |\n| View | `Read-MailItems` Mail items accessed | 44 | Operation is MailItemsAccessed |\n|  | `View-MeetingParticipants` Teams meeting participants recorded | 15 | Operation is MeetingParticipantDetail |\n\n**Worth a look** (1 high-confidence event type):\n\n| Action | Event type | Records | Recognised by | Worth a look because |\n| --- | --- | --- | --- | --- |\n| Authorise | `Create-TeamMembership` Team member added | 10 | Operation is TeamMemberAdded | named Create, written as Authorise: accept, or type 'Create-TeamMembership as Create' |",
@@ -487,7 +511,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "catalogue_event_types",
       "said" : "You accepted the event type set, including `Create-TeamMembership`. Two placements were doubted by the check and are still unapplied. Here they are:\n\n**Suggested placements not applied** (2): each was doubted when checked, so its field is still Data.\n\n| Event type | Field | Suggested element | Why it's doubtful |\n| --- | --- | --- | --- |\n| `Read-MailItems` | event.MailboxOwnerUPN | User/EmailAddress | MailboxOwnerUPN is the mailbox accessed, not necessarily the actor; svc-batch suggests the accessor differs. |\n| `Move-ToDeletedItems` | event.MailboxOwnerUPN | Source/User/EmailAddress | Mailbox owner is whose mail was moved, arguably the affected user, but Source/User is doubtful; confirm placement. |",
@@ -497,13 +522,15 @@
       },
       "error" : false,
       "status" : "confirmed",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "The catalogue is confirmed and both placements applied. Next is the translation mapping, drafted from the sample.",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "build" : "eval-56-140858",
         "source_name" : "Microsoft 365 unified audit log",
@@ -511,13 +538,15 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "Here is the naming question the draft raised:\n\nData element names for the fields inside 'event':\n\nIf 'event' only wraps the source's own fields, its fields' Data elements are named without 'event'. These names also become the index's field names, so they are hard to change once the feed is promoted.\n\n| Field | Name without 'event' | Follows original |\n|---|---|---|\n| event.Item.Subject | ItemSubject | eventItemSubject |\n| event.TeamName | TeamName | eventTeamName |",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "build" : "eval-56-140858",
         "source_name" : "Microsoft 365 unified audit log",
@@ -525,26 +554,30 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "Here is the long-values question:\n\nValues longer than Stroom's JSON parser keeps (10,000 characters):\n\n| Field | Sample records | If cut |\n|---|---|---|\n| event.Item.Body.Content | 2 | free text: cut, only its end is lost. |\n\nRecommended: cut them, as nothing reads inside them or past the cut.",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "build" : "eval-56-140858",
         "source_name" : "Microsoft 365 unified audit log",
         "system_name" : "Microsoft 365"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "The draft is ready except for the EventSource values, which the schema requires: System/Name, Environment, Generator and Device. The data doesn't settle the environment, so I'll offer alternatives and let the form ask you.",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "build" : "eval-56-140858",
         "source_name" : "Microsoft 365 unified audit log",
@@ -578,7 +611,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "ask_user",
       "said" : "The schema check passes. The EventSource values came back as `System/Name = Messaging` and `Environment = Unknown`, which I didn't choose and don't think are right. I'll ask you for them directly.",
@@ -611,13 +645,15 @@
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : false
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "You chose Production, and the product names per source type. I'll redraft with those values.",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "build" : "eval-56-140858",
         "source_name" : "Microsoft 365 unified audit log",
@@ -632,13 +668,15 @@
         }
       },
       "error" : true,
-      "continues" : false
+      "continues" : false,
+      "json" : false
     }, {
       "tool" : "draft_translation_mapping",
       "said" : "The build already holds the earlier values, so I'll redraft with `user_changed` set to record the new ones.",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "build" : "eval-56-140858",
         "source_name" : "Microsoft 365 unified audit log",
@@ -654,7 +692,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "build_translation_xslt",
       "said" : "The draft is complete and the EventSource values are set: System/Name is taken per record from `Workload`, Environment is Production. Next I'll build and save the translation as the Messaging group's XSLT, with the mapping kept on it.",
@@ -665,14 +704,16 @@
         "changes" : { },
         "schema_version" : "4.1.0",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "feeds" : [ "EVAL-56-140858" ],
         "change" : "First translation of the Messaging group (Exchange Online and Teams)"
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "build_translation_xslt",
       "said" : "Here is the user-ID question the translation raised:\n\nUsers' Ids that carry a domain:\n\n| Field | Goes into | e.g. |\n|---|---|---|\n| UserId | EventSource/User/Id | sam.taylor@contoso.example |",
@@ -683,13 +724,15 @@
         "changes" : { },
         "schema_version" : "4.1.0",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "feeds" : [ "EVAL-56-140858" ],
         "change" : "First translation of the Messaging group (Exchange Online and Teams)"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "ask_user",
       "said" : "The translation is saved. The sample shows one remaining question: `UserId` carries a domain (for example `sam.taylor@contoso.example`). I'll ask you whether to split it.",
@@ -710,7 +753,8 @@
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : false
     }, {
       "tool" : "build_translation_xslt",
       "said" : "You chose to keep the user IDs as they are. I'll record that on the translation so it isn't asked again.",
@@ -722,13 +766,15 @@
         "changes" : { },
         "schema_version" : "4.1.0",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "feeds" : [ "EVAL-56-140858" ],
         "change" : "User Id kept whole with its domain, as the user chose"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "find_pipeline_templates",
       "said" : "The Messaging XSLT is saved with the mapping and the domain choice recorded. Next is the group's pipeline, so I'll look for the translation template.",
@@ -736,7 +782,8 @@
         "stage" : "translation"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_pipeline",
       "arguments" : {
@@ -748,7 +795,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_pipeline",
       "said" : "Here is the pipeline I'm about to create:\n\n- **Build:** eval-56-140858\n- **Pipeline name:** EVAL-56-140858 Messaging V1.0\n- **Template:** Event Data (JSON)\n- **Sets:** translationFilter.xslt",
@@ -760,63 +808,75 @@
         "description" : "Translates the Messaging group (Exchange Online and Microsoft Teams records) of the Microsoft 365 unified audit log feed into Events. Other workloads pass over."
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "step_sample",
       "arguments" : {
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_processor_filter",
       "said" : "The step is clean: 116 records stepped, no blocking or review issues. The one warning is the long-value cut you already accepted. Next I'll set up processing of the sample stream into Events.",
       "arguments" : {
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ]
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_processor_filter",
       "said" : "Here is the processing I'd like to start:\n\nProcess 1 sample stream(s).\n\n- **Pipeline:** EVAL-56-140858 Messaging V1.0\n- **Scope:** streams [1]",
       "arguments" : {
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ]
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "wait_for_processing",
       "arguments" : {
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "filter_id" : {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c33:/filter_id",
+          "was" : 1
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "check_events",
       "said" : "Processing finished, and the Events stream is 3. Next I'll validate those Events against the schema and the quality rules.",
       "arguments" : {
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "All 161 Events are schema-valid and pass the quality rules. The one unmapped field, `AppAccessContext.IssuedAtTime`, is empty in every sampled record, so I'm leaving it out. Next I'll document the pipeline.",
@@ -824,14 +884,16 @@
         "build" : "eval-56-140858",
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "change" : "Created",
         "markdown" : "# EVAL-56-140858 Messaging V1.0\n\n## Purpose and data\n\nTranslates the Messaging group of the Microsoft 365 unified audit log (feed EVAL-56-140858, JSON lines) into Events. The feed carries the audit records of every workload (SharePoint, OneDrive, Azure Active Directory, Exchange Online, Microsoft Teams). This group takes the Exchange Online and Microsoft Teams records, told apart by the Workload field. The other workloads pass over this pipeline and are left to later builds.\n\nTimes are read from CreationTime in UTC. The user IDs are kept as they are, with their domain (for example sam.taylor@contoso.example), as the user chose.\n\n## Processing\n\nOne record of the feed is one JSON object per line. Each record is recognised by its Operation:\n\n- Send, MessageSent, MailItemsAccessed, New-InboxRule, MoveToDeletedItems, MeetingParticipantDetail and TeamMemberAdded become the event types listed under Field mapping.\n- Any other record is written as Unknown.\n- Long message bodies are cut at the parser's 10,000 character limit (the user's choice).\n\n## Field mapping\n\n(generated)\n\n## Output\n\nEvents in the event-logging 4.1.0 schema, written to the feed's Events stream.\n\n## Conformance\n\n- The sample of 161 Exchange Online and Teams records validates against the 4.1.0 schema, with no quality findings.\n- The one parser warning (a message body over 10,000 characters, cut) was accepted as benign by the user.\n\n## Open items\n\n- AppAccessContext.IssuedAtTime is empty in every sampled record and is left out.\n- Operation values not yet seen in the sample are not covered; they would appear as Unknown events.\n"
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "The documentation needs a description for each field. I'll write the first 25 now.",
@@ -839,7 +901,8 @@
         "build" : "eval-56-140858",
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "change" : "Created",
         "field_descriptions" : {
@@ -872,7 +935,8 @@
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "Here are the next 25 field descriptions.",
@@ -880,7 +944,8 @@
         "build" : "eval-56-140858",
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "change" : "Created",
         "field_descriptions" : {
@@ -913,14 +978,16 @@
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "arguments" : {
         "build" : "eval-56-140858",
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "change" : "Created",
         "field_descriptions" : {
@@ -953,14 +1020,16 @@
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "arguments" : {
         "build" : "eval-56-140858",
         "pipeline_uuid" : "${c30:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c4:/next/call/arguments/stream_ids/0"
+          "$ref" : "c9:/streams_read/0",
+          "was" : 1
         } ],
         "change" : "Created",
         "field_descriptions" : {
@@ -977,7 +1046,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "get_field_conventions",
       "said" : "The Events pipeline is documented. Next is the indexing stage. You asked for the stroom-flat convention on Lucene, so I'll load that profile.",
@@ -986,7 +1056,8 @@
         "backend" : "lucene"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "draft_index_mapping",
       "said" : "The stroom-flat profile maps each event-logging path to a flat field name. Next I'll draft the index field plan from the Events stream.",
@@ -995,12 +1066,14 @@
         "index_name" : "EVAL-56-140858 Messaging V1.0",
         "convention" : "stroom-flat",
         "events_stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "draft_index_mapping",
       "said" : "The index field plan is drafted. Here is the field table for you to review:\n\n## Index fields planned for 'EVAL-56-140858 Messaging V1.0'\n\n| # | Field | Type | Source path |\n| --- | --- | --- | --- |\n| 1 | `StreamId` | id | `@StreamId` |\n| 2 | `EventId` | id | `@EventId` |\n| 3 | `EventTime` | date | `EventTime/TimeCreated` |\n| 4 | `System` | keyword | `EventSource/System/Name` |\n| 5 | `Environment` | keyword | `EventSource/System/Environment` |\n| 6 | `Generator` | keyword | `EventSource/Generator` |\n| 7 | `UserId` | keyword | `EventSource/User/Id` |\n| 8 | `ClientIPAddress` | ip | `EventSource/Client/IPAddress` |\n| 9 | `TypeId` | keyword | `EventDetail/TypeId` |\n| 10 | `Description` | text | `EventDetail/Description` |\n| 11 | `GroupId` | keyword | `EventDetail/Authorise/AddGroups/Group/Id` |\n| 12 | `GroupName` | keyword | `EventDetail/Authorise/AddGroups/Group/Name` |\n| 13 | `UserEmailAddress` | keyword | `EventDetail/Authorise/User/EmailAddress` |\n| 14 | `UserName` | keyword | `EventDetail/Authorise/User/Name` |\n| 15 | `ConfigurationName` | keyword | `EventDetail/Create/Configuration/Name` |\n| 16 | `FolderId` | keyword | `EventDetail/Move/Destination/Folder/Id` |\n| 17 | `FolderPath` | keyword | `EventDetail/Move/Destination/Folder/Path` |\n| 18 | `EmailId` | keyword | `EventDetail/Move/Source/Email/Id` |\n| 19 | `EmailSubject` | keyword | `EventDetail/Move/Source/Email/Subject` |\n| 20 | `SourceFolderId` | keyword | `EventDetail/Move/Source/Folder/Id` |\n| 21 | `SourceFolderPath` | keyword | `EventDetail/Move/Source/Folder/Path` |\n| 22 | `SourceUserEmailAddress` | keyword | `EventDetail/Move/Source/User/EmailAddress` |\n| 23 | `DestinationUserEmailAddress` | keyword | `EventDetail/Send/Destination/User/EmailAddress` |\n| 24 | `ChatContent` | text | `EventDetail/Send/Payload/Chat/Content` |\n| 25 | `ChatRoom` | keyword | `EventDetail/Send/Payload/Chat/Room` |\n| 26 | `ChatSessionId` | keyword | `EventDetail/Send/Payload/Chat/SessionId` |\n| 27 | `DocumentSize` | long | `EventDetail/Send/Payload/Document/Size` |\n| 28 | `DocumentTitle` | keyword | `EventDetail/Send/Payload/Document/Title` |\n| 29 | `EmailContent` | text | `EventDetail/Send/Payload/Email/Content` |\n| 30 | `PayloadEmailId` | keyword | `EventDetail/Send/Payload/Email/Id` |\n| 31 | `FolderItemsInternetMessageId` | keyword | `EventDetail/View/Folder/Data[@Name='FolderItems']/Data[@Name='InternetMessageId']/@Value` |\n| 32 | `FolderItemsSizeInBytes` | long | `EventDetail/View/Folder/Data[@Name='FolderItems']/Data[@Name='SizeInBytes']/@Value` |\n| 33 | `AttendeesDisplayName` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='DisplayName']/@Value` |\n| 34 | `AttendeesJoinTime` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='JoinTime']/@Value` |\n| 35 | `AttendeesLeaveTime` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='LeaveTime']/@Value` |\n| 36 | `AttendeesRole` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='Role']/@Value` |\n| 37 | `AttendeesUPN` | keyword | `EventDetail/View/Data[@Name='Attendees']/Data[@Name='UPN']/@Value` |\n| 38 | `BodyMentionsDisplayName` | keyword | `EventDetail/Send/Data[@Name='BodyMentions']/Data[@Name='DisplayName']/@Value` |\n| 39 | `BodyMentionsMentionedUser` | keyword | `EventDetail/Send/Data[@Name='BodyMentions']/Data[@Name='MentionedUser']/@Value` |\n\nThe plan leaves out some populated paths (the Data values of the action elements, and the group and folder elements of the messages). Those are listed as not indexed, so a search won't find them. I'll put the plan to you for acceptance.",
@@ -1009,13 +1082,15 @@
         "index_name" : "EVAL-56-140858 Messaging V1.0",
         "convention" : "stroom-flat",
         "events_stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "draft_index_mapping",
       "arguments" : {
@@ -1023,13 +1098,15 @@
         "index_name" : "EVAL-56-140858 Messaging V1.0",
         "convention" : "stroom-flat",
         "events_stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ],
         "confirm" : true
       },
       "error" : false,
       "status" : "confirmed",
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "create_index_doc",
       "said" : "You accepted the plan. Next I'll create the Lucene index document.",
@@ -1042,7 +1119,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_index_doc",
       "said" : "Here is the index document to be created:\n\n- **Build:** eval-56-140858\n- **Backend:** lucene\n- **Index doc:** EVAL-56-140858 Messaging V1.0\n- **Time field:** EventTime\n- **Volume group:** Default Volume Group\n- **Fields:** 39 field(s), as the index field plan the agent showed you lists them",
@@ -1054,7 +1132,8 @@
         "index_split" : "shared"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "save_xslt",
       "said" : "The index document is created with all 39 fields. Next I'll generate the indexing XSLT from the plan.",
@@ -1065,14 +1144,16 @@
         "index_name" : "EVAL-56-140858 Messaging V1.0"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "find_pipeline_templates",
       "arguments" : {
         "stage" : "indexing"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_indexing_pipeline",
       "arguments" : {
@@ -1082,12 +1163,14 @@
         "index_uuid" : "${c46:/uuid#0}",
         "template_uuid" : "${c48:/candidates/0/uuid#0}",
         "events_stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_indexing_pipeline",
       "said" : "Here is the indexing pipeline to be created:\n\n- **Build:** eval-56-140858\n- **Pipeline name:** EVAL-56-140858 Messaging Indexing V1.0\n- **Template:** Indexing\n- **Sets:** xsltFilter.xslt, indexingFilter.index",
@@ -1098,60 +1181,71 @@
         "index_uuid" : "${c46:/uuid#0}",
         "template_uuid" : "${c48:/candidates/0/uuid#0}",
         "events_stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "step_sample",
       "arguments" : {
         "pipeline_uuid" : "${c50:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ]
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_processor_filter",
       "said" : "The indexing step is clean across 50 records. Next I'll set up the indexing filter, reading the Events from the Messaging pipeline.",
       "arguments" : {
         "pipeline_uuid" : "${c50:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ],
         "source_pipeline_uuid" : "${c30:/uuid#0}"
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "create_processor_filter",
       "said" : "Here is the processing to approve:\n\nProcess 1 sample stream(s).\n\n- **Pipeline:** EVAL-56-140858 Messaging Indexing V1.0\n- **Scope:** streams [3], only Events from pipeline 'EVAL-56-140858 Messaging V1.0'",
       "arguments" : {
         "pipeline_uuid" : "${c50:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ],
         "source_pipeline_uuid" : "${c30:/uuid#0}"
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "wait_for_processing",
       "arguments" : {
         "pipeline_uuid" : "${c50:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ],
         "filter_id" : {
-          "$ref" : "c53:/filter_id"
+          "$ref" : "c53:/filter_id",
+          "was" : 2
         },
         "expect_events" : false
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "verify_index",
       "said" : "Indexing finished cleanly. Next I'll verify the index through Stroom's own searches. The sample holds 161 Events records. I'll use the four suggested columns, with exact-match checks on a user and an event type.",
@@ -1160,7 +1254,8 @@
         "index_uuid" : "${c46:/uuid#0}",
         "backend" : "lucene",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ],
         "expected_documents" : 161,
         "fields" : [ "EventTime", "UserId", "ClientIPAddress", "TypeId" ],
@@ -1194,7 +1289,8 @@
       },
       "error" : false,
       "status" : "needs_showing",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "verify_index",
       "said" : "Here is the verification dashboard the check will create:\n\n- **Columns (newest first):** EventTime, UserId, ClientIPAddress, TypeId\n- **Hidden:** StreamId, EventId\n- **Initial query:** EventTime from 2026-11-03T00:00:00.000Z through today\n- **Text pane:** the selected row's record, with stepping; no extraction pipeline\n- **Streams:** StreamId one of [3] (the streams verified)",
@@ -1203,7 +1299,8 @@
         "index_uuid" : "${c46:/uuid#0}",
         "backend" : "lucene",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c34:/streams/0/events/0",
+          "was" : 3
         } ],
         "expected_documents" : 161,
         "fields" : [ "EventTime", "UserId", "ClientIPAddress", "TypeId" ],
@@ -1236,7 +1333,8 @@
         }
       },
       "error" : false,
-      "continues" : true
+      "continues" : true,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "Verification passed: all 161 documents are in the index, and every exact-match and search check returned the count the Events give. The dashboard is saved as `EVAL-56-140858 Messaging V1.0-VERIFY`. Next I'll document the indexing pipeline.",
@@ -1244,14 +1342,16 @@
         "build" : "eval-56-140858",
         "pipeline_uuid" : "${c50:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c56:/checks/0/trace/stream",
+          "was" : 3
         } ],
         "change" : "Created",
         "markdown" : "# EVAL-56-140858 Messaging Indexing V1.0\n\n## Purpose and data\n\nIndexes the Events of the Messaging group (Exchange Online and Microsoft Teams records of the Microsoft 365 unified audit log, feed EVAL-56-140858) into the Lucene index EVAL-56-140858 Messaging V1.0. It reads only the Events that the group's translation pipeline (EVAL-56-140858 Messaging V1.0) wrote.\n\n## Processing\n\nThe pipeline takes each Event and writes it to the index with the stroom-flat field names, using the time field EventTime. Its processor filter selects only Events from the Messaging translation pipeline, so other groups' Events are not indexed here.\n\n## Field mapping\n\n(generated)\n\n## Output\n\nA Lucene index, EVAL-56-140858 Messaging V1.0, in the Default Volume Group. Each document is one Event, identified by StreamId and EventId.\n\n## Conformance\n\n- Verified through Stroom on the sample Events (stream 3, 161 events): all 161 documents are indexed, and the exact-match and search checks (UserId, TypeId, System, time range) returned the counts the Events give. The verification dashboard is EVAL-56-140858 Messaging V1.0-VERIFY.\n\n## Open items\n\n- Values held in the Events' Data (action-element details such as mailbox GUIDs, client applications, rule settings and the sign-in session IDs) are not in the index; the Events streams still hold them.\n- Documents indexed before a later change to the index plan do not get new fields (forward only).\n"
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "said" : "Most of these fields were already described in the Events documentation, so I'll reuse those wordings.",
@@ -1259,7 +1359,8 @@
         "build" : "eval-56-140858",
         "pipeline_uuid" : "${c50:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c56:/checks/0/trace/stream",
+          "was" : 3
         } ],
         "change" : "Created",
         "field_descriptions" : {
@@ -1292,14 +1393,16 @@
       },
       "error" : false,
       "status" : "needs_descriptions",
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "write_documentation",
       "arguments" : {
         "build" : "eval-56-140858",
         "pipeline_uuid" : "${c50:/uuid#0}",
         "stream_ids" : [ {
-          "$ref" : "c34:/streams/0/events/0"
+          "$ref" : "c56:/checks/0/trace/stream",
+          "was" : 3
         } ],
         "change" : "Created",
         "field_descriptions" : {
@@ -1318,7 +1421,8 @@
         }
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     }, {
       "tool" : "build_status",
       "said" : "Both pipelines are documented. I'll check the build status before wrapping up, to confirm nothing is left open short of promotion.",
@@ -1326,7 +1430,8 @@
         "build" : "eval-56-140858"
       },
       "error" : false,
-      "continues" : false
+      "continues" : false,
+      "json" : true
     } ],
     "answer" : "The Messaging group is translated and indexed, and both pipelines are documented. The build is not promoted.\n\n**What's in place**\n- **Build** `eval-56-140858`, **feed** `EVAL-56-140858` (Raw Events, UTF-8).\n- **Group \"Messaging\"** covers ExchangeOnline and MicrosoftTeams: 161 of the 400 sample records. The other 239 (SharePoint, OneDrive, Azure AD) pass over this pipeline and are left for later builds.\n- **Events pipeline** `EVAL-56-140858 Messaging V1.0`: seven event types, all recognised by `Operation`. All 161 Events are schema-valid with no quality findings. The one parser warning (a message body over 10,000 characters, cut) is accepted as benign.\n- **Index** `EVAL-56-140858 Messaging V1.0`: Lucene, stroom-flat names, 39 fields, time field `EventTime`. Indexing pipeline `EVAL-56-140858 Messaging Indexing V1.0`.\n- **Verification:** all 161 documents are indexed. The exact-match and search checks (user, event type, system, time range) returned the counts the Events give. The dashboard is `EVAL-56-140858 Messaging V1.0-VERIFY`.\n- **Documentation:** both pipelines are documented, with their Field mapping generated.\n\n**Choices made from your answers or the form**\n- Environment `Production`. System name per record from `Workload`, so records read \"Exchange Online\" or \"Microsoft Teams\". Device is \"Microsoft 365\".\n- `Team member added` is written under Authorise, as the schema's element for a team-membership change. You accepted it as is.\n- User IDs kept whole, with the domain (`sam.taylor@contoso.example`).\n- Long message bodies cut at 10,000 characters.\n\n**Things to check**\n- **Processing filters are enabled.** Both the events filter (1) and the indexing filter (2) are running in this workspace. Promotion hands them over disabled, but until then they process whatever arrives on this feed.\n- **Unmapped field I decided myself:** `AppAccessContext.IssuedAtTime` is empty in every sampled record, so I left it out. Say if you want it mapped.\n- **Required elements with no default:** Move/Source (for mail moved to Deleted Items) and System/Name (for the uncatalogued catch-all) are required by the schema. They are filled only when their source fields are present. A live record missing one would fail validation, so you may want defaults.\n- **Not indexed:** the action-element Data (mailbox GUIDs, client app IDs, rule settings, sign-in session IDs) is in the Events but not the index. Some fields are also left out of the index plan: the group and folder details of the messages, and the attachment details. Say if any of those should be searchable.\n- **Index split:** I passed `index_split=shared` when creating the index doc without asking. With a single feed it makes no difference, but it was your choice to make."
   } ],
@@ -1672,5 +1777,6 @@
         "typed paths {text=TeamMemberAdded} at least 4" : true
       }
     }
-  }
+  },
+  "beyondFirst" : false
 }

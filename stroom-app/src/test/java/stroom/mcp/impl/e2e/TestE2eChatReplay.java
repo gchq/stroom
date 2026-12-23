@@ -32,12 +32,19 @@ import stroom.mcp.impl.e2e.ChatReplayScript.Outcome;
 import stroom.mcp.impl.e2e.ChatReplayScript.SideAnswer;
 import stroom.mcp.impl.e2e.ChatReplayScript.Turn;
 import stroom.mcp.impl.e2e.ChatReplayScript.UserKind;
+import stroom.meta.api.MetaService;
+import stroom.meta.shared.FindMetaCriteria;
 import stroom.meta.shared.Meta;
+import stroom.meta.shared.MetaFields;
 import stroom.processor.api.ProcessorFilterService;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm.Condition;
+import stroom.security.api.SecurityContext;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 
 import com.google.inject.Injector;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -96,9 +103,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// - Tool groups: a tool the chat doesn't offer yet is turned on by its group's `activate_` tool first.
 /// - Calls made together are made one after another; the chat asking again after a turn's answer is given the answer
 ///   again.
+/// - A result too large for the chat's model is saved to the chat's workspace, and the model given a stub: the
+///   replay reads the result back from there.
+/// - A refusal the tool flags as an error but whose text doesn't say "Error" is unflagged in the chat (the chat reads
+///   the text): listed in the log, not failed on, while [#REFUSALS_UNFLAGGED_IN_CHAT] says so.
 /// - The transcript holds no user message: the first is made as the run made it, later ones from the user's
 ///   decisions ([ChatReplayConverter]); the user runs the upload commands a result hands over, enables the filters a
 ///   call made disabled or a promotion handed over, as the run's user did.
+///
+/// Stroom's own state differs from the run's where it can't be made the same: the run's streams are numbered from an
+/// empty Stroom, so a stream id the run took from no result is the replay's stream made in the same order since the
+/// case began; Stroom's jobs run every few seconds and before each call (the run's ran on their own schedule); a case
+/// whose documents were made before the chat waits until the Explorer's search finds them.
+///
+/// A script holds what the tools did when the run was made: where a tool has changed since, the replay diverges
+/// there, on `/mcp` as in the chat, until the run is made again.
 ///
 /// Scored as the run's build is, from Stroom, with what this suite can reach: the Events (stage 1), the build's
 /// checks, the catalogue, the source types, the forms and the documentation, the Lucene index's verification, and
@@ -114,6 +133,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
 
     private static final Duration TURN_TIMEOUT = Duration.ofMinutes(30);
     private static final Duration JOBS_EVERY = Duration.ofSeconds(5);
+    private static final Duration FOUND_WITHIN = Duration.ofMinutes(1);
     private static final Set<String> MAKES_FILTERS = Set.of("create_processor_filter", "reprocess_streams");
     private static final String PROMOTE = "promote_build";
     // The chat marks a tool's result failed only by its text ("Error..."), not by the tool's own failure flag as
@@ -129,6 +149,10 @@ class TestE2eChatReplay extends AbstractEvalTest {
     private ProcessorFilterService processorFilterService;
     @Inject
     private ChatWorkspace chatWorkspace;
+    @Inject
+    private MetaService metaService;
+    @Inject
+    private SecurityContext securityContext;
 
     /// @return Every script's file name.
     static List<String> allScripts() {
@@ -175,6 +199,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
         final Setup setup = handWritten == null
                 ? setUp(evalCase, tag, feed)
                 : null;
+        final long before = securityContext.asProcessingUserResult(() -> metaService.getMaxId()).orElse(0L);
         final List<DocRef> site = siteSetUp(evalCase);
         final LegacyFilter legacy = handWritten == null
                 ? setUpLegacyFilter(evalCase, feed)
@@ -182,6 +207,9 @@ class TestE2eChatReplay extends AbstractEvalTest {
         final Path workdir = Files.createTempDirectory("stroom-chat-replay-");
         for (final EvalCases.SampleFile file : EvalCases.files(evalCase)) {
             Files.write(workdir.resolve(file.name()), file.data());
+        }
+        if (handWritten != null || setup != null) {
+            awaitFound(feed);
         }
         final Replay replay = new Replay(evalCase, feed, workdir);
         final ScheduledExecutorService jobs = Executors.newSingleThreadScheduledExecutor();
@@ -199,7 +227,13 @@ class TestE2eChatReplay extends AbstractEvalTest {
             final AiChat chat = chats.create(admin);
             chatId = chat.getId();
             replayer = new ChatReplayer(script, () -> EvalChat.calls(chats.messages(admin, chat.getId())),
-                    replay::played, path -> saved(chat.getId(), path));
+                    replay::played,
+                    path -> saved(chat.getId(), path),
+                    n -> nthStreamSince(before, n),
+                    replay::beforeCall);
+            replay.replayer = replayer;
+            replay.runBeyond = script.beyondStream();
+            replay.beyondFirst = script.beyondFirst();
             server.answeringAgentTurns(replayer).answeringSideRequests(sides);
             for (int t = 0; t < script.turns().size(); t++) {
                 final Turn turn = script.turns().get(t);
@@ -232,6 +266,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
                                                           + form));
         forms.unasked().forEach(form -> differences.add("a form the run answered that the chat never asked: "
                                                         + form));
+        forms.notes().forEach(note -> differences.add("a form's answer fitted: " + note));
         differences.add(sides.said());
         LOGGER.info("{}: by design, the chat differed from /mcp:\n  {}", name, String.join("\n  ", differences));
         assertThat(replayer.divergence())
@@ -339,6 +374,23 @@ class TestE2eChatReplay extends AbstractEvalTest {
         return turn.text();
     }
 
+    // The n-th stream (from 1) made since a stream id, or null if fewer were: the stream that stands for a run's
+    // stream n, as the run's stream ids counted from an empty Stroom.
+    private Long nthStreamSince(final long since, final long n) {
+        final List<Long> made = securityContext.asProcessingUserResult(() -> metaService.find(new FindMetaCriteria(
+                        ExpressionOperator.builder()
+                                .addIdTerm(MetaFields.ID, Condition.GREATER_THAN, since)
+                                .build()))
+                .getValues()
+                .stream()
+                .map(Meta::getId)
+                .sorted()
+                .toList());
+        return n >= 1 && n <= made.size()
+                ? made.get((int) n - 1)
+                : null;
+    }
+
     // A file in a chat's workspace, or null if it has none there.
     private String saved(final int chatId, final String path) {
         return asUser(admin, () -> {
@@ -351,8 +403,28 @@ class TestE2eChatReplay extends AbstractEvalTest {
         });
     }
 
+    // Waits until the Explorer finds a document by name, as the tools find documents through it: it is brought up to
+    // date in the background, which a model's first calls leave it time for.
+    private void awaitFound(final String name) {
+        final long started = System.currentTimeMillis();
+        while (System.currentTimeMillis() - started < FOUND_WITHIN.toMillis()) {
+            final Map<String, Object> found = json("folder_contents", args("name", name));
+            if (number(found.getOrDefault("total", 0)) > 0) {
+                LOGGER.info("The Explorer found '{}' after {} ms", name, System.currentTimeMillis() - started);
+                return;
+            }
+            try {
+                Thread.sleep(500);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+        LOGGER.warn("The Explorer didn't find '{}' within {}", name, FOUND_WITHIN);
+    }
+
     // The node's jobs: processing, and the index writer's flush.
-    private void runJobs() {
+    private synchronized void runJobs() {
         try {
             processAll();
             flushIndexShards();
@@ -672,6 +744,13 @@ class TestE2eChatReplay extends AbstractEvalTest {
         }
     }
 
+    private static String clip(final String text, final int chars) {
+        final String given = Objects.requireNonNullElse(text, "");
+        return given.length() <= chars
+                ? given
+                : given.substring(0, chars) + "…";
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> cast(final Map<?, ?> map) {
         return (Map<String, Object>) map;
@@ -694,6 +773,9 @@ class TestE2eChatReplay extends AbstractEvalTest {
         private int told;
         private volatile Long beyondStream;
         private boolean beyondStored;
+        private ChatReplayer replayer;
+        private Long runBeyond;
+        private boolean beyondFirst;
 
         private Replay(final Map<String, Object> evalCase, final String feed, final Path workdir) {
             this.evalCase = evalCase;
@@ -702,6 +784,10 @@ class TestE2eChatReplay extends AbstractEvalTest {
         }
 
         private synchronized void played(final ChatReplayer.Played played) {
+            LOGGER.info(() -> LogUtil.message("  call {} {} {}\n    -> {}{}", played.step(), played.tool(),
+                    clip(played.argumentsJson(), 300), played.error()
+                            ? "refused: "
+                            : "", clip(played.text(), 600)));
             boolean stored = "upload_sample".equals(played.tool()) && played.parsed() instanceof final Map<?, ?> map
                              && map.get("stream_id") != null;
             for (final Object commands : ChatReplayConverter.found(played.parsed(), "commands")) {
@@ -726,10 +812,28 @@ class TestE2eChatReplay extends AbstractEvalTest {
                     stored = true;
                 }
             }
+            if (stored) {
+                storeBeyond();
+            }
+        }
+
+        // What happens while a model makes its next call: Stroom's jobs run, and the records beyond the sample are
+        // stored before the first sample where the run stored them so.
+        private void beforeCall(final String tool) {
+            runJobs();
+            if (beyondFirst && "upload_sample".equals(tool)) {
+                storeBeyond();
+            }
+        }
+
+        private synchronized void storeBeyond() {
             final String beyond = EvalCases.beyondSample(evalCase);
-            if (stored && beyond != null && !beyondStored) {
+            if (beyond != null && !beyondStored) {
                 beyondStored = true;
                 beyondStream = upload(feed, beyond);
+                if (runBeyond != null) {
+                    replayer.sameStream(runBeyond, beyondStream);
+                }
             }
         }
 

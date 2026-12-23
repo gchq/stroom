@@ -50,7 +50,8 @@ class TestChatReplayConverter {
                 result("u2", "{\"status\":\"needs_showing\",\"table\":\"x\"}", false),
                 result("u3", "{\"type_id\":\"logon\"}", false),
                 // Made again after the result that stopped to show something.
-                assistant("m3", use("u4", "upload_sample", Map.of("feed", DOC, "stream_id", 42))),
+                assistant("m3", use("u4", "upload_sample", Map.of("feed", DOC, "stream_id", 42, "stream_ids",
+                        List.of(3)))),
                 result("u4", "refused", true),
                 finished("First turn done."),
                 assistant("m4", use("u5", "promote_build", Map.of("destinations", Map.of(DOC, "/Feeds", OTHER,
@@ -59,7 +60,8 @@ class TestChatReplayConverter {
                 finished("Promoted."));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("build", "eval-01-1");
-        result.put("decisions", List.of("records beyond the sample stored", "promote", "done"));
+        result.put("decisions", List.of("records beyond the sample stored in stream 1, received x", "promote",
+                "done"));
         result.put("forms", List.of(Map.of("message", "Go?", "action", "accept", "content", Map.of("go", true))));
         result.put("stage1", true);
         result.put("indexed", true);
@@ -87,12 +89,15 @@ class TestChatReplayConverter {
                 null);
         final Step upload = first.steps().get(1);
         assertThat(upload.arguments()).isEqualTo(Map.of("feed", "${c0:/uuid#0}", "stream_id",
-                Map.of("$ref", "c0:/stream_id")));
+                Map.of("$ref", "c0:/stream_id", "was", 42)));
         assertThat(upload.status()).isEqualTo("needs_showing");
         assertThat(upload.continues()).isFalse();
         // A type id is the agent's own name, not an id a result gave.
         assertThat(first.steps().get(2).arguments()).isEqualTo(Map.of("feed", "F", "type_id", "logon"));
         assertThat(first.steps().get(3).continues()).isTrue();
+        // A stream no result gave (one the user's upload made) is the run's n-th.
+        assertThat(first.steps().get(3).arguments()).isEqualTo(Map.of("feed", "${c0:/uuid#0}", "stream_id",
+                Map.of("$ref", "c0:/stream_id", "was", 42), "stream_ids", List.of(Map.of("$stream", 3))));
         assertThat(first.steps().get(3).error()).isTrue();
 
         final Turn second = script.turns().get(1);
@@ -102,12 +107,40 @@ class TestChatReplayConverter {
         assertThat(second.steps().getFirst().arguments()).isEqualTo(Map.of("destinations",
                 Map.of("${c0:/uuid#0}", "/Feeds", OTHER, "keep")));
 
+        assertThat(script.beyondStream()).isEqualTo(1L);
+        // No upload_sample here stored a sample to have stored them before.
+        assertThat(script.beyondFirst()).isFalse();
         assertThat(script.forms()).hasSize(1);
         assertThat(script.sides()).singleElement()
                 .satisfies(side -> assertThat(side.keys()).containsExactly("notes", "verdict"));
         assertThat(script.outcome()).isEqualTo(new Outcome(true, true, 3, 3, List.of("logon"),
                 Map.of("run_checks", Map.of("a", true, "b", false))));
         assertThat(ChatReplayScript.parse(script.toJson())).isEqualTo(script);
+    }
+
+    @Test
+    void anIdIsTakenFromTheLatestResultGivingAnIdOfItsKind() {
+        final List<String> transcript = List.of(
+                assistant("m1", use("u1", "upload_sample", Map.of("feed", "F"))),
+                result("u1", "{\"stream_id\":1,\"census\":{\"streams\":5,\"streams_read_now\":1}}", false),
+                assistant("m2", use("u2", "create_processor_filter", Map.of("stream_ids", List.of(1)))),
+                result("u2", "{\"filter_id\":1,\"stream_ids\":[1]}", false),
+                assistant("m3", use("u3", "wait_for_processing", Map.of("filter_id", 1, "stream_ids", List.of(1),
+                        "stream_id", 5))),
+                result("u3", "{}", false),
+                finished("Done."));
+        final ChatReplayScript script = ChatReplayConverter.convert(transcript,
+                Map.of("build", "eval-01-1", "decisions", List.of()), List.of(), "here", EvalCases.load("01_csv_vpn"));
+
+        // A filter's id from the filter's result, not a stream's of the same value; a stream's from the latest; a
+        // count is no id.
+        assertThat(script.steps().get(2).arguments()).isEqualTo(Map.of(
+                "filter_id", Map.of("$ref", "c1:/filter_id", "was", 1),
+                "stream_ids", List.of(Map.of("$ref", "c1:/stream_ids/0", "was", 1)),
+                "stream_id", Map.of("$stream", 5)));
+        assertThat(ChatReplayConverter.idFamily("events")).isEqualTo("stream");
+        assertThat(ChatReplayConverter.idFamily("processor_filter_id")).isEqualTo("filter");
+        assertThat(ChatReplayConverter.idFamily("task_ids")).isEqualTo("task");
     }
 
     @Test
@@ -131,15 +164,18 @@ class TestChatReplayConverter {
     void theReplayerTakesReferencesFromItsOwnResultsAndStopsWhereTheChatDiffers() {
         final ChatReplayScript script = new ChatReplayScript("01_csv_vpn", "here", "b", "F", List.of(
                 new Turn(UserKind.SAID, "Go", List.of(
-                        new Step("create_feed", null, Map.of("name", "F"), false, null, false),
+                        new Step("create_feed", null, Map.of("name", "F"), false, null, false, true),
                         new Step("upload_sample", "Uploading", Map.of("stream_id", Map.of("$ref", "c0:/stream_id")),
-                                false, "needs_showing", false),
-                        new Step("upload_sample", null, Map.of("feed", "${c0:/uuid#0}"), false, null, true),
-                        new Step("describe_feed", null, Map.of("feed", "${c0:/uuid#0}"), false, null, false)),
-                        "All done.")), List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()));
+                                false, "needs_showing", false, true),
+                        new Step("upload_sample", null, Map.of("feed", "${c0:/uuid#0}"), false, null, true, true),
+                        new Step("describe_feed", null, Map.of("feed", "${c0:/uuid#0}"), false, null, false, true)),
+                        "All done.")), List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()), null,
+                false);
         final List<EvalChat.Call> calls = new ArrayList<>();
         final List<ChatReplayer.Played> played = new ArrayList<>();
-        final ChatReplayer replayer = new ChatReplayer(script, () -> calls, played::add, path -> null);
+        final ChatReplayer replayer = new ChatReplayer(script, () -> calls, played::add, path -> null, n -> 100 + n,
+                tool -> {
+                });
         final Map<String, Object> request = Map.of("tools", List.of());
         replayer.startTurn(0);
 
@@ -161,14 +197,50 @@ class TestChatReplayConverter {
     }
 
     @Test
+    void aStreamNoResultGaveIsTheReplaysStreamThatStandsForIt() {
+        final ChatReplayScript script = new ChatReplayScript("01_csv_vpn", "here", "b", "F", List.of(
+                new Turn(UserKind.SAID, "Go", List.of(), "Done.")), List.of(), List.of(),
+                new Outcome(true, true, 0, 0, List.of(), Map.of()), null, false);
+        final ChatReplayer replayer = new ChatReplayer(script, List::of, played -> {
+        }, path -> null, n -> 100 + n, tool -> {
+        });
+
+        assertThat(replayer.resolved(Map.of("$stream", 2))).isEqualTo(102L);
+        replayer.sameStream(2, 55);
+        assertThat(replayer.resolved(List.of(Map.of("$stream", 2)))).isEqualTo(List.of(55L));
+        // A reference the replay's results can't give, to a stream it knows the run's for.
+        assertThat(replayer.resolved(Map.of("$ref", "c0:/stream_ids/1", "was", 2))).isEqualTo(55L);
+    }
+
+    @Test
+    void aResultInWordsWhereTheRunsGaveAResultIsADivergence() {
+        final ChatReplayScript script = new ChatReplayScript("01_csv_vpn", "here", "b", "F", List.of(
+                new Turn(UserKind.SAID, "Go", List.of(
+                        new Step("catalogue_event_types", null, Map.of(), false, "needs_showing", false, true)),
+                        "Done.")), List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()), null,
+                false);
+        final List<EvalChat.Call> calls = new ArrayList<>();
+        final ChatReplayer replayer = new ChatReplayer(script, () -> calls, played -> {
+        }, path -> null, n -> null, tool -> {
+        });
+        replayer.startTurn(0);
+
+        replayer.apply(Map.of());
+        calls.add(call("catalogue_event_types", "Not put to the user: an element is left empty.", false));
+        assertThat(replayer.apply(Map.of()).answer()).contains("stopped at call 0");
+        assertThat(replayer.divergence().chat()).contains("in words");
+    }
+
+    @Test
     void theReplayerTurnsOnAToolsGroupFirst() {
         final ChatReplayScript script = new ChatReplayScript("01_csv_vpn", "here", "b", "F", List.of(
                 new Turn(UserKind.SAID, "Go", List.of(
-                        new Step("step_sample", null, Map.of(), false, null, false)), "Done.")),
-                List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()));
+                        new Step("step_sample", null, Map.of(), false, null, false, true)), "Done.")),
+                List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()), null, false);
         final List<EvalChat.Call> calls = new ArrayList<>();
         final ChatReplayer replayer = new ChatReplayer(script, () -> calls, played -> {
-        }, path -> "{\"ok\":true}");
+        }, path -> "{\"ok\":true}", n -> null, tool -> {
+        });
         final Map<String, Object> request = Map.of("tools", List.of(
                 Map.of("function", Map.of("name", "ls", "description", "Lists")),
                 Map.of("function", Map.of("name", "activate_stepping", "description",
@@ -179,7 +251,8 @@ class TestChatReplayConverter {
         calls.add(call("activate_stepping", "On.", false));
         assertThat(replayer.apply(request)).isEqualTo(Reply.called("step_sample", "{}"));
         calls.add(call("step_sample", "The result was too large to show in full (9 characters, 1 lines), so it has "
-                                      + "been saved to the workspace file /outputs/turn-1/call-3.txt. It starts", false));
+                                      + "been saved to the workspace file /outputs/turn-1/call-3.txt. It starts",
+                false));
         assertThat(replayer.apply(request)).isEqualTo(Reply.answered("Done."));
         assertThat(replayer.played().getFirst().parsed()).isEqualTo(Map.of("ok", true));
         assertThat(replayer.divergence()).isNull();

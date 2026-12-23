@@ -24,6 +24,7 @@ import stroom.util.json.JsonUtil;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,6 +68,10 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     private final Supplier<List<EvalChat.Call>> chatCalls;
     private final Consumer<Played> onResult;
     private final Function<String, String> saved;
+    private final Function<Long, Long> nthStream;
+    private final Consumer<String> beforeCall;
+    // The replay's stream ids by the run's, as learnt.
+    private final Map<Long, Long> streams = new HashMap<>();
     private final Played[] played;
     private final List<String> differences = new ArrayList<>();
     private final List<String> unflagged = new ArrayList<>();
@@ -87,17 +92,24 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     /// @param chatCalls The chat's calls so far, with their results.
     /// @param onResult  Told of each call's result as it is played: what the run's user did on seeing it (ran the
     ///                  commands it handed over, say).
-    /// @param saved     A file in the chat's workspace, by its path: where the chat saved a result too large to give
-    ///                  its model whole.
+    /// @param saved      A file in the chat's workspace, by its path: where the chat saved a result too large to give
+    ///                   its model whole.
+    /// @param nthStream  The replay's n-th stream made since the case began, for a run's stream no reference gives.
+    /// @param beforeCall Given each call's tool before it is made: what happens in the time a model takes to make it
+    ///                   (Stroom's jobs run, say).
     ChatReplayer(final ChatReplayScript script,
                  final Supplier<List<EvalChat.Call>> chatCalls,
                  final Consumer<Played> onResult,
-                 final Function<String, String> saved) {
+                 final Function<String, String> saved,
+                 final Function<Long, Long> nthStream,
+                 final Consumer<String> beforeCall) {
         this.script = script;
         this.steps = script.steps();
         this.chatCalls = chatCalls;
         this.onResult = onResult;
         this.saved = saved;
+        this.nthStream = nthStream;
+        this.beforeCall = beforeCall;
         this.played = new Played[steps.size()];
     }
 
@@ -117,6 +129,19 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
         sentIndex = -1;
         activating = false;
         askedInOne.clear();
+    }
+
+    /// Notes which of the replay's streams stands for one of the run's.
+    ///
+    /// @param run    The stream's id in the run.
+    /// @param replay Its id in the replay.
+    synchronized void sameStream(final long run, final long replay) {
+        streams.put(run, replay);
+    }
+
+    // A status by which a result waits for something more (descriptions, the user) before it is done.
+    private static boolean waits(final String status) {
+        return status != null && status.startsWith("needs_");
     }
 
     /// @return The first divergence, or null if there has been none.
@@ -184,12 +209,18 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
         played[sentIndex] = result;
         final String status = ChatReplayConverter.status(parsed);
         final boolean stoppedInRun = ChatReplayConverter.shownFirst(sent.status());
-        if (sent.error() && !call.error() && !(parsed instanceof Map<?, ?>)) {
+        final boolean json = parsed instanceof Map<?, ?> || parsed instanceof List<?>;
+        if (!sent.error() && sent.json() && !call.error() && !json) {
+            diverge(sentIndex, sent, "the chat answered in words where the run's call gave a result");
+            return null;
+        }
+        if (sent.error() && !call.error() && !json) {
             // Refused as over /mcp, but not marked as failed: the chat marks a result failed by its text alone.
             unflagged.add("call " + sentIndex + " (" + sent.tool() + "): " + text.substring(0, Math.min(200,
                     text.length())));
-        } else if (sent.error() != call.error() || (!sent.error() && sent.status() != null && !stoppedInRun
-                                                       && !sent.status().equals(status))) {
+        } else if (sent.error() != call.error() || (!sent.error() && !stoppedInRun
+                                                       && !Objects.equals(sent.status(), status)
+                                                       && (sent.status() != null || waits(status)))) {
             if (!call.error() && askedInOne.contains(sent.tool())) {
                 differences.add("call " + sentIndex + ": " + sent.tool() + " " + (sent.error()
                         ? "refused"
@@ -284,6 +315,7 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
         }
         sent = step;
         sentIndex = index;
+        beforeCall.accept(step.tool());
         final String json = JsonUtil.writeValueAsString(arguments, false);
         return step.said() == null
                 ? Reply.called(step.tool(), json)
@@ -322,12 +354,40 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     /// @return It with each reference resolved.
     Object resolved(final Object value) {
         if (value instanceof final Map<?, ?> map) {
-            if (map.size() == 1 && map.get("$ref") instanceof final String ref) {
+            if (map.get("$ref") instanceof final String ref) {
                 final Matcher matcher = REF.matcher(ref);
                 if (!matcher.matches()) {
                     throw new Unresolved("not a reference: " + ref);
                 }
-                return at(Integer.parseInt(matcher.group(1)), matcher.group(2));
+                final Object found;
+                try {
+                    found = at(Integer.parseInt(matcher.group(1)), matcher.group(2));
+                } catch (final Unresolved e) {
+                    // A stream's id the chat's result gives elsewhere, or not yet: the replay's stream for the run's.
+                    if (map.get("was") instanceof final Number was && streams.containsKey(was.longValue())) {
+                        differences.add("the run's stream " + was + " taken as the replay's " + streams.get(
+                                was.longValue()) + " (" + e.getMessage() + ")");
+                        return streams.get(was.longValue());
+                    }
+                    throw e;
+                }
+                if (map.get("was") instanceof final Number was && found instanceof final Number now) {
+                    streams.putIfAbsent(was.longValue(), now.longValue());
+                }
+                return found;
+            }
+            if (map.size() == 1 && map.get("$stream") instanceof final Number run) {
+                final Long known = streams.get(run.longValue());
+                if (known != null) {
+                    return known;
+                }
+                final Long nth = nthStream.apply(run.longValue());
+                if (nth == null) {
+                    throw new Unresolved("it names the run's stream " + run + ", which the replay has no stream for");
+                }
+                differences.add("the run's stream " + run + " taken as the replay's " + nth + ", the same in order");
+                streams.put(run.longValue(), nth);
+                return nth;
             }
             final Map<String, Object> copy = new LinkedHashMap<>();
             map.forEach((key, child) -> copy.put(String.valueOf(resolved(String.valueOf(key))), resolved(child)));

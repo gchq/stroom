@@ -101,6 +101,13 @@ public final class ChatReplayConverter {
                                                              + "|limit|chars|minutes|max|share|step");
     // A text argument that is an id an earlier result gave (not a UUID), and where a result gives one.
     private static final Pattern TEXT_ID_ARG = Pattern.compile("review|token|pending|receipt");
+    private static final Pattern STREAM_KEY = Pattern.compile("stream");
+    // The key of a single number that is an id (others, e.g. streams_read_now, are counts).
+    private static final Pattern SCALAR_ID = Pattern.compile("(^|_)id$|^(stream|input|parent|raw|filter)$");
+    // Where a result suggests the next call.
+    private static final String NEXT = "/next/";
+    private static final Pattern STREAM_FAMILY = Pattern.compile("stream|^events?$|^input$|^raws?$|parent|^meta_id");
+    private static final Pattern BEYOND = Pattern.compile("records beyond the sample stored in stream (\\d+)");
     private static final Pattern UUID_KEY = Pattern.compile("uuid|^id$|_id$");
 
     private ChatReplayConverter() {
@@ -169,7 +176,8 @@ public final class ChatReplayConverter {
                 final Call call = read.calls().get(i);
                 if (call.turn() == index) {
                     steps.add(new Step(call.tool(), call.said(), referenced(call.arguments(), i, read.calls(), parsed),
-                            call.error(), status(parsed.get(i)), call.continues()));
+                            call.error(), status(parsed.get(i)), call.continues(),
+                            parsed.get(i) instanceof Map<?, ?> || parsed.get(i) instanceof List<?>));
                 }
             }
             final UserKind kind;
@@ -193,8 +201,22 @@ public final class ChatReplayConverter {
             }
             turns.add(new Turn(kind, text, steps, read.answers().get(turn)));
         }
+        final Long beyond = EvalCases.strings(result.get("decisions")).stream()
+                .map(BEYOND::matcher)
+                .filter(Matcher::find)
+                .map(matcher -> Long.parseLong(matcher.group(1)))
+                .findFirst()
+                .orElse(null);
+        Long firstSample = null;
+        for (int i = 0; i < read.calls().size() && firstSample == null; i++) {
+            if ("upload_sample".equals(read.calls().get(i).tool()) && parsed.get(i) instanceof final Map<?, ?> map
+                && map.get("stream_id") instanceof final Number stream) {
+                firstSample = stream.longValue();
+            }
+        }
+        final boolean beyondFirst = beyond != null && firstSample != null && beyond < firstSample;
         return new ChatReplayScript(String.valueOf(evalCase.get("id")), source, build, feed, turns,
-                forms(result), sides(sideLines), outcome(result));
+                forms(result), sides(sideLines), outcome(result), beyond, beyondFirst);
     }
 
     // The transcript read: each call to Stroom's tools with its result, and each turn's answer.
@@ -472,12 +494,16 @@ public final class ChatReplayConverter {
         }
         if (value instanceof final Number number && number.doubleValue() == Math.rint(number.doubleValue())
             && NUMERIC_ID_ARG.matcher(key).find() && !NOT_AN_ID.matcher(key).find()) {
-            final Source source = source(index, calls, parsed, leaf -> leaf.value() instanceof final Number found
-                                                                       && found.longValue() == number.longValue()
-                                                                       && NUMERIC_ID_SOURCE.matcher(leaf.key()).find()
-                                                                       && !NOT_AN_ID.matcher(leaf.key()).find());
+            final String family = idFamily(key);
+            final Source source = latestSource(index, calls, parsed, leaf -> leaf.value() instanceof final Number found
+                                                                             && found.longValue() == number.longValue()
+                                                                             && isId(leaf)
+                                                                             && family.equals(idFamily(leaf.key())));
             if (source != null) {
-                return Map.of("$ref", "c" + source.call() + ":" + source.pointer());
+                return Map.of("$ref", "c" + source.call() + ":" + source.pointer(), "was", number);
+            }
+            if (STREAM_KEY.matcher(key).find()) {
+                return Map.of("$stream", number);
             }
         }
         return value;
@@ -512,6 +538,56 @@ public final class ChatReplayConverter {
             }
         }
         return text;
+    }
+
+    // Whether a numeric leaf is an id: under an id's key, and not a count (a plural key's single number).
+    private static boolean isId(final Leaf leaf) {
+        final String key = leaf.key();
+        if (!NUMERIC_ID_SOURCE.matcher(key).find() || NOT_AN_ID.matcher(key).find()) {
+            return false;
+        }
+        return leaf.inList() || SCALAR_ID.matcher(key).find();
+    }
+
+    /// @param key An argument's or a result's key for an id.
+    /// @return What it is the id of: `stream` for a stream's (a stream's Events or input, say), `filter` for a
+    ///         processor filter's, else the key without its `_id` or plural.
+    static String idFamily(final String key) {
+        final String lower = key.toLowerCase(java.util.Locale.ROOT);
+        if (STREAM_FAMILY.matcher(lower).find()) {
+            return "stream";
+        }
+        if (lower.contains("filter")) {
+            return "filter";
+        }
+        return lower.replaceFirst("_ids?$", "").replaceFirst("s$", "");
+    }
+
+    // The latest earlier result with a leaf the test takes (an id is most likely taken from the result just given);
+    // a result's suggestion of the next call, or a result that stopped to show something first, only when no other
+    // has one (the chat's may differ).
+    private static Source latestSource(final int index,
+                                       final List<Call> calls,
+                                       final List<Object> parsed,
+                                       final Predicate<Leaf> test) {
+        Source weak = null;
+        for (int k = index - 1; k >= 0; k--) {
+            if (calls.get(k).error()) {
+                continue;
+            }
+            for (final Leaf leaf : leaves(parsed.get(k), "", "")) {
+                if (test.test(leaf)) {
+                    final Source source = new Source(k, leaf.pointer(), 0, leaf.value());
+                    if (!shownFirst(status(parsed.get(k))) && !leaf.pointer().startsWith(NEXT)) {
+                        return source;
+                    }
+                    if (weak == null) {
+                        weak = source;
+                    }
+                }
+            }
+        }
+        return weak;
     }
 
     // Where an earlier result gave a UUID: as a whole value under a UUID's key, as a whole value, or within a text.
@@ -570,19 +646,23 @@ public final class ChatReplayConverter {
 
     /// @param value A result, parsed.
     /// @param pointer Its JSON pointer.
-    /// @param key   The key it is under (a list's items are under the list's).
+    /// @param key     The key it is under (a list's items are under the list's).
     /// @return Its leaves, in order.
     static List<Leaf> leaves(final Object value, final String pointer, final String key) {
+        return leaves(value, pointer, key, false);
+    }
+
+    private static List<Leaf> leaves(final Object value, final String pointer, final String key, final boolean inList) {
         final List<Leaf> leaves = new ArrayList<>();
         if (value instanceof final Map<?, ?> map) {
             map.forEach((name, child) -> leaves.addAll(leaves(child, pointer + "/" + escape(String.valueOf(name)),
-                    String.valueOf(name))));
+                    String.valueOf(name), false)));
         } else if (value instanceof final List<?> list) {
             for (int i = 0; i < list.size(); i++) {
-                leaves.addAll(leaves(list.get(i), pointer + "/" + i, key));
+                leaves.addAll(leaves(list.get(i), pointer + "/" + i, key, true));
             }
         } else if (value != null) {
-            leaves.add(new Leaf(pointer, key, value));
+            leaves.add(new Leaf(pointer, key, value, inList));
         }
         return leaves;
     }
@@ -695,9 +775,10 @@ public final class ChatReplayConverter {
     /// A value in a result.
     ///
     /// @param pointer Its JSON pointer.
-    /// @param key     The key it is under.
+    /// @param key     The key it is under (a list's items, the list's).
     /// @param value   The value.
-    record Leaf(String pointer, String key, Object value) {
+    /// @param inList  Whether it is an item of a list.
+    record Leaf(String pointer, String key, Object value, boolean inList) {
 
     }
 

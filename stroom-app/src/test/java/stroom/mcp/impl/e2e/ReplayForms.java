@@ -49,6 +49,7 @@ final class ReplayForms implements Function<EvalChat.Form, Map<String, String>> 
     private final boolean[] used;
     private final List<Map<String, Object>> answered = new ArrayList<>();
     private final List<String> unmatched = new ArrayList<>();
+    private final List<String> notes = new ArrayList<>();
 
     /// @param recorded The run's forms, in order.
     ReplayForms(final List<RecordedForm> recorded) {
@@ -94,6 +95,11 @@ final class ReplayForms implements Function<EvalChat.Form, Map<String, String>> 
         return List.copyOf(unmatched);
     }
 
+    /// @return How answers were fitted to the chat's forms where the run's didn't fit them as they were.
+    synchronized List<String> notes() {
+        return List.copyOf(notes);
+    }
+
     /// @return The run's forms the chat never asked, each its message.
     synchronized List<String> unasked() {
         final List<String> unasked = new ArrayList<>();
@@ -124,7 +130,7 @@ final class ReplayForms implements Function<EvalChat.Form, Map<String, String>> 
     }
 
     // The run's answer as the chat's form names its fields; a field the run's answer has none of, as proposed.
-    private static Map<String, String> content(final EvalChat.Form form, final Map<String, Object> given) {
+    private Map<String, String> content(final EvalChat.Form form, final Map<String, Object> given) {
         final Map<String, Object> fields = form.schema() != null
                                            && form.schema().get("properties") instanceof final Map<?, ?> properties
                 ? toStrings(properties)
@@ -135,15 +141,84 @@ final class ReplayForms implements Function<EvalChat.Form, Map<String, String>> 
                     ? key
                     : sameBesideUuids(key, fields);
             if (field != null && value != null) {
-                content.put(field, text(value));
+                content.put(field, chosen(field, text(value), fields.get(field), notes));
             }
         });
+        final List<String> required = form.schema() != null
+                                      && form.schema().get("required") instanceof final List<?> list
+                ? list.stream().map(String::valueOf).toList()
+                : List.of();
         fields.forEach((name, definition) -> {
-            if (!content.containsKey(name) && definition instanceof final Map<?, ?> map && map.get("default") != null) {
-                content.put(name, text(map.get("default")));
+            if (!content.containsKey(name) && definition instanceof final Map<?, ?> map) {
+                if (map.get("default") != null) {
+                    content.put(name, text(map.get("default")));
+                } else if (required.contains(name)) {
+                    final List<String> choices = choices(map);
+                    final String value = choices.isEmpty()
+                            ? ""
+                            : choices.getFirst();
+                    notes.add("'" + name + "', which the run's answer hasn't, answered '" + value + "'");
+                    content.put(name, value);
+                }
             }
         });
         return content;
+    }
+
+    // A value the field takes: the run's, or where the chat's form offers other choices (a count that differs, say)
+    // the choice most like it.
+    private static String chosen(final String field,
+                                 final String value,
+                                 final Object definition,
+                                 final List<String> notes) {
+        final List<String> choices = definition instanceof final Map<?, ?> map
+                ? choices(map)
+                : List.of();
+        if (choices.isEmpty() || choices.contains(value)) {
+            return value;
+        }
+        String best = choices.getFirst();
+        int bestShared = -1;
+        for (final String choice : choices) {
+            final int shared = sharedStart(withoutNumbers(choice), withoutNumbers(value));
+            if (shared > bestShared) {
+                best = choice;
+                bestShared = shared;
+            }
+        }
+        notes.add("'" + field + "': the run's '" + value + "' isn't a choice here; answered '" + best + "'");
+        return best;
+    }
+
+    // A field's choices: its enum, or its oneOf's consts.
+    private static List<String> choices(final Map<?, ?> definition) {
+        if (definition.get("enum") instanceof final List<?> values) {
+            return values.stream().map(String::valueOf).toList();
+        }
+        if (definition.get("oneOf") instanceof final List<?> options) {
+            return options.stream()
+                    .filter(Map.class::isInstance)
+                    .map(option -> ((Map<?, ?>) option).get("const"))
+                    .filter(java.util.Objects::nonNull)
+                    .map(String::valueOf)
+                    .toList();
+        }
+        if (definition.get("items") instanceof final Map<?, ?> items) {
+            return choices(items);
+        }
+        return List.of();
+    }
+
+    private static String withoutNumbers(final String text) {
+        return text.replaceAll("\\d+", "#");
+    }
+
+    private static int sharedStart(final String a, final String b) {
+        int i = 0;
+        while (i < a.length() && i < b.length() && a.charAt(i) == b.charAt(i)) {
+            i++;
+        }
+        return i;
     }
 
     // The field of the chat's form named as a field of the run's but for the UUIDs in it, or null.
