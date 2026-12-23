@@ -103,14 +103,23 @@ public class ChatCompactor {
     /// @param modelDoc The model, or null.
     /// @return How much of the model's context window a chat may use.
     public ContextBudget budget(final OpenAIModelDoc modelDoc) {
-        final int window = NullSafe.getOrElse(modelDoc, OpenAIModelDoc::getMaxContextWindowTokens, 0);
-        if (window <= 0) {
+        return budget(NullSafe.getOrElse(modelDoc, OpenAIModelDoc::getMaxContextWindowTokens, 0), config());
+    }
+
+    /// @param windowTokens A model's context window in tokens, or 0 or less if not known.
+    /// @param config       The compaction settings.
+    /// @return How much of the window a chat may use: the window less the reply reserve, but never less than half
+    /// of it; [ContextBudget#UNKNOWN] for a window not known.
+    public static ContextBudget budget(final int windowTokens, final AiCompactionConfig config) {
+        if (windowTokens <= 0) {
             return ContextBudget.UNKNOWN;
         }
-        final AiCompactionConfig config = config();
+        final AiCompactionConfig settings = config == null
+                ? new AiCompactionConfig()
+                : config;
         // Keep at least half of the window for the request, however large the reserve is set.
-        final long budget = Math.max(window / 2, window - (long) config.getReplyReserveTokens());
-        return new ContextBudget(budget, config.getThresholdPercent());
+        final long budget = Math.max(windowTokens / 2, windowTokens - (long) settings.getReplyReserveTokens());
+        return new ContextBudget(budget, settings.getThresholdPercent());
     }
 
     /// @param modelDoc The model, or null.

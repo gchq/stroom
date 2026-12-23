@@ -74,6 +74,15 @@ class TestChatCompactor {
     }
 
     @Test
+    void aWindowsBudgetIsWorkedOutWithoutAModelDoc() {
+        // For a model Stroom has no doc of (an MCP client's): the same budget as a model doc of that window.
+        assertThat(ChatCompactor.budget(100_000, new AiCompactionConfig()))
+                .isEqualTo(new ContextBudget(100_000 - 4_096, 80));
+        assertThat(ChatCompactor.budget(6_000, null)).isEqualTo(new ContextBudget(3_000, 80));
+        assertThat(ChatCompactor.budget(0, new AiCompactionConfig())).isEqualTo(ContextBudget.UNKNOWN);
+    }
+
+    @Test
     void testAuto_underThresholdDoesNothing() {
         history(turns(3, 400));
 
