@@ -192,6 +192,19 @@ class TestBundledKnowledge {
     }
 
     @Test
+    void theInstructionsSayAManualOnTheUsersDiskGoesToStroomInNumberedParts() {
+        // Over /mcp an agent read a long manual itself and kept condensed notes, or asked the user to attach it,
+        // so Stroom never held it and its sections were never read.
+        final String sent = String.join(" ", new BundledKnowledge().buildInstructions().orElseThrow()
+                .split("\\s+"));
+
+        assertThat(sent).contains("Vendor documentation in a file on the user's disk, however long: "
+                                  + "record_source_notes documents=[{title, text, part, parts}], a part a call read "
+                                  + "with your file tool, each sent once.")
+                .contains("never condense it into notes yourself, nor ask the user to attach or paste it.");
+    }
+
+    @Test
     void theInstructionsFitWhatStroomAiGivesAServer() {
         // Instructions past the 20,000 characters Stroom AI gives one server's instructions are cut without a
         // word, and its agent never sees the last rules. Stroom's own must fit whole; trim or move detail to a guide

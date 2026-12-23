@@ -198,7 +198,9 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                              + "beside the feed. The event types the documentation describes are proposed through "
                              + ToolName.CATALOGUE_EVENT_TYPES.id()
                              + " (basis documentation), which keeps the catalogue "
-                             + "in the same notes.\n\n"
+                             + "in the same notes. A manual on the user's disk, however long, goes as text in "
+                             + "numbered parts (part, parts), each sent once: Stroom keeps it whole and gives you "
+                             + "its sections, so never condense it yourself.\n\n"
                              + "For documentation the user gave (pasted, attached, or already in Stroom), and for "
                              + "what you know of a source yourself (a vendor's published fields), each such note "
                              + "marked basis=agent_knowledge with a confidence. Never notes guessed from the "

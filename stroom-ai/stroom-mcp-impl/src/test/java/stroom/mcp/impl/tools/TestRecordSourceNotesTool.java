@@ -69,6 +69,8 @@ class TestRecordSourceNotesTool {
     private static final String FIELDS = "[{\"field\": \"evt\", \"meaning\": \"Event id\"}, {\"field\": \"usr\", "
                                          + "\"meaning\": \"Account name\", \"event_logging_path\": "
                                          + "\"EventSource/User/Id\"}]";
+    // The description's cap: its length with the numbered parts sentence, and a little room.
+    private static final int MAX_DESCRIPTION_CHARS = 1_350;
     @TempDir
     Path tempDir;
     private final BuildWorld world = new BuildWorld();
@@ -88,6 +90,21 @@ class TestRecordSourceNotesTool {
         facts.sources = List.of("ACME");
         Mockito.when(heldSchemas.eventVersions()).thenReturn(List.of("4.1.0", "3.5.2"));
         Mockito.when(heldSchemas.eventSchema("4.1.0")).thenReturn(schema());
+    }
+
+    @Test
+    void theDescriptionSaysAManualOnTheUsersDiskGoesInNumberedPartsAndStaysShort() {
+        // Over /mcp an agent with a long manual on the user's disk read it all itself and kept condensed notes, or
+        // asked the user to attach it, so Stroom never held it and its sections were never read. One sentence says
+        // how it goes; the description stays within its cap (every tool's description is paid on every call).
+        final String description = tool.definition().description();
+
+        assertThat(description).contains("A manual on the user's disk, however long, goes as text in numbered "
+                                         + "parts (part, parts), each sent once")
+                .contains("Stroom keeps it whole and gives you its sections, so never condense it yourself.");
+        assertThat(description.length())
+                .as("record_source_notes' description length")
+                .isLessThanOrEqualTo(MAX_DESCRIPTION_CHARS);
     }
 
     @Test
