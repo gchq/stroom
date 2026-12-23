@@ -62,33 +62,19 @@ class TestChatPathCoverage {
     static final Set<String> UNCOVERED = Set.of(
             "check_index_template",
             "compare_activity",
-            "copy_pipeline",
-            "create_processor_filter",
             "describe_data_source",
             "describe_feed",
             "describe_template",
             "document_info",
-            "draft_index_mapping",
             "elastic_index_templates",
-            "fetch_events",
-            "get_instructions",
             "list_data_sources",
-            "processor_tasks",
             "propose_code_change",
             "propose_index_template",
             "read_annotation",
             "read_turn",
-            "record_source_notes",
-            "record_source_types",
-            "reprocess_streams",
             "run_skill",
             "sequence_query",
-            "set_processor_filter_enabled",
-            "set_shape_handling",
-            "step_records",
-            "verify_index",
-            "wait_for_processing",
-            "write_documentation");
+            "set_shape_handling");
 
     // The modules that hold Stroom's tools, from the repository's root.
     private static final List<String> TOOL_SOURCES = List.of(

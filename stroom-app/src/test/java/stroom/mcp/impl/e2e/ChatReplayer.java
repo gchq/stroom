@@ -74,7 +74,6 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     private final Map<Long, Long> streams = new HashMap<>();
     private final Played[] played;
     private final List<String> differences = new ArrayList<>();
-    private final List<String> unflagged = new ArrayList<>();
     // The tools whose call the chat showed and asked in one, where the run's stopped first: the run's later calls of
     // the tool in the turn may find what they ask for done already.
     private final Set<String> askedInOne = new HashSet<>();
@@ -154,12 +153,6 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
         return List.copyOf(differences);
     }
 
-    /// @return The calls the chat refused as the run's were refused (a text, not a result), but didn't mark as failed,
-    ///         each said.
-    synchronized List<String> unflagged() {
-        return List.copyOf(unflagged);
-    }
-
     /// @return Each call's result as played (a call left out has the result of the call it continued), or null
     ///         where it wasn't reached.
     synchronized List<Played> played() {
@@ -214,11 +207,7 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
             diverge(sentIndex, sent, "the chat answered in words where the run's call gave a result");
             return null;
         }
-        if (sent.error() && !call.error() && !json) {
-            // Refused as over /mcp, but not marked as failed: the chat marks a result failed by its text alone.
-            unflagged.add("call " + sentIndex + " (" + sent.tool() + "): " + text.substring(0, Math.min(200,
-                    text.length())));
-        } else if (sent.error() != call.error() || (!sent.error() && !stoppedInRun
+        if (sent.error() != call.error() || (!sent.error() && !stoppedInRun
                                                        && !Objects.equals(sent.status(), status)
                                                        && (sent.status() != null || waits(status)))) {
             if (!call.error() && askedInOne.contains(sent.tool())) {

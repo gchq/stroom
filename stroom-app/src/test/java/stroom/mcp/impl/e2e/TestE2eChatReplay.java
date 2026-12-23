@@ -105,8 +105,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 ///   again.
 /// - A result too large for the chat's model is saved to the chat's workspace, and the model given a stub: the
 ///   replay reads the result back from there.
-/// - A refusal the tool flags as an error but whose text doesn't say "Error" is unflagged in the chat (the chat reads
-///   the text): listed in the log, not failed on, while [#REFUSALS_UNFLAGGED_IN_CHAT] says so.
 /// - The transcript holds no user message: the first is made as the run made it, later ones from the user's
 ///   decisions ([ChatReplayConverter]); the user runs the upload commands a result hands over, enables the filters a
 ///   call made disabled or a promotion handed over, as the run's user did.
@@ -136,11 +134,6 @@ class TestE2eChatReplay extends AbstractEvalTest {
     private static final Duration FOUND_WITHIN = Duration.ofMinutes(1);
     private static final Set<String> MAKES_FILTERS = Set.of("create_processor_filter", "reprocess_streams");
     private static final String PROMOTE = "promote_build";
-    // The chat marks a tool's result failed only by its text ("Error..."), not by the tool's own failure flag as
-    // `/mcp` does, so a refusal in words (e.g. write_documentation's "Nothing was written.") is stored, audited and
-    // shown as run. The replay takes such a call as refused, as the run's was, and lists it; while this is so, the
-    // listed calls don't fail the case.
-    private static final boolean REFUSALS_UNFLAGGED_IN_CHAT = true;
     private static final Pattern ERROR_LINE = Pattern.compile("\\b(ERROR|FATAL)\\b");
 
     @Inject
@@ -274,11 +267,6 @@ class TestE2eChatReplay extends AbstractEvalTest {
                           + Objects.requireNonNull(replayer.divergence()).describe())
                 .isNull();
         assertThat(failed).as(name).isNull();
-        LOGGER.info("{}: refused as over /mcp but not marked failed in the chat:\n  {}", name,
-                String.join("\n  ", replayer.unflagged()));
-        assertThat(REFUSALS_UNFLAGGED_IN_CHAT || replayer.unflagged().isEmpty())
-                .as(() -> name + ": calls refused but not marked failed in the chat: " + replayer.unflagged())
-                .isTrue();
 
         final List<McpTestClient.Called> made = made(EvalChat.calls(messages), chatId);
         final EvalScore score = new EvalScore(script.evalCase());
