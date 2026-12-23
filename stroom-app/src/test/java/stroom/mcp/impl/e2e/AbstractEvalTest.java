@@ -2704,6 +2704,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             score.problem("stepping blocking: " + firstLines(String.valueOf(stepped.get("groups"))));
         }
         final Map<String, Object> gate = process(pipeline, raws);
+        // Counted now: the promotion's tidy-up deletes the streams the build's own filters made, its Error streams
+        // among them.
+        final int errorLines = errorLines(gate);
         final List<Long> events = new ArrayList<>();
         for (final Map<String, Object> stream : list(gate, "streams")) {
             ((List<?>) stream.getOrDefault("events", List.of())).forEach(id -> events.add(number(id)));
@@ -2781,7 +2784,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     : saved.get("registry") != null
                             ? SourceTypeRegistry.read(documentation(uuidOf(map(saved, "registry"))))
                             : null;
-            scoreSourceTypes(evalCase, score, registry, gate, group, raws);
+            scoreSourceTypes(evalCase, score, registry, gate, errorLines, group, raws);
             if (promotes(evalCase)) {
                 score.scoreLayout(evalCase, groupPipelineFolder(registry, group));
             }
@@ -3531,15 +3534,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         });
     }
 
-    // The group's build scored: the registry given, the records its pipeline passed over (told as the tools tell
-    // them, by the registry over the raw records, its XSLT logging nothing of them) and what it logged processing
-    // the feed.
-    private void scoreSourceTypes(final Map<String, Object> evalCase,
-                                  final EvalScore score,
-                                  final Map<String, Object> registry,
-                                  final Map<String, Object> gate,
-                                  final String group,
-                                  final List<Long> raws) {
+    // The ERROR lines the build's processing of its sample logged, in the Error streams the gate names.
+    private int errorLines(final Map<String, Object> gate) {
         int errorLines = 0;
         for (final Map<String, Object> stream : list(gate, "streams")) {
             for (final long errors : ids(stream, "errors")) {
@@ -3547,6 +3543,19 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 errorLines += (int) logged.lines().filter(line -> ERROR_LINE.matcher(line).find()).count();
             }
         }
+        return errorLines;
+    }
+
+    // The group's build scored: the registry given, the records its pipeline passed over (told as the tools tell
+    // them, by the registry over the raw records, its XSLT logging nothing of them) and what it logged processing
+    // the feed (its ERROR lines, counted before promotion).
+    private void scoreSourceTypes(final Map<String, Object> evalCase,
+                                  final EvalScore score,
+                                  final Map<String, Object> registry,
+                                  final Map<String, Object> gate,
+                                  final int errorLines,
+                                  final String group,
+                                  final List<Long> raws) {
         final Long passedOver = registry == null || group == null || list(gate, "streams").isEmpty()
                 ? null
                 : passedOver(registry, group, coveredByFilters(raws));
