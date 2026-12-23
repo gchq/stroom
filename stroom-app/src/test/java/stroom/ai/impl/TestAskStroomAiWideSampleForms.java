@@ -172,10 +172,15 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
                 .orElseThrow(() -> new AssertionError("Not saved: " + saved.text())));
         assertThat(STAND_INS).allSatisfy(standIn -> assertThat(xslt.getData()).contains("'" + standIn + "'"));
 
-        // Built again, the user isn't asked anything: their answers are kept with the XSLT.
+        // Built again, the user isn't asked anything: their answers are kept with the XSLT. Saved again by its uuid,
+        // as the first save's result says to: a second XSLT of the same name in the build is refused.
         final int asked = forms.size();
-        model.callTool("build_translation_xslt", arguments)
-                .callTool("build_translation_xslt", arguments)
+        final Map<String, Object> rebuild = new LinkedHashMap<>(build);
+        rebuild.remove("name");
+        rebuild.put("uuid", xslt.getUuid());
+        final String rebuildArguments = JsonUtil.writeValueAsString(rebuild, false);
+        model.callTool("build_translation_xslt", rebuildArguments)
+                .callTool("build_translation_xslt", rebuildArguments)
                 .answer("Built again.");
         final ToolResultRecord again = ask(chat, modelRef, "Build it again.");
         assertThat(again.error()).as(again.text()).isFalse();
