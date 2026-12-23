@@ -160,6 +160,29 @@ class TestEventFieldDocs {
     }
 
     @Test
+    void anEventTypeKeptFromTheDocumentationThatNoRuleWritesIsListedWithWhatIsSaidOfIt() {
+        final TranslationMapping m = golden("sampled-mapping.json");
+        final String marked = XsltGenerator.generate(m, SCHEMA, "4.1.0", true).xslt();
+        final List<XmlElement> events = EventFieldDocs.sampledEvents(List.of(FieldDocFixtures.transform(marked,
+                FieldDocFixtures.RECORDS)));
+        final Map<String, String> unseen = Map.of("Logon", "from the vendor documentation, not seen in the data "
+                                                             + "(unverified)", "View-MailFile", "from the vendor "
+                                                                                              + "documentation, not "
+                                                                                              + "seen in the data "
+                                                                                              + "(unverified: its "
+                                                                                              + "value is shared)");
+
+        for (final String layout : List.of(FieldDocs.COMPACT, FieldDocs.BY_EVENT_TYPE)) {
+            assertThat(EventFieldDocs.fieldMappingMarkdown(m, SCHEMA, events, layout, null, Map.of(), Map.of(),
+                    unseen)).contains("**Kept from the documentation, not translated:**",
+                    "- `View-MailFile`: from the vendor documentation, not seen in the data (unverified: its value "
+                    + "is shared); no rule writes it").doesNotContain("- `Logon`");
+        }
+        assertThat(EventFieldDocs.fieldMappingMarkdown(m, SCHEMA, events, FieldDocs.COMPACT, null, Map.of(),
+                Map.of(), Map.of())).doesNotContain("Kept from the documentation");
+    }
+
+    @Test
     void sampledFieldMappingMatchesEventsToRulesByTheMarker() {
         final TranslationMapping m = golden("sampled-mapping.json");
         final String marked = XsltGenerator.generate(m, SCHEMA, "4.1.0", true).xslt();

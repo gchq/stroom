@@ -2605,6 +2605,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         if (CATALOGUES) {
             confirmCatalogue(evalCase, score, build, raws, (Map<String, Object>) reference.get("mapping"));
+            if (!EvalCases.strings(EvalCases.map(EvalCases.map(evalCase.get("expected")).get("catalogue")).get(
+                    "shared_value_unverified")).isEmpty()) {
+                // A draft from the confirmed catalogue, as an agent drafts: it leaves out the ways of the types whose
+                // value other types share by that value alone, and says so.
+                score.scoreSharedValues(evalCase, json("draft_translation_mapping", args("build", build,
+                        "stream_ids", raws, "splitter", splitter)), null);
+            }
         }
         // The EventSource values settled in the draft's forms first, where the case's reference settles them there.
         final Map<String, Object> mapping = reference.get("event_source") instanceof final Map<?, ?> eventSource
@@ -2702,6 +2709,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         score.scoreStepping(evalCase, replies(client.called().subList(firstCall, client.called().size()),
                 "step_sample"));
         final String section = String.valueOf(written.getOrDefault("field_mapping", ""));
+        score.scoreSharedValues(evalCase, null, section);
         if (!section.contains("### Event types") || section.contains("not written by a rule")) {
             score.problem("documentation: field mapping section incomplete ("
                           + section.substring(0, Math.min(120, section.length())) + ")");

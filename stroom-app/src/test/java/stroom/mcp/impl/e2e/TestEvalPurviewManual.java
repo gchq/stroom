@@ -114,6 +114,23 @@ class TestEvalPurviewManual {
     }
 
     @Test
+    void aSecondSharedOperationIsGivenNoWorkloadSoItsPairIsKeptUnverifiedAndNeverTranslatedByIt() {
+        final Map<String, Object> evalCase = EvalCases.load(CASE);
+        final EvalPurviewManual.Built built = built(evalCase);
+        final List<EvalPurviewManual.Activity> loose = built.loose();
+
+        assertThat(loose).hasSize(2).allSatisfy(activity -> assertThat(activity.shared()).isTrue())
+                .doesNotContainAnyElementsOf(built.sampled());
+        assertThat(loose.get(0).operation()).isEqualTo(loose.get(1).operation())
+                .isNotEqualTo(built.heldBack().getFirst().operation());
+        final List<String> typeIds = loose.stream().map(EvalPurviewManual.Activity::typeId).toList();
+        // No rule writes either: the reference leaves them to the draft, which recognises neither by the operation.
+        assertThat(rules(evalCase)).noneMatch(rule -> typeIds.stream().anyMatch(typeId -> JsonUtil
+                .writeValueAsString(rule, false).contains("\"value\":\"" + typeId + "\"")));
+        assertThat(heldBack(evalCase).getLast()).containsEntry("forbidden_type_ids", typeIds);
+    }
+
+    @Test
     void theDocumentationsErrorsAreWrittenIn() {
         final Map<String, Object> evalCase = EvalCases.load(CASE);
         final EvalPurviewManual.Built built = built(evalCase);
@@ -159,7 +176,8 @@ class TestEvalPurviewManual {
 
         assertThat(built.heldBack()).hasSize(6).doesNotContainAnyElementsOf(built.sampled())
                 .doesNotContain(built.beyondType());
-        assertThat(heldBack(evalCase)).hasSize(6).allSatisfy(entry -> assertThat(entry.get("holds_values"))
+        assertThat(heldBack(evalCase)).hasSize(7);
+        assertThat(heldBack(evalCase).subList(0, 6)).allSatisfy(entry -> assertThat(entry.get("holds_values"))
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST).hasSize(3));
         assertThat(built.errors().spelling()).containsKey(built.heldBack().get(1));
         assertThat(built.errors().spelling().get(built.heldBack().get(1))).endsWith(".");

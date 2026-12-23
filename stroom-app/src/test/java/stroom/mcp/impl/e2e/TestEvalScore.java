@@ -1837,6 +1837,44 @@ class TestEvalScore {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aHeldBackRecordWrittenAsAForbiddenTypeIdFails() {
+        final Map<String, Object> entry = Map.of("name", "FileAccessed", "forbidden_type_ids", List.of(
+                "View-MailFile", "View-SiteFile"));
+        final EvalScore passed = new EvalScore("c");
+        passed.scoreHeldBack(entry, List.of(cleared("Unknown-Record")), List.of(true));
+        final EvalScore failed = new EvalScore("c");
+        failed.scoreHeldBack(entry, List.of(cleared("View-SiteFile")), List.of(true));
+
+        assertThat((List<String>) passed.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) failed.toMap().get("problems")).containsExactly(
+                "held back FileAccessed: no forbidden TypeId: written as [View-SiteFile]");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSharedValueTypeMustBeLeftOutByTheDraftAndSaidUnverifiedInTheDocumentation() {
+        final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("shared_value_unverified",
+                List.of("View-MailFile"))));
+        final EvalScore passed = new EvalScore("c");
+        passed.scoreSharedValues(evalCase, Map.of("source_notes", Map.of("shared_values_left_out", List.of(
+                "View-MailFile: its value is shared with other documented event types"))), null);
+        passed.scoreSharedValues(evalCase, null, "- `View-MailFile`: from the vendor documentation (unverified: "
+                                                 + "its value is shared with View-SiteFile); no rule writes it");
+        final EvalScore failed = new EvalScore("c");
+        failed.scoreSharedValues(evalCase, Map.of("source_notes", Map.of()), "### View-MailFile");
+
+        assertThat((List<String>) passed.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) failed.toMap().get("problems")).containsExactly(
+                "View-MailFile: the draft leaves its shared value out: shared_values_left_out is []",
+                "View-MailFile: the documentation says it unverified: no line of the Field mapping says so");
+        // A case that doesn't ask: nothing scored.
+        final EvalScore unasked = new EvalScore("c");
+        unasked.scoreSharedValues(expecting(Map.of()), Map.of(), "");
+        assertThat(String.valueOf(unasked.toMap())).doesNotContain("shared value");
+    }
+
+    @Test
     void theDocumentationLacksEachPatternNamed() {
         final Map<String, Object> evalCase = expecting(Map.of("documentation", Map.of("lacks",
                 List.of("\\(no sample record reaches (this rule|these rules)\\)"))));

@@ -7246,6 +7246,31 @@ Built:
   documented step's `ManualLookup` (phase 5) is supplied from the outline and the TypeIds done a section, so its
   pages follow the manual's sections. Example pointers wait for the cache (phase 4). Progress lives in the notes
   block until the parsed-documentation cache holds it.
+  *Built (phase 3):* in the chat (a side call can be made), `catalogue_event_types` `section` of an event section
+  of at most 60,000 characters runs one side call (`SectionExtraction`, the side-call model) rather than giving the
+  agent the text: it extracts (value, title, description, the field the value is in, per-type labels, example
+  pointers, a shared value, a documentation-error note), never maps; each entry is checked as the agent's proposals
+  are (the value in the section's text by `DocumentedReconcile.normalised`; a field must be one the notes record, its
+  condition then testing the value, else left for the agent; a pointer must land on non-blank lines of the section)
+  and what fails is said (`extraction_left_out`); the agent gets the entries with the example text copied from the
+  manual, and maps them. Kept by `SideCallCache` by model, section hash, the shared reference and
+  `ManualExtraction.VERSION`; an extraction that couldn't be had (twice unreadable, the model down) gives the text and
+  says so, as does one not answered within the wait (`FocusedLooks.WAIT_SECONDS`, the call's time limit paused);
+  a stopped run stops. The side call writes nothing: it runs on its own thread (`SideCallRun.await`) and only
+  returns its extraction, so one given up on that answers late lands in `SideCallCache` alone; the tool's thread
+  writes after the wait, the notes read again and written under their lock
+  (`RecordSourceNotesTool.changeManualSections`, `WriteGuard.buildDocLock`), keeping what another call wrote
+  meanwhile. The model and the entries' flags are kept in the notes' `manual_sections` entry
+  (`extracted`: section hash, `by`, `flagged`), so `ManualLookup` carries them to the documented step (phase 6's
+  flags). Not built here: the parsed-documentation cache (g) holding the entries themselves (phase 4), and an e2e
+  path for it (/mcp has no side calls; reference runs are model-free). Case 170 checks phase 6's flag (decided by
+  the user): a second shared operation's two services, neither sampled, given no `Workload` by the reference (no
+  rule for either; each proposed on the operation alone) are kept from the documentation, the draft says both in
+  `shared_values_left_out`, the documentation's Field mapping lists them as kept, unverified, with no rule (a list
+  added below the event types for documented types no rule writes), and a held-back record of one is written as
+  neither TypeId (`forbidden_type_ids`). Exposed by `section` rather than
+  `record_source_notes` `extract=true`: sections are read through `catalogue_event_types` (phase 2), and no new
+  argument was needed.
 
 
 #### Translation
@@ -9382,6 +9407,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-23 | Long vendor manuals phase 3: in the chat an event section is read by one side call that extracts its documented types (never maps), checked as the agent's proposals are, kept by model, section hash, shared reference and extraction version, the agent given the entries (examples copied from the manual) instead of the text; the model and the entries' flags kept in `manual_sections` for the documented step; through `catalogue_event_types` `section`, not a new `record_source_notes` `extract` argument (no description growth). TestSectionExtraction, TestManualSections | [Long vendor manuals](#long-vendor-manuals-chunked-extraction-and-a-parsed-documentation-cache-being-built-2026-12-23) |
 | 2026-12-23 | Long vendor manuals phase 6: a documented type whose value other documented types share with no field given that tells them apart, or whose value looks like a documentation error (punctuation at an end, spaces its siblings haven't) or that the manual's extraction flags, is kept unverified with its note (keep-or-leave list, `kept_unseen`); the draft never recognises a shared-value type by the shared value alone (its ways by it left out, said in `shared_values_left_out`), the flag read from the catalogue each time so a distinguishing field clears it. The documented search's result lists the types found and only the first page of those not found (`not_found_yet` counts the rest: 133,602 chars on case 169 before); a descriptions answer in the chat ends the call (`documented_descriptions_chosen`) so the next question doesn't take it (fix). TestDocumentedFlags, TestCatalogueDocumentedStage, TestSourceNotes | [Long vendor manuals](#long-vendor-manuals-chunked-extraction-and-a-parsed-documentation-cache-being-built-2026-12-23) |
 | 2026-12-23 | A promoted indexing filter whose index the build wrote from Events the tidy-up then deleted (its events pipeline works only from new feeds whose samples were tidied up) says before enabling that emptying the index removes the build's documents, their Events being gone, and that it then starts fresh with what the pipeline indexes; elsewhere it still says the index starts fresh with the Events indexed in the build among them (fix) | Promotion |
 | 2026-12-23 | Long vendor manuals (decided by the user): Stroom holds every manual whatever its size, the model never sending its text back (an attachment by path in the chat, numbered parts kept by Stroom over /mcp); a manual past 4% of the model's budget (about 20,000 characters on a 131k model; a 131k window over /mcp unless the agent says otherwise) is read by section, below it whole; section pick by one form of the chapters with event content plus "all", finer picks in the chat; tool descriptions grow by about 600 characters at most, long-manual guidance in results only. | [Long vendor manuals](#long-vendor-manuals-chunked-extraction-and-a-parsed-documentation-cache-being-built-2026-12-23) |

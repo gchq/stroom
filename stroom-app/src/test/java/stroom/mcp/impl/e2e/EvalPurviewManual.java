@@ -169,9 +169,12 @@ final class EvalPurviewManual {
         overlay.put("basis", "documentation");
         overlay.put("event_types", documentedSpellings(built));
         reference.put("catalogue", overlay);
+        ((List<Map<String, Object>>) overlay.get("event_types")).addAll(looseTypes(built));
         reference.put(CatalogueSteps.DOCUMENTED_ALIGNMENT, alignment());
         final Map<String, Object> mapping = mutable(reference.get("mapping"));
-        mapping.put("events", rules(built.activities()));
+        mapping.put("events", rules(built.activities().stream()
+                .filter(activity -> !built.loose().contains(activity))
+                .toList()));
         reference.put("mapping", mapping);
         evalCase.put("reference", reference);
     }
@@ -270,13 +273,23 @@ final class EvalPurviewManual {
                 .orElseThrow();
         final List<Activity> heldBack = List.of(sharedUnseen, stopped.getFirst(), spacedOnes.getFirst(),
                 swapped.getFirst(), together.get(1), plain);
+        // A second shared operation's two services, neither sampled, given no Workload by the reference: kept from
+        // the documentation, unverified, and never recognised by the operation alone.
+        final String looseOperation = activities.stream()
+                .filter(each -> each.shared() && !each.operation().equals(sharedSampled.operation()))
+                .findFirst()
+                .orElseThrow()
+                .operation();
+        final List<Activity> loose = activities.stream()
+                .filter(each -> each.shared() && each.operation().equals(looseOperation))
+                .toList();
 
         final Errors errors = new Errors(Map.copyOf(spelling), Set.copyOf(swapped), together, gates);
         final String activitiesDoc = activitiesDoc(rng, sections, errors, pages * EvalManuals.PAGE_CHARS);
         final List<String> sampleLines = sampleLines(sampled);
         return new Built(List.copyOf(sections), List.copyOf(activities), activitiesDoc, propertiesDoc(sections),
                 String.join("\n", sampleLines) + "\n", beyondLines(beyondType, sampled), List.copyOf(sampled),
-                heldBack, beyondType, respelt, errors, sampleLines.size());
+                heldBack, beyondType, respelt, errors, sampleLines.size(), loose);
     }
 
     // --------------------------------------------------------------------------------
@@ -601,7 +614,9 @@ final class EvalPurviewManual {
         expected.put("records", built.records());
         expected.put("type_ids", Map.of("min_distinct", built.sampled().size()));
         expected.put("event_types", built.sampled().stream().map(Activity::detail).distinct().sorted().toList());
-        expected.put("held_back", heldBackEntries(built.heldBack()));
+        final List<Map<String, Object>> heldBack = new ArrayList<>(heldBackEntries(built.heldBack()));
+        heldBack.add(looseHeldBack(built.loose()));
+        expected.put("held_back", heldBack);
         return expected;
     }
 
@@ -619,7 +634,43 @@ final class EvalPurviewManual {
                 .filter(activity -> !activity.shared())
                 .forEach(activity -> once.add(activity.operation()));
         catalogue.put("recognised_once", once);
+        catalogue.put("shared_value_unverified", built.loose().stream().map(Activity::typeId).toList());
         return catalogue;
+    }
+
+    // A record of the first of the loose pair, held back: no rule recognises it by the shared operation alone, so it
+    // is written as neither of the pair's TypeIds.
+    private static Map<String, Object> looseHeldBack(final List<Activity> loose) {
+        final Activity activity = loose.getFirst();
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("name", activity.operation() + " (" + serviceOf(activity) + ", no Workload given)");
+        entry.put("records", line(activity, 600, DEC_3.plusMinutes(30), USERS.getFirst()) + "\n");
+        entry.put("forbidden_type_ids", loose.stream().map(Activity::typeId).toList());
+        return entry;
+    }
+
+    // The loose pair as an agent proposes them from the activity reference, given no Workload: each recognised by
+    // the shared operation alone.
+    private static List<Map<String, Object>> looseTypes(final Built built) {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (final Activity activity : built.loose()) {
+            final String below = objectPath(activity.detail()).substring(activity.detail().length() + 1);
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("type_id", activity.typeId());
+            entry.put("title", activity.friendly());
+            entry.put("description", activity.description());
+            entry.put("event_detail", activity.detail());
+            entry.put("basis", "documentation");
+            entry.put("confidence", "high");
+            entry.put("placements", List.of(entry(below + "Type", "value", activity.section().objectType()),
+                    entry(below + "Id", "field", JSON + "ObjectId")));
+            final Map<String, Object> way = new LinkedHashMap<>();
+            way.put("when", List.of(condition(JSON + "Operation", activity.operation())));
+            way.put("names", List.of());
+            entry.put("recognised_by", List.of(way));
+            out.add(entry);
+        }
+        return out;
     }
 
     // --------------------------------------------------------------------------------
@@ -907,7 +958,8 @@ final class EvalPurviewManual {
                  Activity beyondType,
                  List<Activity> respelt,
                  Errors errors,
-                 int records) {
+                 int records,
+                 List<Activity> loose) {
 
     }
 

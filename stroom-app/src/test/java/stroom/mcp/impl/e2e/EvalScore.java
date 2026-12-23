@@ -1187,6 +1187,14 @@ final class EvalScore {
         scoreDropRules(maps(expected.get("drop_rules")), types);
         scoreRecognisedValues(strings(expected.get("recognises_values")), types);
         scoreRecognisedOnce(strings(expected.get("recognised_once")), types);
+        for (final String named : strings(expected.get("shared_value_unverified"))) {
+            final Map<String, Object> type = typeNamed(types, named);
+            catalogueCheck(named + " kept from the documentation", type != null
+                                                                   && DOCUMENTATION.equals(type.get("basis")),
+                    type == null
+                            ? "no event type " + named + " in the catalogue"
+                            : named + " has basis " + type.get("basis"));
+        }
         scoreFoundBeyondSample(expected.get("found_beyond_sample"), types, check);
         scoreNilValuesUnrecognised(strings(expected.get("not_recognised_by")), types);
         if (Boolean.TRUE.equals(expected.get("negated_condition"))) {
@@ -2107,6 +2115,41 @@ final class EvalScore {
         for (final String value : strings(entry.get("holds_values"))) {
             final boolean held = read.stream().anyMatch(event -> holdsValue(event, value));
             runCheck(name + ": holds " + value, held, "no event holds it");
+        }
+        // TypeIds none may be written as: an event type whose value other types share, never recognised by it alone.
+        final Set<String> forbiddenIds = new TreeSet<>(strings(entry.get("forbidden_type_ids")));
+        if (!forbiddenIds.isEmpty()) {
+            final Set<String> written = new TreeSet<>();
+            read.forEach(event -> written.add(typeId(event)));
+            forbiddenIds.retainAll(written);
+            runCheck(name + ": no forbidden TypeId", forbiddenIds.isEmpty(), "written as " + forbiddenIds);
+        }
+    }
+
+    /// Scores the event types kept from the documentation whose value other types share with nothing given that tells
+    /// them apart (`expected.catalogue.shared_value_unverified`): the draft says each left out of its rules
+    /// (`shared_values_left_out`), and the documentation's Field mapping says each unverified for it.
+    ///
+    /// @param evalCase     The case.
+    /// @param drafted      The draft's result.
+    /// @param fieldMapping The documentation's Field mapping section, or null where none was written.
+    void scoreSharedValues(final Map<String, Object> evalCase,
+                           final Map<String, Object> drafted,
+                           final String fieldMapping) {
+        final List<String> named = strings(maps(maps(evalCase.get("expected")).get("catalogue")).get(
+                "shared_value_unverified"));
+        for (final String typeId : named) {
+            if (drafted != null) {
+                final List<String> leftOut = strings(maps(drafted.get("source_notes")).get(
+                        "shared_values_left_out"));
+                runCheck(typeId + ": the draft leaves its shared value out", leftOut.stream().anyMatch(line ->
+                        line.startsWith(typeId + ":")), "shared_values_left_out is " + leftOut);
+            }
+            if (fieldMapping != null) {
+                runCheck(typeId + ": the documentation says it unverified", fieldMapping.lines().anyMatch(line ->
+                        line.contains(typeId) && line.contains("its value is shared")), "no line of the Field "
+                                                                                        + "mapping says so");
+            }
         }
     }
 

@@ -311,12 +311,47 @@ public final class EventFieldDocs {
                 Map.copyOf(Objects.requireNonNullElse(unseen, Map.of())));
         if (!FieldDocs.COMPACT.equals(layout)) {
             lines.addAll(byEventType(context));
+            lines.addAll(keptWithoutRule(context));
             return String.join("\n", lines) + "\n";
         }
         lines.addAll(compactSources(context));
         lines.addAll(compactEventTypes(context));
         lines.addAll(compactSuggested(context));
+        lines.addAll(keptWithoutRule(context));
         return String.join("\n", lines) + "\n";
+    }
+
+    // The event types kept from the documentation that no rule writes (one whose value other types share, never
+    // recognised by it alone), each with what is said of it: otherwise the section wouldn't name them.
+    private static List<String> keptWithoutRule(final Context c) {
+        final Set<String> written = new LinkedHashSet<>();
+        for (final EventRule rule : c.rules()) {
+            final FieldMapping typeId = c.effective().getOrDefault(rule.name(), Map.of()).get(new FieldKey(
+                    "EventDetail/TypeId", null));
+            if (rule.catchAll() || rule.allowUnknown() != null || rule.when().isEmpty()) {
+                // A catch-all writes no documented type.
+                continue;
+            }
+            if (typeId != null && typeId.value() == null) {
+                // A TypeId read or mapped from the records: which types no rule writes can't be told.
+                return List.of();
+            }
+            if (typeId != null) {
+                written.add(typeId.value());
+            }
+        }
+        final List<String> lines = new ArrayList<>();
+        c.unseen().forEach((typeId, said) -> {
+            if (!written.contains(typeId)) {
+                lines.add("- `" + typeId + "`: " + said + "; no rule writes it");
+            }
+        });
+        if (lines.isEmpty()) {
+            return List.of();
+        }
+        final List<String> out = new ArrayList<>(List.of("", "**Kept from the documentation, not translated:**", ""));
+        out.addAll(lines);
+        return out;
     }
 
     // How the mapping reads records: items, kept as Unknown, drops, shared XSLTs, extractions.
