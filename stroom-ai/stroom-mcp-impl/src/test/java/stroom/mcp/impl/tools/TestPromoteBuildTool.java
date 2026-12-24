@@ -1965,8 +1965,14 @@ class TestPromoteBuildTool {
         final Map<String, Object> promoted = promote(user, destinations);
 
         assertThat(promoted).doesNotContainKey("tidied_up").containsEntry("tidy_up", "not done, as the user chose: "
-                                                                                    + "the build's test data stays "
-                                                                                    + "in the workspace");
+                                                                                    + "the build's test data is "
+                                                                                    + "kept, each where the table's "
+                                                                                    + "'Test data kept' says");
+        // Each kept by what it is and where it is: not as "staying in its workspace", which may be gone.
+        assertThat(String.valueOf(promoted.get("table"))).contains("#### Test data kept\n\nAs you chose, none of "
+                                                                   + "the build's test data was deleted:\n",
+                "- Test feed 'ACME-MCP-TEST' and its 2 streams, in the build's workspace.")
+                .doesNotContain("stays in its workspace");
         Mockito.verify(metaService, Mockito.never()).updateStatus(any(FindMetaCriteria.class), any(), any());
         Mockito.verify(indexResource, Mockito.never()).reset(any());
         assertThat(world.nodes).containsKeys("t", "ti", "vd");

@@ -991,9 +991,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 folders, path)) + PromotionLayout.warningsNote(layoutWarnings);
         final String tidiedSaid = tidying
                 ? PromotionTidyUp.tidiedShown(tidied)
-                : tidy.items().isEmpty()
-                        ? ""
-                        : "#### Test data kept\n\nAs you chose, the build's test data stays in its workspace.";
+                : PromotionTidyUp.keptShown(tidy);
         final Set<String> leftSaid = plan.stream()
                 .filter(p -> PromotionLayout.KEEP.equals(p.action())
                              && tidiedAway.contains(String.valueOf(p.doc().get("uuid"))))

@@ -504,6 +504,46 @@ class TestPromotionTidyUp {
     }
 
     @Test
+    void theTestDataKeptIsSaidByWhatItIsAndWhereItIsNotAsLeftInTheWorkspace() {
+        // Unticked, the tidy-up deletes nothing: what is kept is said by what it is and where it is. The build's
+        // sample is on its promoted feed and its test processing on its promoted pipelines, not in the build's
+        // workspace (whose folder the promotion may have removed, nothing being left in it).
+        final PromotionTidyUp.Plan off = new PromotionTidyUp.Plan(false, List.of(
+                new PromotionTidyUp.Item(PromotionTidyUp.Kind.SAMPLE_STREAMS, new DocRef(FeedDoc.TYPE, "nf", "ACME"),
+                        2, null, 0, Set.of(), new PromotionTidyUp.Samples(List.of(1L), Set.of("ev"), 0), null),
+                new PromotionTidyUp.Item(PromotionTidyUp.Kind.TEST_PROCESSING, new DocRef(PipelineDoc.TYPE, "ev",
+                        "ACME-Events"), 1, null, 0, Set.of(), null, new PromotionTidyUp.Processing(List.of(2),
+                        List.of(11L), Set.of())),
+                new PromotionTidyUp.Item(PromotionTidyUp.Kind.TEST_PROCESSING, new DocRef(PipelineDoc.TYPE, "ix",
+                        "ACME-Indexing"), 0, null, 0, Set.of(), null, new PromotionTidyUp.Processing(List.of(3, 4),
+                        List.of(), Set.of())),
+                new PromotionTidyUp.Item(PromotionTidyUp.Kind.FEED, new DocRef(FeedDoc.TYPE, "t", "ACME-MCP-TEST"), 2,
+                        3072L, 0, Set.of()),
+                new PromotionTidyUp.Item(PromotionTidyUp.Kind.LUCENE_INDEX, new DocRef(LuceneIndexDoc.TYPE, "ti",
+                        "IX-MCP-TEST"), 0, null, 3, Set.of()),
+                new PromotionTidyUp.Item(PromotionTidyUp.Kind.SURVEY, new DocRef(DocumentationDoc.TYPE, "s",
+                        "ACME - Survey"), 0, null, 0, Set.of())), List.of(), Set.of("ev"));
+
+        assertThat(PromotionTidyUp.keptShown(off)).isEqualTo(
+                "#### Test data kept\n\n"
+                + "As you chose, none of the build's test data was deleted:\n"
+                + "- The build's sample on feed 'ACME' (promoted): its 1 uploaded sample stream and 1 stream the "
+                + "build's pipelines made from it.\n"
+                + "- Test processor filter 2 of pipeline 'ACME-Events' (promoted), and the 1 stream its processing "
+                + "made.\n"
+                + "- Test processor filters 3, 4 of pipeline 'ACME-Indexing' (in the build's workspace).\n"
+                + "- Test feed 'ACME-MCP-TEST' and its 2 streams, in the build's workspace.\n"
+                + "- Test index 'IX-MCP-TEST' and its 3 shards, in the build's workspace.\n"
+                + "- Survey doc 'ACME - Survey', in the build's workspace.");
+        assertThat(PromotionTidyUp.keptShown(PromotionTidyUp.Plan.OFF)).isEmpty();
+        // The result's own word on it says the same, not that it all stays in the workspace.
+        final Map<String, Object> result = new LinkedHashMap<>();
+        off.report(result, false, List.of());
+        assertThat(result).containsEntry("tidy_up", "not done, as the user chose: the build's test data is kept, "
+                                                    + "each where the table's 'Test data kept' says");
+    }
+
+    @Test
     void aNewFeedsUploadedSamplesAndTheBuildsOutputsFromThemGoWhileTheFeedIsPromoted() {
         // The build's new feed is promoted: its sample streams (those the build uploaded, or stepped as its sample)
         // and the Events and Error streams the build's pipelines made from them are marked deleted, or the promoted

@@ -1026,6 +1026,55 @@ class PromotionTidyUp {
         return named;
     }
 
+    /// What the tidy-up would have removed, as the user is shown it once the build is promoted with the tidy-up
+    /// unticked: each kept by what it is and where it is. A new feed's samples are on the promoted feed, and the
+    /// build's test processing is on its pipeline, promoted or not; only the rest is in the build's workspace (whose
+    /// folder goes once nothing else is left in it).
+    ///
+    /// @param tidy The tidy-up, not carried out.
+    /// @return The section, as Markdown; empty for nothing to tidy.
+    static String keptShown(final Plan tidy) {
+        if (tidy.items().isEmpty()) {
+            return "";
+        }
+        final List<String> kept = new ArrayList<>();
+        for (final Item item : tidy.items()) {
+            final String named = PromotionLinks.capitalised(item.kind().said()) + " '" + item.doc().getName() + "'";
+            final String line = switch (item.kind()) {
+                case SAMPLE_STREAMS -> {
+                    final int uploaded = item.samples().uploaded().size();
+                    yield "The build's sample on feed '" + item.doc().getName() + "' (promoted): its "
+                          + counted(uploaded, "uploaded sample stream") + " and "
+                          + counted(item.streams() - uploaded, "stream") + " the build's pipelines made from "
+                          + (uploaded == 1
+                            ? "it"
+                            : "them");
+                }
+                case TEST_PROCESSING -> {
+                    final List<Integer> filters = item.processing().filters();
+                    yield PromotionLinks.capitalised("test " + filtersSaid(filters)) + " of pipeline '"
+                          + item.doc().getName() + "' (" + (tidy.movedPipelines().contains(item.doc().getUuid())
+                            ? "promoted"
+                            : "in the build's workspace") + ")" + (item.streams() > 0
+                            ? ", and the " + counted(item.streams(), "stream") + " " + (filters.size() == 1
+                            ? "its"
+                            : "their") + " processing made"
+                            : "");
+                }
+                case FEED -> named + (item.streams() > 0
+                        ? " and its " + counted(item.streams(), "stream")
+                        : "") + ", in the build's workspace";
+                case LUCENE_INDEX -> named + (item.shards() > 0
+                        ? " and its " + counted(item.shards(), "shard")
+                        : "") + ", in the build's workspace";
+                case ELASTIC_INDEX, DASHBOARD, SURVEY -> named + ", in the build's workspace";
+            };
+            kept.add("- " + line + ".");
+        }
+        return "#### Test data kept\n\nAs you chose, none of the build's test data was deleted:\n"
+               + String.join("\n", kept);
+    }
+
     /// What the tidy-up did, as the user is shown it once the build is promoted: what it removed, in the past tense,
     /// then what it couldn't remove, and why, each under its own heading.
     ///
@@ -1348,7 +1397,8 @@ class PromotionTidyUp {
             if (done) {
                 result.put("tidied_up", tidied);
             } else if (!items.isEmpty()) {
-                result.put("tidy_up", "not done, as the user chose: the build's test data stays in the workspace");
+                result.put("tidy_up", "not done, as the user chose: the build's test data is kept, each where the "
+                                      + "table's 'Test data kept' says");
             }
         }
     }

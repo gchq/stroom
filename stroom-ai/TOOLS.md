@@ -5082,7 +5082,9 @@ streams.
   which a screen reader reads as noise), then what is updated from working copies, left in the workspace or not
   promoted, as sentences; the tidy-up in the past tense (`PromotionTidyUp.tidiedShown`: `#### Test data removed`, and
   `#### Test data not removed, left in the workspace` with each failure or skip and why), or `#### Test data kept`
-  when the user unticked it; `#### Updated in place` (each a link); then `### What to do next`
+  when the user unticked it (`PromotionTidyUp.keptShown`: each item by what it is and where it is, a new feed's
+  samples on the promoted feed, the build's test filters and the streams they made on their pipeline, the rest in the
+  build's workspace, never "stays in its workspace" for all, whose folder may be gone; `tidy_up` points at it); `#### Updated in place` (each a link); then `### What to do next`
   (`PromotionLinks.whatToDoNext`): one numbered list in the order to do it: the build's own filters to disable
   (`disable_first`); what each index needs before its indexing filter is enabled (the cluster admin's drop request,
   in code, said to run before that filter's step, as Stroom can't tell when a request only to copy was run; a Lucene
