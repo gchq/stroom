@@ -4259,8 +4259,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 KeptMapping.readAgreedTemplate(readPipeline(uuid).getDescription()).ifPresent(agreedTemplates::add);
             }
         }
-        score.scoreElasticIndex(evalCase, indexName, indexDocs, agreedTemplates, evalCalls(calls),
-                documentCounts(evalCase, indexName));
+        // A build that started its index again at a new version (the old one not deleted) is scored by the newest.
+        final String newest = EvalScore.newestIndexVersion(indexName, indexDocs);
+        score.scoreElasticIndex(evalCase, newest, indexDocs, agreedTemplates, evalCalls(calls),
+                documentCounts(evalCase, newest));
     }
 
     // The ERROR, FATAL and WARN lines of the Error streams a processing round wrote, up to a limit a stream.

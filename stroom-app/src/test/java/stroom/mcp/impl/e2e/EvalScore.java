@@ -141,6 +141,8 @@ final class EvalScore {
     private static final String WHEN_NEEDED = "when_needed";
     // The first date in a finding's window or a source-wide line.
     private static final Pattern FIRST_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    // An index name's trailing version (acme-mail-v2).
+    private static final Pattern INDEX_VERSION = Pattern.compile("-v(\\d+)$", Pattern.CASE_INSENSITIVE);
     // A path's step naming its element's Name too: Data[@Name='Attachments'].
     private static final Pattern NAMED_STEP = Pattern.compile("([^\\[]+)\\[@Name='([^']*)']");
     private static final Pattern DAY = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -1821,6 +1823,33 @@ final class EvalScore {
     ///   build), and an accepted create_processor_filter or reprocess_streams call said so
     ///   (`template_committed_by_user`).
     ///
+    /// The newest version of the case's index an Elastic Index doc of the build names: the index name with its
+    /// trailing `-vN` (or none) set to the highest the build's docs name, as a build that started its index again
+    /// (`-v2` after the cluster admin wouldn't delete `-v1`) indexes into it.
+    ///
+    /// @param indexName The Elasticsearch index the user gave the build.
+    /// @param indexDocs The build's index docs: each its `type` and, an Elastic Index doc, its `index_name`.
+    /// @return The newest version named, else `indexName`.
+    static String newestIndexVersion(final String indexName, final List<Map<String, Object>> indexDocs) {
+        final String base = INDEX_VERSION.matcher(indexName).replaceFirst("");
+        String newest = indexName;
+        int highest = versionOf(indexName);
+        for (final Map<String, Object> doc : indexDocs) {
+            if (ElasticIndexDoc.TYPE.equals(doc.get("type")) && doc.get("index_name") instanceof final String named
+                && INDEX_VERSION.matcher(named).replaceFirst("").equals(base) && versionOf(named) > highest) {
+                newest = named;
+                highest = versionOf(named);
+            }
+        }
+        return newest;
+    }
+
+    // An index name's trailing version, 0 where it has none.
+    private static int versionOf(final String indexName) {
+        final Matcher matcher = INDEX_VERSION.matcher(indexName);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+    }
+
     /// As [#scoreElasticIndex(Map, String, List, List, List, Map)] with no documents counted.
     ///
     /// @param evalCase        The case.

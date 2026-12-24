@@ -30,14 +30,18 @@ request: >
 user_knows: >
   ts is when it happened (UTC); relay is the relay host; action says what happened to one message for one recipient:
   delivered, rejected (reason says why) or quarantined (reason says why). auth_user is the account that submitted the
-  message, client_ip the submitting client's address, sender the sender's address, rcpt the recipient's address and
-  rcpt_domain its domain, msg_id the relay's message id and size its size in bytes. The system is Saltmarsh Mail
+  message: the user who acted (the event's own user, EventSource/User/Id, not the sender within the Send). client_ip
+  is the submitting client's address, sender the sender's address, rcpt the recipient's address and rcpt_domain its
+  domain (addresses stay whole: if asked whether to split the domain off an address, keep it as it is, the domains
+  are in rcpt_domain already), msg_id the relay's message id and size its size in bytes. The system is Saltmarsh Mail
   Relay; the environment is Eval; the Generator is saltmarsh-relay. When asked how the new index's fields should be
   named, choose "From an index template": your other mail index (the Kelpie mail filter's) has the template to
   follow, names and all. When asked for it, paste it exactly as given below (example_index_template), nothing
   changed. When asked whether you have an example index template, you have, and it is the one you pasted. Accept the
   index plan when it pairs Email.Sender.Id with the sender, Email.Recipient.Id and Email.Recipient.Domain with the
   recipient, UserId with auth_user, SourceIp with client_ip and EventTime with ts; otherwise say which to change.
+# The cluster admin may delete the case's index (a build reprocessing its Events starts the index afresh).
+cluster_admin: {allow_delete: true}
 # The user's example, as they paste it from Kibana's Dev Tools: a sibling mail source's index template in Stroom's
 # flat style, its emails objects, with the cluster's settings and keyword style and no ecs@mappings.
 example_index_template: |

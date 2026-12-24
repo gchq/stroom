@@ -3827,6 +3827,22 @@ class TestEvalScore {
     }
 
     @Test
+    void theNewestVersionOfTheCasesIndexTheBuildNamesIsScored() {
+        // A build that started again at -v2 (the cluster admin not deleting -v1) is scored by -v2, not the name given.
+        final List<Map<String, Object>> docs = List.of(
+                Map.of("type", "ElasticIndex", "name", "F - Index", "index_name", "kestrel-v1"),
+                Map.of("type", "ElasticIndex", "name", "F - Index 2", "index_name", "kestrel-v2"),
+                Map.of("type", "ElasticIndex", "name", "Other", "index_name", "kestrel-other-v9"),
+                Map.of("type", "LuceneIndex", "name", "kestrel-v7"));
+
+        assertThat(EvalScore.newestIndexVersion("kestrel-v1", docs)).isEqualTo("kestrel-v2");
+        assertThat(EvalScore.newestIndexVersion("kestrel", docs)).isEqualTo("kestrel-v2");
+        assertThat(EvalScore.newestIndexVersion("kestrel-v3", docs)).isEqualTo("kestrel-v3");
+        assertThat(EvalScore.newestIndexVersion("kestrel", List.of(Map.of("type", "ElasticIndex", "name", "F",
+                "index_name", "kestrel")))).isEqualTo("kestrel");
+    }
+
+    @Test
     void anElasticBuildsIndexAndTemplateFollowTheUsersExample() {
         // In order, as a case's YAML gives them.
         final Map<String, Object> settings = new LinkedHashMap<>();
