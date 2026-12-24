@@ -83,6 +83,15 @@ class TestCatalogueCheck {
     }
 
     @Test
+    void theUsersReasonForAnUpdateWrittenOtherwiseIsTheShortOne() {
+        assertThat(CatalogueCheck.forTheUser(CatalogueCheck.namedOtherwise("Update-Tenant", "named Update",
+                "Authorise", "Update"))).isEqualTo("named Update, written as Authorise: accept, or type "
+                                                   + "'Update-Tenant as Update'");
+        assertThat(CatalogueCheck.forTheUser("no record of it in the sample")).isEqualTo(
+                "no record of it in the sample");
+    }
+
+    @Test
     void eachEventTypeAndEachWayIsCounted() {
         final Catalogue catalogue = catalogue(securityTypes(EventType.AGENT_KNOWLEDGE).toArray(EventType[]::new));
 

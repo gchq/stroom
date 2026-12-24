@@ -505,7 +505,7 @@ final class CatalogueSummary {
                 why.add("no description of its own");
             }
             if (check != null) {
-                why.addAll(check.worthALookOf(type.typeId()));
+                check.worthALookOf(type.typeId()).forEach(reason -> why.add(CatalogueCheck.forTheUser(reason)));
             }
             if (!why.isEmpty()) {
                 out.add(new Unusual(type, List.copyOf(why)));

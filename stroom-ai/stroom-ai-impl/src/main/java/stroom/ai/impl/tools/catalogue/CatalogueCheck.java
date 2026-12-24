@@ -582,6 +582,17 @@ public final class CatalogueCheck {
         return ACCEPT_OR_TYPE + typeId + " as " + other + "'";
     }
 
+    /// A reason an event type is worth a look as the user's table says it: short, without the agent's note on what
+    /// Update's After holds.
+    ///
+    /// @param reason A reason an event type is worth a look, as the check gives the agent.
+    /// @return The reason for the user.
+    public static String forTheUser(final String reason) {
+        return reason == null
+                ? null
+                : reason.replace(UPDATE_AFTER, "");
+    }
+
     /// @param reason A reason an event type is worth a look.
     /// @return True if it is one [#namedOtherwise] gave: named for one action element, written as another.
     public static boolean isNamedOtherwise(final String reason) {

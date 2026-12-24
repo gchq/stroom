@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.catalogue.CatalogueCheck;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueDiff;
 import stroom.ai.impl.tools.catalogue.CatalogueValidation.Problem;
@@ -470,6 +471,26 @@ class TestCatalogueSummary {
         assertThat(whyOf(worth, "Add-Guest")).containsExactly("doubtful: Unsure of the guest's role",
                 "the review asks whether Authorise fits better than Update (it grants access): accept, or type "
                 + "'Add-Guest as Authorise'");
+    }
+
+    @Test
+    void theUsersTableSaysAnUpdateWrittenOtherwiseShortWhileTheAgentsCheckSaysWhatItsAfterHolds() {
+        // The sentence on Update's After is for the agent: in the user's table it is too technical.
+        final List<EventType> set = List.of(type("Update-Tenant", "Authorise", null));
+        final CatalogueCheckResult plain = check(set, Map.of("Update-Tenant", 3));
+        final String rule = CatalogueCheck.namedOtherwise("Update-Tenant", "named Update", "Authorise", "Update");
+        final CatalogueCheckResult check = new CatalogueCheckResult(plain.counts(), List.of(), plain.uncatalogued(),
+                plain.unparsed(), List.of(), List.of(), List.of(), plain.order(), List.of(), Map.of(),
+                List.of(new Problem("Update-Tenant", -1, rule)));
+
+        final List<CatalogueSummary.Unusual> worth = CatalogueSummary.worthALook(set, check,
+                CatalogueSummary.Amendments.NONE, Map.of());
+
+        assertThat(check.worthALookOf("Update-Tenant")).singleElement().asString().contains("Update's After holds");
+        assertThat(whyOf(worth, "Update-Tenant")).containsExactly(
+                "named Update, written as Authorise: accept, or type 'Update-Tenant as Update'");
+        assertThat(CatalogueSummary.summary(set, check, DOC, CatalogueSummary.Amendments.NONE, List.of(), Map.of()))
+                .contains("named Update, written as Authorise: accept").doesNotContain("After holds");
     }
 
     // The rows of the table by action, its header aside.
