@@ -91,6 +91,21 @@ class TestEvalPurviewManual {
     }
 
     @Test
+    void everyDocumentedOperationHasItsOwnTypeId() {
+        // Two services naming one action differently (RemoveReport, ReportDeleted) are two documented messages, so
+        // two event types: the second named with its service, as a shared operation's are.
+        final EvalPurviewManual.Built built = built(EvalCases.load(CASE));
+
+        final Map<String, List<String>> operationsByTypeId = built.activities().stream()
+                .collect(Collectors.groupingBy(EvalPurviewManual.Activity::typeId,
+                        Collectors.mapping(EvalPurviewManual.Activity::operation, Collectors.toList())));
+        assertThat(operationsByTypeId).allSatisfy((typeId, operations) -> assertThat(operations)
+                .as("operations of %s", typeId)
+                .hasSize(1));
+        assertThat(operationsByTypeId).hasSize(built.activities().size());
+    }
+
+    @Test
     void sixOperationsAreSharedByTwoServicesAndTheirRulesTellThemApartByTheWorkload() {
         final Map<String, Object> evalCase = EvalCases.load(CASE);
         final EvalPurviewManual.Built built = built(evalCase);

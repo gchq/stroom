@@ -19,6 +19,7 @@ package stroom.mcp.impl.e2e;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -296,13 +297,15 @@ final class EvalPurviewManual {
     // The sections and their activities.
 
     // The services' sections, each of a few of the verbs on one aspect; an operation two services' sections would
-    // both log is shared (up to [#SHARED] of them, one a section), else named with its service.
+    // both log is shared (up to [#SHARED] of them, one a section), else named with its service. Each operation has a
+    // TypeId of its own: one another service's differently named operation already has is named with its service.
     private static List<Section> sections(final SeededRandom rng) {
         final List<Section> sections = new ArrayList<>();
         final List<Activity> all = new ArrayList<>();
         final Map<String, Activity> byOperation = new LinkedHashMap<>();
         // The sections with a shared operation already: one each, so the shared operations spread.
         final Set<Section> sharing = new LinkedHashSet<>();
+        final Set<String> typeIds = new HashSet<>();
         sections.add(signInSection(all));
         int shared = 0;
         for (final Service service : SERVICES) {
@@ -333,19 +336,26 @@ final class EvalPurviewManual {
                         final Activity marked = earlier.asShared();
                         replace(all, earlier, marked);
                         byOperation.put(operation, marked);
+                        typeIds.remove(earlier.typeId());
+                        typeIds.add(marked.typeId());
                     } else if (earlier != null) {
                         noun = service.name() + aspect.get(1);
                         operation = operation(service, verb, noun);
                     }
+                    final String typeObject = !isShared && typeIds.contains(verb.typeVerb() + "-" + noun
+                                                                            + verb.typeSuffix())
+                            ? service.name() + noun + verb.typeSuffix()
+                            : noun + verb.typeSuffix();
                     final String object = words(aspect.get(1));
                     final Activity activity = new Activity(all.size(), section, String.format(Locale.ROOT,
                             verb.friendly(), friendlyObject(rng, object)), operation, "A user " + pastOf(verb) + " "
                                                                                       + article(object) + " "
                                                                                       + object + " in "
                                                                                       + service.friendly() + ".",
-                            verb.detail(), null, verb.typeVerb(), noun + verb.typeSuffix(), isShared);
+                            verb.detail(), null, verb.typeVerb(), typeObject, isShared);
                     activities.add(activity);
                     all.add(activity);
+                    typeIds.add(activity.typeId());
                     byOperation.putIfAbsent(operation, activity);
                 }
                 sections.add(section);
