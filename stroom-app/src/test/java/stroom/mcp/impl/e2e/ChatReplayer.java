@@ -79,6 +79,7 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     // The tools whose call the chat showed and asked in one, where the run's stopped first: the run's later calls of
     // the tool in the turn may find what they ask for done already.
     private final Set<String> askedInOne = new HashSet<>();
+    private Set<Integer> inWords = Set.of();
     private int turn = -1;
     private int next;
     private int turnEnd;
@@ -216,8 +217,12 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
         final boolean stoppedInRun = ChatReplayConverter.shownFirst(sent.status());
         final boolean json = parsed instanceof Map<?, ?> || parsed instanceof List<?>;
         if (!sent.error() && sent.json() && !call.error() && !json) {
-            diverge(sentIndex, sent, where + " answered in words where the run's call gave a result");
-            return null;
+            if (!inWords.contains(sentIndex)) {
+                diverge(sentIndex, sent, where + " answered in words where the run's call gave a result");
+                return null;
+            }
+            differences.add("call " + sentIndex + ": " + sent.tool() + " answered in words, its tool's text beside "
+                            + "the structured content the run's client was given");
         }
         if (sent.error() != call.error() || (!sent.error() && !stoppedInRun
                                                        && !Objects.equals(sent.status(), status)
@@ -311,6 +316,19 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
             return list.stream().map(ChatReplayer::asCompared).toList();
         }
         return value;
+    }
+
+    /// @param calls The script's calls whose tool, on this code, gives words as its text beside the structured
+    ///              content the run's client was given (as /mcp found them).
+    /// @return This replayer, taking words from those calls as their result, not as a divergence.
+    ChatReplayer inWordsAt(final Set<Integer> calls) {
+        this.inWords = Set.copyOf(calls);
+        return this;
+    }
+
+    /// @return The script's call being made, or the last one made.
+    int sending() {
+        return sentIndex;
     }
 
     // A result as the tool gave it: one the chat saved to its workspace, being too large for its model, read back.

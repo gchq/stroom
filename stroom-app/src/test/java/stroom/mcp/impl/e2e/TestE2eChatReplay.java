@@ -154,6 +154,9 @@ class TestE2eChatReplay extends AbstractEvalTest {
     private static final Map<String, Object> NO_TOOLS_LISTED = Map.of("tools", List.of());
     // What each script's /mcp control did, for its chat replay after it.
     private static final Map<String, Result> CONTROLS = new ConcurrentHashMap<>();
+    // Each script's calls whose tool gave words as its text beside structured content over /mcp, as its control
+    // found them.
+    private static final Map<String, Set<Integer>> IN_WORDS = new ConcurrentHashMap<>();
 
     @Inject
     private Injector injector;
@@ -336,7 +339,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
                     replay::played,
                     path -> saved(chat.getId(), path),
                     n -> nthStreamSince(before, n),
-                    replay::beforeCall);
+                    replay::beforeCall).inWordsAt(IN_WORDS.getOrDefault(name, Set.of()));
             replay.start(replayer, script);
             server.answeringAgentTurns(replayer).answeringSideRequests(sides);
             for (int t = 0; t < script.turns().size(); t++) {
@@ -381,6 +384,7 @@ class TestE2eChatReplay extends AbstractEvalTest {
                 replay::beforeCall).over("/mcp on this code");
         replay.start(replayer, script);
         String failed = null;
+        final Set<Integer> inWords = new HashSet<>();
         clients.standInForSampling(sides.standIn());
         try {
             for (int t = 0; t < script.turns().size() && failed == null && replayer.divergence() == null; t++) {
@@ -388,19 +392,23 @@ class TestE2eChatReplay extends AbstractEvalTest {
                 userMessage(turn, replay, replayer);
                 replayer.startTurn(t);
                 LOGGER.info("{} over /mcp, turn {}", name, t);
-                failed = turnOverMcp(t, mcp, replayer, calls);
+                failed = turnOverMcp(t, mcp, replayer, calls, inWords);
             }
         } finally {
             clients.standInForSampling(null);
+            IN_WORDS.put(name, inWords);
         }
         return new Replayed(replayer, failed, mcp.called());
     }
 
-    // One turn's calls over /mcp: each the replayer makes, until it answers; what failed, or null.
+    // One turn's calls over /mcp: each the replayer makes, until it answers; what failed, or null. A result with
+    // structured content is given as Claude Code gives its model one, its structured content as JSON; where the
+    // tool's text is words beside it, the call is added to inWords.
     private static String turnOverMcp(final int turn,
                                       final McpTestClient mcp,
                                       final ChatReplayer replayer,
-                                      final List<EvalChat.Call> calls) {
+                                      final List<EvalChat.Call> calls,
+                                      final Set<Integer> inWords) {
         for (int made = 0; made < MOST_CALLS_A_TURN; made++) {
             final FakeModelServer.Reply reply = replayer.apply(NO_TOOLS_LISTED);
             if (reply.tool() == null) {
@@ -412,9 +420,17 @@ class TestE2eChatReplay extends AbstractEvalTest {
             } catch (final RuntimeException e) {
                 return "turn " + turn + ": " + reply.tool() + " failed over /mcp: " + e;
             }
-            final String text = McpTestClient.text(result);
-            calls.add(new EvalChat.Call(0, reply.tool(), reply.argumentsJson(),
-                    Boolean.TRUE.equals(result.isError()) || text.startsWith("Error"), text, List.of()));
+            final String words = McpTestClient.text(result);
+            final boolean error = Boolean.TRUE.equals(result.isError()) || words.startsWith("Error");
+            String text = words;
+            if (!error && result.structuredContent() != null) {
+                final Object parsed = ChatReplayConverter.parse(ChatReplayer.firstJson(words));
+                if (!(parsed instanceof Map<?, ?>) && !(parsed instanceof List<?>)) {
+                    inWords.add(replayer.sending());
+                }
+                text = JsonUtil.writeValueAsString(result.structuredContent(), false);
+            }
+            calls.add(new EvalChat.Call(0, reply.tool(), reply.argumentsJson(), error, text, List.of()));
         }
         return "turn " + turn + ": more than " + MOST_CALLS_A_TURN + " calls";
     }

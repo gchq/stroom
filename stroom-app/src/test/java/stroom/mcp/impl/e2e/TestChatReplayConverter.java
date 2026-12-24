@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -281,6 +282,27 @@ class TestChatReplayConverter {
         calls.add(call("catalogue_event_types", "Not put to the user: an element is left empty.", false));
         assertThat(replayer.apply(Map.of()).answer()).contains("stopped at call 0");
         assertThat(replayer.divergence().chat()).contains("in words");
+    }
+
+    @Test
+    void aResultInWordsIsNoDivergenceWhereTheToolsTextIsWordsBesideTheStructuredContentTheRunsClientWasGiven() {
+        final ChatReplayScript script = new ChatReplayScript("01_csv_vpn", "here", "b", "F", List.of(
+                new Turn(UserKind.SAID, "Go", List.of(
+                        new Step("get_instructions", null, Map.of(), false, null, false, true)),
+                        "Done.")), List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()), null,
+                false);
+        final List<EvalChat.Call> calls = new ArrayList<>();
+        final ChatReplayer replayer = new ChatReplayer(script, () -> calls, played -> {
+        }, path -> null, n -> null, tool -> {
+        }).inWordsAt(Set.of(0));
+        replayer.startTurn(0);
+
+        assertThat(replayer.apply(Map.of())).isEqualTo(Reply.called("get_instructions", "{}"));
+        assertThat(replayer.sending()).isZero();
+        calls.add(call("get_instructions", "No AGENTS docs apply there.", false));
+        assertThat(replayer.apply(Map.of())).isEqualTo(Reply.answered("Done."));
+        assertThat(replayer.divergence()).isNull();
+        assertThat(replayer.differences()).singleElement().asString().contains("in words");
     }
 
     @Test

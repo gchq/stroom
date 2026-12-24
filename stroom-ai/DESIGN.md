@@ -9118,6 +9118,9 @@ Where the chat differs from `/mcp` by design, the replay follows the chat and lo
   run's answer to the question most like it, whatever order side calls made together come in; a script recorded
   without them falls back to what the answers name.
 * A tool the chat doesn't offer yet is turned on by its group's `activate_` tool first.
+* Claude Code gives its model a result's structured content (as JSON) where there is any, so the /mcp control does too.
+  Where the tool's text is words beside it, the chat's model is given those words: no divergence at those calls, as
+  the control found them.
 * A result too large for the chat's model is saved to the chat's workspace; the replay reads it back from there.
 * Calls made together are made one after another; the user's messages, absent from the transcript, are made from the
   case and the user's decisions as the `/mcp` runner makes them.
