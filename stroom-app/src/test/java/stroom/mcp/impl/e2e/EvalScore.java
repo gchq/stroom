@@ -1435,11 +1435,13 @@ final class EvalScore {
         return field.replaceFirst("^meta:", "").replace('>', '.').replace('/', '.');
     }
 
-    // The event type the name gives (its TypeId, any case, or one of its alternatives a|b), or null.
+    // The event type the name gives (its TypeId in any case, with or without hyphens between words, or one of its
+    // alternatives a|b), or null.
     private static Map<String, Object> typeNamed(final List<Map<String, Object>> types, final String named) {
         final List<String> alternatives = List.of(named.split("\\|"));
         return types.stream()
-                .filter(type -> alternatives.stream().anyMatch(name -> name.equalsIgnoreCase(typeIdOf(type))))
+                .filter(type -> alternatives.stream()
+                        .anyMatch(name -> lettersAndDigits(name).equals(lettersAndDigits(typeIdOf(type)))))
                 .findFirst()
                 .orElse(null);
     }

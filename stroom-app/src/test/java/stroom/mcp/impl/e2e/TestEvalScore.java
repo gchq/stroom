@@ -1975,6 +1975,20 @@ class TestEvalScore {
     }
 
     @Test
+    void anEventTypeIsNamedWhateverItsCaseAndHyphensBetweenWords() {
+        final Map<String, Object> notes = catalogue();
+        final List<Map<String, Object>> types = (List<Map<String, Object>>) notes.get("event_types");
+        types.add(eventType("Create-Audit-Export", "documented", List.of(
+                Map.of("field", "evt", "equals", "audit_export.create")), "documentation", false));
+        final EvalScore score = new EvalScore("c");
+
+        score.scoreCatalogue(expecting(Map.of("catalogue", Map.of("documentation_only",
+                List.of("Create-AuditExport", "unlock-account")))), notes, check(List.of()));
+
+        assertThat((List<String>) score.toMap().get("problems")).isEmpty();
+    }
+
+    @Test
     void whatIsWrongWithTheCatalogueIsSaid() {
         final Map<String, Object> notes = catalogue();
         notes.put("catch_all", Map.of("status", "proposed"));
