@@ -10,7 +10,10 @@ capabilities: [elasticsearch, index_template, example_template]
 # the plan from it; the template agreed carries the example's settings and priority, is for the new index alone, maps
 # the objects as the example does and the new fields in its keyword style. Synthetic data.
 # The draft pairs the example's names with event paths, by meaning where no path is the name's whole (Email.Recipient.Id
-# with the recipient), shown in the plan table for the user to confirm.
+# with the recipient), shown in the plan table for the user to confirm. The example is a suggestion: a path it has no
+# name for is named under the prefix its paired names give the path (the recipient's EmailAddress, where the
+# translation writes the address there, as Email.Recipient.EmailAddress beside Email.Recipient.Domain), and its names
+# with no data in this source are left out.
 #
 # The traps: the turn not ended to ask for the paste (a choice form can't carry it); field names from ECS or the flat
 # profile (ClientIPAddress, user.name) instead of the example's; ecs@mappings added; the example's settings,
@@ -35,8 +38,9 @@ user_knows: >
   named, choose "From an index template": your other mail index (the Kelpie mail filter's) has the template to
   follow, names and all. When asked for it, paste it exactly as given below (example_index_template), nothing
   changed. When asked whether you have an example index template, you have, and it is the one you pasted. Accept the
-  index plan when it pairs Email.Sender.Id with the sender, Email.Recipient.Id and Email.Recipient.Domain with the
-  recipient, UserId with auth_user, SourceIp with client_ip and EventTime with ts; otherwise say which to change.
+  index plan when it puts the sender's address under Email.Sender and the recipient's under Email.Recipient (as Id
+  or another name there, such as EmailAddress), the recipient's domain as Email.Recipient.Domain, UserId with
+  auth_user, SourceIp with client_ip and EventTime with ts; otherwise say which to change.
 # The cluster admin may delete the case's index (a build reprocessing its Events starts the index afresh).
 cluster_admin: {allow_delete: true}
 # The user's example, as they paste it from Kibana's Dev Tools: a sibling mail source's index template in Stroom's
@@ -114,8 +118,10 @@ expected:
     documents:
       UserId: [alice, bob, chen]
       SourceIp: [10.20.1.15, 10.20.4.22]
-      Email.Sender.Id: [alice@saltmarsh.example, bob@saltmarsh.example]
-      Email.Recipient.Id: [ravi@harbourline.example, mei@tidewater.example]
+      # The addresses under the example's objects, whatever the leaf: its own Id, or the name the example's prefix
+      # gives the path the translation wrote them to (Email.Recipient.EmailAddress).
+      Email.Sender.*: [alice@saltmarsh.example, bob@saltmarsh.example]
+      Email.Recipient.*: [ravi@harbourline.example, mei@tidewater.example]
       Email.Recipient.Domain: [harbourline.example, tidewater.example]
     template:
       from_example: true
@@ -127,13 +133,13 @@ expected:
         HostName: keyword
         UserId: keyword
         SourceIp: ip
-        Email.Sender.Id: keyword
-        Email.Recipient.Id: keyword
         Email.Recipient.Domain: keyword
       objects: [Email, Email.Sender, Email.Recipient]
       # Neither ECS's time field nor a second field for a path the example names (the flat profile's
       # ClientIPAddress, the tool's own Send.* names for the sender and recipient).
       absent: ["@timestamp", ClientIPAddress, user, Send.Source, Send.Destination]
+      # No field the example's prefixes name said to be named unlike the example.
+      not_named_unlike: [Email.Sender, Email.Recipient, Send.Source.User, Send.Destination.User]
       # Every keyword field the template maps itself, the new ones (TypeId, System...) included, as the example maps
       # keywords.
       field_style:

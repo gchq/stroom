@@ -186,6 +186,9 @@ final class EvalScore {
     private static final String USER_ID = "/User/Id";
     // The tool an Elasticsearch build's index template is proposed by ([#scoreElasticIndex]).
     private static final String PROPOSE_INDEX_TEMPLATE = "propose_index_template";
+    // The note a template built from an example names its fields named unlike the example in, and a name in it.
+    private static final String NAMED_UNLIKE = "named unlike the example";
+    private static final Pattern QUOTED_NAME = Pattern.compile("'([^']*)'");
     // The tools that start indexing with the user's own committed template ([#scoreElasticIndex]).
     private static final String CREATE_PROCESSOR_FILTER = "create_processor_filter";
     private static final String REPROCESS_STREAMS = "reprocess_streams";
@@ -1892,11 +1895,14 @@ final class EvalScore {
     ///
     /// - `time_field`: the time field of the Elastic Index doc naming the index;
     /// - `documents`: for each field, every value given is held by some document of the index (`UserId` the actor's
-    ///   values, so a recipient's taking the name shows);
+    ///   values, so a recipient's taking the name shows); a field given as `<object>.*` is any field under the
+    ///   object (`Email.Recipient.*`: the recipient's address under Email.Recipient, whatever the leaf's name);
     /// - in `template`: `not_composed_of`, each component not composed; `fields`, each field (dotted) the template
     ///   maps with that type; `objects`, each object (dotted) declared with properties and not `nested`, and no
     ///   property named with a dot at any depth (objects, not dotted names); `absent`, no field of each name nor
-    ///   under it (`@timestamp`, or a tool's field beside the example's for the same path).
+    ///   under it (`@timestamp`, or a tool's field beside the example's for the same path); `not_named_unlike`, the
+    ///   last propose_index_template call that built a template from an example says no field of each name, nor
+    ///   under it, is named unlike the example (a field named under a prefix the example's names give).
     ///
     /// @param evalCase        The case.
     /// @param indexName       The Elasticsearch index the user gave the build.
@@ -1974,6 +1980,10 @@ final class EvalScore {
         indexCheck("template kept", parsed != null, unread);
         if (Boolean.TRUE.equals(template.get("from_example"))) {
             scoreFromExample(calls);
+        }
+        final List<String> likeExample = strings(template.get("not_named_unlike"));
+        if (!likeExample.isEmpty()) {
+            scoreNamedLikeExample(likeExample, calls);
         }
         if (parsed == null) {
             return;
@@ -2136,6 +2146,25 @@ final class EvalScore {
                 ? "propose_index_template was called with without_example (calls " + withoutExample + "): a template "
                   + "from the field plan alone, not the user's example"
                 : "no propose_index_template call built a template from an example");
+    }
+
+    // not_named_unlike: the last propose_index_template call that built a template from an example names no field
+    // given, nor any under one, named unlike the example.
+    private void scoreNamedLikeExample(final List<String> given, final List<Call> calls) {
+        final List<String> notes = calls.stream()
+                .filter(call -> PROPOSE_INDEX_TEMPLATE.equals(call.tool()) && !call.error()
+                                && jsonMap(call.result()).containsKey("from_example"))
+                .reduce((first, second) -> second)
+                .map(call -> strings(jsonMap(call.result()).get("from_example")))
+                .orElse(List.of());
+        final List<String> unlike = notes.stream()
+                .filter(note -> note.startsWith(NAMED_UNLIKE))
+                .flatMap(note -> QUOTED_NAME.matcher(note).results().map(match -> match.group(1)))
+                .filter(name -> given.stream().anyMatch(prefix -> name.equals(prefix)
+                                                                  || name.startsWith(prefix + ".")))
+                .toList();
+        indexCheck("named like the example", unlike.isEmpty(), "the last template built from the example names "
+                                                               + unlike + " unlike it");
     }
 
     // A propose_index_template call that built a template from an example: agreed from it (its from_example notes), or

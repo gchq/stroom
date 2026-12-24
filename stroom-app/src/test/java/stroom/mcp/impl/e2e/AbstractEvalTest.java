@@ -4147,10 +4147,14 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final boolean anyDocuments = indexed;
         expected.forEach((field, values) -> {
             final Map<String, Long> byValue = new LinkedHashMap<>();
+            // A field given as <object>.* is any field under the object, whatever the leaf's name.
+            final boolean anyUnder = field.endsWith(".*");
             for (final String value : EvalCases.strings(values)) {
+                final Map<String, Object> query = anyUnder
+                        ? Map.of("multi_match", Map.of("query", value, "fields", List.of(field), "lenient", true))
+                        : Map.of("term", Map.of(field, value));
                 byValue.put(value, anyDocuments
-                        ? node.count(indexName, JsonUtil.writeValueAsString(Map.of("term", Map.of(field, value)),
-                                false))
+                        ? node.count(indexName, JsonUtil.writeValueAsString(query, false))
                         : 0L);
             }
             counts.put(field, byValue);

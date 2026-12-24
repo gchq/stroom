@@ -4094,6 +4094,35 @@ class TestEvalScore {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anElasticBuildFromAnExampleNamesNoFieldUnlikeItUnderTheNamesGiven() {
+        final Map<String, Object> evalCase = expecting(Map.of("elastic_index", Map.of("template", Map.of(
+                "not_named_unlike", List.of("Email.Recipient", "Send.Destination.User")))));
+        final List<Map<String, Object>> docs = List.of(Map.of("type", "ElasticIndex", "name", "F",
+                "index_name", "mail-v1"));
+        final List<Map<String, Object>> kept = List.of(agreedTemplate("mail-v1",
+                "{\"index_patterns\":[\"mail-v1\"],\"template\":{\"mappings\":{\"properties\":{}}}}"));
+        final EvalScore.Call flagged = new EvalScore.Call("propose_index_template", "{}",
+                "{\"from_example\":[\"named unlike the example (PascalCase (e.g. User.Id, TypeId)): "
+                + "['Send.Outcome.Success', 'Send.Destination.User.EmailAddress']. The indexing XSLT writes the "
+                + "plan's names\"]}", false);
+        final EvalScore.Call others = new EvalScore.Call("propose_index_template", "{}",
+                "{\"from_example\":[\"named unlike the example (PascalCase (e.g. User.Id, TypeId)): "
+                + "['Send.Outcome.Success']. The indexing XSLT writes the plan's names\"]}", false);
+
+        // Only names outside those given said to be unlike the example, in the last template built from it.
+        final EvalScore passing = new EvalScore("c");
+        passing.scoreElasticIndex(evalCase, "mail-v1", docs, kept, List.of(flagged, others));
+        assertThat((List<String>) passing.toMap().get("problems")).isEmpty();
+
+        final EvalScore failing = new EvalScore("c");
+        failing.scoreElasticIndex(evalCase, "mail-v1", docs, kept, List.of(others, flagged));
+        assertThat((List<String>) failing.toMap().get("problems")).containsExactly(
+                "named like the example: the last template built from the example names "
+                + "[Send.Destination.User.EmailAddress] unlike it");
+    }
+
+    @Test
     void theFieldsATemplateMapsAreItsLeavesByDottedNameNotItsObjectsOrSubFields() {
         final List<Map<String, Object>> fields = new ArrayList<>();
         EvalScore.mappedFields(Map.of("a", Map.of("properties", Map.of("b", Map.of("type", "keyword"),
