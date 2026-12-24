@@ -479,11 +479,12 @@ class TestManualSections {
 
         assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon(),
                 purge())))).isEqualTo("Nothing recorded: Delete-Records ([" + id("3. Records") + "]) are "
-                                      + "documented in sections of 'ACME - Reference - Guide' not read yet: a manual "
-                                      + "read by section gives its documented event types through its sections. "
-                                      + "Read the next, catalogue_event_types section=" + id("2. Sessions")
-                                      + " (the user's pick of chapters is asked with it), and send each section's "
-                                      + "proposals with section=; the sample's event types go as they are.");
+                                      + "documented in sections of 'ACME - Reference - Guide' not done yet: a "
+                                      + "section is done once its proposals go with section=, or proposals=[] if it "
+                                      + "has none; reading it isn't enough. Next: catalogue_event_types section="
+                                      + id("2. Sessions")
+                                      + " (the user's pick of chapters is asked with it)"
+                                      + "; the sample's event types go as they are.");
         assertThat(call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon())),
                 BuildToolCalls.context())).containsEntry("recorded", true);
     }
@@ -494,11 +495,28 @@ class TestManualSections {
         pickAll();
         call(Map.of("build", BUILD, "section", id("2. Sessions"), "proposals", List.of()), BuildToolCalls.context());
         assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(purge()))))
-                .contains("Read the next, catalogue_event_types section=" + id("3. Records") + ", and send");
+                .contains("Next: catalogue_event_types section=" + id("3. Records") + ";");
         call(Map.of("build", BUILD, "section", id("3. Records"), "proposals", List.of()), BuildToolCalls.context());
 
         assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(purge()))))
-                .doesNotContain("not read yet");
+                .doesNotContain("not done yet");
+    }
+
+    @Test
+    void aSectionReadWithoutItsProposalsIsNotDoneAndTheRefusalSaysHowToFinishIt() {
+        // Otherwise an agent that read a section with no event types is told it is "not read yet", and reads it again.
+        onlySessionsInTheSample();
+        pickAll();
+        call(Map.of("build", BUILD, "section", id("2. Sessions")), BuildToolCalls.context());
+        call(Map.of("build", BUILD, "section", id("3. Records")), BuildToolCalls.context());
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(purge()))))
+                .isEqualTo("Nothing recorded: Delete-Records ([" + id("3. Records") + "]) are "
+                                      + "documented in sections of 'ACME - Reference - Guide' not done yet: a "
+                                      + "section is done once its proposals go with section=, or proposals=[] if it "
+                                      + "has none; reading it isn't enough. Next: catalogue_event_types section="
+                                      + id("2. Sessions")
+                                      + "; the sample's event types go as they are.");
     }
 
     @Test
@@ -524,7 +542,7 @@ class TestManualSections {
                 "key_rotate")), "names", List.of())));
 
         assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(rotate))))
-                .doesNotContain("not read yet");
+                .doesNotContain("not done yet");
     }
 
     @Test

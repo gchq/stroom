@@ -6912,8 +6912,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   proposed without `section` (`op` add or adopt, `basis` documentation) is refused once a pick is made where its
   values (equals, one_of) appear only in event sections the pick leaves out, found by word (a phrase by its text);
   one whose values no event section gives is kept, its section unknown. Until then, one whose values appear in
-  event sections not read yet (in the pick, or before it is made) and in none of the sample's records is refused too,
-  nothing recorded, naming the next section to read (`ManualSections.unsectionedDocumented`; the pick is asked with
+  event sections not done yet (in the pick, or before it is made; a section read but sent no proposals isn't done)
+  and in none of the sample's records is refused too, nothing recorded, naming the next section to finish, and how
+  (proposals with section=, or proposals=[] for none) (`ManualSections.unsectionedDocumented`; the pick is asked with
   it): a manual read by section gives its documented types through its sections. Sampled types, and manuals read
   whole, are unaffected. One event type per documented message: a documented type sent with `section` (add, adopt,
   or a change of its rule) whose rule, in any form (equals, one_of, matches, starts_with, contains), recognises

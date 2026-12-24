@@ -595,7 +595,7 @@ final class ManualSections implements ManualLookup {
     }
 
     /// The documented event types proposed without a section whose values a manual read by section gives in event
-    /// sections not read yet (in the user's pick, or before it is made): a manual read by section gives its
+    /// sections not done yet (in the user's pick, or before it is made): a manual read by section gives its
     /// documented event types through its sections, so they aren't kept until those sections are done or the pick
     /// leaves them out. A type the sample's records have a value of, or whose values no event section gives, is
     /// unaffected, as is a build whose manuals are read whole.
@@ -659,12 +659,12 @@ final class ManualSections implements ManualLookup {
                 .map(ManualSection::id)
                 .orElseThrow();
         return Optional.of("Nothing recorded: " + String.join(", ", waiting) + " are documented in sections of '"
-                           + manual.name() + "' not read yet: a manual read by section gives its documented event "
-                           + "types through its sections. Read the next, " + ToolName.CATALOGUE_EVENT_TYPES.id()
-                           + " section=" + next + (manual.cache().containsKey(PICKED)
+                           + manual.name() + "' not done yet: a section is done once its proposals go with section=, "
+                           + "or proposals=[] if it has none; reading it isn't enough. Next: "
+                           + ToolName.CATALOGUE_EVENT_TYPES.id() + " section=" + next
+                           + (manual.cache().containsKey(PICKED)
                 ? ""
-                : " (the user's pick of chapters is asked with it)") + ", and send each section's proposals with "
-                           + "section=; the sample's event types go as they are.");
+                : " (the user's pick of chapters is asked with it)") + "; the sample's event types go as they are.");
     }
 
     // True if an event section is still to read: in the user's pick (or the pick not made yet) and not done.
