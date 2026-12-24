@@ -291,9 +291,10 @@ final class ManualSections implements ManualLookup {
         return Optional.empty();
     }
 
-    /// The documented event types proposed with a section whose rules also recognise messages only other event
-    /// sections of the manual give: one event type per documented message, each sent with its own section. A message
-    /// the section gives too (one two sections both give) is the section's; sampled types are unaffected.
+    /// The event types proposed with a section, whatever basis they are given, whose rules also recognise messages
+    /// only other event sections of the manual give: one event type per documented message, each sent with its own
+    /// section. A message the section gives too (one two sections both give) is the section's; a value no section
+    /// gives (one only the sample has) is unaffected.
     ///
     /// @param build     The build.
     /// @param given     The section given.
@@ -306,19 +307,14 @@ final class ManualSections implements ManualLookup {
         final ManualOutline outline = located.manual().outline();
         final Outlined outlined = outlined(outline);
         final int at = outline.sections().indexOf(located.section());
-        final Map<String, String> basisById = new HashMap<>();
-        NullSafe.list(NullSafe.get(SourceNotes.catalogue(notesNow), Catalogue::eventTypes))
-                .forEach(type -> basisById.put(type.typeId(), NullSafe.string(type.basis())));
         final List<String> reaching = new ArrayList<>();
         for (final Map<?, ?> proposal : proposals) {
             final String op = JsonValues.text(proposal.get(CatalogueProposals.OP));
             final String typeId = JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID));
-            final String basis = proposal.get(EventType.BASIS) != null
-                    ? JsonValues.text(proposal.get(EventType.BASIS))
-                    : NullSafe.string(basisById.get(typeId));
+            // A type sent with a section comes from it, whatever basis it is given (none is the agent's own).
             final boolean adds = CatalogueProposals.ADD.equals(op) || CatalogueAcrossGroups.ADOPT.equals(op);
             final boolean changesRule = CatalogueProposals.CHANGE.equals(op) && proposal.get("recognised_by") != null;
-            if (!(adds || changesRule) || !EventType.DOCUMENTATION.equals(basis)) {
+            if (!(adds || changesRule)) {
                 continue;
             }
             final List<Test> tests = tests(JsonValues.maps(proposal.get("recognised_by")));

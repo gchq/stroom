@@ -6952,9 +6952,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   and in none of the sample's records is refused too, nothing recorded, naming the next section to finish, and how
   (proposals with section=, or proposals=[] for none) (`ManualSections.unsectionedDocumented`; the pick is asked with
   it): a manual read by section gives its documented types through its sections. Sampled types, and manuals read
-  whole, are unaffected. One event type per documented message: a documented type sent with `section` (add, adopt,
-  or a change of its rule) whose rule, in any form (equals, one_of, matches, starts_with, contains), recognises
-  messages only other event sections give is refused, nothing recorded, naming them and their sections
+  whole, are unaffected. One event type per documented message: a type sent with `section` (add, adopt, or a change
+  of its rule; whatever its basis, none being taken as the agent's own) whose rule, in any form (equals, one_of,
+  matches, starts_with, contains), recognises messages only other event sections give is refused, nothing recorded, naming them and their sections
   (`ManualSections.beyondSection`; a message two sections both give is each one's); a section's messages are its
   tables' event column, or the code its heading names (`ManualOutline.messages`). After a section's proposals,
   `messages_without_own_type` lists the section's messages no type recognises alone among them, to add one each.

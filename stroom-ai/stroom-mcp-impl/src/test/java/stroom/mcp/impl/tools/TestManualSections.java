@@ -636,13 +636,26 @@ class TestManualSections {
     }
 
     @Test
-    void aSampledTypeSentWithASectionIsNotHeldToIt() {
+    void aTypeSentWithASectionIsHeldToItWhateverItsBasis() {
+        // Otherwise a proposal without a basis (taken as the agent's own knowledge) reaches every area unchecked.
         pickAll();
-        final Map<String, Object> sampled = withRule(logon(), Map.of("field", "action", "matches", "^(login|purge)$"));
-        sampled.put("basis", "sample");
+        final Map<String, Object> noBasis = withRule(logon(), Map.of("field", "action", "matches", "^(login|purge)$"));
+        noBasis.remove("basis");
 
         assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
-                "proposals", List.of(sampled)))).doesNotContain("one event type per documented message");
+                "proposals", List.of(noBasis)))).isEqualTo("Nothing recorded: one event type per documented message, "
+                                                           + "each sent with its own section. Authenticate-Logon "
+                                                           + "recognises purge of " + id("3. Records") + ".");
+    }
+
+    @Test
+    void aValueNoSectionOfTheManualGivesIsNotHeldToASection() {
+        pickAll();
+        final Map<String, Object> withUndocumented = withRule(logon(), Map.of("field", "action", "one_of",
+                List.of("login", "reboot")));
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(withUndocumented)))).doesNotContain("one event type per documented message");
     }
 
     @Test
