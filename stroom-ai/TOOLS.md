@@ -6963,7 +6963,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   documented message is refused, nothing recorded (`ManualSections.manyMessages`; one message spelt two ways, by case
   or spaces, is one). `confirm=true` is refused while the picked event sections (every event section before the pick)
   aren't done, naming the next and how many remain; a section whose messages each already have an event type of their
-  own (a long text repeating a listing's message) isn't waited for (`ManualSections.sectionsNotDone`). A type sent with a section whose rule recognises none of the
+  own (a long text repeating a listing's message) isn't waited for (`ManualSections.sectionsNotDone`), nor named next
+  or counted not done in the progress. A type sent with a section whose rule recognises none of the
   messages the section gives is refused, naming them (a message spelt another way, or a value of the sample's records,
   is the section's; `ManualSections.noneOfSection`).
   The documented step pages by the sections

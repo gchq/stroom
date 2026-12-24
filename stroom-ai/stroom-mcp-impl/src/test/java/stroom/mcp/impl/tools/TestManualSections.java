@@ -87,6 +87,40 @@ class TestManualSections {
             Restart it.
             """;
 
+    // A message catalogue: a listing of its messages, then a long text for each, and one long text of a message the
+    // listing doesn't have.
+    private static final String LONG_TEXTS = """
+            # Acme guide
+
+            ## 1. Fields
+
+            | Field | Meaning |
+            | --- | --- |
+            | action | What was done |
+            | user | Who did it |
+
+            ## 2. Messages
+
+            | Message | Text |
+            | --- | --- |
+            | QA01 | Vendor created |
+            | QA02 | Vendor changed |
+
+            ## 3. Long texts
+
+            ### 3.1 QA01: Vendor created
+
+            Diagnosis: none.
+
+            ### 3.2 QA02: Vendor changed
+
+            Diagnosis: none.
+
+            ### 3.3 QA03: Vendor deleted
+
+            Diagnosis: none.
+            """;
+
     private final BuildWorld world = new BuildWorld();
     private final HeldSchemas heldSchemas = Mockito.mock(HeldSchemas.class);
     private final SampleStreamTexts sampleStreamTexts = SampleStreamTextsMocks.mock();
@@ -609,37 +643,7 @@ class TestManualSections {
     void aSectionWhoseMessagesAllHaveTheirOwnTypeIsNotWaitedForWhenTheCatalogueIsConfirmed() {
         // A message catalogue's long texts repeat the listing's messages, one section each: the listing's types
         // cover them, so only a long text giving a message of its own is waited for.
-        final String manual = """
-                # Acme guide
-
-                ## 1. Fields
-
-                | Field | Meaning |
-                | --- | --- |
-                | action | What was done |
-                | user | Who did it |
-
-                ## 2. Messages
-
-                | Message | Text |
-                | --- | --- |
-                | QA01 | Vendor created |
-                | QA02 | Vendor changed |
-
-                ## 3. Long texts
-
-                ### 3.1 QA01: Vendor created
-
-                Diagnosis: none.
-
-                ### 3.2 QA02: Vendor changed
-
-                Diagnosis: none.
-
-                ### 3.3 QA03: Vendor deleted
-
-                Diagnosis: none.
-                """;
+        final String manual = LONG_TEXTS;
         keep(manual);
         final ManualOutline longTexts = ManualOutline.of(manual.strip() + "\n");
         final Map<String, String> ids = longTexts.sections().stream()
@@ -659,6 +663,26 @@ class TestManualSections {
                 BuildToolCalls.context());
 
         assertThat(text(Map.of("build", BUILD, "confirm", true))).doesNotContain("aren't done yet");
+    }
+
+    @Test
+    void theProgressPassesOverSectionsWhoseMessagesAllHaveTheirOwnTypeAsTheConfirmDoes() {
+        // Otherwise the next section named is a long text the listing's types already cover, and an agent following
+        // it reads every one.
+        keep(LONG_TEXTS);
+        final Map<String, String> ids = ManualOutline.of(LONG_TEXTS.strip() + "\n").sections().stream()
+                .collect(Collectors.toMap(section -> section.headingPath().getLast(), ManualSection::id));
+        call(Map.of("build", BUILD, "section", ids.get("2. Messages"), "sections", List.of("all")),
+                BuildToolCalls.context());
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "section", ids.get("2. Messages"), "proposals", List.of(vendor("Create-Vendor", "QA01"),
+                        vendor("Update-Vendor", "QA02"))), BuildToolCalls.context());
+
+        final Map<?, ?> progress = (Map<?, ?>) listed.get(ManualSections.PROGRESS);
+        assertThat(String.valueOf(progress.get("done"))).as("progress: %s", progress)
+                .isEqualTo("sections done 3 of 4 event-reference sections picked");
+        assertThat(String.valueOf(progress.get("next"))).startsWith(ids.get("3.3 QA03: Vendor deleted") + " ");
     }
 
     @Test

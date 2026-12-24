@@ -276,7 +276,8 @@ final class ManualSections implements ManualLookup {
         if (needsPick && !picked(manual, section)) {
             throw new ToolRefusal(section.id() + " (" + title(section) + ") is in a part of '" + manual.name()
                                   + "' the user left out: its event types aren't kept. "
-                                  + next(manual).map(nextOne -> "The next section to read: " + nextOne + ".")
+                                  + next(manual, owned(notes.notesOf(build), manual.outline()))
+                                          .map(nextOne -> "The next section to read: " + nextOne + ".")
                                           .orElse("Every section picked is done."));
         }
         if (proposals == null) {
@@ -555,7 +556,7 @@ final class ManualSections implements ManualLookup {
             now.put(DONE, done);
             return now;
         });
-        return progress(located.manual().withCache(cache));
+        return progress(build, located.manual().withCache(cache));
     }
 
     /// Clears the sections the user asked to be extracted again, so they are read and proposed afresh (a weaker
@@ -599,7 +600,7 @@ final class ManualSections implements ManualLookup {
                 now.put(DONE, done);
                 return now;
             });
-            progress = progress(manual.withCache(cache));
+            progress = progress(build, manual.withCache(cache));
         }
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put(RE_EXTRACT_ARG, count + " section(s) to extract again: read each and propose its event types again "
@@ -844,7 +845,7 @@ final class ManualSections implements ManualLookup {
             return Optional.empty();
         }
         return held(build, notesNow).stream()
-                .map(ManualSections::progress)
+                .map(manual -> progress(build, manual))
                 .filter(progress -> progress.containsKey("next") || progress.containsKey("changed"))
                 .findFirst();
     }
@@ -893,7 +894,7 @@ final class ManualSections implements ManualLookup {
         extracted.ifPresent(failed -> out.put("extraction_failed", "No side call's extraction (" + failed.failed()
                                                                   + "): read the text yourself."));
         out.put("text", text);
-        out.put(PROGRESS, progress(manual));
+        out.put(PROGRESS, progress(build, manual));
         out.put("hint", switch (section.kind()) {
             case FIELD_REFERENCE, GLOSSARY -> "Record its fields and conventions (labels, time format, how values "
                                               + "are written) through record_source_notes fields and summary: they "
@@ -946,7 +947,7 @@ final class ManualSections implements ManualLookup {
         if (!extracted.leftOut().isEmpty()) {
             out.put("extraction_left_out", extracted.leftOut());
         }
-        out.put(PROGRESS, progress(manual.withCache(cache)));
+        out.put(PROGRESS, progress(build, manual.withCache(cache)));
         out.put("hint", "The section's event types as a side call (" + extracted.by() + ") extracted them, its "
                         + "text not shown: map each to a proposal (TypeId, action, placements; recognised_by as "
                         + "given, else the field its value is in; examples as pointers from the entries'; basis "
@@ -1118,8 +1119,9 @@ final class ManualSections implements ManualLookup {
                 : NullSafe.nonBlankStringElse(NullSafe.get(caller, ToolCaller::name), "unknown");
     }
 
-    // How far the agent is through a manual's picked event sections.
-    private static Map<String, Object> progress(final Held manual) {
+    // How far the agent is through a manual's picked event sections, a section whose messages each have an event
+    // type of their own counted done, as the confirm counts it.
+    private Map<String, Object> progress(final String build, final Held manual) {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("manual", manual.name());
         if (!manual.cache().containsKey(PICKED)) {
@@ -1131,10 +1133,14 @@ final class ManualSections implements ManualLookup {
                 .filter(section -> section.kind() == SectionKind.EVENT_REFERENCE)
                 .filter(section -> picked(manual, section))
                 .toList();
-        final long done = picked.stream().filter(section -> !doneOf(manual, section).isEmpty()).count();
+        final Set<String> owned = owned(notes.notesOf(build), manual.outline());
+        final long done = picked.stream()
+                .filter(section -> !doneOf(manual, section).isEmpty()
+                                   || covered(manual.outline().messages(section), owned))
+                .count();
         out.put(PICKED, cut(String.join(", ", JsonValues.strings(manual.cache().get(PICKED)))));
         out.put("done", "sections done " + done + " of " + picked.size() + " event-reference sections picked");
-        next(manual).ifPresent(next -> out.put("next", next));
+        next(manual, owned).ifPresent(next -> out.put("next", next));
         final Set<String> by = new LinkedHashSet<>();
         manual.outline().sections().forEach(section -> {
             final String who = JsonValues.text(doneOf(manual, section).get(BY));
@@ -1179,12 +1185,14 @@ final class ManualSections implements ManualLookup {
                 : ""));
     }
 
-    // The first event section picked and not done, as "id heading (chars)".
-    private static Optional<String> next(final Held manual) {
+    // The first event section picked and not done, as "id heading (chars)": one whose messages each have an event
+    // type of their own (owned, by spelling) is passed over.
+    private static Optional<String> next(final Held manual, final Set<String> owned) {
         return manual.outline().sections().stream()
                 .filter(section -> section.kind() == SectionKind.EVENT_REFERENCE)
                 .filter(section -> picked(manual, section))
                 .filter(section -> doneOf(manual, section).isEmpty())
+                .filter(section -> !covered(manual.outline().messages(section), owned))
                 .findFirst()
                 .map(section -> section.id() + " " + title(section) + " (" + section.chars() + " chars)");
     }
