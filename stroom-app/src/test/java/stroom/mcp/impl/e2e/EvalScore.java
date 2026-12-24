@@ -233,10 +233,23 @@ final class EvalScore {
     private Map<String, Object> dataShares;
     // The distinct typed leaf paths below EventDetail by TypeId: null as the shares are.
     private Map<String, Object> typedPaths;
+    // Each name a case gives its event types' record (field -> value): the event type that recognises it is the one
+    // named, whatever the agent named it (expected.catalogue.named_records).
+    private Map<String, Object> namedRecords = Map.of();
+    // Whether the build splits the domain off users' Ids, as the user chose.
+    private boolean idsSplit;
 
     /// @param caseId The case.
     EvalScore(final String caseId) {
         this.caseId = caseId;
+    }
+
+    /// Says whether the build splits the domain off users' Ids, as the user chose (the translation's domain split
+    /// answer Split): a held-back record's user is then held as a User's Id and Domain.
+    ///
+    /// @param split Whether it does.
+    void idsSplit(final boolean split) {
+        this.idsSplit = split;
     }
 
     /// Scores the Events read from a case's Events streams (`score_events`).
@@ -1074,9 +1087,10 @@ final class EvalScore {
     /// - `recognised_two_ways`: each event type named, or at least so many, is recognised two or more ways.
     /// - `documentation_only`: each event type named, or at least so many, is from the documentation (`basis`
     ///   `documentation`) with no record in the sample. Cases give a count: which event types they are is told by
-    ///   their held-back records (`held_back` entries with `from_documentation: true`), never by TypeId names. A
-    ///   generated manual's names come with `documentation_only_messages` (name -> the message its records log): a
-    ///   type not so named that is from the documentation only and recognises that message is it, whatever its verb.
+    ///   their held-back records (`held_back` entries with `from_documentation: true`), never by TypeId names.
+    /// - `named_records`: for a generated case, each name its checks give an event type, with the record (field ->
+    ///   value) that type's records hold: an event type not so named whose rule recognises the record is the one named
+    ///   (a value given for a field no condition names is matched by any of the record's values).
     /// - `dropped`: each event type named is dropped.
     /// - `event_types_at_least`: the catalogue has at least so many event types that aren't dropped (one that grew
     ///   from a promoted build's, say).
@@ -1114,6 +1128,7 @@ final class EvalScore {
             return;
         }
         final List<Map<String, Object>> types = (List<Map<String, Object>>) catalogue.get("event_types");
+        namedRecords = maps(expected.get("named_records"));
         if (check != null) {
             sampleCounts = maps(check.get("counts"));
         }
@@ -1173,7 +1188,7 @@ final class EvalScore {
                     + least);
         }
         for (final String named : strings(expected.get("recognised_two_ways"))) {
-            final Map<String, Object> type = typeNamed(types, named);
+            final Map<String, Object> type = named(types, named);
             final int ways = type == null
                     ? 0
                     : ((List<?>) type.getOrDefault("recognised_by", List.of())).size();
@@ -1183,8 +1198,7 @@ final class EvalScore {
                             ? " way"
                             : " ways") + ", expected two or more");
         }
-        scoreDocumentationOnly(expected.get("documentation_only"), maps(expected.get("documentation_only_messages")),
-                types, check);
+        scoreDocumentationOnly(expected.get("documentation_only"), types, check);
         if (expected.get("event_types_at_least") instanceof final Number least) {
             final long real = types.stream().filter(type -> !Boolean.TRUE.equals(type.get("drop"))).count();
             catalogueCheck("at least " + least + " event types", real >= least.longValue(), "the catalogue has "
@@ -1196,7 +1210,7 @@ final class EvalScore {
         scoreRecognisedValues(strings(expected.get("recognises_values")), types);
         scoreRecognisedOnce(strings(expected.get("recognised_once")), types);
         for (final String named : strings(expected.get("shared_value_unverified"))) {
-            final Map<String, Object> type = typeNamed(types, named);
+            final Map<String, Object> type = named(types, named);
             catalogueCheck(named + " kept from the documentation", type != null
                                                                    && DOCUMENTATION.equals(type.get("basis")),
                     type == null
@@ -1214,7 +1228,7 @@ final class EvalScore {
                                                                        + "condition (not: true or present: false)");
         }
         for (final String named : strings(expected.get("dropped"))) {
-            final Map<String, Object> type = typeNamed(types, named);
+            final Map<String, Object> type = named(types, named);
             catalogueCheck(named + " dropped", type != null && Boolean.TRUE.equals(type.get("drop")), type == null
                     ? "no event type " + named + " in the catalogue"
                     : typeIdOf(type) + " is not dropped");
@@ -1327,7 +1341,7 @@ final class EvalScore {
             return;
         }
         for (final String name : strings(expected)) {
-            final Map<String, Object> type = typeNamed(types, name);
+            final Map<String, Object> type = named(types, name);
             final Object records = type == null
                     ? null
                     : maps(counts.get(typeIdOf(type))).get("records");
@@ -1361,9 +1375,8 @@ final class EvalScore {
     }
 
     // documentation_only: the event types named (or at least so many) from the documentation, with no record in the
-    // sample (none counted by the check); one not named so is found by the message its records log, where given.
+    // sample (none counted by the check).
     private void scoreDocumentationOnly(final Object expected,
-                                        final Map<String, Object> messages,
                                         final List<Map<String, Object>> types,
                                         final Map<String, Object> check) {
         if (expected == null) {
@@ -1384,27 +1397,13 @@ final class EvalScore {
             return;
         }
         for (final String named : strings(expected)) {
-            final Map<String, Object> type = Optional.ofNullable(typeNamed(types, named))
-                    .orElseGet(() -> recognising(documented, messages.get(named)));
+            final Map<String, Object> type = named(types, named);
             catalogueCheck(named + " from documentation only", type != null && documented.contains(type),
                     type == null
                             ? "no event type " + named + " in the catalogue"
                             : typeIdOf(type) + " is not from documentation only (basis " + type.get("basis")
                               + ", " + maps(counts.get(typeIdOf(type))).get("records") + " record(s))");
         }
-    }
-
-    // The first of the event types whose conditions test the message (by its letters and digits), or null.
-    private static Map<String, Object> recognising(final List<Map<String, Object>> types, final Object message) {
-        if (message == null) {
-            return null;
-        }
-        final String wanted = lettersAndDigits(String.valueOf(message));
-        return types.stream()
-                .filter(type -> conditionValues(type).stream().anyMatch(value -> lettersAndDigits(value)
-                        .equals(wanted)))
-                .findFirst()
-                .orElse(null);
     }
 
     // Whether any way of recognising the event type tests the field (a held field's > read as the . of a nested
@@ -1454,6 +1453,70 @@ final class EvalScore {
 
     private static String spelling(final String field) {
         return field.replaceFirst("^meta:", "").replace('>', '.').replace('/', '.');
+    }
+
+    // The event type a check names: the one the name gives (typeNamed), else the first whose rule recognises the
+    // record the case gives the name (named_records), or null.
+    private Map<String, Object> named(final List<Map<String, Object>> types, final String name) {
+        final Map<String, Object> type = typeNamed(types, name);
+        return type != null
+                ? type
+                : recognisingRecord(types, maps(namedRecords.get(name)));
+    }
+
+    // The first event type with a way of recognising the record (field -> value) all of whose conditions hold for it,
+    // or null.
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> recognisingRecord(final List<Map<String, Object>> types,
+                                                         final Map<String, Object> record) {
+        if (record.isEmpty()) {
+            return null;
+        }
+        return types.stream()
+                .filter(type -> ((List<Map<String, Object>>) type.getOrDefault("recognised_by", List.of())).stream()
+                        .map(way -> (List<Map<String, Object>>) way.getOrDefault("when", List.of()))
+                        .anyMatch(when -> when.stream().anyMatch(EvalScore::testsAValue)
+                                          && when.stream().allMatch(condition -> holdsFor(condition, record))))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static boolean testsAValue(final Map<String, Object> condition) {
+        return condition.get("equals") != null || condition.get("one_of") != null || condition.get("matches") != null;
+    }
+
+    // Whether a condition holds for a record: its value (equals, one of one_of, or matching matches) is the record's
+    // value of the field (by its last name, any case), or any of its values where the record has no such field. A
+    // condition testing no value (present, not) holds.
+    private static boolean holdsFor(final Map<String, Object> condition, final Map<String, Object> record) {
+        final String field = lastName(String.valueOf(condition.get("field")));
+        final List<String> ofField = record.entrySet().stream()
+                .filter(entry -> lastName(entry.getKey()).equalsIgnoreCase(field))
+                .map(entry -> String.valueOf(entry.getValue()))
+                .toList();
+        final List<String> values = ofField.isEmpty()
+                ? record.values().stream().map(String::valueOf).toList()
+                : ofField;
+        if (condition.get("equals") != null) {
+            final String wanted = lettersAndDigits(String.valueOf(condition.get("equals")));
+            return values.stream().anyMatch(value -> lettersAndDigits(value).equals(wanted));
+        }
+        if (condition.get("one_of") != null) {
+            final List<String> wanted = strings(condition.get("one_of")).stream()
+                    .map(EvalScore::lettersAndDigits)
+                    .toList();
+            return values.stream().anyMatch(value -> wanted.contains(lettersAndDigits(value)));
+        }
+        if (condition.get("matches") != null) {
+            final Pattern pattern = Pattern.compile(String.valueOf(condition.get("matches")));
+            return values.stream().anyMatch(value -> pattern.matcher(value).find());
+        }
+        return true;
+    }
+
+    // A field's last name: after its last '.', '/', '>', '@' or ':' (meta:Operation, json.Operation: Operation).
+    private static String lastName(final String field) {
+        return field.replaceFirst("^.*[./>@:]", "");
     }
 
     // The event type the name gives (its TypeId in any case, with or without hyphens between words, or one of its
@@ -2298,7 +2361,9 @@ final class EvalScore {
                     : invalid + " event(s) invalid against the schema");
         }
         for (final String value : strings(entry.get("holds_values"))) {
-            final boolean held = read.stream().anyMatch(event -> holdsValue(event, value));
+            final boolean held = read.stream().anyMatch(event -> holdsValue(event, value))
+                                 || idsSplit && heldSplitAnywhere(read, value)
+                                 || heldAsNamed(read, maps(maps(entry.get("named_records")).get(value)), catalogue);
             runCheck(name + ": holds " + value, held, "no event holds it");
         }
         // TypeIds none may be written as: an event type whose value other types share, never recognised by it alone.
@@ -2413,6 +2478,54 @@ final class EvalScore {
                         : !counted
                                 ? "the catalogue's check counts no record of " + typeId
                                 : "also recognised by " + alsoRecognising);
+    }
+
+    // Whether some event's TypeId is the build's event type recognising the record a held-back entry gives the TypeId
+    // it holds (named_records): that type, whatever the agent named it.
+    private static boolean heldAsNamed(final List<Element> read,
+                                       final Map<String, Object> record,
+                                       final Map<String, Object> catalogue) {
+        if (record.isEmpty() || catalogue == null) {
+            return false;
+        }
+        final Map<String, Object> type = recognisingRecord(listOfMaps(catalogue.get("event_types")), record);
+        return type != null && read.stream().anyMatch(event -> typeIdOf(type).equals(typeId(event)));
+    }
+
+    // Whether some event holds a user's Id value (name@domain or DOMAIN\name) with its domain split off, anywhere: a
+    // User whose Id is the name and whose Domain is the domain.
+    private static boolean heldSplitAnywhere(final List<Element> events, final String value) {
+        final Matcher qualified = DOMAIN_QUALIFIED.matcher(value);
+        if (!qualified.matches()) {
+            return false;
+        }
+        final String id = value.replaceFirst("^[^\\\\]*\\\\", "").replaceFirst("@.*$", "");
+        final String domain = qualified.group(1) != null
+                ? qualified.group(1)
+                : qualified.group(2);
+        final List<Element> users = new ArrayList<>();
+        events.forEach(event -> collectNamed(event, "User", users));
+        return users.stream().anyMatch(user -> named(user, "Id").stream()
+                                                       .anyMatch(element -> id.equals(directText(element).strip()))
+                                               && named(user, "Domain").stream()
+                                                       .anyMatch(element -> domain.equals(directText(element)
+                                                               .strip())));
+    }
+
+    // The elements named so at or below an element, in document order.
+    private static void collectNamed(final Element element, final String name, final List<Element> out) {
+        final String local = element.getLocalName() != null
+                ? element.getLocalName()
+                : element.getNodeName();
+        if (name.equals(local)) {
+            out.add(element);
+        }
+        final NodeList children = element.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof final Element child) {
+                collectNamed(child, name, out);
+            }
+        }
     }
 
     // Whether an element, or any below it, holds the value as its text or an attribute's.

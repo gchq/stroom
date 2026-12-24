@@ -40,6 +40,10 @@ import static org.assertj.core.api.Assertions.tuple;
 @SuppressWarnings("unchecked")
 class TestEvalScore {
 
+    // The held-back GetApp record of the Roster service, as the case names its event type's record.
+    private static final Map<String, Object> ROSTER_APP = Map.of("Operation", "GetApp", "RecordType", "25",
+            "Workload", "Roster");
+
     private static final String LOGON = event("<EventTime><TimeCreated>2026-09-28T08:01:12.000Z</TimeCreated>"
                                               + "</EventTime>", "<TypeId>Authenticate-Logon</TypeId>"
                                                                 + "<Description>Signed in</Description><Authenticate>"
@@ -1989,9 +1993,10 @@ class TestEvalScore {
     }
 
     @Test
-    void aDocumentedTypeNamedWithAnotherVerbIsFoundByItsMessage() {
-        // The agent's verb for a message may differ from the generator's (WriteChangeDocument for Document): the
-        // type is the one from the documentation only that recognises the message its held-back records log.
+    @SuppressWarnings("unchecked")
+    void anEventTypeNamedOtherwiseIsFoundByTheRecordItsNameIsGivenFor() {
+        // The agent's names may differ from the generator's (WriteChangeDocument-Role for Document-Role): a named check
+        // takes the event type that recognises the record its name is given for.
         final Map<String, Object> notes = catalogue();
         final List<Map<String, Object>> types = (List<Map<String, Object>>) notes.get("event_types");
         types.add(eventType("WriteChangeDocument-Role", "documented", List.of(
@@ -2000,15 +2005,79 @@ class TestEvalScore {
                 Map.of("field", "message_id", "equals", "QK22")), "user_confirmed", false));
         final Map<String, Object> expected = new LinkedHashMap<>();
         expected.put("documentation_only", List.of("Document-Role", "Print-RoleSheet", "Purge-Role"));
-        expected.put("documentation_only_messages", Map.of("Document-Role", "QK 21", "Print-RoleSheet", "QK22",
-                "Purge-Role", "QK23"));
+        expected.put("named_records", Map.of("Document-Role", Map.of("message", "QK 21"), "Print-RoleSheet",
+                Map.of("message", "QK22"), "Purge-Role", Map.of("message", "QK23")));
         final EvalScore score = new EvalScore("c");
 
         score.scoreCatalogue(expecting(Map.of("catalogue", expected)), notes, check(List.of()));
 
-        // Print-RoleSheet's message is recognised only by a type the user confirmed, and nothing recognises QK23.
+        // Print-RoleSheet's record is recognised by a type the user confirmed, and nothing recognises QK23.
         assertThat((List<String>) score.toMap().get("problems")).containsExactly(
-                "no event type Print-RoleSheet in the catalogue", "no event type Purge-Role in the catalogue");
+                "Print-Role is not from documentation only (basis user_confirmed, null record(s))",
+                "no event type Purge-Role in the catalogue");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSharedOperationsNamedTypeIsTheOneWhoseRuleRecognisesTheRestOfItsRecordToo() {
+        // Two services log GetApp, told apart by their records' RecordType (and Workload).
+        final Map<String, Object> notes = catalogue();
+        final List<Map<String, Object>> types = (List<Map<String, Object>>) notes.get("event_types");
+        types.add(recognisedWhen("Get-App", "user_confirmed", List.of(Map.of("field", "Operation", "equals",
+                "GetApp"), Map.of("field", "RecordType", "equals", "12"))));
+        types.add(recognisedWhen("Get-Roster-App", "documentation", List.of(Map.of("field", "Operation", "equals",
+                "GetApp"), Map.of("field", "RecordType", "equals", "25"))));
+        final Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("documentation_only", List.of("View-RosterApp"));
+        expected.put("shared_value_unverified", List.of("View-RosterApp"));
+        expected.put("named_records", Map.of("View-RosterApp", ROSTER_APP));
+        final EvalScore score = new EvalScore("c");
+
+        score.scoreCatalogue(expecting(Map.of("catalogue", expected)), notes, check(List.of()));
+
+        assertThat((List<String>) score.toMap().get("problems")).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aHeldBackRecordHoldsItsTypeNamedOtherwiseAndItsUsersNameSplitWhereTheUserChoseSplit() {
+        final Map<String, Object> entry = Map.of("name", "GetApp (Roster)", "holds_values", List.of(
+                "erin@corvane.example", "View-RosterApp"), "named_records", Map.of("View-RosterApp", ROSTER_APP));
+        final Map<String, Object> catalogue = Map.of("event_types", List.of(
+                recognisedWhen("Get-App", "documentation", List.of(Map.of("field", "Operation", "equals", "GetApp"),
+                        Map.of("field", "RecordType", "equals", "12"))),
+                recognisedWhen("Get-Roster-App", "documentation", List.of(Map.of("field", "Operation", "equals",
+                        "GetApp"), Map.of("field", "RecordType", "equals", "25")))));
+        final EvalScore split = new EvalScore("c");
+        split.idsSplit(true);
+        split.scoreHeldBack(entry, List.of(rosterApp("Get-Roster-App")), List.of(true), catalogue, null);
+        final EvalScore whole = new EvalScore("c");
+        whole.scoreHeldBack(entry, List.of(rosterApp("Get-Roster-App")), List.of(true), catalogue, null);
+        final EvalScore other = new EvalScore("c");
+        other.idsSplit(true);
+        other.scoreHeldBack(entry, List.of(rosterApp("Get-App")), List.of(true), catalogue, null);
+
+        assertThat((List<String>) split.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) whole.toMap().get("problems")).containsExactly(
+                "held back GetApp (Roster): holds erin@corvane.example: no event holds it");
+        assertThat((List<String>) other.toMap().get("problems")).containsExactly(
+                "held back GetApp (Roster): holds View-RosterApp: no event holds it");
+    }
+
+    // An event written of the held-back GetApp record as the event type named, its user's name split from its domain.
+    private static String rosterApp(final String typeId) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventSource><User><Id>erin</Id><Domain>corvane.example"
+               + "</Domain></User></EventSource><EventDetail><TypeId>" + typeId + "</TypeId><View><Data "
+               + "Name=\"Operation\" Value=\"GetApp\"/></View></EventDetail></Event></Events>";
+    }
+
+    // An event type recognised one way, by all the conditions given.
+    private static Map<String, Object> recognisedWhen(final String typeId,
+                                                      final String basis,
+                                                      final List<Map<String, Object>> when) {
+        final Map<String, Object> type = eventType(typeId, typeId, List.of(), basis, false);
+        type.put("recognised_by", List.of(Map.of("when", when, "names", List.of())));
+        return type;
     }
 
     @Test

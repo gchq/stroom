@@ -482,6 +482,15 @@ final class EvalPurviewManual {
         return sb.append('}').toString();
     }
 
+    // The fields of an activity's records that tell its event type: its operation, RecordType and service.
+    private static Map<String, Object> namedRecord(final Activity activity) {
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("Operation", activity.operation());
+        record.put("RecordType", String.valueOf(activity.section().recordType()));
+        record.put("Workload", activity.section().service().name());
+        return record;
+    }
+
     private static String pair(final String key, final String value) {
         return "\"" + key + "\":\"" + value + "\"";
     }
@@ -517,6 +526,7 @@ final class EvalPurviewManual {
             entry.put("forbidden_types", List.of("Unknown"));
             entry.put("schema_valid", true);
             entry.put("holds_values", List.of(user + "@" + DOMAIN, objectId(activity, 500 + i), activity.typeId()));
+            entry.put("named_records", Map.of(activity.typeId(), namedRecord(activity)));
             entries.add(entry);
         }
         return entries;
@@ -636,12 +646,12 @@ final class EvalPurviewManual {
     private static Map<String, Object> expectedCatalogue(final Built built) {
         final Map<String, Object> catalogue = new LinkedHashMap<>();
         catalogue.put("documentation_only", built.heldBack().stream().map(Activity::typeId).toList());
-        // A shared operation's message is two services' too: its type is known only by its name.
-        final Map<String, Object> messages = new LinkedHashMap<>();
-        built.heldBack().stream()
-                .filter(activity -> !activity.shared())
-                .forEach(activity -> messages.put(activity.typeId(), activity.operation()));
-        catalogue.put("documentation_only_messages", messages);
+        // Each type named by its records' operation, RecordType and Workload, whatever the agent names it.
+        final Map<String, Object> named = new LinkedHashMap<>();
+        built.heldBack().forEach(activity -> named.put(activity.typeId(), namedRecord(activity)));
+        named.put(built.beyondType().typeId(), namedRecord(built.beyondType()));
+        built.loose().forEach(activity -> named.put(activity.typeId(), namedRecord(activity)));
+        catalogue.put("named_records", named);
         catalogue.put("found_beyond_sample", List.of(built.beyondType().typeId()));
         final List<String> once = new ArrayList<>();
         built.respelt().forEach(activity -> once.add(activity.operation()));

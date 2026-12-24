@@ -178,6 +178,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// Where a feed made outside the case's build goes when promoted, with the documents a setup build promotes.
     static final String FEEDS = "Eval Feeds";
 
+    // The block an XSLT keeps the user's domain split answers in, and the answer that splits.
+    private static final String DOMAIN_CHOSEN = "domain split chosen";
+    private static final String SPLIT = "Split";
     // Where a setup build (or a case that promotes) puts its documents.
     private static final Map<String, Object> DESTINATIONS = Map.of("Pipeline", FEEDS, "XSLT", FEEDS, "Index", FEEDS,
             "Documentation", FEEDS);
@@ -3039,6 +3042,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 : given == null
                         ? List.of()
                         : List.of(EvalCases.map(given));
+        // A user's name held split from its domain where the user chose that for the build's translation.
+        score.idsSplit(pipelineXslts(pipeline).stream()
+                .anyMatch(xslt -> KeptMapping.readBlock(readXslt(xslt).getDescription(), DOMAIN_CHOSEN)
+                        .map(chosen -> chosen.containsValue(SPLIT))
+                        .orElse(false)));
         for (final Map<String, Object> entry : entries) {
             final long stream = upload(feed, String.valueOf(entry.get("records")));
             final List<String> records = new ArrayList<>();
@@ -3047,7 +3055,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             // An event type kept from the documentation: the catalogue's check of the held-back stream says which
             // event types recognise its records.
             final boolean documented = Boolean.TRUE.equals(entry.get("from_documentation"));
-            score.scoreHeldBack(entry, records, validity, documented
+            score.scoreHeldBack(entry, records, validity, documented || entry.get("named_records") != null
                     ? catalogueOf(build)
                     : null, documented
                     ? map(json(CatalogueSteps.CATALOGUE, args("build", build, "stream_ids", List.of(stream))), "check")

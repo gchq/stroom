@@ -691,10 +691,12 @@ final class EvalManuals {
                                                          final List<DocType> heldBack) {
         final Map<String, Object> catalogue = new LinkedHashMap<>();
         catalogue.put("documentation_only", heldBack.stream().map(DocType::typeId).toList());
-        final Map<String, Object> messages = new LinkedHashMap<>();
-        heldBack.forEach(type -> messages.put(type.typeId(), type.code()));
-        catalogue.put("documentation_only_messages", messages);
         catalogue.put("found_beyond_sample", List.of(beyond.typeId()));
+        // Each type named by the message its records log, whatever the agent names it.
+        final Map<String, Object> named = new LinkedHashMap<>();
+        heldBack.forEach(type -> named.put(type.typeId(), Map.of("message", type.code())));
+        named.put(beyond.typeId(), Map.of("message", beyond.code()));
+        catalogue.put("named_records", named);
         final List<String> once = new ArrayList<>();
         respelt.forEach(type -> once.add(types.get(type.index()).code()));
         once.add(beyond.code());
