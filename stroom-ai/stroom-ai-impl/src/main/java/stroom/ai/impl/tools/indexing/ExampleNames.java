@@ -577,7 +577,8 @@ public final class ExampleNames {
     /// parts: `Email.Recipient.Domain` paired with `EventDetail/Send/Destination/User/Domain` gives
     /// `EventDetail/Send/Destination/User` as `Email.Recipient`. Only prefixes the pairs agree on are kept: none
     /// for a path two names give different prefixes, nor for a name prefix two paths take. A name of one part, a
-    /// name exempt from any style, and a leading part that is only the path's root (EventDetail) give none.
+    /// name exempt from any style, and a leading part that is only the path's root or the element under it
+    /// (EventDetail, or the action element EventDetail/Send) give none.
     ///
     /// @param pairs The example's names, each with the event-logging path it was paired with.
     /// @return The name prefix for each leading part of a path, the parts joined with `/`.
@@ -608,9 +609,11 @@ public final class ExampleNames {
             return null;
         }
         final List<String> elements = elements(path);
+        // Below the root, a leading part must go beyond the element under it (EventDetail/Send/Destination/User, not
+        // the action element EventDetail/Send alone, whose other paths it would all rename).
         final int least = elements.isEmpty() || !ROOTS.contains(elements.getFirst())
                 ? 1
-                : 2;
+                : 3;
         for (int keep = elements.size() - 1; keep >= least; keep--) {
             final String rest = squash(String.join("", elements.subList(keep, elements.size())));
             for (int tail = 1; tail < nameParts.size(); tail++) {

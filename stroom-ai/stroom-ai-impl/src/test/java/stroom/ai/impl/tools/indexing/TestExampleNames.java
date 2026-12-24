@@ -67,11 +67,11 @@ class TestExampleNames {
     @Test
     void theLongestLeadingPartWhoseRestIsTheNamesEndIsTaken() {
         // UserId is User/Id run together: the rest is two elements, the leading part shorter.
-        assertThat(ExampleNames.namePrefixes(Map.of("Actor.UserId", "EventDetail/Authenticate/User/Id")))
-                .containsExactlyEntriesOf(Map.of("EventDetail/Authenticate", "Actor"));
+        assertThat(ExampleNames.namePrefixes(Map.of("Actor.UserId", "EventDetail/Authenticate/Target/User/Id")))
+                .containsExactlyEntriesOf(Map.of("EventDetail/Authenticate/Target", "Actor"));
         // Id alone is the name's end too: the path's longest leading part is taken.
-        assertThat(ExampleNames.namePrefixes(Map.of("Actor.User.Id", "EventDetail/Authenticate/User/Id")))
-                .containsExactlyEntriesOf(Map.of("EventDetail/Authenticate/User", "Actor.User"));
+        assertThat(ExampleNames.namePrefixes(Map.of("Actor.User.Id", "EventDetail/Authenticate/Target/User/Id")))
+                .containsExactlyEntriesOf(Map.of("EventDetail/Authenticate/Target/User", "Actor.User"));
     }
 
     @Test
@@ -95,7 +95,7 @@ class TestExampleNames {
     void namesWhoseEndIsNotThePathsOrThatOnlyRenameTheRootLearnNothing() {
         // Paired by meaning, its end another element: nothing corresponds.
         assertThat(ExampleNames.namePrefixes(Map.of("Email.Recipient.Id", RECIPIENT + "EmailAddress"))).isEmpty();
-        // The root alone is too broad a prefix.
+        // The root alone is too broad a prefix, as is the root and one element below it.
         assertThat(ExampleNames.namePrefixes(Map.of("Event.TypeId", "EventDetail/TypeId"))).isEmpty();
         // Names exempt from any style.
         assertThat(ExampleNames.namePrefixes(Map.of("@timestamp", "EventTime/TimeCreated"))).isEmpty();
@@ -149,7 +149,8 @@ class TestExampleNames {
 
     @Test
     void theLongestLearnedPrefixOfAPathNamesIt() {
-        // Email.Subject gives the Send itself the name Email; the recipient's own prefix is longer.
+        // Email.Subject would give the Send itself the name Email, but the action element alone teaches no prefix:
+        // only the recipient's, below it, names a path.
         final Named named = mail(fields("StreamId id @StreamId",
                 "SendSubject keyword " + SEND + "Subject",
                 "SendDestinationUserDomain keyword " + RECIPIENT + "Domain",
@@ -158,7 +159,24 @@ class TestExampleNames {
 
         assertThat(bySource(named.fields())).containsEntry(SEND + "Subject", "Email.Subject")
                 .containsEntry(RECIPIENT + "EmailAddress", "Email.Recipient.EmailAddress")
-                .containsEntry(SEND + "Outcome/Success", "Email.OutcomeSuccess");
+                .containsEntry(SEND + "Outcome/Success", "Send.Outcome.Success");
+    }
+
+    @Test
+    void aPairOneLevelBelowTheRootTeachesNoPrefix() {
+        // EventDetail/Send is the action element alone: too broad a prefix to name the Send's other paths by.
+        assertThat(ExampleNames.namePrefixes(Map.of("Email.Subject", SEND + "Subject"))).isEmpty();
+        assertThat(ExampleNames.namePrefixes(Map.of("Actor.Id", "EventSource/User/Id"))).isEmpty();
+
+        final Named named = mail(fields("StreamId id @StreamId",
+                "SendSubject keyword " + SEND + "Subject",
+                "SendOutcomeSuccess boolean " + SEND + "Outcome/Success",
+                "SendOutcomeDescription keyword " + SEND + "Outcome/Description"));
+
+        assertThat(bySource(named.fields())).containsEntry(SEND + "Subject", "Email.Subject")
+                .containsEntry(SEND + "Outcome/Success", "Send.Outcome.Success")
+                .containsEntry(SEND + "Outcome/Description", "Send.Outcome.Description");
+        assertThat(named.notes()).noneMatch(n -> n.contains("named under the prefix"));
     }
 
     @Test
