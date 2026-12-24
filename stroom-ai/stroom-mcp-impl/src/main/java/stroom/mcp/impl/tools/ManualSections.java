@@ -90,6 +90,8 @@ final class ManualSections implements ManualLookup {
     static final String PROGRESS = "manual_progress";
 
     private static final String REFERENCE = "reference";
+    // The fewest letters and digits a message run together with another in one table cell is taken from.
+    private static final int MIN_RUN_TOGETHER = 4;
     private static final String REFERENCE_UUID = "reference_uuid";
     private static final String TEXT_SHA256 = "text_sha256";
     private static final String VERSION = "extraction_version";
@@ -372,7 +374,8 @@ final class ManualSections implements ManualLookup {
             final List<Test> tests = tests(JsonValues.maps(proposal.get("recognised_by")));
             final boolean recognisesOwn = own.stream()
                     .anyMatch(message -> tests.stream().anyMatch(test -> test.recognises(message)))
-                    || values.stream().anyMatch(value -> ownLetters.contains(lettersAndDigits(value)));
+                    || values.stream().anyMatch(value -> ownLetters.contains(lettersAndDigits(value))
+                                                        || runTogetherIn(lettersAndDigits(value), ownLetters));
             if (!recognisesOwn) {
                 elsewhere.add(JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID)));
             }
@@ -384,6 +387,14 @@ final class ManualSections implements ManualLookup {
                         : "") + " none of the messages " + located.section().id() + " gives (" + some(own)
                               + "): a section's event types are those of its own messages; send each other one with "
                               + "the section that gives its message.");
+    }
+
+    // Whether a value (by its letters and digits) starts or ends a longer message: a table cell running two messages
+    // together with no separator gives each of them.
+    private static boolean runTogetherIn(final String value, final Set<String> messages) {
+        return value.length() >= MIN_RUN_TOGETHER
+               && messages.stream().anyMatch(message -> message.length() > value.length()
+                                                        && (message.startsWith(value) || message.endsWith(value)));
     }
 
     // A message by its letters and digits alone, lower case.

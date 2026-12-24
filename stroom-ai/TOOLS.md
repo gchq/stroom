@@ -6966,7 +6966,7 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   own (a long text repeating a listing's message) isn't waited for (`ManualSections.sectionsNotDone`), nor named next
   or counted not done in the progress. A type sent with a section whose rule recognises none of the
   messages the section gives is refused, naming them (a message spelt another way, or a value of the sample's records,
-  is the section's; `ManualSections.noneOfSection`).
+  is the section's, as is one starting or ending a cell that runs two messages together; `ManualSections.noneOfSection`).
   The documented step pages by the sections
   (`ManualLookup`): each documented type's section is the one whose TypeIds test for its values, with its examples
   as pointers (`ExtractionEntry.examples`).   **In the chat**, where a side call can be made (`ModelSideCalls`; never over /mcp without sampling), an event

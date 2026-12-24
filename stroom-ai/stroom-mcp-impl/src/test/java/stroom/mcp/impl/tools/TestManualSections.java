@@ -836,6 +836,44 @@ class TestManualSections {
     }
 
     @Test
+    void aSectionsTypesOfTwoMessagesItsTableRunsTogetherAreNotRefused() {
+        // A vendor's table can run two messages together in one cell, with no separator: each is the section's own.
+        final String manual = """
+                # Acme guide
+
+                ## 1. Fields
+
+                | Field | Meaning |
+                | --- | --- |
+                | action | What was done |
+                | user | Who did it |
+
+                ## 2. Messages
+
+                | Message | Text |
+                | --- | --- |
+                | VendorCreated | Vendor created |
+                | VendorMemberAddedVendorMemberRemoved | Someone added to a vendor or taken off one |
+                """;
+        keep(manual);
+        final ManualOutline outline = ManualOutline.of(manual.strip() + "\n");
+        final ManualSection messages = outline.sections().stream()
+                .filter(section -> section.headingPath().getLast().equals("2. Messages"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(outline.messages(messages)).contains("VendorMemberAddedVendorMemberRemoved");
+        call(Map.of("build", BUILD, "section", messages.id(), "sections", List.of("all")), BuildToolCalls.context());
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", messages.id(),
+                "proposals", List.of(vendor("Add-VendorMember", "VendorMemberAdded"),
+                        vendor("Remove-VendorMember", "VendorMemberRemoved"))))).doesNotContain("none of the messages");
+        // A message of no cell's start or end is still refused.
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", messages.id(),
+                "proposals", List.of(vendor("Rename-VendorMember", "VendorMemberRenamed")))))
+                .contains("Rename-VendorMember recognises none of the messages");
+    }
+
+    @Test
     void aValueNoSectionOfTheManualGivesIsNotHeldToASection() {
         pickAll();
         final Map<String, Object> withUndocumented = withRule(logon(), Map.of("field", "action", "one_of",
