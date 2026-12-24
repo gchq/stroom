@@ -172,7 +172,8 @@ Don't rebuild while a dev node or a long test run is using the jars.
   `./gradlew :stroom-app:test --tests 'stroom.mcp.impl.e2e.TestE2eTranslation'`.
 * **Model evaluation.** `TestModelEvaluation` (in `stroom-ai-impl`'s tests) runs a small set of real prompts
   against a real model through the real agent loop, to compare the tools the agent chooses and what it answers
-  before and after a change. It is not part of the build: it needs a model, costs tokens, and a model's answers
+  before and after a change. It is not part of the build (it is `@ModelEvalTest`, run only by the
+  `modelEvalTest` task): it needs a model, costs tokens, and a model's answers
   vary from run to run, so compare reports rather than expecting every check to pass every time. It runs over a
   small fixed Stroom held in memory (`ModelEvaluationWorld`: feeds, a pipeline and its processor filter, an index,
   a dashboard, processor and server tasks, system properties, canned query results, and a fake MCP server whose
@@ -180,8 +181,7 @@ Don't rebuild while a dev node or a long test run is using the jars.
 
   ```bash
   export STROOM_AI_EVAL_API_KEY=...   # Not needed for a local server without one.
-  ./gradlew :stroom-ai:stroom-ai-impl:test --tests '*TestModelEvaluation*' \
-    -DrunModelEvaluation=true \
+  ./gradlew :stroom-ai:stroom-ai-impl:modelEvalTest \
     -DtestAiEvalBaseUrl=https://api.openai.com/v1/ \
     -DtestAiEvalModel=gpt-4.1
   ```

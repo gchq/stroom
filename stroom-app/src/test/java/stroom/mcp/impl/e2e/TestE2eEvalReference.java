@@ -34,8 +34,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// would, with no model ([AbstractEvalTest#runReference]).
 ///
 /// A case passes when its Events hold what it expects, they are indexed and found, and nothing else was found
-/// wrong on the way. Each case's score is written to `build/eval-reference/<case>.json`. All 61 builds take about 25
-/// minutes; `STROOM_EVAL_CASES=12,35` (or `-DtestEvalCases=12,35`) runs only those.
+/// wrong on the way. Each case's score is written to `build/eval-reference/<case>.json`. The full walk of every case
+/// takes hours, so select the cases to run: `STROOM_EVAL_CASES=12,35` (or `-DtestEvalCases=12,35`) runs only those.
 ///
 /// It is an [EvalTest], so the `test` task leaves it out: run it with the `evalTest` task, e.g.
 /// `./gradlew :stroom-app:evalTest --tests '*TestE2eEvalReference' -DtestEvalCases=12,35`, with the database and

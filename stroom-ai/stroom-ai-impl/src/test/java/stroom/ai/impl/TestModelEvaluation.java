@@ -19,6 +19,7 @@ package stroom.ai.impl;
 import stroom.ai.impl.ModelEvaluationWorld.Run;
 import stroom.ai.impl.ModelEvaluationWorld.ToolCall;
 import stroom.security.shared.AppPermission;
+import stroom.test.common.ModelEvalTest;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -26,7 +27,6 @@ import stroom.util.logging.LambdaLoggerFactory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -54,12 +54,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// tools the agent chooses, and what it answers, before and after a change. It is not part of the build: it needs
 /// a model, costs tokens, and a model's answers vary from run to run.
 ///
-/// Run with `-DrunModelEvaluation=true`, the model given by `-DtestAiEvalBaseUrl` (an OpenAI-compatible API, e.g.
-/// `https://api.openai.com/v1/`) and `-DtestAiEvalModel`, and its API key in the `STROOM_AI_EVAL_API_KEY`
+/// It is a [ModelEvalTest], so it runs only by the `modelEvalTest` task, e.g.
+/// `./gradlew :stroom-ai:stroom-ai-impl:modelEvalTest`, with the model given by `-DtestAiEvalBaseUrl` (an
+/// OpenAI-compatible API, e.g. `https://api.openai.com/v1/`) and `-DtestAiEvalModel`, and its API key in the `STROOM_AI_EVAL_API_KEY`
 /// environment variable. `-DtestAiEvalScenarios=a,b` runs only the scenarios named. The scenarios are in
 /// `stroom/ai/impl/eval/scenarios.json`. A report of each scenario's tool calls and checks is written to
 /// `build/ai-eval/` (or `-DtestAiEvalReportDir`), and the test fails if any check failed.
-@EnabledIfSystemProperty(named = "runModelEvaluation", matches = "true")
+@ModelEvalTest
 class TestModelEvaluation {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestModelEvaluation.class);
@@ -256,7 +257,7 @@ class TestModelEvaluation {
 
     private static String requiredProperty(final String name) {
         final String value = System.getProperty(name);
-        assertThat(value).as("System property %s", name).isNotBlank();
+        assertThat(value).as("The model to evaluate: system property %s (-D%s=...)", name, name).isNotBlank();
         return value;
     }
 
