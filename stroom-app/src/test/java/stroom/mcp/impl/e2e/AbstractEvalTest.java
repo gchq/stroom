@@ -4160,12 +4160,21 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             return counts;
         }
         final ElasticTestNode node = ElasticTestNode.getOrSkip();
-        node.refresh(indexName);
+        boolean indexed = true;
+        try {
+            node.refresh(indexName);
+        } catch (final AssertionError e) {
+            // No such index (nothing was indexed): every value is held by no document, so the other checks still run.
+            indexed = false;
+        }
+        final boolean anyDocuments = indexed;
         expected.forEach((field, values) -> {
             final Map<String, Long> byValue = new LinkedHashMap<>();
             for (final String value : EvalCases.strings(values)) {
-                byValue.put(value, node.count(indexName, JsonUtil.writeValueAsString(Map.of("term",
-                        Map.of(field, value)), false)));
+                byValue.put(value, anyDocuments
+                        ? node.count(indexName, JsonUtil.writeValueAsString(Map.of("term", Map.of(field, value)),
+                                false))
+                        : 0L);
             }
             counts.put(field, byValue);
         });
