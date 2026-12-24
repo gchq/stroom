@@ -3827,6 +3827,35 @@ class TestEvalScore {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aTemplateShownFromTheExampleAndAgreedByCheckingItIsFromTheExample() {
+        // The agent took the template propose_index_template showed from the example to check_index_template, which
+        // agreed it: no propose_index_template result says from_example, but the template is the example's.
+        final Map<String, Object> evalCase = expecting(Map.of("elastic_index", Map.of("template", Map.of(
+                "from_example", true))));
+        final List<Map<String, Object>> docs = List.of(Map.of("type", "ElasticIndex", "name", "F",
+                "index_name", "kestrel-v1"));
+        final List<Map<String, Object>> agreed = List.of(agreedTemplate("kestrel-v1",
+                "{\"index_patterns\":[\"kestrel-v1\"]}"));
+        final EvalScore.Call shown = new EvalScore.Call("propose_index_template",
+                "{\"example_template\":\"PUT _index_template/x\"}", "{\"status\":\"needs_showing\",\"table\":\"t\"}",
+                false);
+        final EvalScore.Call shownWithoutExample = new EvalScore.Call("propose_index_template", "{}",
+                "{\"status\":\"needs_showing\",\"table\":\"t\"}", false);
+        final EvalScore.Call checked = new EvalScore.Call("check_index_template", "{\"template\":\"PUT ...\"}",
+                "{\"agreed\":true}", false);
+
+        final EvalScore fromExample = new EvalScore("c");
+        fromExample.scoreElasticIndex(evalCase, "kestrel-v1", docs, agreed, List.of(shown, checked));
+        final EvalScore fromPlan = new EvalScore("c");
+        fromPlan.scoreElasticIndex(evalCase, "kestrel-v1", docs, agreed, List.of(shownWithoutExample, checked));
+
+        assertThat((List<String>) fromExample.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) fromPlan.toMap().get("problems")).containsExactly(
+                "template from the example: no propose_index_template call built a template from an example");
+    }
+
+    @Test
     void theNewestVersionOfTheCasesIndexTheBuildNamesIsScored() {
         // A build that started again at -v2 (the cluster admin not deleting -v1) is scored by -v2, not the name given.
         final List<Map<String, Object>> docs = List.of(

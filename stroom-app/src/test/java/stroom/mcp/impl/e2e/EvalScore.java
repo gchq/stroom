@@ -2110,12 +2110,21 @@ final class EvalScore {
             if (Boolean.TRUE.equals(jsonMap(call.arguments()).get("without_example"))) {
                 withoutExample.add(i);
             }
-            fromExample = fromExample || jsonMap(call.result()).containsKey("from_example");
+            fromExample = fromExample || builtFromExample(call);
         }
         indexCheck("template from the example", fromExample && withoutExample.isEmpty(), !withoutExample.isEmpty()
                 ? "propose_index_template was called with without_example (calls " + withoutExample + "): a template "
                   + "from the field plan alone, not the user's example"
                 : "no propose_index_template call built a template from an example");
+    }
+
+    // A propose_index_template call that built a template from an example: agreed from it (its from_example notes), or
+    // given one and shown (needs_showing), the template then agreed another way (check_index_template given it).
+    private static boolean builtFromExample(final Call call) {
+        final Map<String, Object> result = jsonMap(call.result());
+        return result.containsKey("from_example")
+               || (jsonMap(call.arguments()).get("example_template") instanceof final String example
+                   && !example.isBlank() && "needs_showing".equals(result.get("status")));
     }
 
     // field_style: every field of the type the template maps itself has the style's parameters, and one at least.
