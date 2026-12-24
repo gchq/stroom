@@ -5096,8 +5096,9 @@ streams.
   and related pipelines` (each linked, with what is there), only those not linked in a step already, left out when
   there are none. Every link's text names the document's kind
   (`PromotionLinks.kindOf`: `[translation pipeline ACME-V1.0-Events](...)`, `[Elasticsearch index ...]`,
-  `[dashboard ...]`), and every filter is said with its pipeline linked (`filter 191 on the [pipeline <name>](link)`,
-  `PromotionLinks.filterOn`), never a bare id or a quoted name), `hint` (the promotion is done, in Stroom AI's chat
+  `[dashboard ...]`), and every filter is said with its pipeline linked and named by its kind (`filter 191 on the
+  [indexing pipeline <name>](link)`, `PromotionLinks.filterOn`; the kind is the filter's `pipeline_kind`, from what
+  the pipeline's stages do), never a bare id or a quoted name), `hint` (the promotion is done, in Stroom AI's chat
   that the table is shown already, not to be repeated, then one closing instruction, `PromoteBuildTool.CLOSING`: a
   sentence or two of plain words saying the build is promoted and the table's list says what to do next; no
   `next`, `next_steps` or "Say ..." hint), `promoted` (what was done), `promoted_with_warnings`,
@@ -5124,7 +5125,7 @@ streams.
   made (`follow_on_filters`) and so does the approval form. The
   table's `### What to do next` lists each follow-on filter to enable, then, once the new version's output is right,
   which follow-ons reading only an earlier version that translates no other feed to disable (`Once the new version's
-  output is right, disable filter 5 on the [pipeline ACME-CEF](...), which reads the earlier version's Events.`; the
+  output is right, disable filter 5 on the [CEF pipeline ACME-CEF](...), which reads the earlier version's Events.`; the
   tools never do). No button disables a predecessor's filters (that is the user's).
 * **Refuses**: no `build`; a build with no documents; `destinations` that isn't an object; every document without a
   destination, named in one refusal with the destinations already placed (not one failed call

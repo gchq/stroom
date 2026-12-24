@@ -50,6 +50,9 @@ final class PromotionLinks {
     static final int MAX_CARD_ACTIONS = 20;
     /// The heading of the section saying how to start processing.
     static final String WHAT_TO_DO_NEXT = "### What to do next";
+    /// On a filter promotion made: its pipeline's kind in words ([#kindOf]), e.g. `indexing pipeline`, where it is
+    /// known from what the pipeline's stages do.
+    static final String PIPELINE_KIND = "pipeline_kind";
     // The kind of a translation pipeline, in words.
     private static final String TRANSLATION = "translation pipeline";
 
@@ -229,9 +232,15 @@ final class PromotionLinks {
                                  final Map<String, String> kinds,
                                  final Map<Object, Integer> stepOf) {
         final String name = String.valueOf(filter.get("pipeline"));
-        final String kind = NullSafe.nonBlankStringElse(kinds.get(name), filter.get(PromotionProcessing.INDEX) != null
-                ? "indexing pipeline"
-                : "pipeline");
+        final String fallback;
+        if (filter.get(PIPELINE_KIND) instanceof final String known && !known.isBlank()) {
+            fallback = known;
+        } else if (filter.get(PromotionProcessing.INDEX) != null) {
+            fallback = "indexing pipeline";
+        } else {
+            fallback = "pipeline";
+        }
+        final String kind = NullSafe.nonBlankStringElse(kinds.get(name), fallback);
         final DocRef pipeline = byName.get(name);
         final String linked = pipeline != null
                 ? link(links, pipeline, kind)
@@ -433,8 +442,8 @@ final class PromotionLinks {
     /// A filter as the user is shown it: its id and its pipeline, linked where the link is known, never a bare id.
     ///
     /// @param filter What promotion made for a pipeline: its `filter_id`, `pipeline` and `pipeline_link`.
-    /// @return E.g. `filter 191 on the [pipeline ACME-V1.0-Events](link)`, or `filter 191 on pipeline
-    /// 'ACME-V1.0-Events'` with no link.
+    /// @return E.g. `filter 191 on the [translation pipeline ACME-V1.0-Events](link)`, or `filter 191 on pipeline
+    /// 'ACME-V1.0-Events'` with no link nor kind known ([#PIPELINE_KIND]).
     static String filterOn(final Map<String, Object> filter) {
         return filterOn(filter.get("filter_id"), filter);
     }
@@ -444,10 +453,13 @@ final class PromotionLinks {
     /// @return The filter with its pipeline, as [#filterOn(Map)] says it.
     static String filterOn(final Object filterId, final Map<String, Object> filter) {
         final String name = String.valueOf(filter.get("pipeline"));
+        final String kind = filter.get(PIPELINE_KIND) instanceof final String known && !known.isBlank()
+                ? known
+                : "pipeline";
         return "filter " + filterId + " on " + (filter.get("pipeline_link") instanceof final String target
                                                  && !target.isBlank()
-                ? "the [pipeline " + name + "](" + target + ")"
-                : "pipeline '" + name + "'");
+                ? "the [" + kind + " " + name + "](" + target + ")"
+                : kind + " '" + name + "'");
     }
 
     // A document linked, its kind in the link's text (e.g. `[translation pipeline ACME-V1.0-Events](...)`), so a

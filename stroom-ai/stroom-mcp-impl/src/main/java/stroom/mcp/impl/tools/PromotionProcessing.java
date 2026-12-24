@@ -27,6 +27,9 @@ import stroom.processor.shared.ProcessorFilter;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
@@ -50,6 +53,8 @@ import java.util.function.Predicate;
 /// What a build's pipelines go on processing once promoted, and the feed-wide filters made for them, disabled for the
 /// user to enable, for `promote_build` to use.
 class PromotionProcessing {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PromotionProcessing.class);
 
     /// The key of a promoted filter's result naming the build's own filters on its pipeline.
     static final String BUILD_FILTERS = "build_filters";
@@ -90,6 +95,9 @@ class PromotionProcessing {
     // Looks an index name up on its cluster, for the indexes left in a build; none in tests that make this
     // themselves.
     private Provider<ExistingIndexes> existingIndexesProvider;
+    // Says what each pipeline's stages do, for the kind a filter's pipeline is named by; none in tests that make this
+    // themselves.
+    private Provider<PipelineShapes> pipelineShapesProvider;
 
     /// @param filterWrites     Makes and reads processor filters.
     /// @param streamProcessing Reads streams' meta.
@@ -146,6 +154,33 @@ class PromotionProcessing {
     @Inject
     void setExistingIndexes(final Provider<ExistingIndexes> existingIndexes) {
         this.existingIndexesProvider = existingIndexes;
+    }
+
+    /// Says what each pipeline's stages do (set by injection; none in tests that make this themselves): each filter
+    /// made carries its pipeline's kind ([PromotionLinks#PIPELINE_KIND]), e.g. an indexing pipeline.
+    ///
+    /// @param pipelineShapes Says what a pipeline's stages do.
+    @Inject
+    void setPipelineShapes(final Provider<PipelineShapes> pipelineShapes) {
+        this.pipelineShapesProvider = pipelineShapes;
+    }
+
+    // A pipeline's kind in words, from what its stages do (an indexing filter: an indexing pipeline; an XSLT
+    // translation: a translation pipeline); empty where that isn't known or says no more than "pipeline".
+    private Optional<String> kindOf(final DocRef pipeline) {
+        if (pipelineShapesProvider == null || pipeline == null) {
+            return Optional.empty();
+        }
+        try {
+            final String stage = pipelineShapesProvider.get().shape(pipeline.getUuid()).stage();
+            final String kind = PromotionLinks.kindOf(PipelineDoc.TYPE, PipelineShapes.STAGE_ROLES.get(stage));
+            return "pipeline".equals(kind)
+                    ? Optional.empty()
+                    : Optional.of(kind);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No kind for pipeline {}: {}", pipeline.getUuid(), e.getMessage()));
+            return Optional.empty();
+        }
     }
 
     /// The drop of an Elasticsearch index the build indexed its sample into that isn't promoted (an indexing stage the
@@ -351,6 +386,7 @@ class PromotionProcessing {
                 result.put("existing", true);
             }
             result.put("pipeline_link", links.documentTarget(followOn.pipeline()));
+            kindOf(followOn.pipeline()).ifPresent(kind -> result.put(PromotionLinks.PIPELINE_KIND, kind));
             out.add(result);
         }
         return out;
@@ -742,6 +778,7 @@ class PromotionProcessing {
                 result.put(READS_PIPELINES, reads);
             }
             result.put("pipeline_link", link);
+            kindOf(entry.pipeline()).ifPresent(kind -> result.put(PromotionLinks.PIPELINE_KIND, kind));
             final List<Map<String, Object>> actions = before.actions().stream().filter(Objects::nonNull).toList();
             if (!actions.isEmpty()) {
                 result.put(UserActionEntries.USER_ACTIONS, new ArrayList<>(actions));

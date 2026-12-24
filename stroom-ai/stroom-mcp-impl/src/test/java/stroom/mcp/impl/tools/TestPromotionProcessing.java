@@ -99,7 +99,15 @@ class TestPromotionProcessing {
         assertThat(w.promotion.followOns(Map.of(version, ProcessingWorld.EV), pipeline -> false)).isEmpty();
 
         w.nextFilterId = 30;
+        // Its pipeline's kind, from what its stages do, for the steps to name it by.
+        final PipelineShapes shapes = Mockito.mock(PipelineShapes.class);
+        Mockito.when(shapes.shape("cef")).thenReturn(new PipelineShapes.Shape("indexing", "lucene", List.of(), null,
+                List.of(), List.of(), List.of(), Map.of()));
+        w.promotion.setPipelineShapes(() -> shapes);
         final List<Map<String, Object>> made = w.promotion.createFollowOnFilters(StroomLinks.CHAT, following);
+        assertThat(made.getFirst()).containsEntry(PromotionLinks.PIPELINE_KIND, "indexing pipeline");
+        assertThat(PromotionLinks.filterOn(made.getFirst())).startsWith("filter 30 on the [indexing pipeline "
+                                                                      + "Acme-CEF](");
 
         assertThat(w.created).hasSize(1);
         assertThat(w.created.getFirst().isEnabled()).isFalse();

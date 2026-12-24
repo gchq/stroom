@@ -165,15 +165,24 @@ class TestPromotionLinks {
         followOn.put("pipeline", "ACME - Indexing");
         followOn.put("enabled", false);
         followOn.put("reads", "ACME - Indexing V1");
+        followOn.put(PromotionLinks.PIPELINE_KIND, "indexing pipeline");
 
         assertThat(PromotionLinks.filterOn(events)).isEqualTo("filter 191 on the [pipeline ACME - Events](?events)");
         assertThat(PromotionLinks.filterOn(5, events)).isEqualTo("filter 5 on the [pipeline ACME - Events](?events)");
         assertThat(PromotionLinks.filterOn(noLink)).isEqualTo("filter 7 on pipeline 'ACME - Old'");
+        // Named by its kind where it is known.
+        events.put(PromotionLinks.PIPELINE_KIND, "translation pipeline");
+        noLink.put(PromotionLinks.PIPELINE_KIND, "indexing pipeline");
+        assertThat(PromotionLinks.filterOn(events)).isEqualTo("filter 191 on the [translation pipeline ACME - Events]"
+                                                              + "(?events)");
+        assertThat(PromotionLinks.filterOn(noLink)).isEqualTo("filter 7 on indexing pipeline 'ACME - Old'");
+        events.remove(PromotionLinks.PIPELINE_KIND);
+        noLink.remove(PromotionLinks.PIPELINE_KIND);
         // What a follow-on reads is linked where the promotion links that pipeline, an earlier one listed after.
         assertThat(PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(), List.of(followOn),
                 List.of(new PromotionLinks.Artefact(OLD, "the earlier version")), Set.of(), Map.of(), List.of(),
                 List.of(), List.of()))
-                .contains("1. Enable filter 190 on the pipeline 'ACME - Indexing'. It reads the Events of the "
+                .contains("1. Enable filter 190 on the indexing pipeline 'ACME - Indexing'. It reads the Events of the "
                           + "[translation pipeline ACME - Indexing V1](" + link(OLD) + ").")
                 // Linked in the steps already: not listed again.
                 .doesNotContain("#### Earlier and related pipelines");
