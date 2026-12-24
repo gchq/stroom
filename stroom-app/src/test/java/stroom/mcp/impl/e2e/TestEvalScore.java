@@ -1989,6 +1989,29 @@ class TestEvalScore {
     }
 
     @Test
+    void aDocumentedTypeNamedWithAnotherVerbIsFoundByItsMessage() {
+        // The agent's verb for a message may differ from the generator's (WriteChangeDocument for Document): the
+        // type is the one from the documentation only that recognises the message its held-back records log.
+        final Map<String, Object> notes = catalogue();
+        final List<Map<String, Object>> types = (List<Map<String, Object>>) notes.get("event_types");
+        types.add(eventType("WriteChangeDocument-Role", "documented", List.of(
+                Map.of("field", "message_id", "equals", "QK21")), "documentation", false));
+        types.add(eventType("Print-Role", "documented", List.of(
+                Map.of("field", "message_id", "equals", "QK22")), "user_confirmed", false));
+        final Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("documentation_only", List.of("Document-Role", "Print-RoleSheet", "Purge-Role"));
+        expected.put("documentation_only_messages", Map.of("Document-Role", "QK 21", "Print-RoleSheet", "QK22",
+                "Purge-Role", "QK23"));
+        final EvalScore score = new EvalScore("c");
+
+        score.scoreCatalogue(expecting(Map.of("catalogue", expected)), notes, check(List.of()));
+
+        // Print-RoleSheet's message is recognised only by a type the user confirmed, and nothing recognises QK23.
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "no event type Print-RoleSheet in the catalogue", "no event type Purge-Role in the catalogue");
+    }
+
+    @Test
     void whatIsWrongWithTheCatalogueIsSaid() {
         final Map<String, Object> notes = catalogue();
         notes.put("catch_all", Map.of("status", "proposed"));

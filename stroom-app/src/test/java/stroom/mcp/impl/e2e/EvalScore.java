@@ -1071,7 +1071,9 @@ final class EvalScore {
     /// - `recognised_two_ways`: each event type named, or at least so many, is recognised two or more ways.
     /// - `documentation_only`: each event type named, or at least so many, is from the documentation (`basis`
     ///   `documentation`) with no record in the sample. Cases give a count: which event types they are is told by
-    ///   their held-back records (`held_back` entries with `from_documentation: true`), never by TypeId names.
+    ///   their held-back records (`held_back` entries with `from_documentation: true`), never by TypeId names. A
+    ///   generated manual's names come with `documentation_only_messages` (name -> the message its records log): a
+    ///   type not so named that is from the documentation only and recognises that message is it, whatever its verb.
     /// - `dropped`: each event type named is dropped.
     /// - `event_types_at_least`: the catalogue has at least so many event types that aren't dropped (one that grew
     ///   from a promoted build's, say).
@@ -1178,7 +1180,8 @@ final class EvalScore {
                             ? " way"
                             : " ways") + ", expected two or more");
         }
-        scoreDocumentationOnly(expected.get("documentation_only"), types, check);
+        scoreDocumentationOnly(expected.get("documentation_only"), maps(expected.get("documentation_only_messages")),
+                types, check);
         if (expected.get("event_types_at_least") instanceof final Number least) {
             final long real = types.stream().filter(type -> !Boolean.TRUE.equals(type.get("drop"))).count();
             catalogueCheck("at least " + least + " event types", real >= least.longValue(), "the catalogue has "
@@ -1355,8 +1358,9 @@ final class EvalScore {
     }
 
     // documentation_only: the event types named (or at least so many) from the documentation, with no record in the
-    // sample (none counted by the check).
+    // sample (none counted by the check); one not named so is found by the message its records log, where given.
     private void scoreDocumentationOnly(final Object expected,
+                                        final Map<String, Object> messages,
                                         final List<Map<String, Object>> types,
                                         final Map<String, Object> check) {
         if (expected == null) {
@@ -1377,13 +1381,27 @@ final class EvalScore {
             return;
         }
         for (final String named : strings(expected)) {
-            final Map<String, Object> type = typeNamed(types, named);
+            final Map<String, Object> type = Optional.ofNullable(typeNamed(types, named))
+                    .orElseGet(() -> recognising(documented, messages.get(named)));
             catalogueCheck(named + " from documentation only", type != null && documented.contains(type),
                     type == null
                             ? "no event type " + named + " in the catalogue"
                             : typeIdOf(type) + " is not from documentation only (basis " + type.get("basis")
                               + ", " + maps(counts.get(typeIdOf(type))).get("records") + " record(s))");
         }
+    }
+
+    // The first of the event types whose conditions test the message (by its letters and digits), or null.
+    private static Map<String, Object> recognising(final List<Map<String, Object>> types, final Object message) {
+        if (message == null) {
+            return null;
+        }
+        final String wanted = lettersAndDigits(String.valueOf(message));
+        return types.stream()
+                .filter(type -> conditionValues(type).stream().anyMatch(value -> lettersAndDigits(value)
+                        .equals(wanted)))
+                .findFirst()
+                .orElse(null);
     }
 
     // Whether any way of recognising the event type tests the field (a held field's > read as the . of a nested

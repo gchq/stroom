@@ -636,6 +636,12 @@ final class EvalPurviewManual {
     private static Map<String, Object> expectedCatalogue(final Built built) {
         final Map<String, Object> catalogue = new LinkedHashMap<>();
         catalogue.put("documentation_only", built.heldBack().stream().map(Activity::typeId).toList());
+        // A shared operation's message is two services' too: its type is known only by its name.
+        final Map<String, Object> messages = new LinkedHashMap<>();
+        built.heldBack().stream()
+                .filter(activity -> !activity.shared())
+                .forEach(activity -> messages.put(activity.typeId(), activity.operation()));
+        catalogue.put("documentation_only_messages", messages);
         catalogue.put("found_beyond_sample", List.of(built.beyondType().typeId()));
         final List<String> once = new ArrayList<>();
         built.respelt().forEach(activity -> once.add(activity.operation()));
