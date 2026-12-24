@@ -152,8 +152,16 @@ Don't rebuild while a dev node or a long test run is using the jars.
   database, stream store and the standard content packs (`AbstractAiIntegrationTest`):
   * `stroom/mcp/impl/e2e/Test*` (`AbstractE2eTest`): each build workflow end to end through an administrator's MCP
     client (`McpTestClient`) that agrees to every form unless told otherwise, with the processing and shard
-    flushes Stroom's jobs would do run by the test. `TestE2eEvalReference` builds every evaluation case from its
-    reference solution (`STROOM_EVAL_CASES=12,35` runs only those).
+    flushes Stroom's jobs would do run by the test.
+  * The eval runs that take minutes are tagged out of the `test` task and run only by name: `TestE2eEvalReference`
+    builds every evaluation case from its reference solution, and `TestE2eChatReplay` replays passing `/mcp` runs
+    through the chat (both `@EvalTest`, run by the `evalTest` task). An eval run that calls a real model is
+    `@ModelEvalTest`, run by the `modelEvalTest` task. Neither task is part of `check` or `build`; each passes on
+    the environment and the `test*` system properties as `test` does, e.g.
+    `./gradlew :stroom-app:evalTest --tests '*TestE2eEvalReference' -DtestEvalCases=12,35` (or
+    `STROOM_EVAL_CASES=12,35`) builds only those cases, and
+    `./gradlew :stroom-app:evalTest --tests '*TestE2eChatReplay' -DtestChatReplay=01,97` replays only those scripts.
+    The quick checks of the cases and their scoring (`TestEval*`) stay in `test`.
   * `stroom/ai/impl/TestAskStroomAi*` and `stroom/mcp/impl/Test*`: the chat with real tools against a fake model
     server, MCP sessions, policies and sample uploads across nodes.
   * Elasticsearch tests need a test cluster: `STROOM_TEST_ELASTIC_URL` (and `STROOM_TEST_ELASTIC_TLS_URL`,

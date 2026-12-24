@@ -8982,7 +8982,7 @@ the README.
 | Stored formats | `TestBuildRecords`, `TestStoredChatCompatibility`, `TestShapes` | Data in a format already stored, which must still read: never regenerated. |
 | Reference mappings, offline | `TestMappingSampleCheck` | Each evaluation case's reference mapping (cases whose samples are under 60 KB) passes the checks `build_translation_xslt` makes before it saves, with no Stroom: a reference that stops passing is a regression in the checks. |
 | End to end | `stroom-app`, `stroom.mcp.impl.e2e` | The real tools on a real Stroom, with MySQL and Elasticsearch, through an MCP test client that answers forms (about 35 classes, about 155 tests, about 26 minutes). |
-| Reference evaluation | `TestE2eEvalReference` | Each reference mapping checked through the real generator, without a model. |
+| Reference evaluation | `TestE2eEvalReference` | Each reference mapping checked through the real generator, without a model. Run only by the `evalTest` task. |
 | Chat evaluation | `stroom-ai-impl` (`-DtestAiEval...`) | Scenarios run through the chat with a real model. See the README's developer notes. |
 | Chat end to end | `stroom-app` (`TestAskStroomAi*`) | The chat service with a fake model server: large tables, reports in batches, runs that tidy up, wide sample forms. |
 
@@ -9053,6 +9053,19 @@ generator change that alters them is a change to the cases.
 when its Events hold what it expects, they are indexed and found, and nothing else was found wrong on the way (its
 documentation, stepping). Each case's score is written to `build/eval-reference/<case>.json`; all 53 take about 20
 minutes, and `STROOM_EVAL_CASES=12,35` runs only those.
+
+It and the chat replay (`TestE2eChatReplay`) are `@EvalTest` (`stroom-test-common`), so the `test` task leaves them
+out; the `evalTest` task runs them, with the same environment, heap and `test*` system properties as `test`, and is
+not part of `check` or `build`:
+
+```bash
+STROOM_JDBC_DRIVER_PORT=3312 STROOM_TEST_ELASTIC_URL=http://localhost:9203 STROOM_TEST_ELASTIC_REQUIRED=true \
+  ./gradlew :stroom-app:evalTest --tests '*TestE2eEvalReference' -DtestEvalCases=12,35
+```
+
+An eval run that calls a real model is `@ModelEvalTest`, run only by the `modelEvalTest` task. The quick, deterministic
+checks of the cases and their scoring (`TestEvalCases`, `TestEvalScore`, `TestEvalSamples`, `TestEvalCatalogues` and
+the other `TestEval*`) stay in `test`.
 
 **Skill cases** (`kind: skill`, cases 88 to 96, 2026-11-25) run in Stroom's own chat, not over `/mcp`: `propose_skill`
 is chat-only (its 'Review and apply' button), `/mcp` drops a result's buttons, and `undo` reads the chat's earlier
@@ -9138,6 +9151,9 @@ code with no model (the same replayer making the calls through an MCP client, fo
 chat), before its chat replay. That control tells a tool changed since the run from a chat-path difference: where it
 differs from the run at or before the call the chat does (or loses the same checks), both are reported as RE-RECORD
 NEEDED (the test aborted, not failed); only a difference the chat makes that `/mcp` on the same code doesn't fails.
+
+Being an `@EvalTest`, it runs only by the `evalTest` task, e.g.
+`./gradlew :stroom-app:evalTest --tests '*TestE2eChatReplay' -DtestChatReplay=01,97`.
 
 ### Chat-path coverage
 
@@ -10422,7 +10438,7 @@ behaviour; the settled ones are listed here with the section that records them.
 | Extracted Elasticsearch KEYWORD and IPV4 values come out blank | **Closed** (2026-10-27) | Fixed in core by #5878 (dc5f899a8b2): `FieldValueExtractor` converts KEYWORD and IPV4_ADDRESS values to strings. |
 | A feed whose format changes: find when, update the translation | Shelved (2026-11-14) | For the complexity it risks adding. See [A feed whose format changes](#a-feed-whose-format-changes-shelved-2026-11-14). |
 | Explorer name search stale after a create or delete in another session (core) | Open, for the Stroom devs | `ExplorerServiceImpl.find()` (behind `folder_contents name=`) always uses `ExplorerTreeModel.getModel()`, so for about 2 s after another session creates or deletes a document it lists a deleted one or misses a new one; `getData()` has the Reload button's `refresh` path (`rebuildAndGetModel()`, 9097bfa45a), `find()` doesn't. Found by the ES\|QL evals (2026-11-15); low impact (the agent retries, or `list_data_sources` reads the database), so not worked round in the tools. |
-| The AI end-to-end suite runs in every `./gradlew build` | Open | Recommended: tag it out of the default build, and split the reference evaluation across forks. |
+| The AI end-to-end suite runs in every `./gradlew build` | Open | The reference walks and chat replays are tagged out (`@EvalTest`, run by `evalTest`); the rest of the suite still runs. Recommended: split the reference evaluation across forks. |
 | An Elasticsearch TLS node in CI | Open | The TLS tests skip without one. |
 | HTML bodies to plain text (`html_text` transform) | Future (2026-11-23) | See [HTML bodies to plain text](#html-bodies-to-plain-text-future-2026-11-23). |
 | Skills run by analytic rules (per detection or scheduled; typed parameters, declared output) | Future (2026-11-24) | See [Skills run by analytic rules](#skills-run-by-analytic-rules-future-2026-11-24). |
