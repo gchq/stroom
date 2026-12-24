@@ -215,13 +215,14 @@ class TestE2eChatReplay extends AbstractEvalTest {
         final String tag = script.evalCase().split("_", 2)[0];
         final String build = script.build();
         final String feed = script.feed();
+        // The run's stream ids count from an empty Stroom, so the case's own set-up streams count too.
+        final long before = securityContext.asProcessingUserResult(() -> metaService.getMaxId()).orElse(0L);
         final HandWritten handWritten = EvalCases.handWritten(evalCase) != null
                 ? setUpHandWritten(evalCase)
                 : null;
         final Setup setup = handWritten == null
                 ? setUp(evalCase, tag, feed)
                 : null;
-        final long before = securityContext.asProcessingUserResult(() -> metaService.getMaxId()).orElse(0L);
         final List<DocRef> site = siteSetUp(evalCase);
         final LegacyFilter legacy = handWritten == null
                 ? setUpLegacyFilter(evalCase, feed)

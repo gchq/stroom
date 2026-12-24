@@ -9109,7 +9109,7 @@ Where the chat differs from `/mcp` by design, the replay follows the chat and lo
   chat's approval of a call.
 * A table shown before a form (`needs_showing`) and a review (`needs_review`) are shown and asked in one call in the
   chat, so the run's call made again after one is left out when it repeats it (the same arguments, the user's answer
-  aside). One made again with other arguments (changes the agent made to what it showed) is the agent's own call and is
+  and `confirm` aside). One made again with other arguments (changes the agent made to what it showed) is the agent's own call and is
   made.
 * Side calls go to the chat's own model: answered from the run's stand-in answers by the keys their schema asks for.
   Of those, the answer whose values (field, event type and element names) the side call's own question names most,
@@ -9122,6 +9122,9 @@ Where the chat differs from `/mcp` by design, the replay follows the chat and lo
   Where the tool's text is words beside it, the chat's model is given those words: no divergence at those calls, as
   the control found them.
 * A result too large for the chat's model is saved to the chat's workspace; the replay reads it back from there.
+* A stream id no earlier result gave is the replay's stream made in the same order since the case began, its set-up
+  streams counted, as the run's ids count from an empty Stroom. A tick list is answered by the run's ticks the chat's
+  form offers.
 * Calls made together are made one after another; the user's messages, absent from the transcript, are made from the
   case and the user's decisions as the `/mcp` runner makes them.
 

@@ -355,6 +355,59 @@ class TestChatReplayConverter {
     }
 
     @Test
+    void aCallMadeAgainWithConfirmIsLeftOutWhereTheChatShowedAndAskedInOne() {
+        final ChatReplayScript script = new ChatReplayScript("01_csv_vpn", "here", "b", "F", List.of(
+                new Turn(UserKind.SAID, "Go", List.of(
+                        new Step("catalogue_event_types", null, Map.of("build", "b"), false, "needs_showing", false,
+                                true),
+                        new Step("catalogue_event_types", null, Map.of("build", "b", "confirm", true), false,
+                                "start_from_existing", true, true),
+                        new Step("copy_pipeline", null, Map.of("build", "b"), false, null, false, true),
+                        new Step("set_shape_handling", null, Map.of("build", "b"), false, "needs_showing", false,
+                                true),
+                        new Step("set_shape_handling", null, Map.of("build", "b", "confirm", true), false,
+                                "needs_showing", true, true),
+                        new Step("set_shape_handling", null, Map.of("build", "b", "confirm", true), false, null,
+                                true, true),
+                        new Step("describe_feed", null, Map.of("feed", "F"), false, null, false, true)),
+                        "All done.")), List.of(), List.of(), new Outcome(true, true, 0, 0, List.of(), Map.of()), null,
+                false);
+        final List<EvalChat.Call> calls = new ArrayList<>();
+        final ChatReplayer replayer = new ChatReplayer(script, () -> calls, played -> {
+        }, path -> null, n -> 100 + n, tool -> {
+        });
+        final Map<String, Object> request = Map.of("tools", List.of());
+        replayer.startTurn(0);
+
+        assertThat(replayer.apply(request)).isEqualTo(Reply.called("catalogue_event_types", "{\"build\":\"b\"}"));
+        // The chat showed and asked in one call, giving what the run's call made again (with confirm) gave.
+        calls.add(call("catalogue_event_types", "{\"status\":\"start_from_existing\"}", false));
+        assertThat(replayer.apply(request)).isEqualTo(Reply.called("copy_pipeline", "{\"build\":\"b\"}"));
+        assertThat(replayer.differences()).singleElement().asString().contains("not made again");
+        calls.add(call("copy_pipeline", "{\"name\":\"P\"}", false));
+        assertThat(replayer.apply(request)).isEqualTo(Reply.called("set_shape_handling", "{\"build\":\"b\"}"));
+        // The run stopped twice to show first (one form after another); the chat's one call did it all.
+        calls.add(call("set_shape_handling", "{\"handling\":\"drop\"}", false));
+        assertThat(replayer.apply(request)).isEqualTo(Reply.called("describe_feed", "{\"feed\":\"F\"}"));
+        assertThat(replayer.differences()).hasSize(3);
+    }
+
+    @Test
+    void aTickListIsAnsweredByTheRunsTicksTheChatsFormOffers() {
+        final ReplayForms forms = new ReplayForms(List.of(
+                new ChatReplayScript.RecordedForm("Create the dashboard?", "accept",
+                        Map.of("value", true, "columns", List.of("EventTime", "UserId", "Gone")))));
+        final Map<String, Object> schema = Map.of("title", "Dashboard columns", "properties", Map.of(
+                "value", Map.of("type", "boolean"),
+                "columns", Map.of("type", "array", "items", Map.of("type", "string",
+                        "enum", List.of("EventTime", "UserId", "TypeId")))));
+
+        assertThat(forms.apply(new EvalChat.Form(1, "t", "Create the dashboard?", schema, List.of())))
+                .isEqualTo(Map.of("value", "true", "columns", "[\"EventTime\",\"UserId\"]"));
+        assertThat(forms.notes()).singleElement().asString().contains("Gone");
+    }
+
+    @Test
     void aReplayLosesWhatTheRunPassedAndNotesWhatItDoesNotScore() {
         final Outcome run = new Outcome(true, true, 3, 3, List.of("a", "b"), Map.of("run_checks",
                 Map.of("kept", true, "lost", true, "failed anyway", false, "held back", true)));

@@ -47,7 +47,8 @@ import java.util.regex.Pattern;
 ///
 /// - A result that stopped to show the user something first (`needs_showing`, `needs_review`): the chat shows it
 ///   and asks its form in the same call, so the run's next call of that tool, made again, is left out when the
-///   chat's result didn't stop; references to it take the chat's result.
+///   chat's result didn't stop (made again with the same arguments, the user's answer or confirm aside); references
+///   to it take the chat's result.
 /// - Tool groups: a tool the chat doesn't offer yet is turned on first, by its group's `activate_` tool, as a model
 ///   reading the offered tools would; a call the chat didn't run because its group was off is made again.
 /// - Calls the run's agent made together are made one after another.
@@ -62,8 +63,9 @@ final class ChatReplayer implements Function<Map<String, Object>, Reply> {
     // How the chat says a result too large to give the model whole was saved to its workspace.
     private static final String SAVED = "The result was too large to show in full (";
     private static final Pattern SAVED_PATH = Pattern.compile("so it has been saved to the workspace file (\\S+)\\. ");
-    // Arguments carrying the user's answer to a call made again, not a change to what was shown.
-    private static final Set<String> ANSWER_ARGUMENTS = Set.of("user_answer", "answered");
+    // Arguments carrying the user's answer to a call made again (or the agent's go-ahead), not a change to what was
+    // shown.
+    private static final Set<String> ANSWER_ARGUMENTS = Set.of("user_answer", "answered", "confirm");
 
     private final ChatReplayScript script;
     private final List<Step> steps;

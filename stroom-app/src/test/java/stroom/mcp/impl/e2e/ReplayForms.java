@@ -141,7 +141,9 @@ final class ReplayForms implements Function<EvalChat.Form, Map<String, String>> 
             final String field = fields.containsKey(key)
                     ? key
                     : sameBesideUuids(key, fields);
-            if (field != null && value != null) {
+            if (field != null && value instanceof final List<?> ticks) {
+                content.put(field, ticked(field, ticks, fields.get(field), notes));
+            } else if (field != null && value != null) {
                 content.put(field, chosen(field, text(value), fields.get(field), notes));
             }
         });
@@ -189,6 +191,31 @@ final class ReplayForms implements Function<EvalChat.Form, Map<String, String>> 
         }
         notes.add("'" + field + "': the run's '" + value + "' isn't a choice here; answered '" + best + "'");
         return best;
+    }
+
+    // A tick list's answer: the run's ticks the chat's form offers (all of them where it offers no choices), as a JSON
+    // list.
+    private static String ticked(final String field,
+                                 final List<?> ticks,
+                                 final Object definition,
+                                 final List<String> notes) {
+        final List<String> choices = definition instanceof final Map<?, ?> map
+                ? choices(map)
+                : List.of();
+        final List<String> kept = new ArrayList<>();
+        final List<String> dropped = new ArrayList<>();
+        for (final Object tick : ticks) {
+            final String value = String.valueOf(tick);
+            if (choices.isEmpty() || choices.contains(value)) {
+                kept.add(value);
+            } else {
+                dropped.add(value);
+            }
+        }
+        if (!dropped.isEmpty()) {
+            notes.add("'" + field + "': the run's ticks " + dropped + " aren't choices here; left out");
+        }
+        return JsonUtil.writeValueAsString(kept, false);
     }
 
     // A field's choices: its enum, or its oneOf's consts.
