@@ -146,8 +146,9 @@ class PromotionWrites {
             case PromotionLayout.MOVE -> {
                 final String renamed = step.doc().get(PromotionLayout.RENAMED_FROM) == null
                         ? ""
-                        : " (renamed from '" + step.doc().get(PromotionLayout.RENAMED_FROM) + "', named for the "
-                          + "version it goes with)";
+                        : " (renamed from '" + step.doc().get(PromotionLayout.RENAMED_FROM) + "', "
+                          + NullSafe.nonBlankStringElse((String) step.doc().get(PromotionLayout.RENAMED_WHY),
+                                "named for the version it goes with") + ")";
                 if (!renamed.isEmpty()) {
                     guard.rename(ref, ref.getName());
                 }

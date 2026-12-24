@@ -1921,9 +1921,17 @@ class TestPromoteBuildTool {
         assertThat(((DashboardDoc) world.docs.get("vd")).getDashboardConfig().getComponents())
                 .anySatisfy(component -> assertThat(((QueryComponentSettings) component.getSettings())
                         .getDataSource().getUuid()).isEqualTo("prod-ix"));
-        assertThat(asList(promoted.get("promoted"))).contains("set verification dashboard "
-                                                               + "'ACME-INDEX-MCP-TEST-VERIFY' to search every stream "
-                                                               + "of its index over the last 7 days");
+        // Named for the production index it searches now, and linked by that name in the step to check the index.
+        assertThat(world.nodes.get("vd").name).isEqualTo("ACME-INDEX-VERIFY");
+        assertThat(asList(promoted.get("promoted"))).contains("set verification dashboard 'ACME-INDEX-VERIFY' to "
+                                                               + "search every stream of its index over the last 7 "
+                                                               + "days")
+                .anySatisfy(line -> assertThat(String.valueOf(line)).contains("'ACME-INDEX-VERIFY'",
+                        "renamed from 'ACME-INDEX-MCP-TEST-VERIFY', named for the production index it searches"));
+        assertThat(String.valueOf(promoted.get("table"))).contains("Dashboard 'ACME-INDEX-MCP-TEST-VERIFY' is "
+                                                                   + "promoted as 'ACME-INDEX-VERIFY', named for the "
+                                                                   + "production index it searches.",
+                "[dashboard ACME-INDEX-VERIFY](").doesNotContain("[dashboard ACME-INDEX-MCP-TEST-VERIFY]");
         // The promoted documents and production stay; with nothing else left, the build folder goes with its
         // record.
         assertThat(world.documentAccess.path(new DocRef(PipelineDoc.TYPE, "p"))).isEqualTo("/Feeds/Acme");
@@ -1931,6 +1939,21 @@ class TestPromoteBuildTool {
         assertThat(world.guard().folderContents(BUILD, true)).isEmpty();
         // The record keeps nothing of what was tidied.
         assertThat(world.records().entry(BUILD, "ti")).doesNotContainKey(BuildTestIndexes.TEST_INDEX_FOR);
+    }
+
+    @Test
+    void aPromotedVerificationDashboardKeepsItsNameWhereTheProductionIndexsNameIsTakenInItsFolder() {
+        final Map<String, Object> destinations = buildWithTestData();
+        world.add(DashboardDoc.TYPE, "ACME-INDEX-VERIFY", world.folder("System/Feeds/Acme").uuid, "taken");
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true)).showingTables();
+
+        final Map<String, Object> promoted = docs.call(tool, user.chatContext(), DocumentationWorld.args(args(
+                destinations, null)));
+
+        assertThat(user.chat().getFirst()).contains("Dashboard 'ACME-INDEX-MCP-TEST-VERIFY' keeps its name: a "
+                                                    + "dashboard 'ACME-INDEX-VERIFY' is already in System/Feeds/Acme.");
+        assertThat(world.nodes.get("vd").name).isEqualTo("ACME-INDEX-MCP-TEST-VERIFY");
+        assertThat(String.valueOf(promoted.get("table"))).contains("[dashboard ACME-INDEX-MCP-TEST-VERIFY](");
     }
 
     @Test
@@ -2583,6 +2606,7 @@ class TestPromoteBuildTool {
         final String production = world.folder("System/Feeds/Acme").uuid;
         world.add(FeedDoc.TYPE, "ACME", production, "prod-feed");
         world.add(PipelineDoc.TYPE, "ACME-Prod", production, "prod-p");
+        world.add(LuceneIndexDoc.TYPE, "ACME-INDEX", production, "prod-ix");
         world.inBuild(BUILD, FeedDoc.TYPE, "ACME" + OutputFeeds.TEST_FEED, "t");
         final DocRef index = world.inBuild(BUILD, LuceneIndexDoc.TYPE, "ACME-INDEX" + BuildTestIndexes.TEST_INDEX,
                 "ti");

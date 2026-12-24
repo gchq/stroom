@@ -4949,6 +4949,10 @@ Where each document goes (`plan`):
   (`PromotionWrites.repointVerificationDashboards`): the production index in place of a test index that stood in for
   it, no StreamId term, its time range the last 7 days through today (`IndexChecks.PROMOTED_WINDOW`), run on open;
   `promoted` says so (`set verification dashboard '<name>' to search every stream of its index over the last 7 days`).
+  It is renamed as it moves for the production index it searches (`VerifyIndexTool.dashboardName`, e.g.
+  `ACME-INDEX-MCP-TEST-VERIFY` promoted as `ACME-INDEX-VERIFY`, said in the layout's warnings and the move), and linked
+  by that name in the step to check the index; where a dashboard of that name is in its folder already, it keeps its
+  own name and the warnings say so.
 * **A folder of the source's own** (`SourceFolders`): the source is the feed the build works from, else its
   registry's feed, else its one new feed. Where that feed's folder is a parent of sources (a subfolder of it, not a
   role or version subfolder, holds a feed: the siblings' convention), the build's documents go in

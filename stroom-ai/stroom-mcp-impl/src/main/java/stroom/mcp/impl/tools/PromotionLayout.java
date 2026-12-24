@@ -62,6 +62,8 @@ class PromotionLayout {
     /// A step's document's key naming what it is called now, where promotion renames it as it moves it: named for
     /// another version than the pipeline it goes with ([#layOut]).
     static final String RENAMED_FROM = "renamed_from";
+    /// On a step's document renamed as it moves: why, as the promotion says it (by default, the version it goes with).
+    static final String RENAMED_WHY = "renamed_why";
     /// The version folder of a pipeline whose name holds no version token (with a warning in the layout).
     static final String FIRST_VERSION = "V1.0";
     /// The most production pipelines of sibling feeds read for their roles, a promotion.

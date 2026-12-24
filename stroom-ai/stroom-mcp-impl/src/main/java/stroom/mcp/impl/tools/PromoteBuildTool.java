@@ -40,6 +40,7 @@ import stroom.dashboard.shared.DashboardDoc;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.explorer.shared.ExplorerConstants;
+import stroom.explorer.shared.ExplorerNode;
 import stroom.feed.shared.FeedDoc;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
@@ -493,10 +494,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 plan, destinations, placed, markers, reviewed == null);
         final Map<String, String> rootByRole = new LinkedHashMap<>();
         chosenRoots.forEach(root -> rootByRole.put(root.role(), root.root()));
-        final List<String> layoutWarnings = roleLocations.layOut(plan, rootByRole, placed, markers);
+        final List<String> layoutWarnings = new ArrayList<>(roleLocations.layOut(plan, rootByRole, placed,
+                markers));
         final List<PromotionRoleRoots.RoleRoot> roots = PromotionRoleRoots.withFolders(chosenRoots, plan);
         besideWhatItDocuments(plan, destinations);
         withWhatItSearches(plan, destinations);
+        layoutWarnings.addAll(namedForProduction(plan, testIndexes(build)));
         refuseUnplaced(plan, placed);
         // Every destination is resolved before approval, so a missing folder can't stop a promotion halfway.
         final Map<String, WriteGuard.Folder> folders = new LinkedHashMap<>();
@@ -1656,6 +1659,54 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                     .map(index -> step.withTarget(indexes.get(index)))
                     .orElse(step);
         });
+    }
+
+    // A verification dashboard promoted is named for the production index it searches once re-pointed
+    // (VerifyIndexTool.dashboardName), as it moves; one whose new name a dashboard in its folder has already keeps its
+    // own. Each said in the layout's warnings.
+    private List<String> namedForProduction(final List<PromotionLayout.Step> plan,
+                                            final Map<String, String> testIndexes) {
+        final List<String> said = new ArrayList<>();
+        plan.replaceAll(step -> {
+            if (!PromotionLayout.MOVE.equals(step.action()) || !PromotionWrites.isVerificationDashboard(step.doc())) {
+                return step;
+            }
+            final String name = String.valueOf(step.doc().get("name"));
+            final Optional<String> index = searched(ref(step.doc())).stream()
+                    .findFirst()
+                    .map(uuid -> testIndexes.getOrDefault(uuid, uuid))
+                    .flatMap(documentAccess::findDocRef)
+                    .map(DocRef::getName);
+            if (index.isEmpty() || VerifyIndexTool.dashboardName(index.get()).equals(name)) {
+                return step;
+            }
+            final String wanted = VerifyIndexTool.dashboardName(index.get());
+            if (dashboardIn(step.target(), wanted)) {
+                said.add("Dashboard '" + name + "' keeps its name: a dashboard '" + wanted + "' is already in "
+                         + step.target() + ".");
+                return step;
+            }
+            said.add("Dashboard '" + name + "' is promoted as '" + wanted + "', named for the production index it "
+                     + "searches.");
+            final Map<String, Object> doc = new LinkedHashMap<>(step.doc());
+            doc.put("name", wanted);
+            doc.put(PromotionLayout.RENAMED_FROM, name);
+            doc.put(PromotionLayout.RENAMED_WHY, "named for the production index it searches");
+            return new PromotionLayout.Step(doc, step.action(), step.target(), step.role());
+        });
+        return said;
+    }
+
+    // Whether a dashboard of a name is in a folder already (none where the folder is yet to be made).
+    private boolean dashboardIn(final String path, final String name) {
+        final WriteGuard.ResolvedFolder resolved = guard.resolveFolder(path);
+        if (!resolved.missing().isEmpty()) {
+            return false;
+        }
+        return documentAccess.children(resolved.folder().docRef()).stream()
+                .map(ExplorerNode::getDocRef)
+                .filter(Objects::nonNull)
+                .anyMatch(child -> DashboardDoc.TYPE.equals(child.getType()) && name.equals(child.getName()));
     }
 
     // Where each new survey doc and source type registry goes, by uuid: `keep` for a survey doc, which stays in the
