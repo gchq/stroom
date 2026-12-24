@@ -471,6 +471,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             draft.convention = profiles.containsKey("ecs")
                     ? "ecs"
                     : profiles.keySet().stream().findFirst().orElse(null);
+            draft.profileOnly = true;
         }
         if (!profiles.containsKey(draft.convention)) {
             throw new ToolRefusal("No convention profile '" + (draft.convention == null
@@ -997,11 +998,11 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             theirs.removeAll(Set.of("StreamId", "EventId"));
             namespaces.addAll(theirs);
         }
+        final String convention = ExamplePlans.planConvention(draft.convention, draft.profileOnly,
+                draft.composedExample);
         FieldPlan plan = new FieldPlan(backend, indexName, timeField, fields,
-                ToolArgs.strings(call, DROP_WHEN_ARG), null, List.of(), shared, subobjects, draft.convention,
-                "ecs".equals(draft.convention)
-                        ? namespaces
-                        : List.of(), XsltStyle.DEFAULT, Map.of(),
+                ToolArgs.strings(call, DROP_WHEN_ARG), null, List.of(), shared, subobjects, convention,
+                "ecs".equals(convention) ? namespaces : List.of(), XsltStyle.DEFAULT, Map.of(),
                 eventsNamespace(events));
         if ((pasted != null || draft.likeIndex != null) && FieldPlan.ELASTICSEARCH.equals(backend)) {
             keepExample(draft, indexName, streamIds.getFirst(), pasted, exampleNotes);
@@ -1978,14 +1979,14 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         private String readDoc;
         // The example's template composed with its components, once read: what the plan's preview follows.
         private Map<String, Object> composedExample;
+        // Whether the convention only says which paths to index, an example naming the fields (ExamplePlans).
+        private boolean profileOnly;
 
         private Draft(final ToolCall call) {
             convention = stringArg(call, CONVENTION_ARG);
             likeIndex = stringArg(call, LIKE_INDEX_ARG);
-            exampleTemplate = rawArg(call, EXAMPLE_TEMPLATE_ARG) == null
-                              || rawArg(call, EXAMPLE_TEMPLATE_ARG).isBlank()
-                    ? null
-                    : rawArg(call, EXAMPLE_TEMPLATE_ARG);
+            final String example = rawArg(call, EXAMPLE_TEMPLATE_ARG);
+            exampleTemplate = example == null || example.isBlank() ? null : example;
             final Object given = ToolArgs.raw(call, COMPONENT_TEMPLATES_ARG);
             componentTemplates = given instanceof final List<?> list
                     ? new ArrayList<>(list)

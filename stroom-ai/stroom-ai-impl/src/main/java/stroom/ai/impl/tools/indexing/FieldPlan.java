@@ -471,8 +471,17 @@ public record FieldPlan(String backend,
         return sb.toString();
     }
 
+    /// As [#required(boolean)], for an index Stroom makes a data stream (as a plan's own template does).
+    ///
     /// @return Problems that would stop indexing or verification from working.
     public List<String> required() {
+        return required(true);
+    }
+
+    /// @param dataStream Whether the index is a data stream (whose documents need @timestamp); a plain index, such as
+    ///                   one from the user's example template that is not a data stream, needs only the time field.
+    /// @return Problems that would stop indexing or verification from working.
+    public List<String> required(final boolean dataStream) {
         final Set<String> names = new LinkedHashSet<>();
         fields.forEach(field -> names.add(field.name()));
         final Set<String> planned = Set.copyOf(names);
@@ -490,7 +499,7 @@ public record FieldPlan(String backend,
         if (!names.contains(timeField)) {
             problems.add("The time field '" + timeField + "' is not in the plan");
         }
-        if (isElasticsearch() && !names.contains("@timestamp")) {
+        if (isElasticsearch() && dataStream && !names.contains("@timestamp")) {
             problems.add("Elasticsearch data streams need '@timestamp'");
         }
         final List<String> objects = fields.stream().filter(PlannedField::isObjects).map(PlannedField::name).toList();

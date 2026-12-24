@@ -204,6 +204,13 @@ class TestFieldPlan {
     }
 
     @Test
+    void aPlainIndexsPlanNeedsNoTimestamp() {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "when", FIELDS.subList(3, FIELDS.size()));
+        assertThat(plan.required(false)).containsExactlyInAnyOrder("Missing required field 'StreamId'",
+                "Missing required field 'EventId'", "The time field 'when' is not in the plan");
+    }
+
+    @Test
     void aDiscoveryPlanCopiesRecordsAsTheyAreAndMapsOnlyWhatStroomNeeds() {
         final FieldPlan plan = FieldPlan.forDiscovery("stroom-discovery-acme-v1", new Discovery("json", null, "ts",
                 false, null, Map.of("stroom.feed", "Feed"), List.of("token"), true, 1024, 2000, Map.of()));

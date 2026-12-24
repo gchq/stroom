@@ -11272,7 +11272,11 @@ the tool's own fields: one reading a path alone takes it (no field of the tool's
 none), and one named as a field already planned replaces it (`draft_notes` says so); with an example they are added
 after it, also replacing by name, and each takes over the path it reads from any field the tool named for it, so no
 path is indexed twice. A `changes=` to a plan drafted from an example does the same, and types a field the example
-maps as the example types it (`draft_notes` says both). For Elasticsearch `@timestamp` from `EventTime/TimeCreated`
+maps as the example types it (`draft_notes` says both). A plan from an example has the convention its paths came from
+only where the example composes `ecs@mappings` (or the agent named one): otherwise it has none (`ExamplePlans.planConvention`),
+as the example names the fields, so `create_index_doc` offers no convention's index name (`stroom-ecs-<source>-v<n>`) and no
+`ecs_check` flags the example's own names. Its `problems` say `@timestamp` is needed only where the example is a data stream
+or maps it (`FieldPlan.required(boolean)`): a plain index needs only the time field. For Elasticsearch `@timestamp` from `EventTime/TimeCreated`
 if not planned (with an example, only as above). Where a name is a value
 and also the object holding another, the tool's own field is renamed (`name.value`, or joined at the clash:
 `user.id` under `user` becomes `user_id`) and the draft kept, said in `draft_notes`; a clash between fields given or
@@ -12937,7 +12941,8 @@ them in.
   location, type and message in the same fixed wording (`Input should be a valid string`, `Field required` and the like;
   a bad `type` lists the logical types alone, `object` only when that is what was given), which
   `TestFieldPlanValidation` pins: an agent acts on these messages. `required()` gives the plan's problems: StreamId,
-  EventId, the time field, `@timestamp` for Elasticsearch, objects on Lucene, names starting `_` (Stroom's Elasticsearch
+  EventId, the time field, `@timestamp` for an Elasticsearch data stream (`required(false)` for a plain index, as a plan
+  following an example that is neither a data stream nor maps `@timestamp` is), objects on Lucene, names starting `_` (Stroom's Elasticsearch
   filter drops them silently), and a name that is both a value and an object while `subobjects` is true. `leafFields()`
   gives a field of objects as its items (`users.login`), as templates and searches see them. Example plans are in
   `stroom-mcp-impl` test resources `golden/index/` (`plan.json`, `discovery-plan.json`).

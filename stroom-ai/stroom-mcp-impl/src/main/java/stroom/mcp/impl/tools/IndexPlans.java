@@ -570,7 +570,11 @@ class IndexPlans {
         final EcsSchema ecs = ecs();
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("plan", plan.toJson());
-        reply.put("problems", plan.required());
+        // A plan following the user's example is a data stream only if the example is (or maps @timestamp).
+        final Map<String, Object> example = plan.isElasticsearch()
+                ? memory.planExample(plan.indexName())
+                : null;
+        reply.put("problems", plan.required(example == null || ExamplePlans.timestamped(example)));
         reply.put("rendered", FieldPlan.LUCENE.equals(plan.backend())
                 ? plan.luceneFields()
                 : plan.elasticTemplate(plan.indexName(), ecs));

@@ -321,10 +321,11 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void anExampleTemplateDeclaresItsOwnNamesNotReportedAsUnEcs() {
+        // Not composing ecs@mappings, the example is no ECS template: its names are its own, not ECS's.
         final Map<String, Object> result = draft(Map.of("example_template", EXAMPLE), IndexingWorld.noForms());
         assertThat(result).doesNotContainKey("ecs_check");
-        assertThat((List<String>) ((Map<String, Object>) result.get("plan")).get("custom_namespaces"))
-                .contains("Alert", "Authenticate", "User");
+        assertThat((Map<String, Object>) result.get("plan")).doesNotContainKey("convention");
+        assertThat((List<String>) ((Map<String, Object>) result.get("plan")).get("custom_namespaces")).isEmpty();
     }
 
     @Test
@@ -1389,6 +1390,29 @@ class TestDraftIndexMappingTool {
         // Written nested, as the example maps them.
         final String xslt = FieldPlan.fromJson((Map<String, Object>) result.get("plan")).xslt();
         assertThat(xslt).contains("<map key=\"Email\">", "<map key=\"Recipient\">");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aPlanFromAFlatExampleIsNotAnEcsPlanNorADataStreams() {
+        // Otherwise create_index_doc offers a stroom-ecs- index name, the ECS check flags the example's own names
+        // (Action, Email) as un-ECS, and the plan is told a data stream needs @timestamp the example doesn't map.
+        world.populated(MAIL, Map.of());
+
+        final Map<String, Object> drafted = draft("mail-v1", Map.of("example_template", FLAT),
+                IndexingWorld.noForms());
+        assertThat((Map<String, Object>) drafted.get("plan")).doesNotContainKey("convention");
+        assertThat(drafted).doesNotContainKey("ecs_check");
+        assertThat((List<String>) drafted.get("problems")).noneMatch(problem -> problem.contains("@timestamp"));
+
+        final Map<String, Object> amended = draft("mail-v1", Map.of("changes", Map.of("fields", List.of(
+                ordered("name", "Action", "type", "keyword", "source", "EventDetail/TypeId")))),
+                IndexingWorld.noForms());
+        assertThat((Map<String, Object>) amended.get("plan")).doesNotContainKey("convention");
+        assertThat(amended).doesNotContainKey("ecs_check");
+        assertThat((List<String>) amended.get("problems")).noneMatch(problem -> problem.contains("@timestamp"));
+        assertThat(ConventionalIndexNames.proposal("mail-v1", FieldPlan.fromJson((Map<String, Object>) amended
+                .get("plan")).convention())).isEmpty();
     }
 
     @Test

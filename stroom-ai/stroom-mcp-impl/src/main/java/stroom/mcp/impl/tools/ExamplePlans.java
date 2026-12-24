@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.indexing.ExampleNames;
 import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.indexing.TemplateMappings;
 
@@ -110,6 +111,26 @@ final class ExamplePlans {
                         .toList()) + ", so the path is indexed once");
             }
         }
+    }
+
+    /// The convention a plan drafted with an example is under: a convention the agent named; an example composing
+    /// ecs@mappings is an ECS template, so ECS's; otherwise none. The convention profile an example's paths came from
+    /// only says which paths to index: the example names the fields, so the plan is not offered the convention's index
+    /// names nor checked against its field names.
+    ///
+    /// @param convention  The convention the paths came from, or null.
+    /// @param profileOnly Whether it was taken only as the paths to index, the agent naming none.
+    /// @param composed    The example's body, composed with its components, or null when there is none.
+    /// @return The plan's convention, or null.
+    static String planConvention(final String convention,
+                                 final boolean profileOnly,
+                                 final Map<String, Object> composed) {
+        if (!profileOnly) {
+            return convention;
+        }
+        final boolean ecsComposed = composed != null && composed.get("composed_of") instanceof final List<?> parts
+                                    && parts.contains(FieldPlans.ECS_COMPONENT);
+        return ecsComposed ? "ecs" : null;
     }
 
     /// @param composed An example's body, composed with its components.
