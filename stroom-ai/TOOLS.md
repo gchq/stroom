@@ -11319,7 +11319,9 @@ longest leading part whose rest is a paired name's trailing parts, `Email.Recipi
 `Send/Destination/User/Domain` giving `Send/Destination/User` as `Email.Recipient`, so the recipient's
 `EmailAddress` is `Email.Recipient.EmailAddress`), noted (`named under the prefix the example's paired names
 give`); only prefixes the pairs agree on are learned (none for a path two names disagree on, nor for a name prefix
-two paths take, nor for a path's root alone), the longest fitting a path names it, a name already taken keeps the
+two paths take, nor for a path's root or the element under it alone: `Send/Destination/User` teaches
+`Email.Recipient`, but `Email.Subject` for `Send/Subject` teaches nothing, so `Send/Outcome/Success` is never
+renamed under `Email`), the longest fitting a path names it, a name already taken keeps the
 path's name in the example's style, and a path with no prefix learned is named in that style as before. A name under
 one of the example's objects is not `named unlike the example` by `propose_index_template`, though the example
 mostly runs its names together. The example's time name (Stroom flat `EventTime`, a convention's name for
