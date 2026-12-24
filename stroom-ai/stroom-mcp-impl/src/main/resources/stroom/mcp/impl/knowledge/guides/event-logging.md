@@ -44,6 +44,9 @@ same: every tool reads and writes them, and says which namespace it found.
 </Events>
 ```
 
+`Import` and `Export` are a file moved into or out of the system (an upload, a download); `Copy` is duplicating
+something within it (a file copied to another folder of the same system).
+
 Element order matters: the XSD is a sequence. A misplaced element fails validation with
 "Invalid content was found starting with element X. One of Y is expected", which names the element
 that should come next.

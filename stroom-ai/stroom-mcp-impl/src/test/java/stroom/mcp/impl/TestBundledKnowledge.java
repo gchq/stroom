@@ -192,6 +192,18 @@ class TestBundledKnowledge {
     }
 
     @Test
+    void theEventLoggingGuideTellsImportAndExportApartFromCopy() {
+        // An upload or a download moves a file into or out of the system: Import or Export, not Copy, which
+        // duplicates within it. One fact line, no steps.
+        final String guide = String.join(" ", new BundledKnowledge().guide("event-logging").orElseThrow()
+                .split("\\s+"));
+
+        assertThat(guide).contains("`Import` and `Export` are a file moved into or out of the system (an upload, a "
+                                   + "download)")
+                .contains("`Copy` is duplicating something within it");
+    }
+
+    @Test
     void theInstructionsSayAManualInStroomGoesInByItsUuid() {
         // Over /mcp an agent read a long manual itself and kept condensed notes, or asked the user to attach it,
         // so Stroom never held it whole and its sections were never read.
