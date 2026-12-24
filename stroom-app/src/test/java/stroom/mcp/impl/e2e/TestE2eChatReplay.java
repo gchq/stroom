@@ -42,6 +42,7 @@ import stroom.processor.api.ProcessorFilterService;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.security.api.SecurityContext;
+import stroom.test.common.EvalTest;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
@@ -136,7 +137,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// here is listed in the log.
 ///
 /// Runs every script, or those `-DtestChatReplay=01,97` (or the `STROOM_CHAT_REPLAY` environment variable) names by
-/// their cases' numbers.
+/// their cases' numbers. It is an [EvalTest], so the `test` task leaves it out: run it with the `evalTest` task,
+/// e.g. `./gradlew :stroom-app:evalTest --tests '*TestE2eChatReplay' -DtestChatReplay=01,97`.
+@EvalTest
 class TestE2eChatReplay extends AbstractEvalTest {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestE2eChatReplay.class);

@@ -169,6 +169,10 @@ final int maxGradleWorkers = gradle.startParameter.maxWorkerCount
 
 // The JUnit tag of performance tests, see stroom.test.common.PerformanceTest.TAG
 final String performanceTestTag = "performance"
+// The JUnit tags of the eval runs, see stroom.test.common.EvalTest.TAG and
+// stroom.test.common.ModelEvalTest.TAG
+final String evalTestTag = "eval"
+final String modelEvalTestTag = "eval-model"
 
 logger.info("Max Gradle Workers: [$maxGradleWorkers]")
 
@@ -317,8 +321,9 @@ subprojects {
 
     test {
         useJUnitPlatform {
-            // Performance tests (@PerformanceTest) only run via the performanceTest task
-            excludeTags performanceTestTag
+            // Performance tests (@PerformanceTest) only run via the performanceTest task, eval runs
+            // (@EvalTest, @ModelEvalTest) via the evalTest and modelEvalTest tasks
+            excludeTags performanceTestTag, evalTestTag, modelEvalTestTag
         }
 
         // Gradle forks the test JVMs, so a -D on the gradle command line reaches the daemon and
@@ -433,6 +438,54 @@ subprojects {
             showStandardStreams = true
             exceptionFormat = 'full'
         }
+    }
+
+    // Configures a task running one kind of eval test as the test task runs tests: the same heap,
+    // forks, JVM args and forwarded system properties (so the eval selectors, e.g. -DtestEvalCases,
+    // reach the test JVM), and the environment inherited as any test JVM inherits it (so the e2e
+    // container settings, e.g. STROOM_JDBC_DRIVER_PORT and STROOM_TEST_ELASTIC_URL, reach it too).
+    // Not part of check/build.
+    final Closure configureEvalTestTask = { Test task, String includedTag, List<String> excludedTags ->
+        final Test testTask = tasks.test
+        task.group = 'verification'
+        task.testClassesDirs = sourceSets.test.output.classesDirs
+        task.classpath = sourceSets.test.runtimeClasspath
+        task.useJUnitPlatform {
+            includeTags includedTag
+            excludeTags(*excludedTags)
+        }
+        task.systemProperties testTask.systemProperties
+        task.minHeapSize = testTask.minHeapSize
+        task.maxHeapSize = testTask.maxHeapSize
+        task.maxParallelForks = testTask.maxParallelForks
+        // Added to (not replacing) any JVM args already given, e.g. debug args added by IntelliJ, as
+        // the test task does
+        task.jvmArgs '--add-opens', 'java.base/java.nio=ALL-UNNAMED',
+                '--add-opens', 'java.base/sun.nio.ch=ALL-UNNAMED',
+                '--enable-native-access=ALL-UNNAMED'
+        // An eval run is run to see what it finds now, so always run it
+        task.outputs.upToDateWhen { false }
+        task.testLogging {
+            events "passed", "skipped", "failed"
+            exceptionFormat = 'full'
+            showStackTraces = true
+        }
+    }
+
+    // Runs only the eval runs marked @EvalTest (e.g. the reference walks of the evaluation cases and
+    // the chat replays), which the test task excludes. Not part of check/build, so run explicitly,
+    // e.g. ./gradlew :stroom-app:evalTest --tests '*TestE2eEvalReference' -DtestEvalCases=12,35
+    tasks.register('evalTest', Test) {
+        description = 'Runs the eval runs with no real model, i.e. those marked @EvalTest.'
+        configureEvalTestTask(it, evalTestTag, [performanceTestTag, modelEvalTestTag])
+    }
+
+    // Runs only the eval runs marked @ModelEvalTest, which call a real model and which the test and
+    // evalTest tasks exclude. Not part of check/build, so run explicitly, e.g.
+    // ./gradlew :stroom-app:modelEvalTest
+    tasks.register('modelEvalTest', Test) {
+        description = 'Runs the eval runs that call a real model, i.e. those marked @ModelEvalTest.'
+        configureEvalTestTask(it, modelEvalTestTag, [performanceTestTag])
     }
 
     clean {

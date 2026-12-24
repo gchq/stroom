@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.test.common.EvalTest;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
@@ -35,6 +36,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// A case passes when its Events hold what it expects, they are indexed and found, and nothing else was found
 /// wrong on the way. Each case's score is written to `build/eval-reference/<case>.json`. All 61 builds take about 25
 /// minutes; `STROOM_EVAL_CASES=12,35` (or `-DtestEvalCases=12,35`) runs only those.
+///
+/// It is an [EvalTest], so the `test` task leaves it out: run it with the `evalTest` task, e.g.
+/// `./gradlew :stroom-app:evalTest --tests '*TestE2eEvalReference' -DtestEvalCases=12,35`, with the database and
+/// Elasticsearch settings in the environment as for any e2e test.
 ///
 /// A case that starts from another (`setup`, [AbstractEvalTest#setUp]) has that case's reference run and promoted
 /// first, then its own reference build on top, scored with what it changed of the setup's build.
@@ -71,6 +76,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 ///
 /// `create_index_doc` adds the fields of the plan drafted for the index in the session, so nothing else sets them;
 /// the processor filters aren't deleted after each case, as each case starts from an empty Stroom.
+@EvalTest
 class TestE2eEvalReference extends AbstractEvalTest {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestE2eEvalReference.class);
