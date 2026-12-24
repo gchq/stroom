@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,6 +116,38 @@ class TestManualOutline {
                                                                                  + "holds |", "| --- | --- | --- |",
                 "| 1 | Time | When |"))).isEqualTo(SectionKind.FIELD_REFERENCE);
         assertThat(ManualOutline.guess(List.of(), List.of("Some words."))).isEqualTo(SectionKind.OTHER);
+    }
+
+    @Test
+    void anEventSectionsMessagesAreItsEventColumnsCellsOrTheCodeItsHeadingNames() {
+        final ManualOutline outline = ManualOutline.of("""
+                # Guide
+
+                ## 5. Messages by area
+
+                ### 5.1 Area QA: Vendor Master
+
+                | Message | Class | Text |
+                | --- | --- | --- |
+                | `QA01` | Change | Vendor created |
+                | QA02 | Display | Vendor shown |
+
+                ## 6. Long texts
+
+                ### 6.1 QA01: Vendor created
+
+                Diagnosis: the key is in A.
+
+                ## 7. Configuration
+
+                Set the profile parameter.
+                """);
+
+        assertThat(outline.sections().stream()
+                .collect(Collectors.toMap(section -> section.headingPath().getLast(), outline::messages)))
+                .containsEntry("5.1 Area QA: Vendor Master", java.util.Set.of("QA01", "QA02"))
+                .containsEntry("6.1 QA01: Vendor created", java.util.Set.of("QA01"))
+                .containsEntry("7. Configuration", java.util.Set.of());
     }
 
     @Test

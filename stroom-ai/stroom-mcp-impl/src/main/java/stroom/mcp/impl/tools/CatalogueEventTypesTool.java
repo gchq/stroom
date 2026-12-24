@@ -142,6 +142,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String CONFIRMED = "confirmed";
     /// The result's key saying what was dropped of a catalogue recorded under an old source type field.
     static final String DROPPED_WITH_FIELD = "dropped_with_old_field";
+    /// The result's key, with a section's proposals: the section's documented messages without an event type of
+    /// their own.
+    static final String WITHOUT_OWN_TYPE = "messages_without_own_type";
     /// A result's status: the catalogue keeps no event type (only drop rules), and the user wants records kept.
     static final String NEEDS_EVENT_TYPES = "needs_event_types";
     /// The question put to the user when the catalogue keeps no event type.
@@ -713,6 +716,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (bySection.isPresent()) {
                 return plan.withNext(context, build, bySection.get());
             }
+            // One event type per documented message: a section's documented type recognising messages only other
+            // sections give is refused, whatever form its rule takes.
+            manualSections.beyondSection(build, section, proposals).ifPresent(why -> {
+                throw new ToolRefusal(why);
+            });
         } else if (!proposals.isEmpty()) {
             // Documented types of the parts of a long manual the user left out aren't kept, however proposed.
             manualSections.leftOutDocumented(build, proposals).ifPresent(why -> {
@@ -755,6 +763,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                 : listed(calling);
         if (section != null && !proposals.isEmpty() && explain.isEmpty()) {
             result.put(ManualSections.PROGRESS, manualSections.done(context, build, section, proposals, examples));
+            manualSections.withoutOwnType(build, section).ifPresent(said -> result.put(WITHOUT_OWN_TYPE, said));
         } else {
             manualSections.progress(build, notes.notesOf(build)).ifPresent(progress -> result.put(
                     ManualSections.PROGRESS, progress));

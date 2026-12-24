@@ -45,6 +45,7 @@ import stroom.util.shared.NullSafe;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -56,6 +57,7 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /// A long manual read a section at a time through `catalogue_event_types` `section`: the section's text with the
 /// build's recorded fields above it, the user's pick of the chapters whose event types apply (one form of the
@@ -119,6 +121,8 @@ final class ManualSections implements ManualLookup {
     private static final int MOST_TITLE_CHARS = 80;
     // The most event types of changed sections named in the progress.
     private static final int MOST_CHANGED_NAMED = 20;
+    // The most messages or sections named in a section's refusal or listing.
+    private static final int MOST_NAMED = 4;
 
     private final RecordSourceNotesTool notes;
     private final Consent consent;
@@ -274,6 +278,116 @@ final class ManualSections implements ManualLookup {
             return Optional.of(out);
         }
         return Optional.empty();
+    }
+
+    /// The documented event types proposed with a section whose rules also recognise messages only other event
+    /// sections of the manual give: one event type per documented message, each sent with its own section. A message
+    /// the section gives too (one two sections both give) is the section's; sampled types are unaffected.
+    ///
+    /// @param build     The build.
+    /// @param given     The section given.
+    /// @param proposals The proposals given with it.
+    /// @return Why nothing is recorded, naming the other sections reached, for the refusal; empty where every
+    /// documented proposal keeps to the section.
+    Optional<String> beyondSection(final String build, final String given, final List<Map<?, ?>> proposals) {
+        final Map<String, Object> notesNow = notes.notesOf(build);
+        final Located located = located(build, notesNow, given);
+        final ManualOutline outline = located.manual().outline();
+        final Outlined outlined = outlined(outline);
+        final int at = outline.sections().indexOf(located.section());
+        final Map<String, String> basisById = new HashMap<>();
+        NullSafe.list(NullSafe.get(SourceNotes.catalogue(notesNow), Catalogue::eventTypes))
+                .forEach(type -> basisById.put(type.typeId(), NullSafe.string(type.basis())));
+        final List<String> reaching = new ArrayList<>();
+        for (final Map<?, ?> proposal : proposals) {
+            final String op = JsonValues.text(proposal.get(CatalogueProposals.OP));
+            final String typeId = JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID));
+            final String basis = proposal.get(EventType.BASIS) != null
+                    ? JsonValues.text(proposal.get(EventType.BASIS))
+                    : NullSafe.string(basisById.get(typeId));
+            final boolean adds = CatalogueProposals.ADD.equals(op) || CatalogueAcrossGroups.ADOPT.equals(op);
+            final boolean changesRule = CatalogueProposals.CHANGE.equals(op) && proposal.get("recognised_by") != null;
+            if (!(adds || changesRule) || !EventType.DOCUMENTATION.equals(basis)) {
+                continue;
+            }
+            final List<Test> tests = tests(JsonValues.maps(proposal.get("recognised_by")));
+            final Set<String> values = new LinkedHashSet<>();
+            final Set<String> sections = new LinkedHashSet<>();
+            outlined.messages().forEach((value, where) -> {
+                if (!where.contains(at) && tests.stream().anyMatch(test -> test.recognises(value))) {
+                    values.add(value);
+                    where.forEach(index -> sections.add(outline.sections().get(index).id()));
+                }
+            });
+            if (!values.isEmpty()) {
+                reaching.add(typeId + " recognises " + some(values) + " of " + some(sections));
+            }
+        }
+        return reaching.isEmpty()
+                ? Optional.empty()
+                : Optional.of("Nothing recorded: one event type per documented message, each sent with its own "
+                              + "section. " + String.join("; ", reaching) + ".");
+    }
+
+    /// @param build The build.
+    /// @param given The section given.
+    /// @return The section's documented messages no event type of the catalogue recognises as its own (one
+    /// recognising none of the section's other messages), said for the agent to add one type each; empty where none.
+    Optional<String> withoutOwnType(final String build, final String given) {
+        final Map<String, Object> notesNow = notes.notesOf(build);
+        final Located located = located(build, notesNow, given);
+        final Set<String> own = located.manual().outline().messages(located.section());
+        if (own.isEmpty()) {
+            return Optional.empty();
+        }
+        final List<List<Test>> types = NullSafe.list(NullSafe.get(SourceNotes.catalogue(notesNow),
+                        Catalogue::eventTypes)).stream()
+                .map(type -> tests(NullSafe.list(type.recognisedBy()).stream()
+                        .map(way -> Map.<String, Object>of("when", NullSafe.list(way.when()).stream()
+                                .map(ManualSections::asMap)
+                                .toList()))
+                        .toList()))
+                .toList();
+        final List<String> without = own.stream()
+                .filter(value -> types.stream().noneMatch(tests -> tests.stream().anyMatch(test ->
+                        test.recognises(value)) && own.stream().filter(other -> !other.equals(value))
+                        .noneMatch(other -> tests.stream().anyMatch(test -> test.recognises(other)))))
+                .toList();
+        return without.isEmpty()
+                ? Optional.empty()
+                : Optional.of(some(without) + ": no event type of its own yet; add one each.");
+    }
+
+    // A catalogue condition as a proposal gives it.
+    private static Map<String, Object> asMap(final Condition condition) {
+        final Map<String, Object> out = new HashMap<>();
+        out.put("equals", condition.equalTo());
+        out.put("one_of", condition.oneOf());
+        out.put("matches", condition.matches());
+        out.put("starts_with", condition.startsWith());
+        out.put("contains", condition.contains());
+        out.put("not", condition.not());
+        return out;
+    }
+
+    // The value tests of a rule's ways, not negated.
+    private static List<Test> tests(final List<Map<String, Object>> ways) {
+        final List<Test> out = new ArrayList<>();
+        for (final Map<String, Object> way : ways) {
+            for (final Map<String, Object> condition : JsonValues.maps(way.get("when"))) {
+                if (!Boolean.TRUE.equals(condition.get("not"))) {
+                    out.add(Test.of(condition));
+                }
+            }
+        }
+        return out;
+    }
+
+    // At most a few of the items, with how many more.
+    private static String some(final Collection<String> items) {
+        return String.join(", ", items.stream().limit(MOST_NAMED).toList()) + (items.size() > MOST_NAMED
+                ? " and " + (items.size() - MOST_NAMED) + " more"
+                : "");
     }
 
     /// The examples proposals from a section give by pointer, each checked to lie in the section.
@@ -1108,11 +1222,43 @@ final class ManualSections implements ManualLookup {
 
     }
 
+    /// One condition's test of a value: equals, one_of, matches (found anywhere, as XPath's), starts_with or contains.
+    private record Test(String equalTo, List<String> oneOf, Pattern matches, String startsWith, String contains) {
+
+        private static Test of(final Map<String, Object> condition) {
+            Pattern pattern = null;
+            if (condition.get("matches") != null) {
+                try {
+                    pattern = Pattern.compile(JsonValues.text(condition.get("matches")));
+                } catch (final PatternSyntaxException e) {
+                    pattern = null;
+                }
+            }
+            return new Test(condition.get("equals") == null
+                    ? null
+                    : JsonValues.text(condition.get("equals")), JsonValues.strings(condition.get("one_of")), pattern,
+                    condition.get("starts_with") == null
+                            ? null
+                            : JsonValues.text(condition.get("starts_with")), condition.get("contains") == null
+                    ? null
+                    : JsonValues.text(condition.get("contains")));
+        }
+
+        private boolean recognises(final String value) {
+            return value.equalsIgnoreCase(NullSafe.string(equalTo).strip())
+                   || oneOf.stream().anyMatch(one -> value.equalsIgnoreCase(one.strip()))
+                   || matches != null && matches.matcher(value).find()
+                   || startsWith != null && !startsWith.isEmpty() && value.startsWith(startsWith)
+                   || contains != null && !contains.isEmpty() && value.contains(contains);
+        }
+    }
+
     /// An outline, and the event sections each word of the manual is in (made when first looked up).
     private static final class Outlined {
 
         private final ManualOutline outline;
         private Map<String, Set<Integer>> byWord;
+        private Map<String, Set<Integer>> messages;
 
         private Outlined(final ManualOutline outline) {
             this.outline = outline;
@@ -1120,6 +1266,20 @@ final class ManualSections implements ManualLookup {
 
         private ManualOutline outline() {
             return outline;
+        }
+
+        // Every message value an event section gives, with the indexes of the sections giving it.
+        private synchronized Map<String, Set<Integer>> messages() {
+            if (messages == null) {
+                messages = new LinkedHashMap<>();
+                final List<ManualSection> sections = outline.sections();
+                for (int i = 0; i < sections.size(); i++) {
+                    final int index = i;
+                    outline.messages(sections.get(i)).forEach(value -> messages.computeIfAbsent(value,
+                            ignored -> new LinkedHashSet<>()).add(index));
+                }
+            }
+            return messages;
         }
 
         // The indexes of the event sections whose text gives the value: a word, or a phrase in the text.

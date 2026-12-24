@@ -22,6 +22,7 @@ import stroom.util.shared.NullSafe;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -330,6 +331,70 @@ public final class ManualOutline {
             return SectionKind.EVENT_REFERENCE;
         }
         return SectionKind.OTHER;
+    }
+
+    /// The message values an event section gives: the cells of its tables' event column (a Message, Code or Event
+    /// column), or, with no such table, the code its own heading names (`6.12 QA01: Vendor created`).
+    ///
+    /// @param section One of the outline's sections.
+    /// @return Its message values, in order; empty for a section that isn't an event reference or names none.
+    public Set<String> messages(final ManualSection section) {
+        if (section.kind() != SectionKind.EVENT_REFERENCE) {
+            return Set.of();
+        }
+        final List<String> sectionLines = lines.subList(section.startLine(), section.endLine());
+        final Set<String> out = new LinkedHashSet<>();
+        for (int i = 0; i + 1 < sectionLines.size(); i++) {
+            if (!sectionLines.get(i).contains("|") || !TABLE_SEPARATOR.matcher(sectionLines.get(i + 1)).matches()) {
+                continue;
+            }
+            final List<String> header = cells(sectionLines.get(i));
+            final int column = indexOfEventColumn(header);
+            if (column < 0) {
+                continue;
+            }
+            for (int row = i + 2; row < sectionLines.size() && sectionLines.get(row).contains("|"); row++) {
+                final List<String> cells = cells(sectionLines.get(row));
+                if (column < cells.size()) {
+                    final String value = cells.get(column).replace("`", "").strip();
+                    if (!value.isEmpty()) {
+                        out.add(value);
+                    }
+                }
+            }
+        }
+        if (out.isEmpty() && !section.headingPath().isEmpty()) {
+            final String title = NUMBERING.matcher(section.headingPath().getLast().strip()).replaceFirst("");
+            final Matcher code = CODE.matcher(title);
+            if (code.find()) {
+                out.add(code.group());
+            } else {
+                final Matcher numeric = NUMERIC_CODE.matcher(title);
+                if (numeric.find()) {
+                    out.add(numeric.group());
+                }
+            }
+        }
+        return out;
+    }
+
+    // A table row's cells, as written.
+    private static List<String> cells(final String row) {
+        final List<String> out = new ArrayList<>();
+        for (final String cell : row.strip().replaceAll("^\\||\\|$", "").split("\\|")) {
+            out.add(cell.strip());
+        }
+        return out;
+    }
+
+    // The index of a header's event column, or -1.
+    private static int indexOfEventColumn(final List<String> header) {
+        for (int i = 0; i < header.size(); i++) {
+            if (EVENT_COLUMNS.contains(header.get(i).toLowerCase(Locale.ROOT))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static int codes(final List<String> lines) {

@@ -6915,7 +6915,13 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   event sections not read yet (in the pick, or before it is made) and in none of the sample's records is refused too,
   nothing recorded, naming the next section to read (`ManualSections.unsectionedDocumented`; the pick is asked with
   it): a manual read by section gives its documented types through its sections. Sampled types, and manuals read
-  whole, are unaffected. The documented step pages by the sections
+  whole, are unaffected. One event type per documented message: a documented type sent with `section` (add, adopt,
+  or a change of its rule) whose rule, in any form (equals, one_of, matches, starts_with, contains), recognises
+  messages only other event sections give is refused, nothing recorded, naming them and their sections
+  (`ManualSections.beyondSection`; a message two sections both give is each one's); a section's messages are its
+  tables' event column, or the code its heading names (`ManualOutline.messages`). After a section's proposals,
+  `messages_without_own_type` lists the section's messages no type recognises alone among them, to add one each.
+  The documented step pages by the sections
   (`ManualLookup`): each documented type's section is the one whose TypeIds test for its values, with its examples
   as pointers (`ExtractionEntry.examples`).   **In the chat**, where a side call can be made (`ModelSideCalls`; never over /mcp without sampling), an event
   section of at most 60,000 characters is read by a side call (`SectionExtraction`) instead: the result gives

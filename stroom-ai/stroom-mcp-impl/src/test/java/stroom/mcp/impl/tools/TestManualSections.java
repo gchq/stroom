@@ -536,6 +536,92 @@ class TestManualSections {
     }
 
     @Test
+    void aSectionsDocumentedTypeKeepingToItsMessagesIsTakenAndTheMessagesWithoutATypeOfTheirOwnAreListed() {
+        pickAll();
+
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "section", id("2. Sessions"), "proposals", List.of(logon())), BuildToolCalls.context());
+
+        assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true)
+                .containsEntry("messages_without_own_type", "logout: no event type of its own yet; add one each.");
+    }
+
+    @Test
+    void aTypeCoveringTwoOfItsSectionsMessagesLeavesBothListed() {
+        pickAll();
+        final Map<String, Object> both = withRule(logon(), Map.of("field", "action", "one_of", List.of("login",
+                "logout")));
+
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "section", id("2. Sessions"), "proposals", List.of(both)), BuildToolCalls.context());
+
+        assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true)
+                .containsEntry("messages_without_own_type", "login, logout: no event type of its own yet; add one "
+                                                            + "each.");
+    }
+
+    @Test
+    void aDocumentedTypeWhoseRuleReachesAnotherSectionsMessagesIsRefusedWhateverItsForm() {
+        // Otherwise one type of a class of messages (a regex over every area) stands in for hundreds documented.
+        pickAll();
+        final String refused = "Nothing recorded: one event type per documented message, each sent with its own "
+                               + "section. Authenticate-Logon recognises purge of " + id("3. Records") + ".";
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(withRule(logon(), Map.of("field", "action", "matches",
+                        "^(login|logout|purge)$")))))).isEqualTo(refused);
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(withRule(logon(), Map.of("field", "action", "one_of", List.of("login",
+                        "purge"))))))).isEqualTo(refused);
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(withRule(logon(), Map.of("field", "action", "starts_with", "p"))))))
+                .isEqualTo(refused);
+        assertThat(cache("ACME - Reference - Guide - Parsed").get("done")).as("nothing done").isNull();
+    }
+
+    @Test
+    void aMessageTwoSectionsBothGiveIsEachSectionsOwn() {
+        final String manual = MANUAL.replace("| purge | Records were purged |", "| purge | Records were purged |\n"
+                                                                              + "| login | Records were opened |");
+        keep(manual);
+        final ManualOutline shared = ManualOutline.of(manual.strip() + "\n");
+        final String sessions = shared.sections().stream()
+                .filter(section -> section.headingPath().getLast().equals("2. Sessions"))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        call(Map.of("build", BUILD, "section", sessions, "sections", List.of("all")), BuildToolCalls.context());
+
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "section", sessions, "proposals", List.of(logon())), BuildToolCalls.context());
+
+        assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true);
+    }
+
+    @Test
+    void aSampledTypeSentWithASectionIsNotHeldToIt() {
+        pickAll();
+        final Map<String, Object> sampled = withRule(logon(), Map.of("field", "action", "matches", "^(login|purge)$"));
+        sampled.put("basis", "sample");
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(sampled)))).doesNotContain("one event type per documented message");
+    }
+
+    @Test
+    void aManualReadWholeLeavesARuleAcrossItsChaptersAlone() {
+        // A manual read whole has no sections: its proposals go without one, and nothing holds them to a section.
+        BuildToolCalls.json(ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
+                JsonUtil.writeValueAsString(Map.of("build", BUILD, "source", BUILD, "summary", "Times are UTC.",
+                        "context_tokens", 2_000_000, "documents", List.of(Map.of("title", "Guide", "text", MANUAL))),
+                        false)), BuildToolCalls.context()).text());
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(withRule(
+                logon(), Map.of("field", "action", "matches", "^(login|logout|purge)$"))))))
+                .doesNotContain("one event type per documented message");
+    }
+
+    @Test
     void aPromotedManualsCacheBesideItIsCarriedIntoTheBuildAsAWorkingCopy() {
         final BuildWorld.Node feedFolder = world.folder("System/Feeds/Acme");
         final String name = "ACME - Reference - Old guide";
@@ -648,6 +734,13 @@ class TestManualSections {
         out.put("placements", List.of(Map.of("path", "Object/Id", "field", "user")));
         out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", "purge")),
                 "names", List.of())));
+        return out;
+    }
+
+    // The proposal recognised by the one condition given.
+    private static Map<String, Object> withRule(final Map<String, Object> proposal, final Map<String, Object> when) {
+        final Map<String, Object> out = new LinkedHashMap<>(proposal);
+        out.put("recognised_by", List.of(Map.of("when", List.of(when), "names", List.of())));
         return out;
     }
 
