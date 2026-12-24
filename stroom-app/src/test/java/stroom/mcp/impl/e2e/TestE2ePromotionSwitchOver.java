@@ -209,7 +209,10 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
                                                                             + shared.feedA().getName(),
                 "Type EQUALS " + RAW);
         final String steps = whatToDoNext(promoted);
-        assertThat(steps).contains("If both are enabled, both process the same streams.",
+        assertThat(steps).contains("Filter " + old.getId() + " on the [translation pipeline " + shared.original()
+                                   + "](", " also processes feed " + shared.feedA().getName() + " (and "
+                                           + shared.feedB().getName() + "): take the feed out of it first, or both "
+                                           + "process the same streams.",
                 "Enable filter " + created.getId() + " on the [", shared.pipeline() + "](",
                 "Keep '" + shared.original() + "' for the feeds this build doesn't move: filter " + old.getId()
                 + " (" + shared.feedB().getName() + ")")
@@ -217,8 +220,9 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
         // No filter button, nor one only opening a document: what to do next links the new version's pipeline, its
         // new filter by id, and V1.0's beside it, in plain text.
         assertThat(list(promoted.result(), "user_actions")).isEmpty();
-        assertThat(steps).contains("#### Earlier and related pipelines", shared.original() + "](")
-                .doesNotContain("**");
+        // V1.0 is linked in the steps already, so not listed again below them.
+        assertThat(steps).contains("[translation pipeline " + shared.original() + "](")
+                .doesNotContain("- [pipeline " + shared.original() + "](", "Older filters", "**");
         assertThat(String.valueOf(promoted.result().get("feed_selection"))).contains(shared.feedA().getName()
                                                                                     + " (" + RAW + ") is selected "
                                                                                     + "twice");

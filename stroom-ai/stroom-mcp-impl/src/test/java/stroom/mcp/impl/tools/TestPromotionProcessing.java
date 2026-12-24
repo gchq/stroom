@@ -657,7 +657,7 @@ class TestPromotionProcessing {
         assertThat(made.get(1)).doesNotContainKey("reads_from");
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
                 .contains("the cluster admin drops the index so it starts fresh: `DELETE ecs-acme-v2`",
-                        "Enable it after filter 31 on [pipeline " + ProcessingWorld.EV.getName() + "](")
+                        "Enable it after filter 31 on the [pipeline " + ProcessingWorld.EV.getName() + "](")
                 .contains("has reprocessed the build's streams");
         // What the chat's list is built from: the filter to wait for, and what the index needs first.
         assertThat(made.get(1)).containsEntry(PromotionProcessing.WAITS_FOR, 31)
@@ -729,7 +729,7 @@ class TestPromotionProcessing {
                 Set.of(), Set.of(), Set.of());
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("Enable it after filter 31 on [pipeline " + ProcessingWorld.EV.getName() + "](")
+                .contains("Enable it after filter 31 on the [pipeline " + ProcessingWorld.EV.getName() + "](")
                 .doesNotContain("without the build's documents");
     }
 
@@ -751,7 +751,7 @@ class TestPromotionProcessing {
                 Set.of(), Set.of("ACME"));
 
         assertThat(String.valueOf(made.get(1).get("before_enabling")))
-                .contains("Enable it after filter 31 on [pipeline " + ProcessingWorld.EV.getName() + "](");
+                .contains("Enable it after filter 31 on the [pipeline " + ProcessingWorld.EV.getName() + "](");
     }
 
     @Test

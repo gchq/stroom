@@ -75,7 +75,7 @@ final class PromotionLinks {
     /// order said here), then each new filter to enable, its pipeline linked with its kind (translation first; an
     /// indexing filter once the filter whose Events it reads has processed them), then checking the index, what the
     /// earlier versions keep, other requests for the cluster admin, and how to pause. Then the earlier and related
-    /// pipelines, each linked.
+    /// pipelines not linked in a step already, each linked.
     ///
     /// @param links      How the caller links to Stroom.
     /// @param filters    The filters promotion made for the promoted pipelines, in order.
@@ -150,9 +150,12 @@ final class PromotionLinks {
         for (int n = 0; n < steps.size(); n++) {
             out.add((n + 1) + ". " + steps.get(n));
         }
+        // The earlier and related pipelines not linked in the steps already.
+        final String stepsSaid = String.join("\n", steps);
         final List<String> existing = new ArrayList<>();
         for (final Artefact artefact : artefacts) {
-            if (PipelineDoc.TYPE.equals(artefact.doc().getType()) && !promoted.contains(artefact.doc().getUuid())) {
+            if (PipelineDoc.TYPE.equals(artefact.doc().getType()) && !promoted.contains(artefact.doc().getUuid())
+                && !stepsSaid.contains("](" + links.documentTarget(artefact.doc()) + ")")) {
                 existing.add("- " + link(links, artefact.doc(), "pipeline") + ": " + stop(artefact.why()));
             }
         }
@@ -258,16 +261,45 @@ final class PromotionLinks {
             sb.append(" It processes the ").append(streamsOf(filter)).append(" of feeds ")
                     .append(String.join(", ", feeds.stream().map(feed -> "'" + feed + "'").toList())).append(".");
         }
-        if (filter.get(PromotionSwitchOver.OLD_FILTERS) instanceof final List<?> old && !old.isEmpty()) {
-            sb.append(" Older filters select the same feeds: ")
-                    .append(String.join("; ", old.stream().map(String::valueOf).toList()))
-                    .append(". If both are enabled, both process the same streams.");
+        if (filter.get(PromotionSwitchOver.OLD_SELECTIONS) instanceof final List<?> old) {
+            old.stream()
+                    .filter(PromotionSwitchOver.OldSelection.class::isInstance)
+                    .map(PromotionSwitchOver.OldSelection.class::cast)
+                    .forEach(selection -> sb.append(" ").append(alsoProcesses(links, selection, kind)));
         }
         if (filter.get(PromotionProcessing.BUILD_FILTERS) instanceof final List<?> own && !own.isEmpty()) {
             sb.append(" The build's own filters on it: ")
                     .append(String.join("; ", own.stream().map(String::valueOf).toList())).append(".");
         }
         return sb.toString();
+    }
+
+    // An older filter selecting a new filter's feeds too, as one sentence: its pipeline linked, with the new
+    // pipeline's kind (it selects the same streams), and what to do so the streams aren't processed twice.
+    private static String alsoProcesses(final StroomLinks links,
+                                        final PromotionSwitchOver.OldSelection selection,
+                                        final String kind) {
+        final String feeds = (selection.moving().size() == 1
+                ? "feed "
+                : "feeds ") + String.join(", ", selection.moving());
+        final String others;
+        if (!selection.staying().isEmpty()) {
+            others = " (and " + String.join(", ", selection.staying()) + ")";
+        } else if (selection.unlisted() != null) {
+            others = " (and perhaps others)";
+        } else {
+            others = "";
+        }
+        final String filter = "Filter " + selection.filterId() + " on the " + link(links, selection.pipeline(), kind);
+        if (!selection.running()) {
+            return filter + ", disabled, also selects " + feeds + others + ": if you enable it, both process the "
+                   + "same streams.";
+        }
+        return filter + " also processes " + feeds + others + ": " + (others.isEmpty()
+                ? "disable it first"
+                : "take " + (selection.moving().size() == 1
+                        ? "the feed"
+                        : "those feeds") + " out of it first") + ", or both process the same streams.";
     }
 
     // The streams a filter processes, by their type where it is known, e.g. "Raw Events streams".
@@ -401,7 +433,7 @@ final class PromotionLinks {
     /// A filter as the user is shown it: its id and its pipeline, linked where the link is known, never a bare id.
     ///
     /// @param filter What promotion made for a pipeline: its `filter_id`, `pipeline` and `pipeline_link`.
-    /// @return E.g. `filter 191 on [pipeline ACME-V1.0-Events](link)`, or `filter 191 on pipeline
+    /// @return E.g. `filter 191 on the [pipeline ACME-V1.0-Events](link)`, or `filter 191 on pipeline
     /// 'ACME-V1.0-Events'` with no link.
     static String filterOn(final Map<String, Object> filter) {
         return filterOn(filter.get("filter_id"), filter);
@@ -414,7 +446,7 @@ final class PromotionLinks {
         final String name = String.valueOf(filter.get("pipeline"));
         return "filter " + filterId + " on " + (filter.get("pipeline_link") instanceof final String target
                                                  && !target.isBlank()
-                ? "[pipeline " + name + "](" + target + ")"
+                ? "the [pipeline " + name + "](" + target + ")"
                 : "pipeline '" + name + "'");
     }
 

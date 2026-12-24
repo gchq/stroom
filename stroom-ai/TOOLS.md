@@ -5090,10 +5090,13 @@ streams.
   filter "once filter N (step M) has processed the build's streams" (`waits_for`); checking the index (each promoted
   `-VERIFY` dashboard and index linked); what the earlier versions keep (`laterSteps`); the cluster admin's other
   requests (a test index left); how to pause. Above the list it says the new filters are disabled and, where a
-  translation filter is to be enabled, that new data on the feed waits until it is. Then `#### Earlier and related
-  pipelines` (each linked, with what is there). Every link's text names the document's kind
+  translation filter is to be enabled, that new data on the feed waits until it is. A new filter's step says, in one
+  sentence each, an older filter selecting its feeds too, that filter's pipeline linked (`Filter 3 on the [translation
+  pipeline ...](...) also processes feed ACME: disable it first, or both process the same streams.`). Then `#### Earlier
+  and related pipelines` (each linked, with what is there), only those not linked in a step already, left out when
+  there are none. Every link's text names the document's kind
   (`PromotionLinks.kindOf`: `[translation pipeline ACME-V1.0-Events](...)`, `[Elasticsearch index ...]`,
-  `[dashboard ...]`), and every filter is said with its pipeline linked (`filter 191 on [pipeline <name>](link)`,
+  `[dashboard ...]`), and every filter is said with its pipeline linked (`filter 191 on the [pipeline <name>](link)`,
   `PromotionLinks.filterOn`), never a bare id or a quoted name), `hint` (the promotion is done, in Stroom AI's chat
   that the table is shown already, not to be repeated, then one closing instruction, `PromoteBuildTool.CLOSING`: a
   sentence or two of plain words saying the build is promoted and the table's list says what to do next; no
@@ -5120,7 +5123,8 @@ streams.
   `follow_on_filters_passed_over`, in the review, the approval form and the result. The review lists the follow-ons
   made (`follow_on_filters`) and so does the approval form. The
   table's `### What to do next` lists each follow-on filter to enable, then, once the new version's output is right,
-  which follow-ons reading only an earlier version that translates no other feed the user may end or disable (the
+  which follow-ons reading only an earlier version that translates no other feed to disable (`Once the new version's
+  output is right, disable filter 5 on the [pipeline ACME-CEF](...), which reads the earlier version's Events.`; the
   tools never do). No button disables a predecessor's filters (that is the user's).
 * **Refuses**: no `build`; a build with no documents; `destinations` that isn't an object; every document without a
   destination, named in one refusal with the destinations already placed (not one failed call

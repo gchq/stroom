@@ -166,8 +166,8 @@ class TestPromotionLinks {
         followOn.put("enabled", false);
         followOn.put("reads", "ACME - Indexing V1");
 
-        assertThat(PromotionLinks.filterOn(events)).isEqualTo("filter 191 on [pipeline ACME - Events](?events)");
-        assertThat(PromotionLinks.filterOn(5, events)).isEqualTo("filter 5 on [pipeline ACME - Events](?events)");
+        assertThat(PromotionLinks.filterOn(events)).isEqualTo("filter 191 on the [pipeline ACME - Events](?events)");
+        assertThat(PromotionLinks.filterOn(5, events)).isEqualTo("filter 5 on the [pipeline ACME - Events](?events)");
         assertThat(PromotionLinks.filterOn(noLink)).isEqualTo("filter 7 on pipeline 'ACME - Old'");
         // What a follow-on reads is linked where the promotion links that pipeline, an earlier one listed after.
         assertThat(PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(), List.of(followOn),
@@ -175,8 +175,51 @@ class TestPromotionLinks {
                 List.of(), List.of()))
                 .contains("1. Enable filter 190 on the pipeline 'ACME - Indexing'. It reads the Events of the "
                           + "[translation pipeline ACME - Indexing V1](" + link(OLD) + ").")
-                .contains("#### Earlier and related pipelines\n\n- [pipeline ACME - Indexing V1](" + link(OLD)
-                          + "): the earlier version.");
+                // Linked in the steps already: not listed again.
+                .doesNotContain("#### Earlier and related pipelines");
+    }
+
+    @Test
+    void onlyTheEarlierAndRelatedPipelinesNotLinkedInTheStepsAreListed() {
+        final Map<String, Object> followOn = new LinkedHashMap<>();
+        followOn.put("filter_id", 190);
+        followOn.put("pipeline", "ACME - Indexing");
+        followOn.put("enabled", false);
+        followOn.put("reads", "ACME - Indexing V1");
+        final DocRef related = new DocRef(PipelineDoc.TYPE, "rel-uuid", "ACME - Related");
+
+        final String shown = PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(), List.of(followOn),
+                List.of(new PromotionLinks.Artefact(OLD, "the earlier version"),
+                        new PromotionLinks.Artefact(related, "reads the same feed")), Set.of(), Map.of(), List.of(),
+                List.of(), List.of());
+
+        assertThat(shown).endsWith("#### Earlier and related pipelines\n\n- [pipeline ACME - Related](" + link(related)
+                                   + "): reads the same feed.")
+                .containsOnlyOnce("[translation pipeline ACME - Indexing V1](");
+    }
+
+    @Test
+    void anOlderFilterOnTheSameFeedsIsOneShortSentenceWithItsPipelineLinked() {
+        final DocRef earlier = new DocRef(PipelineDoc.TYPE, "ev1", "ACME-V1.0-Events");
+        final Map<String, Object> running = translation(40, new PromotionSwitchOver.OldSelection(3, earlier, true,
+                List.of("ACME"), List.of(), List.of("ACME"), List.of(), null));
+        final Map<String, Object> disabled = translation(41, new PromotionSwitchOver.OldSelection(4, earlier, false,
+                List.of("ACME"), List.of(), List.of("ACME"), List.of(), null));
+        final Map<String, Object> shared = translation(42, new PromotionSwitchOver.OldSelection(5, earlier, true,
+                List.of("ACME", "ACME-2"), List.of("OTHER"), List.of(), List.of(), null));
+
+        final String shown = PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(running, disabled, shared),
+                List.of(), List.of(), Set.of(), Map.of("ACME-V1.1-Events", "translation pipeline"), List.of(),
+                List.of(), List.of());
+
+        assertThat(shown).contains("Filter 3 on the [translation pipeline ACME-V1.0-Events](" + link(earlier) + ") "
+                                   + "also processes feed ACME: disable it first, or both process the same streams.")
+                .contains("Filter 4 on the [translation pipeline ACME-V1.0-Events](" + link(earlier) + "), "
+                          + "disabled, also selects feed ACME: if you enable it, both process the same streams.")
+                .contains("Filter 5 on the [translation pipeline ACME-V1.0-Events](" + link(earlier) + ") also "
+                          + "processes feeds ACME, ACME-2 (and OTHER): take those feeds out of it first, or "
+                          + "both process the same streams.")
+                .doesNotContain("Older filters");
     }
 
     @Test
@@ -213,6 +256,16 @@ class TestPromotionLinks {
     void anArtefactNeedsADocumentWithAUuid() {
         assertThatThrownBy(() -> new PromotionLinks.Artefact(null, "x"))
                 .isInstanceOf(NullPointerException.class);
+    }
+
+    private static Map<String, Object> translation(final int filterId,
+                                                   final PromotionSwitchOver.OldSelection old) {
+        final Map<String, Object> filter = new LinkedHashMap<>();
+        filter.put("filter_id", filterId);
+        filter.put("pipeline", "ACME-V1.1-Events");
+        filter.put("enabled", false);
+        filter.put(PromotionSwitchOver.OLD_SELECTIONS, List.of(old));
+        return filter;
     }
 
     private static String link(final DocRef doc) {

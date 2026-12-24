@@ -117,7 +117,9 @@ class TestPromotionSwitchOver {
 
         assertThat(made.getFirst().get(PromotionSwitchOver.OLD_FILTERS)).asList().containsExactly(
                 "filter 12 of pipeline 'ACME-V1.0-Events' selects ACME-A too; it selects no other feed");
+        assertThat(made.getFirst().get(PromotionSwitchOver.OLD_SELECTIONS)).isEqualTo(overlaps.getFirst());
         before.put(PromotionSwitchOver.OLD_FILTERS, made.getFirst().get(PromotionSwitchOver.OLD_FILTERS));
+        before.put(PromotionSwitchOver.OLD_SELECTIONS, overlaps.getFirst());
         assertThat(made.getFirst()).isEqualTo(before);
         assertThat(filters.getFirst().isEnabled()).isTrue();
         assertThat(filters.getFirst().getMaxMetaCreateTimeMs()).isNull();

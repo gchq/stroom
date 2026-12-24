@@ -57,6 +57,9 @@ class PromotionSwitchOver {
 
     /// The key of a promoted filter's result listing the old filters selecting its feeds.
     static final String OLD_FILTERS = "old_filters";
+    /// On a new filter made: the old filters selecting its feeds too, as [OldSelection]s, for the next steps to link
+    /// their pipelines; removed before the result is given.
+    static final String OLD_SELECTIONS = "old_selections";
     /// What a new filter does beside an old filter selecting the same feeds, said as a fact.
     static final String BOTH_ENABLED = "selects the same streams: if both are enabled, both process them";
     private static final Pattern WILDCARD = Pattern.compile("[*?]");
@@ -186,8 +189,8 @@ class PromotionSwitchOver {
         return out;
     }
 
-    /// Notes on each new filter whose feeds old filters select which they are ([#OLD_FILTERS]), as facts; nothing
-    /// else is changed, the old filters least of all.
+    /// Notes on each new filter whose feeds old filters select which they are ([#OLD_FILTERS]), as facts, and the
+    /// selections themselves ([#OLD_SELECTIONS]); nothing else is changed, the old filters least of all.
     ///
     /// @param overlaps What [#overlaps] found, in the plan's order.
     /// @param made     What [PromotionProcessing#createPromotionFilters] made, in the plan's order: changed in place.
@@ -195,6 +198,7 @@ class PromotionSwitchOver {
         for (int i = 0; i < made.size() && i < overlaps.size(); i++) {
             if (!overlaps.get(i).isEmpty()) {
                 made.get(i).put(OLD_FILTERS, overlaps.get(i).stream().map(OldSelection::said).toList());
+                made.get(i).put(OLD_SELECTIONS, overlaps.get(i));
             }
         }
     }

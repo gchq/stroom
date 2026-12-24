@@ -2179,16 +2179,16 @@ class TestPromoteBuildTool {
         assertThat(String.valueOf(promoted.get("table"))).containsSubsequence(
                 "1. Enable filter 40 on the [translation pipeline ACME-V1.1-Events]("
                 + "?action=open-doc&docType=Pipeline&docUuid=ev2). It processes the streams of feed 'ACME'. "
-                + "Older filters select the same feeds: filter 3 of pipeline 'ACME-V1.0-Events' selects ACME "
-                + "too; it selects no other feed. If both are enabled, both process the same streams.",
+                + "Filter 3 on the [translation pipeline ACME-V1.0-Events](?action=open-doc&docType=Pipeline&"
+                + "docUuid=ev1) also processes feed ACME: disable it first, or both process the same streams.",
                 "2. Enable filter 41 on the [pipeline ACME-CEF](",
                 "). It reads the Events of the [translation pipeline ACME-V1.1-Events](",
-                "3. Once the new version's output is right, you may end or disable these in Stroom: they read the "
-                + "Events of an earlier version that translates no other feed: filter 5 on ",
-                "(reading the Events of 'ACME-V1.0-Events').",
+                "3. Once the new version's output is right, disable filter 5 on the [pipeline ACME-CEF]("
+                + "?action=open-doc&docType=Pipeline&docUuid=cef), which reads the earlier version's Events.",
                 "4. To pause processing");
         assertThat(asList(promoted.get("processing_filters")).getFirst()).asString()
-                .contains(PromotionSwitchOver.OLD_FILTERS);
+                .contains(PromotionSwitchOver.OLD_FILTERS)
+                .doesNotContain(PromotionSwitchOver.OLD_SELECTIONS);
     }
 
     @Test
@@ -2203,9 +2203,15 @@ class TestPromoteBuildTool {
         final String table = String.valueOf(promoted.get("table"));
         assertThat(table).containsSubsequence(PromotionLinks.WHAT_TO_DO_NEXT, "Enable filter 40 on the [translation "
                                                                               + "pipeline ACME-V1.1-Events](",
-                        "[pipeline ACME-CEF](", "#### Earlier and related pipelines",
-                        "- [pipeline ACME-V1.0-Events](")
-                .doesNotContain("enable_processor_filter", "disable_processor_filter");
+                        "'ACME'. Filter 3 on the [translation pipeline ACME-V1.0-Events](",
+                        ") also processes feed ACME: disable it first, or both process the same streams.",
+                        "[pipeline ACME-CEF](",
+                        "Once the new version's output is right, disable filter 5 on the [pipeline ACME-CEF](",
+                        "), which reads the earlier version's Events.")
+                .doesNotContain("enable_processor_filter", "disable_processor_filter", "Older filters",
+                        "you may end or disable")
+                // Every pipeline is linked in the numbered list already: no section listing them again.
+                .doesNotContain("#### Earlier and related pipelines");
         assertThat(String.valueOf(promoted.get("hint"))).contains(PromoteBuildTool.CLOSING);
     }
 
@@ -2376,8 +2382,9 @@ class TestPromoteBuildTool {
                         "Raw Events"))));
 
         final String steps = String.valueOf(promoted.get("table"));
-        assertThat(steps).contains("Older filters select the same feeds: filter 3 of pipeline 'ACME-V1.0-Events' "
-                                   + "selects ACME too; it also selects ACME-B")
+        assertThat(steps).contains("Filter 3 on the [translation pipeline ACME-V1.0-Events](?action=open-doc&"
+                                   + "docType=Pipeline&docUuid=ev1) also processes feed ACME (and ACME-B): take the "
+                                   + "feed out of it first, or both process the same streams.")
                 .contains("3. Keep 'ACME-V1.0-Events' for the feeds this build doesn't move: filter 3 (ACME-B). Don't "
                           + "disable or remove it while it serves them.")
                 .containsSubsequence("4. Keep these too, as the earlier version they read still translates feeds: "
@@ -2416,7 +2423,8 @@ class TestPromoteBuildTool {
                         StroomLinks.CHAT.documentTarget(version))))));
         Mockito.when(processing.createFollowOnFilters(any(), any())).thenReturn(List.of(
                 new LinkedHashMap<>(Map.of("filter_id", 41, "pipeline", "ACME-CEF", "reads", "ACME-V1.1-Events",
-                        "in_place_of", "ACME-V1.0-Events", "copied_from", 5, "enabled", false))));
+                        "in_place_of", "ACME-V1.0-Events", "copied_from", 5, "enabled", false, "pipeline_link",
+                        StroomLinks.CHAT.documentTarget(cef)))));
         tool.setSwitchOver(() -> new PromotionSwitchOver(() -> processorFilters, new PipelineFeeds(
                 Mockito.mock(ProcessorFilterAccess.class), world.documentAccess, null),
                 Mockito.mock(StreamProcessing.class)), null);

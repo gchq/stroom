@@ -1439,7 +1439,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     /// What else the user is to know once the build is promoted, of the earlier versions (the tools never enable, end
     /// or change a filter): what each earlier version keeps (never to be disabled or removed while it serves them),
     /// the follow-on filters that stay too, and those reading only an earlier version that translates no other feed,
-    /// which the user may end or disable once the new version's output is right.
+    /// which the user may disable once the new version's output is right.
     ///
     /// @param followOnFilters What promotion made for the pipelines reading an earlier version's Events.
     /// @param keeps           What each earlier version keeps, by its name (none listed: it keeps nothing; not given:
@@ -1457,23 +1457,24 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<String> following = new ArrayList<>();
         final List<String> retiring = new ArrayList<>();
         for (final Map<String, Object> filter : followOnFilters) {
-            final String said = PromotionLinks.filterOn(filter.get("copied_from"), filter) + " (reading the Events of '"
-                                + filter.get("in_place_of") + "')";
+            final String on = PromotionLinks.filterOn(filter.get("copied_from"), filter);
             final List<String> kept = keeps.get(String.valueOf(filter.get("in_place_of")));
             if (kept != null && kept.isEmpty()) {
-                retiring.add(said);
+                retiring.add(on);
             } else if (kept != null) {
-                following.add(said);
+                following.add(on + " (reading the Events of '" + filter.get("in_place_of") + "')");
             }
         }
         if (!following.isEmpty()) {
             steps.add("Keep these too, as the earlier version they read still translates feeds: "
                       + String.join("; ", following) + ".");
         }
-        if (!retiring.isEmpty()) {
-            steps.add("Once the new version's output is right, you may end or disable these in Stroom: they read the "
-                      + "Events of an earlier version that translates no other feed: " + String.join("; ", retiring)
-                      + ".");
+        if (retiring.size() == 1) {
+            steps.add("Once the new version's output is right, disable " + retiring.getFirst() + ", which reads the "
+                      + "earlier version's Events.");
+        } else if (!retiring.isEmpty()) {
+            steps.add("Once the new version's output is right, disable these, which read the earlier version's "
+                      + "Events: " + String.join("; ", retiring) + ".");
         }
         return steps;
     }
@@ -2333,6 +2334,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // Stroom, in the order the table's list says (a request only to copy can't be waited on).
         final List<Map<String, Object>> first = new ArrayList<>();
         for (final Map<String, Object> filter : Stream.concat(filters.stream(), followOnFilters.stream()).toList()) {
+            filter.remove(PromotionSwitchOver.OLD_SELECTIONS);
             final Object actions = filter.remove(UserActionEntries.USER_ACTIONS);
             if (actions instanceof final List<?> list) {
                 list.stream()
