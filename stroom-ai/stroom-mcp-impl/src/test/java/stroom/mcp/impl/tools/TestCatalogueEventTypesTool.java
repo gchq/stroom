@@ -112,6 +112,16 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void theProposalsSayAnUploadOrDownloadIsImportOrExportAndNotCopy() {
+        // Without a guide read, an agent picked Send or Copy as the Action of file uploads and downloads; the
+        // proposals' description is where each event type's action is chosen.
+        final String proposals = tool.definition().parameters().properties().get("proposals").description();
+
+        assertThat(proposals).contains("action (Import and Export are a file moved into or out of the system, an "
+                                       + "upload or a download; Copy is duplicating within it)");
+    }
+
+    @Test
     void theEvidenceIsListedAndNothingEntersTheCatalogueByItself() {
         final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
 

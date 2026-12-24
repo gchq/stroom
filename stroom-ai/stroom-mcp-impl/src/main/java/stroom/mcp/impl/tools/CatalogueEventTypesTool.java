@@ -534,7 +534,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                 TranslationMapping.READING_KEYS) + ")."))
                         .addProperty(PROPOSALS_ARG, ArraySchema.builder()
                                 .description("Changes to the catalogue: {op: add|change|remove, type_id, ...the "
-                                             + "event type's keys: title, description, event_detail, action, "
+                                             + "event type's keys: title, description, event_detail, action "
+                                             + "(Import and Export are a file moved into or out of the system, "
+                                             + "an upload or a download; Copy is duplicating within it), "
                                              + "success, actor, recognised_by [{when: [conditions, each "
                                              + "negated by not: true], names}], "
                                              + "placements [{path (below event_detail, or from "

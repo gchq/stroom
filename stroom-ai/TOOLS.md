@@ -6297,7 +6297,9 @@ catalogue already, its `check` and `listing` come too.
 
 **Proposals** (`proposals=`, `status: checked`) add, change or remove event types by TypeId (compared ignoring case);
 the catalogue is never sent whole. `change` gives only the keys that change. An event type has `type_id`, `title`,
-`description`, `event_detail`, `action`, `success`, `actor`, `affected`, `affected_as` (written out to its leaf,
+`description`, `event_detail`, `action` (the description says `Import` and `Export` are a file moved into or out
+of the system, an upload or a download; `Copy` is duplicating within it), `success`, `actor`, `affected`, `affected_as`
+(written out to its leaf,
 `User` as `User/Id`; read as one placement), `placements` (each a mapping fields entry whose `path` is
 below `event_detail`, or from `EventSource/`, e.g. `{path: "EventSource/Client/Name", field:
 "event.ClientInfoString"}`, written in the event type's rule, not in common, with `field`, a constant `value`, `any_of`, `join`, an `xpath` or a `lookup` (an
