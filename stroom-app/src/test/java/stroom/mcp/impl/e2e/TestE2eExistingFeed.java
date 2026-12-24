@@ -298,10 +298,10 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         // deleted. The promoted pipeline, the source feed's streams and another build's test feed are untouched.
         assertThat(lastShown()).containsIgnoringCase("test feed '" + TEST_FEED + "'");
         assertThat(list(promoted, "tidied_up"))
-                .filteredOn(item -> String.valueOf(item.get("document")).startsWith("Feed "))
+                .filteredOn(item -> String.valueOf(item.get("document")).startsWith("feed "))
                 .singleElement()
                 .satisfies(item -> {
-                    assertThat(item).containsEntry("document", "Feed '" + TEST_FEED + "'");
+                    assertThat(item).containsEntry("document", "feed '" + TEST_FEED + "'");
                     assertThat(number(item.get("streams_marked_deleted"))).isEqualTo(events.size());
                     assertThat(item).containsEntry("deleted", true);
                 });

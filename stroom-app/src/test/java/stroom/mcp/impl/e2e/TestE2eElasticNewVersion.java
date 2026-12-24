@@ -272,9 +272,9 @@ class TestE2eElasticNewVersion extends AbstractE2eTest {
         }
         final String table = String.valueOf(promoted.get("table"));
         final String nextSteps = table.substring(Math.max(0, table.indexOf("### What to do next")));
-        // Each filter said with its pipeline linked, its kind in the link; the Events it reads by name.
+        // Each filter said with its pipeline linked, its kind in the link, the earlier version's too.
         assertThat(nextSteps).contains("### What to do next", " " + source.feed() + "-V1.0-Indexing](",
-                " " + source.feed() + "-V1.1-Indexing](", "'" + source.pipelineName() + "'");
+                " " + source.feed() + "-V1.1-Indexing](", " " + source.pipelineName() + "](");
         assertUnchanged(production, mapping);
     }
 

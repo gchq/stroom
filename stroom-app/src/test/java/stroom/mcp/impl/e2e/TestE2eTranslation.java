@@ -111,9 +111,10 @@ class TestE2eTranslation extends AbstractE2eTest {
         // version, so V1.0.
         final String placed = dest + "/Events/V1.0";
         final String shown = String.valueOf(result.get("table"));
-        assertThat(shown).startsWith("### Promoted: build '" + csv.build() + "'\n\n```\n" + dest + "/")
+        assertThat(shown).startsWith("### Promoted: build '" + csv.build() + "'\n\n#### Where the build's documents "
+                                     + "went\n\n- **[" + dest + "](")
                 .contains("has no version in its name (e.g. -V1.0-): placed in V1.0.");
-        assertThat(shown.lines()).anySatisfy(line -> assertThat(line).startsWith("- [" + dest + "](")
+        assertThat(shown.lines()).anySatisfy(line -> assertThat(line).startsWith("- **[" + dest + "](")
                 .contains("docType=Folder&docUuid="));
         assertThat(promoted.subList(0, 2)).containsExactly("created folder System/E2E Promoted",
                 "created folder " + dest);

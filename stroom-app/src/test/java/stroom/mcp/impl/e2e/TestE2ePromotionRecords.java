@@ -96,7 +96,7 @@ class TestE2ePromotionRecords extends AbstractE2eTest {
         final Map<String, Object> chosen = asUser(admin, () -> buildRecords.promotionRoots(build));
         assertThat(chosen).as("a role's location chosen: %s", first).isNotEmpty();
         final String role = chosen.keySet().iterator().next();
-        assertThat(first).as("the review lays out each role's location").contains(role + ": ");
+        assertThat(first).as("the review lays out each role's location").contains("- " + role + "/");
         // As an earlier chat recorded it, before typed answers were checked.
         asUser(admin, () -> buildRecords.rememberPromotionRoot(build, role, "System/feed's location", false));
 

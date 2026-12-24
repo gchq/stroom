@@ -478,7 +478,8 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
         final String said = jsonOf(result);
         assertThat(status(csv.raw())).as("the build's uploaded sample").isEqualTo(Status.DELETED);
         assertThat(status(other)).as("the stream someone else uploaded").isEqualTo(Status.UNLOCKED);
-        assertThat(said).contains("1 other uploaded stream kept");
+        // The stream kept is said above the approval; what is said once done is what was removed.
+        assertThat(tablesShown()).anySatisfy(shown -> assertThat(shown).contains("1 other uploaded stream kept"));
         assertThat(said).contains("streams_marked_deleted", "delete the shards of index")
                 .doesNotContain("has processed what the build processed again");
     }

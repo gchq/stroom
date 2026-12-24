@@ -87,9 +87,9 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
 
         final Promoted promoted = promoteForA(shared, "sharedvpn-v1-1");
 
-        final String steps = whatToDoNext(promoted);
-        assertThat(steps).contains("filter " + old.getId() + " of pipeline '" + shared.original() + "' selects "
-                                   + shared.feedA().getName() + " too; it also selects " + shared.feedB().getName());
+        assertThat(promoted.review()).containsIgnoringCase("filter " + old.getId() + " of pipeline '"
+                                                           + shared.original() + "' selects " + shared.feedA().getName()
+                                                           + " too; it also selects " + shared.feedB().getName());
         assertSwitchOver(promoted, old, shared);
         // The old filter as it was: enabled, selecting both feeds.
         assertThat(filter(old.getId()).isEnabled()).isTrue();
@@ -113,11 +113,11 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
 
         final Promoted promoted = promoteForA(shared, "dictvpn-v1-1");
 
-        final String steps = whatToDoNext(promoted);
-        assertThat(steps).contains("filter " + old.getId() + " of pipeline '" + shared.original() + "' selects "
-                                   + shared.feedA().getName() + " (" + shared.feedA().getName()
-                                   + " through dictionary 'DICTVPN feeds') too; it also selects "
-                                   + shared.feedB().getName());
+        assertThat(promoted.review()).containsIgnoringCase("filter " + old.getId() + " of pipeline '"
+                                                           + shared.original() + "' selects " + shared.feedA().getName()
+                                                           + " (" + shared.feedA().getName() + " through dictionary "
+                                                           + "'DICTVPN feeds') too; it also selects "
+                                                           + shared.feedB().getName());
         assertSwitchOver(promoted, old, shared);
         assertThat(asUser(admin, () -> dictionaryStore.readDocument(dictionary)).getData())
                 .as("the dictionary as it was")
@@ -213,7 +213,7 @@ class TestE2ePromotionSwitchOver extends AbstractE2eTest {
                                    + "](", " also processes feed " + shared.feedA().getName() + " (and "
                                            + shared.feedB().getName() + "): take the feed out of it first, or both "
                                            + "process the same streams.",
-                "Enable filter " + created.getId() + " on the [", shared.pipeline() + "](",
+                "Enable filter " + created.getId() + " on the [", "docUuid=" + shared.pipeline() + ")",
                 "Keep '" + shared.original() + "' for the feeds this build doesn't move: filter " + old.getId()
                 + " (" + shared.feedB().getName() + ")")
                 .doesNotContain("disables or removes", "in-flight tasks", "the user");

@@ -2208,8 +2208,8 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     }
 
     /// @return promote_build's layout last shown above a form ([#lastShown]): the nested list under "Where the
-    /// build's documents will go", each document as `name (kind)`, without the details after it; empty when none is
-    /// shown.
+    /// build's documents will go", each document as `name (kind)`, without the details after it (the tidy-up
+    /// included); empty when none is shown.
     String lastShownLayout() {
         final String shown = lastShown();
         final String heading = "#### Where the build's documents will go";
@@ -2217,10 +2217,14 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         if (start < 0) {
             return "";
         }
-        final int next = shown.indexOf("\n#### ", start + heading.length());
-        return shown.substring(start + heading.length(), next < 0
-                ? shown.length()
-                : next);
+        final StringBuilder list = new StringBuilder();
+        for (final String line : shown.substring(start + heading.length()).strip().split("\n")) {
+            if (!line.startsWith("-") && !line.startsWith(" ")) {
+                break;
+            }
+            list.append(line).append('\n');
+        }
+        return list.toString();
     }
 
     /// @return The messages of the forms the user has been shown, in order.
