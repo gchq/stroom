@@ -151,6 +151,34 @@ class TestManualOutline {
     }
 
     @Test
+    void aHeadingsDottedCodeWithAnUnderscoredPartIsItsMessageWhole() {
+        final ManualOutline outline = ManualOutline.of("""
+                # Guide
+
+                ## 21. Audit Export management
+
+                ### 21.3.4 Audit Export approved (audit_export.approve)
+
+                Written when an audit export is approved.
+
+                ### 21.3.5 Session started (session.login)
+
+                Written when a user signs in.
+
+                ### 21.3.6 Export failed (EXPORT_FAILED)
+
+                Written when an export fails.
+                """);
+
+        assertThat(outline.sections().stream()
+                .collect(Collectors.toMap(section -> section.headingPath().getLast(), outline::messages)))
+                .containsEntry("21.3.4 Audit Export approved (audit_export.approve)",
+                        java.util.Set.of("audit_export.approve"))
+                .containsEntry("21.3.5 Session started (session.login)", java.util.Set.of("session.login"))
+                .containsEntry("21.3.6 Export failed (EXPORT_FAILED)", java.util.Set.of("EXPORT_FAILED"));
+    }
+
+    @Test
     void aYearAfterAProductsNameOrVersionIsNoEventCodeAndARealNumericIdStillIs() {
         final List<String> prose = List.of("Install it, then restart the service.");
 

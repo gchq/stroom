@@ -52,9 +52,10 @@ public final class ManualOutline {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern TABLE_SEPARATOR = Pattern.compile(
             "^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*$");
-    private static final Pattern CODE = Pattern.compile("\\b(?:[A-Z]{1,4}\\d{1,4}|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+"
-                                                        + "|[a-z][a-z0-9]*(?:_[a-z0-9]+)+"
-                                                        + "|[a-z][a-zA-Z0-9_]+(?:\\.[a-z][a-zA-Z0-9_]+)+)\\b");
+    // A code in a heading; a dotted one is tried first, so one with an underscored part is taken whole.
+    private static final Pattern CODE = Pattern.compile("\\b(?:[a-z][a-zA-Z0-9_]+(?:\\.[a-z][a-zA-Z0-9_]+)+"
+                                                        + "|[A-Z]{1,4}\\d{1,4}|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+"
+                                                        + "|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)\\b");
     // A code in a heading, beyond CODE: in CamelCase or capitalised parts joined by dots (InvoiceLocked, Role.Update).
     private static final Pattern HEADING_CODE = Pattern.compile(
             "\\b(?:[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+|[A-Z][A-Za-z0-9]*(?:\\.[A-Z][A-Za-z0-9]*)+)\\b");
