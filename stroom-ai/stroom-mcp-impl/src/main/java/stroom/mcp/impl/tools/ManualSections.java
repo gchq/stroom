@@ -337,6 +337,59 @@ final class ManualSections implements ManualLookup {
                               + "section. " + String.join("; ", reaching) + ".");
     }
 
+    /// The event types proposed with a section whose rule recognises none of the messages the section gives: a
+    /// section's event types are those of its own messages, so one recognising none of them was sent with the wrong
+    /// section (or describes a message the manual doesn't). A message spelt another way (case, spaces or punctuation
+    /// apart) counts as the section's. A type the sample's records have a value of, a proposal giving no rule, and a
+    /// section giving no messages are unaffected.
+    ///
+    /// @param build        The build.
+    /// @param given        The section given.
+    /// @param proposals    The proposals sent with it.
+    /// @param sampleValues Every value of the sample's records.
+    /// @return Why they aren't recorded, naming the section's messages, for the refusal; empty where none is wrong.
+    Optional<String> noneOfSection(final String build,
+                                   final String given,
+                                   final List<Map<?, ?>> proposals,
+                                   final Set<String> sampleValues) {
+        final Located located = located(build, notes.notesOf(build), given);
+        final Set<String> own = located.manual().outline().messages(located.section());
+        if (own.isEmpty()) {
+            return Optional.empty();
+        }
+        final Set<String> ownLetters = new HashSet<>();
+        own.forEach(message -> ownLetters.add(lettersAndDigits(message)));
+        final List<String> elsewhere = new ArrayList<>();
+        for (final Map<?, ?> proposal : proposals) {
+            if (!givesRule(proposal)) {
+                continue;
+            }
+            final List<String> values = values(proposal);
+            if (values.stream().anyMatch(sampleValues::contains)) {
+                continue;
+            }
+            final List<Test> tests = tests(JsonValues.maps(proposal.get("recognised_by")));
+            final boolean recognisesOwn = own.stream()
+                    .anyMatch(message -> tests.stream().anyMatch(test -> test.recognises(message)))
+                    || values.stream().anyMatch(value -> ownLetters.contains(lettersAndDigits(value)));
+            if (!recognisesOwn) {
+                elsewhere.add(JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID)));
+            }
+        }
+        return elsewhere.isEmpty()
+                ? Optional.empty()
+                : Optional.of("Nothing recorded: " + some(elsewhere) + " recognise" + (elsewhere.size() == 1
+                        ? "s"
+                        : "") + " none of the messages " + located.section().id() + " gives (" + some(own)
+                              + "): a section's event types are those of its own messages; send each other one with "
+                              + "the section that gives its message.");
+    }
+
+    // A message by its letters and digits alone, lower case.
+    private static String lettersAndDigits(final String message) {
+        return message.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
     /// @param build The build.
     /// @param given The section given.
     /// @return The section's documented messages no event type of the catalogue recognises as its own (one

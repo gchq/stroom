@@ -761,7 +761,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> result = !explain.isEmpty()
                 ? explained(calling, explain)
                 : !proposals.isEmpty()
-                        ? proposed(calling, proposals, section == null
+                        ? proposed(calling, proposals, section, section == null
                         ? null
                         : sectionTypes(proposals))
                         : isTrue(argsMap(call).get(CONFIRM_ARG))
@@ -1491,10 +1491,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
     }
 
-    // ofTypes: a long manual's section's TypeIds, whose check alone the result gives (with the catalogue's size, not
-    // the catalogue: some 30,000 characters a section otherwise, every section of the manual); null for the whole.
+    // section: the long manual's section the proposals are sent with, or null; ofTypes: its TypeIds, whose check alone
+    // the result gives (with the catalogue's size, not the catalogue: some 30,000 characters a section otherwise,
+    // every section of the manual); null for the whole.
     private Map<String, Object> proposed(final Calling calling,
                                          final List<Map<?, ?>> given,
+                                         final String section,
                                          final Set<String> ofTypes) {
         // An Action where the action element has none is left out, said in the result, not refused.
         final CatalogueProposals.ActionsLeftOut leftOut = CatalogueProposals.withoutActions(calling.catalogue(),
@@ -1517,6 +1519,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 throw new ToolRefusal(why);
             });
             manualSections.unsectionedDocumented(calling.build(), proposals, sampleValues(read)).ifPresent(why -> {
+                throw new ToolRefusal(why);
+            });
+        } else if (section != null) {
+            // A section's event types are those of its own messages: one recognising none of them is refused.
+            manualSections.noneOfSection(calling.build(), section, proposals, sampleValues(read)).ifPresent(why -> {
                 throw new ToolRefusal(why);
             });
         }

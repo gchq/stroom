@@ -780,6 +780,38 @@ class TestManualSections {
     }
 
     @Test
+    void aSectionsTypeRecognisingNoneOfItsMessagesIsRefusedNamingThem() {
+        // Otherwise an agent a section out of step records each section's type under the next one's id, and a
+        // message the manual doesn't have under a section that gives another.
+        pickAll();
+        final Map<String, Object> elsewhere = withRule(logon(), Map.of("field", "action", "equals", "shutdown"));
+        elsewhere.put("type_id", "Stop-System");
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(elsewhere)))).isEqualTo("Nothing recorded: Stop-System recognises none of the "
+                                                             + "messages " + id("2. Sessions") + " gives (login, "
+                                                             + "logout): a section's event types are those of its own "
+                                                             + "messages; send each other one with the section that "
+                                                             + "gives its message.");
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of()))).doesNotContain("none of the messages");
+    }
+
+    @Test
+    void aSectionsTypeOfASampleValueOrOfItsMessageSpeltAnotherWayIsNotRefused() {
+        pickAll();
+        final Map<String, Object> sampled = withRule(logon(), Map.of("field", "user", "equals", "u2"));
+        sampled.put("type_id", "Authenticate-Operator");
+        sampled.put("title", "Operator");
+        final Map<String, Object> respelt = withRule(logon(), Map.of("field", "action", "equals", "Log-In"));
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(sampled)))).doesNotContain("none of the messages");
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section", id("2. Sessions"),
+                "proposals", List.of(respelt)))).doesNotContain("none of the messages");
+    }
+
+    @Test
     void aValueNoSectionOfTheManualGivesIsNotHeldToASection() {
         pickAll();
         final Map<String, Object> withUndocumented = withRule(logon(), Map.of("field", "action", "one_of",
