@@ -11313,7 +11313,16 @@ fitting a name most closely of all the plan reads or the sample populates) are p
 user, over the agent pairing them with `changes=`), and noted
 (`paired by meaning`) for the user to confirm or amend in the plan table; the example's names left unpaired are
 listed (`the example's names not paired with a path of this source`) for the agent to pair with `changes=`, never
-said to be missing from the sample. The example's time name (Stroom flat `EventTime`, a convention's name for
+said to be missing from the sample. The example is a suggestion its naming conventions are drawn from: a path it has
+no name for is named under the prefix its paired names give the path (`ExampleNames.namePrefixes`: the path's
+longest leading part whose rest is a paired name's trailing parts, `Email.Recipient.Domain` for
+`Send/Destination/User/Domain` giving `Send/Destination/User` as `Email.Recipient`, so the recipient's
+`EmailAddress` is `Email.Recipient.EmailAddress`), noted (`named under the prefix the example's paired names
+give`); only prefixes the pairs agree on are learned (none for a path two names disagree on, nor for a name prefix
+two paths take, nor for a path's root alone), the longest fitting a path names it, a name already taken keeps the
+path's name in the example's style, and a path with no prefix learned is named in that style as before. A name under
+one of the example's objects is not `named unlike the example` by `propose_index_template`, though the example
+mostly runs its names together. The example's time name (Stroom flat `EventTime`, a convention's name for
 `EventTime/TimeCreated` it maps as a date) names the time field, with no `@timestamp` unless the example maps it or
 is a data stream; the reply's `rendered` is the template the example gives (its settings, components and keyword
 style, no `ecs@mappings` it doesn't compose), for an amendment too. Without an example, `extra_fields` go in before
