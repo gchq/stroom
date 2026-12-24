@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -605,6 +606,62 @@ class TestManualSections {
     }
 
     @Test
+    void aSectionWhoseMessagesAllHaveTheirOwnTypeIsNotWaitedForWhenTheCatalogueIsConfirmed() {
+        // A message catalogue's long texts repeat the listing's messages, one section each: the listing's types
+        // cover them, so only a long text giving a message of its own is waited for.
+        final String manual = """
+                # Acme guide
+
+                ## 1. Fields
+
+                | Field | Meaning |
+                | --- | --- |
+                | action | What was done |
+                | user | Who did it |
+
+                ## 2. Messages
+
+                | Message | Text |
+                | --- | --- |
+                | QA01 | Vendor created |
+                | QA02 | Vendor changed |
+
+                ## 3. Long texts
+
+                ### 3.1 QA01: Vendor created
+
+                Diagnosis: none.
+
+                ### 3.2 QA02: Vendor changed
+
+                Diagnosis: none.
+
+                ### 3.3 QA03: Vendor deleted
+
+                Diagnosis: none.
+                """;
+        keep(manual);
+        final ManualOutline longTexts = ManualOutline.of(manual.strip() + "\n");
+        final Map<String, String> ids = longTexts.sections().stream()
+                .collect(Collectors.toMap(section -> section.headingPath().getLast(), ManualSection::id));
+        call(Map.of("build", BUILD, "section", ids.get("2. Messages"), "sections", List.of("all")),
+                BuildToolCalls.context());
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "section", ids.get("2. Messages"), "proposals", List.of(vendor("Create-Vendor", "QA01"),
+                        vendor("Update-Vendor", "QA02"))), BuildToolCalls.context());
+        assertThat(listed).as("listed: %s", listed).containsEntry("recorded", true);
+
+        assertThat(text(Map.of("build", BUILD, "confirm", true))).startsWith("Nothing confirmed: 1 event section(s)")
+                .contains("Next: catalogue_event_types section=" + ids.get("3.3 QA03: Vendor deleted") + ".");
+
+        call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "section",
+                ids.get("3.3 QA03: Vendor deleted"), "proposals", List.of(vendor("Delete-Vendor", "QA03"))),
+                BuildToolCalls.context());
+
+        assertThat(text(Map.of("build", BUILD, "confirm", true))).doesNotContain("aren't done yet");
+    }
+
+    @Test
     void theToolSaysOneEventTypePerDocumentedMessageAndThatItIsNoQuestionForTheUser() {
         assertThat(tool.definition().description())
                 .contains("One event type per documented message; how finely to catalogue isn't a question for the "
@@ -845,6 +902,15 @@ class TestManualSections {
                 "field", "user")));
         out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", "login")),
                 "names", List.of())));
+        return out;
+    }
+
+    // A documented vendor event type recognised by its message in the action field.
+    private static Map<String, Object> vendor(final String typeId, final String message) {
+        final Map<String, Object> out = withRule(logon(), Map.of("field", "action", "equals", message));
+        out.put("type_id", typeId);
+        out.put("title", typeId);
+        out.put("description", "Vendor message " + message + ".");
         return out;
     }
 

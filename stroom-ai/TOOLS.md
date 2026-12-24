@@ -6962,7 +6962,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   Without `section`, while a manual is read by section, a type whose rule (any form) recognises more than one
   documented message is refused, nothing recorded (`ManualSections.manyMessages`; one message spelt two ways, by case
   or spaces, is one). `confirm=true` is refused while the picked event sections (every event section before the pick)
-  aren't done, naming the next and how many remain (`ManualSections.sectionsNotDone`).
+  aren't done, naming the next and how many remain; a section whose messages each already have an event type of their
+  own (a long text repeating a listing's message) isn't waited for (`ManualSections.sectionsNotDone`).
   The documented step pages by the sections
   (`ManualLookup`): each documented type's section is the one whose TypeIds test for its values, with its examples
   as pointers (`ExtractionEntry.examples`).   **In the chat**, where a side call can be made (`ModelSideCalls`; never over /mcp without sampling), an event

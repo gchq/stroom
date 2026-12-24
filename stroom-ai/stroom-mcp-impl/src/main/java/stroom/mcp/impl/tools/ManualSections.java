@@ -47,6 +47,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -347,14 +348,7 @@ final class ManualSections implements ManualLookup {
         if (own.isEmpty()) {
             return Optional.empty();
         }
-        final List<List<Test>> types = NullSafe.list(NullSafe.get(SourceNotes.catalogue(notesNow),
-                        Catalogue::eventTypes)).stream()
-                .map(type -> tests(NullSafe.list(type.recognisedBy()).stream()
-                        .map(way -> Map.<String, Object>of("when", NullSafe.list(way.when()).stream()
-                                .map(ManualSections::asMap)
-                                .toList()))
-                        .toList()))
-                .toList();
+        final List<List<Test>> types = catalogueTests(notesNow);
         final List<String> without = own.stream()
                 .filter(value -> types.stream().noneMatch(tests -> tests.stream().anyMatch(test ->
                         test.recognises(value)) && own.stream().filter(other -> !other.equals(value))
@@ -363,6 +357,17 @@ final class ManualSections implements ManualLookup {
         return without.isEmpty()
                 ? Optional.empty()
                 : Optional.of(some(without) + ": no event type of its own yet; add one each.");
+    }
+
+    // The value tests of each event type of the catalogue.
+    private static List<List<Test>> catalogueTests(final Map<String, Object> notesNow) {
+        return NullSafe.list(NullSafe.get(SourceNotes.catalogue(notesNow), Catalogue::eventTypes)).stream()
+                .map(type -> tests(NullSafe.list(type.recognisedBy()).stream()
+                        .map(way -> Map.<String, Object>of("when", NullSafe.list(way.when()).stream()
+                                .map(ManualSections::asMap)
+                                .toList()))
+                        .toList()))
+                .toList();
     }
 
     // A catalogue condition as a proposal gives it.
@@ -711,12 +716,16 @@ final class ManualSections implements ManualLookup {
 
     /// @param build The build.
     /// @return Why the catalogue isn't confirmed, naming the next section and how many remain, for the refusal: a
-    /// manual read by section whose picked event sections (every event section before the pick) aren't all done;
-    /// empty where they are, or no manual is read by section.
+    /// manual read by section whose picked event sections (every event section before the pick) aren't all done,
+    /// a section whose messages all have an event type of their own already (one a section done gave) not waited
+    /// for; empty where they are, or no manual is read by section.
     Optional<String> sectionsNotDone(final String build) {
-        for (final Held manual : held(build, notes.notesOf(build))) {
+        final Map<String, Object> notesNow = notes.notesOf(build);
+        for (final Held manual : held(build, notesNow)) {
+            final Set<String> owned = owned(notesNow, manual.outline());
             final List<ManualSection> remaining = manual.outline().sections().stream()
                     .filter(section -> toRead(manual, section))
+                    .filter(section -> !covered(manual.outline().messages(section), owned))
                     .toList();
             if (!remaining.isEmpty()) {
                 return Optional.of("Nothing confirmed: " + remaining.size() + " event section(s) of '"
@@ -729,6 +738,30 @@ final class ManualSections implements ManualLookup {
             }
         }
         return Optional.empty();
+    }
+
+    // The spellings of the manual's messages an event type of the catalogue recognises as its own: that type
+    // recognising no other message of the manual.
+    private Set<String> owned(final Map<String, Object> notesNow, final ManualOutline outline) {
+        final Set<String> messages = outlined(outline).messages().keySet();
+        final Set<String> out = new HashSet<>();
+        for (final List<Test> tests : catalogueTests(notesNow)) {
+            final Set<String> recognised = new HashSet<>();
+            for (final String value : messages) {
+                if (tests.stream().anyMatch(test -> test.recognises(value))) {
+                    recognised.add(spelling(value));
+                }
+            }
+            if (recognised.size() == 1) {
+                out.addAll(recognised);
+            }
+        }
+        return out;
+    }
+
+    // True if a section gives messages and each has an event type of its own.
+    private static boolean covered(final Set<String> messages, final Set<String> owned) {
+        return !messages.isEmpty() && messages.stream().allMatch(message -> owned.contains(spelling(message)));
     }
 
     // True if the proposal gives an event type's rule: an add, an adoption, or a change of its rule.
