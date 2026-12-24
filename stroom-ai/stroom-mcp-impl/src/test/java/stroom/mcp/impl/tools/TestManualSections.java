@@ -56,6 +56,8 @@ class TestManualSections {
 
     private static final String BUILD = "acme";
     private static final long SAMPLE_STREAM = 7L;
+    private static final String ONE_TYPE_PER_MESSAGE = "Nothing recorded: one event type per documented message, each "
+                                                       + "sent with its own section. ";
     private static final String MANUAL = """
             # Acme guide
 
@@ -543,10 +545,10 @@ class TestManualSections {
         // Otherwise one type of a class of messages stands in for the many the manual documents.
         assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(withRule(
                 logon(), Map.of("field", "action", "one_of", List.of("login", "logout")))))))
-                .isEqualTo("Nothing recorded: one event type per documented message, each sent with its own section. " + "Authenticate-Logon recognises login, logout.");
+                .isEqualTo(ONE_TYPE_PER_MESSAGE + "Authenticate-Logon recognises login, logout.");
         assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(withRule(
                 logon(), Map.of("field", "action", "matches", "^(login|purge)$"))))))
-                .isEqualTo("Nothing recorded: one event type per documented message, each sent with its own section. " + "Authenticate-Logon recognises login, purge.");
+                .isEqualTo(ONE_TYPE_PER_MESSAGE + "Authenticate-Logon recognises login, purge.");
         assertThat(call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon())),
                 BuildToolCalls.context())).containsEntry("recorded", true);
     }
