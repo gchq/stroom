@@ -1957,6 +1957,31 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void keepGivenForDashboardsByTypeIsSaidToBeOverriddenForAVerificationDashboardMovingWithItsIndex() {
+        // 'keep' leaves a document in the workspace by its uuid; given by type, a verification dashboard still goes
+        // with the index it searches. Said in the layout, not silently.
+        final Map<String, Object> destinations = new LinkedHashMap<>(buildWithTestData());
+        destinations.put(DashboardDoc.TYPE, "keep");
+
+        final Map<String, Object> shown = review(destinations);
+
+        // Never a folder named 'keep'.
+        assertThat(String.valueOf(shown.get("layout"))).contains("Dashboard 'ACME-INDEX-MCP-TEST-VERIFY' is promoted "
+                                                                 + "to System/Feeds/Acme, though 'keep' was given for "
+                                                                 + "Dashboard: 'keep' leaves a document in the "
+                                                                 + "workspace only by its uuid (give vd 'keep' to "
+                                                                 + "leave it).")
+                .doesNotContain("keep/");
+
+        // Given by its uuid: left in the workspace, and nothing said.
+        destinations.remove(DashboardDoc.TYPE);
+        destinations.put("vd", "keep");
+        final Map<String, Object> kept = review(destinations);
+        assertThat(String.valueOf(kept.get("layout"))).doesNotContain("though 'keep' was given")
+                .doesNotContain("ACME-INDEX-MCP-TEST-VERIFY (dashboard)\n");
+    }
+
+    @Test
     void untickedInTheApprovalNothingIsTidied() {
         final Map<String, Object> destinations = buildWithTestData();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true, PromotionTidyUp.TIDY_UP,

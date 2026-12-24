@@ -4854,7 +4854,9 @@ Where each document goes (`plan`):
   what was done before it. An unchanged copy is just deleted. A copy whose original was changed since it was taken is
   written back all the same, the approval saying so (below).
 * `keep` for a document UUID leaves it in the workspace (e.g. a test feed made while fixing, which has nowhere to go but
-  production, so the agent can still promote the fix). A build on existing feeds keeps its feeds there unless given a
+  production, so the agent can still promote the fix). Given for a type, `keep` is no folder (never a folder named
+  `keep`): the type is placed as if not given, and each document of it promoted all the same (a verification
+  dashboard going with its index, say) is said in the layout, with its uuid to give `keep` to leave it. A build on existing feeds keeps its feeds there unless given a
   folder. The build's test feed (named `-MCP-TEST`, or recorded `output_for` the feeds it works from), its test
   indexes (`test_index_for`) and the `-VERIFY` dashboards on an index the agent made itself to test with are never
   promoted, whatever the

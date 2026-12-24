@@ -60,6 +60,7 @@ import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -432,7 +433,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     }
 
     private Map<String, Object> promote(final ToolCall call, final ToolCallContext context, final String build) {
-        final Map<String, String> destinations = destinations(call);
+        final Map<String, String> given = destinations(call);
         final Object reviewed = argsMap(call).get(REVIEWED_ARG);
         // A build describing a pipeline in place promotes only what it made new (an index, a forwarder): never the
         // described pipeline or its XSLT.
@@ -448,6 +449,10 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Build '" + build + "' has no documents");
         }
         refuseUncatalogued(build, docs);
+        // 'keep' leaves a document in the workspace by its uuid only: given for a type, it is no folder.
+        final Set<String> keptByType = keptByType(given, docs);
+        final Map<String, String> destinations = new LinkedHashMap<>(given);
+        destinations.keySet().removeAll(keptByType);
         // An aggregated feed's build's source type group: its documents in a folder of its own beside the feed.
         final Map<String, ModuleChecks.Marker> markers = markers(docs);
         refuseCodeWorkingCopies(docs, sharedModules(markers));
@@ -500,6 +505,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         besideWhatItDocuments(plan, destinations);
         withWhatItSearches(plan, destinations);
         layoutWarnings.addAll(namedForProduction(plan, testIndexes(build)));
+        layoutWarnings.addAll(promotedThoughKeptByType(plan, keptByType));
         refuseUnplaced(plan, placed);
         // Every destination is resolved before approval, so a missing folder can't stop a promotion halfway.
         final Map<String, WriteGuard.Folder> folders = new LinkedHashMap<>();
@@ -1658,6 +1664,39 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                     .map(index -> step.withTarget(indexes.get(index)))
                     .orElse(step);
         });
+    }
+
+    // The types given 'keep' in destinations: keys that are no build document's uuid.
+    private static Set<String> keptByType(final Map<String, String> destinations,
+                                          final List<Map<String, Object>> docs) {
+        final Set<String> uuids = new HashSet<>();
+        docs.forEach(doc -> uuids.add(String.valueOf(doc.get("uuid"))));
+        final Set<String> types = new LinkedHashSet<>();
+        destinations.forEach((key, target) -> {
+            if (!uuids.contains(key) && KEEP.equals(NullSafe.string(target).strip().toLowerCase(Locale.ROOT))) {
+                types.add(key);
+            }
+        });
+        return types;
+    }
+
+    // Each document promoted though its type was given 'keep' (a verification dashboard going with the index it
+    // searches, say): said in the layout's warnings, with how to leave it.
+    private static List<String> promotedThoughKeptByType(final List<PromotionLayout.Step> plan,
+                                                         final Set<String> keptByType) {
+        final List<String> said = new ArrayList<>();
+        for (final PromotionLayout.Step step : plan) {
+            final String type = String.valueOf(step.doc().get("type"));
+            if (!PromotionLayout.MOVE.equals(step.action()) || step.target() == null || !keptByType.contains(type)) {
+                continue;
+            }
+            final Object name = Objects.requireNonNullElse(step.doc().get(PromotionLayout.RENAMED_FROM),
+                    step.doc().get("name"));
+            said.add(type + " '" + name + "' is promoted to " + step.target() + ", though 'keep' was given for "
+                     + type + ": 'keep' leaves a document in the workspace only by its uuid (give "
+                     + step.doc().get("uuid") + " 'keep' to leave it).");
+        }
+        return said;
     }
 
     // A verification dashboard promoted is named for the production index it searches once re-pointed
