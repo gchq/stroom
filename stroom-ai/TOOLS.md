@@ -6947,7 +6947,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   clears sections done (a weaker model's extraction, as the user asks), with the same effect. A documented type
   proposed without `section` (`op` add or adopt, `basis` documentation) is refused once a pick is made where its
   values (equals, one_of) appear only in event sections the pick leaves out, found by word (a phrase by its text);
-  one whose values no event section gives is kept, its section unknown. Until then, one whose values appear in
+  one whose values no event section gives is kept, its section unknown. Until then, any type proposed without
+  `section` (add, adopt, or a change of its rule, whatever its basis) whose values appear in
   event sections not done yet (in the pick, or before it is made; a section read but sent no proposals isn't done)
   and in none of the sample's records is refused too, nothing recorded, naming the next section to finish, and how
   (proposals with section=, or proposals=[] for none) (`ManualSections.unsectionedDocumented`; the pick is asked with
@@ -6958,6 +6959,10 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   (`ManualSections.beyondSection`; a message two sections both give is each one's); a section's messages are its
   tables' event column, or the code its heading names (`ManualOutline.messages`). After a section's proposals,
   `messages_without_own_type` lists the section's messages no type recognises alone among them, to add one each.
+  Without `section`, while a manual is read by section, a type whose rule (any form) recognises more than one
+  documented message is refused, nothing recorded (`ManualSections.manyMessages`; one message spelt two ways, by case
+  or spaces, is one). `confirm=true` is refused while the picked event sections (every event section before the pick)
+  aren't done, naming the next and how many remain (`ManualSections.sectionsNotDone`).
   The documented step pages by the sections
   (`ManualLookup`): each documented type's section is the one whose TypeIds test for its values, with its examples
   as pointers (`ExtractionEntry.examples`).   **In the chat**, where a side call can be made (`ModelSideCalls`; never over /mcp without sampling), an event
@@ -7151,7 +7156,8 @@ changes nothing (`already_kept`), one with other text takes its place, and the r
 a manual is whole (given whole, by path, by uuid, or its last part in), the result's `manuals` says how to read it:
 `read: whole` up to the threshold, else `read: by section` with its outline (`ManualOutline`: sections by Markdown or
 numbered headings, a heading-less run cut at a blank line near 8,000 characters, never inside a table or an example
-block, each with a guessed kind `event_reference`, `field_reference`, `glossary` or `other`): counts by kind, the
+block, each with a guessed kind `event_reference`, `field_reference`, `glossary` or `other`; a year, 1990-2099,
+after Server, Windows, version, release or year is no event code): counts by kind, the
 top-level chapters, up to 40 field-reference and 40 glossary sections by id, heading and lines (the event sections
 only through `catalogue_event_types` `section`, or by jq: a list of hundreds would be as long as the threshold), the
 whole outline saved to `/outputs/record_source_notes/<doc>-outline.json`, and a `how` (read the field reference and

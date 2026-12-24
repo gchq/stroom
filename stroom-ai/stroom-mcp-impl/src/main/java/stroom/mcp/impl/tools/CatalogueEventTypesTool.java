@@ -517,7 +517,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                              + "against every sampled record (counts, overlaps, uncatalogued records). Then "
                              + "confirm=true, again after each answer (Stroom AI's chat asks them all in one call): "
                              + "the user confirms the event types in short forms, a set at a time, then the "
-                             + "catch-all for uncatalogued records.")
+                             + "catch-all for uncatalogued records. One event type per documented message; how "
+                             + "finely to catalogue isn't a question for the user.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(BUILD_ARG, CreateFeedTool.BUILD_DESCRIPTION)
                         .addStringProperty(SOURCE_ARG, "The source's name; the build's source notes' when it has "
@@ -1512,6 +1513,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (ofTypes == null) {
             // A long manual read by section gives its documented types through its sections: one proposed without a
             // section waits until its sections are read, or the user's pick leaves them out.
+            manualSections.manyMessages(calling.build(), proposals).ifPresent(why -> {
+                throw new ToolRefusal(why);
+            });
             manualSections.unsectionedDocumented(calling.build(), proposals, sampleValues(read)).ifPresent(why -> {
                 throw new ToolRefusal(why);
             });
@@ -2987,6 +2991,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // to the user and is made again with each answer, so this is what it confirmed in all of them (told only of the
     // last set, the agent would raise a settled event type again).
     private Map<String, Object> confirmedInCall(final Calling calling) {
+        // A long manual read by section gives its event types through its sections: none is confirmed before they
+        // are done, or the documented step would lay out only the few proposed.
+        manualSections.sectionsNotDone(calling.build()).ifPresent(why -> {
+            throw new ToolRefusal(why);
+        });
         final Map<String, Object> result;
         try {
             result = new LinkedHashMap<>(confirmed(calling));

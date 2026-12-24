@@ -539,6 +539,78 @@ class TestManualSections {
     }
 
     @Test
+    void aTypeSentWithoutASectionRecognisingTwoDocumentedMessagesIsRefusedWhateverItsRulesForm() {
+        // Otherwise one type of a class of messages stands in for the many the manual documents.
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(withRule(
+                logon(), Map.of("field", "action", "one_of", List.of("login", "logout")))))))
+                .isEqualTo("Nothing recorded: one event type per documented message, each sent with its own section. " + "Authenticate-Logon recognises login, logout.");
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(withRule(
+                logon(), Map.of("field", "action", "matches", "^(login|purge)$"))))))
+                .isEqualTo("Nothing recorded: one event type per documented message, each sent with its own section. " + "Authenticate-Logon recognises login, purge.");
+        assertThat(call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon())),
+                BuildToolCalls.context())).containsEntry("recorded", true);
+    }
+
+    @Test
+    void oneMessageSpeltTwoWaysIsOneMessage() {
+        keep(MANUAL.replace("| purge | Records were purged |", "| purge | Records were purged |\n"
+                                                                + "| LOG IN | Records were opened |"));
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(withRule(
+                logon(), Map.of("field", "action", "one_of", List.of("login", "LOG IN")))))))
+                .doesNotContain("one event type per documented message");
+    }
+
+    @Test
+    void aTypeWithoutABasisProposedWithoutASectionWaitsForItsSectionLikeADocumentedOne() {
+        onlySessionsInTheSample();
+        final Map<String, Object> noBasis = new LinkedHashMap<>(purge());
+        noBasis.remove("basis");
+        final Map<String, Object> ownKnowledge = new LinkedHashMap<>(purge());
+        ownKnowledge.put("basis", "agent_knowledge");
+
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(noBasis))))
+                .startsWith("Nothing recorded: Delete-Records ([" + id("3. Records") + "]) are documented in "
+                            + "sections of 'ACME - Reference - Guide' not done yet");
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals",
+                List.of(ownKnowledge)))).startsWith("Nothing recorded: Delete-Records ([" + id("3. Records") + "])");
+    }
+
+    @Test
+    void theCatalogueIsNotConfirmedWhileEventSectionsAreNotDone() {
+        call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon())),
+                BuildToolCalls.context());
+
+        assertThat(text(Map.of("build", BUILD, "confirm", true))).isEqualTo("Nothing confirmed: 2 event "
+                + "section(s) of 'ACME - Reference - Guide' aren't done yet: a section is done once its proposals go "
+                + "with section=, or proposals=[] if it has none. Next: catalogue_event_types section="
+                + id("2. Sessions") + " (the user's pick of chapters is asked with it).");
+    }
+
+    @Test
+    void theCatalogueIsConfirmedOnceThePickedEventSectionsAreDoneAChapterLeftOutNotCounted() {
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("picked", List.of(id("2. Sessions")
+                                                                                          + " 2. Sessions"), "text",
+                ""));
+        call(Map.of("build", BUILD, "section", id("2. Sessions")), user.context());
+        call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(logon())),
+                BuildToolCalls.context());
+        assertThat(text(Map.of("build", BUILD, "confirm", true))).startsWith("Nothing confirmed: 1 event section(s)");
+
+        call(Map.of("build", BUILD, "section", id("2. Sessions"), "proposals", List.of()), BuildToolCalls.context());
+
+        assertThat(text(Map.of("build", BUILD, "confirm", true))).doesNotContain("aren't done yet");
+    }
+
+    @Test
+    void theToolSaysOneEventTypePerDocumentedMessageAndThatItIsNoQuestionForTheUser() {
+        assertThat(tool.definition().description())
+                .contains("One event type per documented message; how finely to catalogue isn't a question for the "
+                          + "user.")
+                .hasSizeLessThan(1_000);
+    }
+
+    @Test
     void aDocumentedTypeOfAChapterThePickLeavesOutIsRefusedAsLeftOutNotAsWaiting() {
         onlySessionsInTheSample();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("picked", List.of(id("2. Sessions")
@@ -661,14 +733,19 @@ class TestManualSections {
     @Test
     void aManualReadWholeLeavesARuleAcrossItsChaptersAlone() {
         // A manual read whole has no sections: its proposals go without one, and nothing holds them to a section.
-        BuildToolCalls.json(ShownFirst.execute(notesTool, BuildToolCalls.call(ToolName.RECORD_SOURCE_NOTES.id(),
-                JsonUtil.writeValueAsString(Map.of("build", BUILD, "source", BUILD, "summary", "Times are UTC.",
-                        "context_tokens", 2_000_000, "documents", List.of(Map.of("title", "Guide", "text", MANUAL))),
-                        false)), BuildToolCalls.context()).text());
+        final String whole = "acme-whole";
+        Mockito.when(builds.surveyStatesInBuild(whole)).thenReturn(List.of(Map.of("feed", "ACME")));
+        final Map<String, Object> kept = BuildToolCalls.json(ShownFirst.execute(notesTool, BuildToolCalls.call(
+                ToolName.RECORD_SOURCE_NOTES.id(), JsonUtil.writeValueAsString(Map.of("build", whole, "source",
+                        whole, "summary", "Times are UTC.", "context_tokens", 2_000_000, "documents", List.of(Map.of(
+                                "title", "Guide", "text", MANUAL))), false)), BuildToolCalls.context()).text());
+        assertThat(String.valueOf(kept.get("manuals"))).doesNotContain("by section");
 
-        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(withRule(
-                logon(), Map.of("field", "action", "matches", "^(login|logout|purge)$"))))))
-                .doesNotContain("one event type per documented message");
+        final Map<String, Object> proposed = call(Map.of("build", whole, "stream_ids", List.of(SAMPLE_STREAM),
+                "proposals", List.of(withRule(logon(), Map.of("field", "action", "matches",
+                        "^(login|logout|purge)$")))), BuildToolCalls.context());
+        assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true);
+        assertThat(text(Map.of("build", whole, "confirm", true))).doesNotContain("aren't done yet");
     }
 
     @Test

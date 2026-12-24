@@ -628,9 +628,8 @@ final class ManualSections implements ManualLookup {
         final List<String> waiting = new ArrayList<>();
         Held first = null;
         for (final Map<?, ?> proposal : proposals) {
-            final String op = JsonValues.text(proposal.get(CatalogueProposals.OP));
-            if (!(CatalogueProposals.ADD.equals(op) || CatalogueAcrossGroups.ADOPT.equals(op))
-                || !EventType.DOCUMENTATION.equals(JsonValues.text(proposal.get(EventType.BASIS)))) {
+            // Checked by its values whatever its basis (none is taken as the agent's own).
+            if (!givesRule(proposal)) {
                 continue;
             }
             final List<String> values = own(values(proposal), testedBy);
@@ -672,6 +671,76 @@ final class ManualSections implements ManualLookup {
                            + (manual.cache().containsKey(PICKED)
                 ? ""
                 : " (the user's pick of chapters is asked with it)") + "; the sample's event types go as they are.");
+    }
+
+    /// The event types proposed without a section, while a manual is read by section, whose rules recognise more
+    /// than one documented message of it (its event sections' messages, [ManualOutline#messages]): one event type per
+    /// documented message, each sent with its own section. A message spelt two ways (by case or spaces) is one.
+    ///
+    /// @param build     The build.
+    /// @param proposals The proposals given, without a section.
+    /// @return Why nothing is recorded, naming the messages each recognises, for the refusal; empty where none
+    /// recognises more than one, or no manual is read by section.
+    Optional<String> manyMessages(final String build, final List<Map<?, ?>> proposals) {
+        final List<Held> held = held(build, notes.notesOf(build));
+        if (held.isEmpty()) {
+            return Optional.empty();
+        }
+        final List<String> many = new ArrayList<>();
+        for (final Map<?, ?> proposal : proposals) {
+            if (!givesRule(proposal)) {
+                continue;
+            }
+            final List<Test> tests = tests(JsonValues.maps(proposal.get("recognised_by")));
+            final Map<String, String> recognised = new LinkedHashMap<>();
+            for (final Held manual : held) {
+                outlined(manual.outline()).messages().keySet().stream()
+                        .filter(value -> tests.stream().anyMatch(test -> test.recognises(value)))
+                        .forEach(value -> recognised.putIfAbsent(spelling(value), value));
+            }
+            if (recognised.size() > 1) {
+                many.add(JsonValues.text(proposal.get(CatalogueProposals.TYPE_ID)) + " recognises "
+                         + some(recognised.values()));
+            }
+        }
+        return many.isEmpty()
+                ? Optional.empty()
+                : Optional.of("Nothing recorded: one event type per documented message, each sent with its own "
+                              + "section. " + String.join("; ", many) + ".");
+    }
+
+    /// @param build The build.
+    /// @return Why the catalogue isn't confirmed, naming the next section and how many remain, for the refusal: a
+    /// manual read by section whose picked event sections (every event section before the pick) aren't all done;
+    /// empty where they are, or no manual is read by section.
+    Optional<String> sectionsNotDone(final String build) {
+        for (final Held manual : held(build, notes.notesOf(build))) {
+            final List<ManualSection> remaining = manual.outline().sections().stream()
+                    .filter(section -> toRead(manual, section))
+                    .toList();
+            if (!remaining.isEmpty()) {
+                return Optional.of("Nothing confirmed: " + remaining.size() + " event section(s) of '"
+                                   + manual.name() + "' aren't done yet: a section is done once its proposals go "
+                                   + "with section=, or proposals=[] if it has none. Next: "
+                                   + ToolName.CATALOGUE_EVENT_TYPES.id() + " section=" + remaining.getFirst().id()
+                                   + (manual.cache().containsKey(PICKED)
+                        ? ""
+                        : " (the user's pick of chapters is asked with it)") + ".");
+            }
+        }
+        return Optional.empty();
+    }
+
+    // True if the proposal gives an event type's rule: an add, an adoption, or a change of its rule.
+    private static boolean givesRule(final Map<?, ?> proposal) {
+        final String op = JsonValues.text(proposal.get(CatalogueProposals.OP));
+        return CatalogueProposals.ADD.equals(op) || CatalogueAcrossGroups.ADOPT.equals(op)
+               || CatalogueProposals.CHANGE.equals(op) && proposal.get("recognised_by") != null;
+    }
+
+    // A message as one however spelt: lower case, without spaces.
+    private static String spelling(final String message) {
+        return message.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
     }
 
     // True if an event section is still to read: in the user's pick (or the pick not made yet) and not done.
