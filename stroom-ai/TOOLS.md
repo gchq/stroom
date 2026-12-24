@@ -6932,7 +6932,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   or proposals sent with `section` asks the user which chapters apply: one form (`Consent.pick`, one list however
   many chapters) of the outline's chapters that have event sections plus "All chapters", and a box for sections to
   leave out (ids); without forms `status: needs_choice` with the `chapters` to ask in the chat, the answer sent in
-  `sections`. A section outside the pick is refused (its event types aren't kept). Proposals with `section` are
+  `sections`. `sections` once the pick is made, or without `section`, is refused, nothing recorded, never ignored.
+  A section outside the pick is refused (its event types aren't kept). Proposals with `section` are
   checked as any are (their `examples` taken out first: pointers, checked to lie in the section, kept in the cache
   only), their result giving the check of the section's own TypeIds alone (`CatalogueCheckResult.ofTypes`: counts,
   overlaps, several, problems, unplaced, typing and order; no `uncatalogued` or `unparsed`), `not_in_sample` and

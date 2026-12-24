@@ -701,6 +701,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return plan.withNext(context, build, manualSections.reExtract(context, build, reExtract));
         }
         final String section = stringArg(call, ManualSections.SECTION_ARG);
+        if (section == null && !NullSafe.list(stringListArg(call, ManualSections.SECTIONS_ARG)).isEmpty()) {
+            throw new ToolRefusal("Nothing recorded: " + ManualSections.SECTIONS_ARG + "= (the user's pick of "
+                                  + "chapters, given in the chat) goes with " + ManualSections.SECTION_ARG
+                                  + "=, the section read with it.");
+        }
         // A section's proposals' examples are pointers into it, kept in the manual's cache, not the catalogue.
         final Map<String, List<Map<String, Object>>> examples = section == null || given.isEmpty()
                 ? Map.of()

@@ -520,6 +520,25 @@ class TestManualSections {
     }
 
     @Test
+    void chaptersGivenOnceThePickIsMadeAreRefusedNotIgnored() {
+        // Otherwise an agent leaving chapters out after the pick believes they are left out, and they aren't.
+        pickAll();
+
+        final String leaveOut = "-" + id("2. Sessions");
+        assertThat(text(Map.of("build", BUILD, "section", id("3. Records"), "sections", List.of(leaveOut))))
+                .isEqualTo("Nothing recorded: the user's pick of chapters of 'ACME - Reference - Guide' is made "
+                           + "(picked: all), and sections= doesn't change it. Read the section without sections=.");
+        assertThat(cache("ACME - Reference - Guide - Parsed").get("left_out")).isIn(null, List.of());
+    }
+
+    @Test
+    void chaptersGivenWithoutASectionAreRefusedNotIgnored() {
+        assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "sections", List.of("all"))))
+                .isEqualTo("Nothing recorded: sections= (the user's pick of chapters, given in the chat) goes with "
+                           + "section=, the section read with it.");
+    }
+
+    @Test
     void aDocumentedTypeOfAChapterThePickLeavesOutIsRefusedAsLeftOutNotAsWaiting() {
         onlySessionsInTheSample();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("picked", List.of(id("2. Sessions")

@@ -253,6 +253,17 @@ final class ManualSections implements ManualLookup {
         final Located located = located(build, notesNow, given);
         final boolean needsPick = proposals != null || located.section().kind() == SectionKind.EVENT_REFERENCE;
         Held manual = located.manual();
+        if (manual.cache().containsKey(PICKED)
+            && !NullSafe.list(AbstractBuiltInTool.stringListArg(call, SECTIONS_ARG)).isEmpty()) {
+            // The pick is the user's, made once: chapters given after it would otherwise go unheeded, unsaid.
+            final List<String> leftOut = JsonValues.strings(manual.cache().get(LEFT_OUT));
+            throw new ToolRefusal("Nothing recorded: the user's pick of chapters of '" + manual.name() + "' is made "
+                                  + "(picked: " + cut(String.join(", ", JsonValues.strings(manual.cache().get(PICKED))))
+                                  + (leftOut.isEmpty()
+                    ? ""
+                    : "; left out: " + cut(String.join(", ", leftOut))) + "), and " + SECTIONS_ARG
+                                  + "= doesn't change it. Read the section without " + SECTIONS_ARG + "=.");
+        }
         if (needsPick && !manual.cache().containsKey(PICKED)) {
             final Optional<Map<String, Object>> asked = pick(call, context, build, manual);
             if (asked.isPresent()) {
