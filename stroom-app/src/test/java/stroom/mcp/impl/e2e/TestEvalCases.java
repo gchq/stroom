@@ -287,11 +287,9 @@ class TestEvalCases {
             assertThat(EvalCases.strings(evalCase.get("capabilities"))).as(id).contains("elasticsearch");
             final Map<String, Object> reference = EvalCases.elasticIndex(evalCase);
             if ("From an index template".equals(reference.get("naming_choice"))) {
-                // Named from the example itself: each name the agent pairs is one the example maps.
+                // Named from the example itself: the draft pairs the example's names, so the reference gives none.
                 final Map<String, Map<String, Object>> mapped = TemplateMappings.readMappingFields(example.body());
-                assertThat(EvalCases.maps(reference.get("changes"))).as(id).isNotEmpty()
-                        .allSatisfy(change -> assertThat(mapped).as(id).containsKey(String.valueOf(
-                                change.get("name"))));
+                assertThat(reference).as(id).doesNotContainKey("changes");
                 assertThat(EvalCases.strings(template.get("not_composed_of"))).as(id).contains("ecs@mappings");
                 assertThat(EvalCases.map(template.get("fields")).keySet()).as(id)
                         .allSatisfy(name -> assertThat(mapped).as(id).containsKey(name));

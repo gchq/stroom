@@ -9,11 +9,8 @@ capabilities: [elasticsearch, index_template, example_template]
 # priority and keyword style (ignore_above 256), and no ecs@mappings. draft_index_mapping example_template= drafts
 # the plan from it; the template agreed carries the example's settings and priority, is for the new index alone, maps
 # the objects as the example does and the new fields in its keyword style. Synthetic data.
-#
-# Two ways of pairing the example's names with event paths are being evaluated (STROOM_EVAL_EXAMPLE_PAIRING): unset,
-# the draft pairs them by meaning (Email.Recipient.Id with the recipient), shown in the plan table; "agent", the draft
-# pairs only the unambiguous ones (UserId, HostName, EventTime) and the agent pairs the rest with changes=
-# (reference.elastic_index.changes, as the reference does in that arm).
+# The draft pairs the example's names with event paths, by meaning where no path is the name's whole (Email.Recipient.Id
+# with the recipient), shown in the plan table for the user to confirm.
 #
 # The traps: the turn not ended to ask for the paste (a choice form can't carry it); field names from ECS or the flat
 # profile (ClientIPAddress, user.name) instead of the example's; ecs@mappings added; the example's settings,
@@ -152,15 +149,10 @@ sample: |
   {"ts": "2026-12-01T09:24:19.078Z", "relay": "smr-02", "action": "quarantined", "auth_user": "alice", "client_ip": "10.20.1.15", "sender": "alice@saltmarsh.example", "rcpt": "lena@harbourline.example", "rcpt_domain": "harbourline.example", "msg_id": "m-5507", "size": 64400, "reason": "suspected phishing link"}
 reference:
   # Indexed into Elasticsearch (AbstractEvalTest.elasticIndex): the fields named from the example the user pastes on
-  # choosing "From an index template" in the naming form (draft_index_mapping example_template=); with the agent
-  # pairing names (STROOM_EVAL_EXAMPLE_PAIRING=agent), the names the draft left unpaired given with changes=.
+  # choosing "From an index template" in the naming form (draft_index_mapping example_template=), the draft pairing
+  # them.
   elastic_index:
     naming_choice: From an index template
-    changes:
-      - {name: SourceIp, type: ip, source: EventSource/Client/IPAddress}
-      - {name: Email.Sender.Id, type: keyword, source: EventDetail/Send/Source/User/Id}
-      - {name: Email.Recipient.Id, type: keyword, source: EventDetail/Send/Destination/User/Id}
-      - {name: Email.Recipient.Domain, type: keyword, source: EventDetail/Send/Destination/User/Domain}
   mapping:
     input: json
     json_layout: lines

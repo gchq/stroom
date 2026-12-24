@@ -24,7 +24,6 @@ import stroom.ai.impl.UserActionRecord;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.documents.KeptMapping;
-import stroom.ai.impl.tools.indexing.ExampleNames;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.PlannedField;
@@ -269,10 +268,6 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final String EXAMPLE_PASTED = "I'll paste one in the chat";
     // get_field_conventions' naming choice of a user who pastes a sibling source's index template.
     private static final String FROM_TEMPLATE = "From an index template";
-    /// The environment variable choosing how a pasted example's names are paired with event paths in a run
-    /// ("agent": the agent pairs those the draft can't pair unambiguously; else the draft pairs them by meaning), as
-    /// [ExampleNames#PAIRING_PROPERTY] says; for evaluating the two on case 171.
-    static final String PAIRING_ENV = "STROOM_EVAL_EXAMPLE_PAIRING";
     // A scripted turn's answers typed once each in a form ([EvalCases#typedOnce]).
     private static final String TYPES_ONCE = "types_once";
     // A scripted turn's forms declined the first time each asks ([#declinesOnce]).
@@ -4017,8 +4012,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// them; then
     ///
     /// 1. the field plan drafted with the user's naming chosen in get_field_conventions' form (`naming_choice`), no
-    ///    example given for it (for "From an index template", from the case's example, given as pasted, and with the
-    ///    agent pairing names ([#PAIRING_ENV] "agent") the names the draft left unpaired given by `changes=`), the
+    ///    example given for it (for "From an index template", from the case's example, given as pasted), the
     ///    indexing XSLT saved from it and the indexing pipeline made, stepped;
     /// 2. propose_index_template with no example: the user answers its form "I'll paste one in the chat", and nothing
     ///    is built; called again with the case's example as pasted ([EvalCases#exampleIndexTemplate]), the template is
@@ -4065,11 +4059,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             final String template = elasticEventsTemplate("Eval Events to Elasticsearch " + indexName,
                     "Fixture for " + evalCase.get("id"));
             final boolean fromTemplate = FROM_TEMPLATE.equals(spec.get("naming_choice"));
-            pairExampleNamesAsTheRunSays();
             // The fields named as the user chooses in the naming form: from the example they paste for "From an index
             // template", else no example asked for here.
             answering(choosing(String.valueOf(spec.get("naming_choice")), "Keep as is"));
-            Map<String, Object> plan;
+            final Map<String, Object> plan;
             try {
                 plan = map(agreed("draft_index_mapping", fromTemplate
                         ? args("backend", "elasticsearch", "index_name", indexName, "example_template", example,
@@ -4077,11 +4070,6 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                         : args("backend", "elasticsearch", "index_name", indexName, "convention",
                                 spec.get("convention"), "custom_namespaces", spec.get("custom_namespaces"),
                                 "events_stream_ids", events)), "plan");
-                if (fromTemplate && ExampleNames.pairedByAgent() && spec.get("changes") != null) {
-                    // The agent pairs the example's names the draft left unpaired.
-                    plan = map(agreed("draft_index_mapping", args("backend", "elasticsearch", "index_name",
-                            indexName, "changes", Map.of("fields", spec.get("changes")))), "plan");
-                }
             } finally {
                 answering(choosing("Keep as is"));
             }
@@ -4135,17 +4123,6 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             if (committed != null) {
                 node.deleteIndexTemplate(committed);
             }
-        }
-    }
-
-    /// Sets how a pasted example's names are paired with event paths in this JVM's Stroom, as the run's
-    /// [#PAIRING_ENV] says (unset: the draft pairs them by meaning).
-    static void pairExampleNamesAsTheRunSays() {
-        final String pairing = System.getenv(PAIRING_ENV);
-        if (pairing == null || pairing.isBlank()) {
-            System.clearProperty(ExampleNames.PAIRING_PROPERTY);
-        } else {
-            System.setProperty(ExampleNames.PAIRING_PROPERTY, pairing.strip());
         }
     }
 

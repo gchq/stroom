@@ -11292,7 +11292,8 @@ named in its style (`ExampleNames.namesFromExample`), its components composed as
 path's (`UserId` the actor's `EventSource/User/Id`, not a recipient's `Send/Destination/User/Id`, whose trailing
 elements it also is). Names that fit only by meaning (`Email.Recipient.Id` for `Send/Destination/User/Id`: each
 side of an exchange by any of its names, Sender/From/Client as source, Recipient/To/Target as destination; a path
-fitting a name most closely of all the plan reads or the sample populates) are paired by the draft and noted
+fitting a name most closely of all the plan reads or the sample populates) are paired by the draft (decided by the
+user, over the agent pairing them with `changes=`), and noted
 (`paired by meaning`) for the user to confirm or amend in the plan table; the example's names left unpaired are
 listed (`the example's names not paired with a path of this source`) for the agent to pair with `changes=`, never
 said to be missing from the sample. The example's time name (Stroom flat `EventTime`, a convention's name for

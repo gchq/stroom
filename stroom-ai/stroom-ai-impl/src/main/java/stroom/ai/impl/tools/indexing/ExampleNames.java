@@ -56,11 +56,6 @@ public final class ExampleNames {
     // Path elements that only lead to the value, left out of a nested name: Update/After/Configuration/Type is
     // Update.Configuration.Type, Network/*/Source/Device/IPAddress is Source.IPAddress.
     private static final Set<String> FILLER = Set.of("After", "Before", "Device", "*");
-    /// The system property choosing who pairs the example's names with event paths the draft can't pair
-    /// unambiguously: [#PAIRED_BY_AGENT] for the agent (with draft_index_mapping changes=), else the draft by meaning.
-    public static final String PAIRING_PROPERTY = "stroom.ai.exampleNamePairing";
-    /// [#PAIRING_PROPERTY]'s value for the agent pairing them.
-    public static final String PAIRED_BY_AGENT = "agent";
     // The event's time, whose name the example may give (EventTime).
     private static final String TIME_PATH = "EventTime/TimeCreated";
     // Words of one meaning: each side of an exchange by any of its names, an address, a message's sending, a host.
@@ -388,7 +383,6 @@ public final class ExampleNames {
         final List<String> leaves = leaves(example);
         final String style = exampleNaming(leaves);
         final boolean dotted = exampleDotted(leaves);
-        final boolean byAgent = pairedByAgent();
         // An example that nests any of its names (User.Id) nests fields that belong together: a user asked for
         // Alert.Type and Alert.Severity, then the same wherever fields share an element.
         final boolean nests = leaves.stream().anyMatch(f -> f.contains(".") && namingStyle(f) != null);
@@ -438,11 +432,6 @@ public final class ExampleNames {
             if (hit == null) {
                 hit = match(source, unused(example, reserved(used, whole)), conventionNames.getOrDefault(source,
                         Set.of()));
-                if (byAgent && JsonValues.truthy(hit)
-                    && fitting(hit, example, candidates, conventionNames) > 1) {
-                    // The agent pairs a name that fits several paths.
-                    hit = null;
-                }
             }
             final String last = lastSegment(source);
             if (JsonValues.truthy(hit) && squash(hit).equals(squash(last))
@@ -452,7 +441,7 @@ public final class ExampleNames {
                 hit = null;
             }
             boolean byMeaning = false;
-            if (!JsonValues.truthy(hit) && !byAgent) {
+            if (!JsonValues.truthy(hit)) {
                 hit = byMeaning(source, unused(example, reserved(used, whole)), candidates);
                 byMeaning = hit != null;
             }
@@ -506,12 +495,9 @@ public final class ExampleNames {
             if (hit == null) {
                 hit = match(path, unused(example, reserved(used, whole)), conventionNames.getOrDefault(path,
                         Set.of()));
-                if (byAgent && JsonValues.truthy(hit) && fitting(hit, example, candidates, conventionNames) > 1) {
-                    hit = null;
-                }
             }
             boolean byMeaning = false;
-            if (!JsonValues.truthy(hit) && !byAgent) {
+            if (!JsonValues.truthy(hit)) {
                 hit = byMeaning(path, unused(example, reserved(used, whole)), candidates);
                 byMeaning = hit != null;
             }
@@ -564,14 +550,6 @@ public final class ExampleNames {
                       + "type and source path), which takes the path over from the field reading it");
         }
         return new Named(out, notes);
-    }
-
-    /// @return True when the agent pairs the example's names with paths that fit several (or only by meaning), and
-    /// the draft pairs only those a path is unambiguously; false (the default) when the draft also pairs names
-    /// by meaning. Read from the system property [#PAIRING_PROPERTY] (value [#PAIRED_BY_AGENT]), for evaluating
-    /// the two.
-    public static boolean pairedByAgent() {
-        return PAIRED_BY_AGENT.equals(System.getProperty(PAIRING_PROPERTY));
     }
 
     // The paths a name may be paired with: those the plan's fields read (not unions), then those the sample
@@ -627,17 +605,6 @@ public final class ExampleNames {
         final Set<String> out = new HashSet<>(used);
         out.addAll(whole.keySet());
         return out;
-    }
-
-    // How many of the paths an example name fits as match() pairs them.
-    private static long fitting(final String name,
-                                final Map<String, Map<String, Object>> example,
-                                final List<String> candidates,
-                                final Map<String, Set<String>> conventionNames) {
-        final Map<String, Map<String, Object>> one = Map.of(name, example.get(name));
-        return candidates.stream()
-                .filter(path -> name.equals(match(path, one, conventionNames.getOrDefault(path, Set.of()))))
-                .count();
     }
 
     // The example's name for the event's time: the name a convention gives it that the example maps as a date
