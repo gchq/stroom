@@ -52,7 +52,7 @@ ARG STROOM_PROXY_EXTRA_MODULES="jdk.jcmd"
 # Used only for building our two custom JREs
 # IMPORTANT - If you change this, copy the tag+sha into container_build/docker_java/Dockerfile
 # so they can both use the same base.
-FROM eclipse-temurin:25.0.5.1_2-jdk-ubi10-minimal@sha256:f147ffbe155b44bc41eee06349420d9ee23cce98395c3c517d812bb4def95778 AS jdk_base_stage
+FROM eclipse-temurin:25.0.5.1_2-jdk-ubi10-minimal@sha256:fa216601b17938661cd2bfc036736021d6721a1aaae60ea0ac4546b6c51c94bf AS jdk_base_stage
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 
