@@ -395,6 +395,30 @@ class TestTemplateCheck {
     }
 
     @Test
+    void aNameUnderOneOfTheExamplesObjectsIsNotNamedUnlikeIt() {
+        // Stroom flat, mostly undotted, but nesting its emails: a field named under one of its objects is named as
+        // the example names that object's fields.
+        final Map<String, Object> example = IndexingFixtures.json("""
+                {"template": {"mappings": {"properties": {
+                 "EventTime": {"type": "date"}, "HostName": {"type": "keyword"}, "UserId": {"type": "keyword"},
+                 "SourceIp": {"type": "ip"}, "Action": {"type": "keyword"},
+                 "Email": {"type": "object", "properties": {
+                  "Sender": {"type": "object", "properties": {"Id": {"type": "keyword"}}},
+                  "Recipient": {"type": "object", "properties": {"Id": {"type": "keyword"},
+                                                                  "Domain": {"type": "keyword"}}},
+                  "Subject": {"type": "keyword"}}}}}}}""");
+        final Built built = fromExample(planTemplate(fields("StreamId id @StreamId",
+                "UserId keyword EventSource/User/Id",
+                "Email.Recipient.Domain keyword EventDetail/Send/Destination/User/Domain",
+                "Email.Recipient.EmailAddress keyword EventDetail/Send/Destination/User/EmailAddress",
+                "Send.Outcome.Success boolean EventDetail/Send/Outcome/Success")), example, Map.of());
+
+        assertThat(built.notes()).anyMatch(n -> n.startsWith("named unlike the example")
+                                                && n.contains("Send.Outcome.Success"))
+                .noneMatch(n -> n.startsWith("named unlike the example") && n.contains("Email.Recipient"));
+    }
+
+    @Test
     void anEcsExampleRenamesAFlatPlanWithKnownEcsNames() {
         final List<Map<String, Object>> flat = fields("StreamId id @StreamId", "UserId keyword EventSource/User/Id",
                 "TypeId keyword EventDetail/TypeId", "IPAddress ip EventSource/Device/IPAddress",

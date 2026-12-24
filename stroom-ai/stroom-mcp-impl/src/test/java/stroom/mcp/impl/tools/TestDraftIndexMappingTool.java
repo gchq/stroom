@@ -1393,6 +1393,39 @@ class TestDraftIndexMappingTool {
 
     @Test
     @SuppressWarnings("unchecked")
+    void aPathTheExampleHasNoFieldForIsNamedUnderThePrefixItsPairedNamesGive() {
+        // The translation wrote the addresses to the users' EmailAddress: the example's Email.Recipient.Domain,
+        // paired with the recipient's Domain, says the recipient is Email.Recipient, so the recipient's address is
+        // Email.Recipient.EmailAddress, not a Send.Destination.User name unlike the example.
+        final Map<String, Integer> mail = new LinkedHashMap<>(MAIL);
+        mail.remove(RECIPIENT + "/Id");
+        mail.put(RECIPIENT + "/EmailAddress", 100);
+        mail.put("EventDetail/Send/Source/User/EmailAddress", 100);
+        world.populated(mail, Map.of());
+
+        final Map<String, Object> result = draft("mail-v1", Map.of("example_template", FLAT), IndexingWorld.noForms());
+
+        assertThat(names(result)).containsEntry(RECIPIENT + "/Domain", "Email.Recipient.Domain")
+                .containsEntry("EventDetail/Send/Source/User/Id", "Email.Sender.Id")
+                .containsEntry(RECIPIENT + "/EmailAddress", "Email.Recipient.EmailAddress")
+                .containsEntry("EventDetail/Send/Source/User/EmailAddress", "Email.Sender.EmailAddress");
+        assertThat(fieldNames(result)).doesNotHaveDuplicates()
+                .noneMatch(name -> name.startsWith("Send.Destination.User") || name.startsWith("Send.Source.User"));
+        final List<String> notes = (List<String>) result.get("from_example");
+        assertThat(notes).anyMatch(note -> note.startsWith("not in the example, named under the prefix")
+                                           && note.contains("Email.Recipient.EmailAddress"))
+                .noneMatch(note -> note.startsWith("named unlike the example"))
+                // The example's name with no data in this source is still said.
+                .anyMatch(note -> note.startsWith("the example's names not paired with a path")
+                                  && note.contains("Email.Recipient.Id"));
+        final Map<String, Object> body = (Map<String, Object>) ((Map<String, Object>) result.get("rendered"))
+                .get("body");
+        assertThat(TemplateMappings.readMappingFields(body).get("Email.Recipient.EmailAddress"))
+                .containsEntry("type", "keyword").containsEntry("ignore_above", 256);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aPlanFromAFlatExampleIsNotAnEcsPlanNorADataStreams() {
         // Otherwise create_index_doc offers a stroom-ecs- index name, the ECS check flags the example's own names
         // (Action, Email) as un-ECS, and the plan is told a data stream needs @timestamp the example doesn't map.

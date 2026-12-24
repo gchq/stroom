@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolText;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -367,7 +368,10 @@ public final class ExampleNames {
     }
 
     /// The field plan's fields named as the user's example names them. A field takes the example's name for its
-    /// event-logging path; one the example has no field for is named in the example's style; populated paths the
+    /// event-logging path; one the example has no field for is named under the prefix the example's paired names
+    /// give a leading part of its path ([#namePrefixes(Map)]: the recipient's EmailAddress as
+    /// `Email.Recipient.EmailAddress` where `Email.Recipient.Domain` took the recipient's Domain), else in the
+    /// example's style; populated paths the
     /// plan leaves out but the example maps are added, typed as the example types them. StreamId, EventId and
     /// @timestamp keep their names.
     ///
@@ -409,6 +413,10 @@ public final class ExampleNames {
         final Set<String> used = new HashSet<>();
         final Set<String> taken = new HashSet<>();
         fields.forEach(field -> taken.add(name(field)));
+        // The example's names each with the path it took, and the fields it has no name for, to name under the
+        // prefixes the pairs reveal once every name is paired.
+        final Map<String, String> pairs = new LinkedHashMap<>();
+        final List<Map.Entry<String, Map<String, Object>>> unnamed = new ArrayList<>();
         for (final Map<String, Object> field : fields) {
             final String name = name(field);
             final String source = source(field);
@@ -483,6 +491,11 @@ public final class ExampleNames {
             final Map<String, Object> named = new LinkedHashMap<>(field);
             named.put("name", newName);
             out.add(named);
+            if (JsonValues.truthy(hit)) {
+                pairs.put(hit, source);
+            } else {
+                unnamed.add(Map.entry(name, named));
+            }
         }
         final Set<String> sources = new HashSet<>();
         out.forEach(field -> sources.add(source(field)));
@@ -508,6 +521,7 @@ public final class ExampleNames {
                 field.put("source", path);
                 out.add(field);
                 used.add(hit);
+                pairs.put(hit, path);
                 if (byMeaning) {
                     paired.add(hit + " <- " + path);
                 } else {
@@ -515,6 +529,8 @@ public final class ExampleNames {
                 }
             }
         }
+        final Prefixed prefixed = namePrefixed(unnamed, namePrefixes(pairs), style, dotted, taken, used, derived,
+                unlike);
         if (!renamed.isEmpty()) {
             notes.add("named as the example names them: " + ToolText.list(renamed));
         }
@@ -525,6 +541,10 @@ public final class ExampleNames {
         if (!derived.isEmpty()) {
             notes.add("not in the example, named in its style (" + STYLE_NAMES.get(style) + "): "
                       + ToolText.list(derived));
+        }
+        if (!prefixed.renamings().isEmpty()) {
+            notes.add("not in the example, named under the prefix the example's paired names give their paths ("
+                      + String.join(", ", prefixed.prefixes()) + "): " + ToolText.list(prefixed.renamings()));
         }
         if (!added.isEmpty()) {
             notes.add("in the sample and mapped by the example, so added: " + ToolText.list(added));
@@ -550,6 +570,138 @@ public final class ExampleNames {
                       + "type and source path), which takes the path over from the field reading it");
         }
         return new Named(out, notes);
+    }
+
+    /// The prefixes the example's paired names reveal: for each name paired with a path, the path's longest leading
+    /// part whose remaining elements are the name's trailing parts (run together or not) gives the name's leading
+    /// parts: `Email.Recipient.Domain` paired with `EventDetail/Send/Destination/User/Domain` gives
+    /// `EventDetail/Send/Destination/User` as `Email.Recipient`. Only prefixes the pairs agree on are kept: none
+    /// for a path two names give different prefixes, nor for a name prefix two paths take. A name of one part, a
+    /// name exempt from any style, and a leading part that is only the path's root (EventDetail) give none.
+    ///
+    /// @param pairs The example's names, each with the event-logging path it was paired with.
+    /// @return The name prefix for each leading part of a path, the parts joined with `/`.
+    static Map<String, String> namePrefixes(final Map<String, String> pairs) {
+        final Map<String, Set<String>> byPath = new LinkedHashMap<>();
+        pairs.forEach((name, path) -> {
+            final Map.Entry<String, String> prefix = namePrefix(name, path);
+            if (prefix != null) {
+                byPath.computeIfAbsent(prefix.getKey(), k -> new LinkedHashSet<>()).add(prefix.getValue());
+            }
+        });
+        final Map<String, Integer> pathsByName = new HashMap<>();
+        byPath.values().forEach(names -> names.forEach(name -> pathsByName.merge(name, 1, Integer::sum)));
+        final Map<String, String> out = new LinkedHashMap<>();
+        byPath.forEach((path, names) -> {
+            final String name = names.iterator().next();
+            if (names.size() == 1 && pathsByName.get(name) == 1) {
+                out.put(path, name);
+            }
+        });
+        return out;
+    }
+
+    // The leading part of the path and the name's leading parts, or null if the name's end is no end of the path.
+    private static Map.Entry<String, String> namePrefix(final String name, final String path) {
+        final List<String> nameParts = List.of(name.split("\\.", -1));
+        if (namingStyle(name) == null || nameParts.size() < 2) {
+            return null;
+        }
+        final List<String> elements = elements(path);
+        final int least = elements.isEmpty() || !ROOTS.contains(elements.getFirst())
+                ? 1
+                : 2;
+        for (int keep = elements.size() - 1; keep >= least; keep--) {
+            final String rest = squash(String.join("", elements.subList(keep, elements.size())));
+            for (int tail = 1; tail < nameParts.size(); tail++) {
+                final List<String> trailing = nameParts.subList(nameParts.size() - tail, nameParts.size());
+                if (rest.equals(squash(String.join("", trailing)))) {
+                    return Map.entry(String.join("/", elements.subList(0, keep)),
+                            String.join(".", nameParts.subList(0, nameParts.size() - tail)));
+                }
+            }
+        }
+        return null;
+    }
+
+    // An event-logging path's element names, its root included, e.g. EventDetail/Send/Source/User/Id.
+    private static List<String> elements(final String source) {
+        final List<String> parts = new ArrayList<>();
+        for (final String part : source.split("/", -1)) {
+            if (!part.isEmpty() && !part.startsWith("@")) {
+                parts.add(PREDICATE.matcher(part).replaceAll(""));
+            }
+        }
+        return parts;
+    }
+
+    /// @param name         A field name.
+    /// @param exampleNames The example's field names.
+    /// @return True if the name is a field of an object the example nests its own fields in (`Email.Recipient`
+    /// holding `Email.Recipient.Id`, so `Email.Recipient.EmailAddress`): nested as the example nests them.
+    public static boolean underExampleObject(final String name, final List<String> exampleNames) {
+        final int dot = name.lastIndexOf('.');
+        if (dot <= 0) {
+            return false;
+        }
+        final String parent = name.substring(0, dot + 1);
+        return exampleNames.stream().anyMatch(other -> other.startsWith(parent) && !other.equals(name))
+               && exampleNames.stream().noneMatch(other -> other.startsWith(name + "."));
+    }
+
+    // The fields the example has no name for renamed under the prefixes its paired names reveal, in place, taking
+    // them out of those named in its style and those named unlike it.
+    private static Prefixed namePrefixed(final List<Map.Entry<String, Map<String, Object>>> unnamed,
+                                         final Map<String, String> prefixes,
+                                         final String style,
+                                         final boolean dotted,
+                                         final Set<String> taken,
+                                         final Set<String> used,
+                                         final List<String> derived,
+                                         final List<String> unlike) {
+        final Set<String> applied = new LinkedHashSet<>();
+        final List<String> renamings = new ArrayList<>();
+        if (style == null || !STYLE_NAMES.containsKey(style)) {
+            return new Prefixed(List.of(), renamings);
+        }
+        for (final Map.Entry<String, Map<String, Object>> entry : unnamed) {
+            final String original = entry.getKey();
+            final Map<String, Object> field = entry.getValue();
+            final List<String> elements = elements(source(field));
+            final int keep = longestPrefix(elements, prefixes);
+            if (keep < 0) {
+                continue;
+            }
+            final String leading = String.join("/", elements.subList(0, keep));
+            final String under = prefixes.get(leading) + "." + build(elements.subList(keep, elements.size()), style,
+                    dotted);
+            final String current = name(field);
+            final Set<String> inUse = new HashSet<>(taken);
+            inUse.addAll(used);
+            inUse.remove(original);
+            inUse.remove(current);
+            if (under.equals(current) || inUse.contains(under)) {
+                continue;
+            }
+            field.put("name", under);
+            used.remove(current);
+            used.add(under);
+            derived.remove(original + " -> " + current);
+            unlike.remove(original);
+            applied.add(leading + " as " + prefixes.get(leading));
+            renamings.add(original + " -> " + under);
+        }
+        return new Prefixed(List.copyOf(applied), renamings);
+    }
+
+    // How many of the path's leading elements the longest prefix learned for them covers, or -1 if none is.
+    private static int longestPrefix(final List<String> elements, final Map<String, String> prefixes) {
+        for (int keep = elements.size() - 1; keep >= 1; keep--) {
+            if (prefixes.containsKey(String.join("/", elements.subList(0, keep)))) {
+                return keep;
+            }
+        }
+        return -1;
     }
 
     // The paths a name may be paired with: those the plan's fields read (not unions), then those the sample
@@ -768,6 +920,11 @@ public final class ExampleNames {
     /// @param group The element its fields belong together under, e.g. `Alert` or `Source`.
     /// @param rest  The rest of the path below it, e.g. `[Type]` or `[IPAddress]`.
     public record FieldGroup(String group, List<String> rest) {
+
+    }
+
+    // The prefixes used, each as the path's leading part and the name prefix, and each field renamed under one.
+    private record Prefixed(List<String> prefixes, List<String> renamings) {
 
     }
 

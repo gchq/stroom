@@ -155,7 +155,8 @@ final class FromExample {
                 : leaves.keySet().stream()
                         .filter(p -> !every.containsKey(p) && !(ExampleNames.fitsStyle(p, style)
                                                                 && (ExampleNames.exampleDotted(named)
-                                                                    || !p.contains("."))))
+                                                                    || !p.contains(".")
+                                                                    || ExampleNames.underExampleObject(p, named))))
                         .toList();
         final Map<String, Object> mappings = mappings(own, objects, typed, byComponent, dynamicOn);
         final Map<String, Object> template = new LinkedHashMap<>();
