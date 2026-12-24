@@ -134,6 +134,7 @@ final class SentMappings {
         }
         try {
             workspace.get().write(path(target), JsonUtil.writeValueAsString(mapping, false), null);
+            workspace.get().write(sentPath(target), String.valueOf(System.currentTimeMillis()), null);
             final WorkspacePath mark = unsavedPath(target);
             if (unsaved) {
                 workspace.get().write(mark, "changes not saved", null);
@@ -150,6 +151,12 @@ final class SentMappings {
     private static WorkspacePath unsavedPath(final String target) {
         final String path = path(target).path();
         return WorkspacePath.parse(path.substring(0, path.length() - ".json".length()) + ".unsaved.txt");
+    }
+
+    // The file beside a target's mapping in the session's workspace saying when it was sent (epoch milliseconds).
+    private static WorkspacePath sentPath(final String target) {
+        final String path = path(target).path();
+        return WorkspacePath.parse(path.substring(0, path.length() - ".json".length()) + ".sent.txt");
     }
 
     /// @param context The call's context.
@@ -200,15 +207,36 @@ final class SentMappings {
 
     /// @param context The call's context.
     /// @param target  The XSLT's uuid, `build/name`, or a draft's target.
-    /// @return When the mapping [#sent] gives for it was sent (or drafted), in whichever of the user's sessions,
-    /// if known: one kept only in the session's workspace (no user workspace) has no time kept.
+    /// @return When the mapping [#sent] gives for it was sent (or drafted), in whichever of the user's sessions;
+    /// for one kept only in the session's workspace (no user workspace, as in a chat), when this session sent it;
+    /// if known.
     static Optional<Instant> sentAt(final ToolCallContext context, final String target) {
         if (NullSafe.isBlankString(target)) {
             return Optional.empty();
         }
-        return keptWithTheBuild(context, target)
-                .filter(kept -> kept.sentMs() > 0)
-                .map(kept -> Instant.ofEpochMilli(kept.sentMs()));
+        final Optional<Instant> kept = keptWithTheBuild(context, target)
+                .filter(found -> found.sentMs() > 0)
+                .map(found -> Instant.ofEpochMilli(found.sentMs()));
+        return kept.isPresent()
+                ? kept
+                : sentInSession(context, target);
+    }
+
+    private static Optional<Instant> sentInSession(final ToolCallContext context, final String target) {
+        return context.workspace().flatMap(workspace -> {
+            try {
+                final WorkspacePath path = sentPath(target);
+                if (workspace.find(path).isEmpty()) {
+                    return Optional.empty();
+                }
+                final String text = String.join("", workspace.readLines(path, 0, 1)).strip();
+                return Optional.of(Instant.ofEpochMilli(Long.parseLong(text)));
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("No time read for the mapping sent for {}: {}", target,
+                        e.getMessage()), e);
+                return Optional.empty();
+            }
+        });
     }
 
     // Only the draft made with no build stays with the session alone.

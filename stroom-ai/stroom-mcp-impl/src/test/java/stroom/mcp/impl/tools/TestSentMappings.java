@@ -18,6 +18,8 @@ package stroom.mcp.impl.tools;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -118,5 +120,17 @@ class TestSentMappings {
         assertThat(SentMappings.earlierSession(world.context(), SentMappings.DRAFT + "acme-v1")).isEmpty();
         world.newSession("mcp-session-2");
         assertThat(SentMappings.sent(world.context(), SentMappings.DRAFT + "acme-v1")).isEmpty();
+    }
+
+    @Test
+    void aSessionWithNoUserWorkspaceKnowsWhenItsDraftWasMade() {
+        // A chat's: build_translation_xslt refuses changes= to an XSLT saved before the build's latest draft.
+        world.userWorkspace = false;
+        final Instant before = Instant.now();
+        SentMappings.remember(world.context(), SentMappings.DRAFT + "acme-v1", Map.of("input", "json"));
+
+        assertThat(SentMappings.sentAt(world.context(), SentMappings.DRAFT + "acme-v1"))
+                .hasValueSatisfying(sent -> assertThat(sent).isAfterOrEqualTo(before.truncatedTo(ChronoUnit.MILLIS)));
+        assertThat(SentMappings.sentAt(world.context(), SentMappings.DRAFT + "acme-v2")).isEmpty();
     }
 }
