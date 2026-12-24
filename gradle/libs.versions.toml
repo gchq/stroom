@@ -21,7 +21,7 @@ lucene = "10.6.0"
 kafka = "4.4.0"
 openai = "5.2.0"
 poi = "6.0.0"
-simple-java-mail = "9.3.11"
+simple-java-mail = "9.3.13"
 solr = "10.1.0"
 swagger = "3.0.0"
 
