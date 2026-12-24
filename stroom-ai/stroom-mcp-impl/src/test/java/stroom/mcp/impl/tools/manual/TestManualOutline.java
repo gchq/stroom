@@ -151,6 +151,20 @@ class TestManualOutline {
     }
 
     @Test
+    void aYearAfterAProductsNameOrVersionIsNoEventCodeAndARealNumericIdStillIs() {
+        final List<String> prose = List.of("Install it, then restart the service.");
+
+        assertThat(ManualOutline.guess(List.of("2.4 On Windows Server 2025"), prose)).isEqualTo(SectionKind.OTHER);
+        assertThat(ManualOutline.guess(List.of("Release 2019 notes"), prose)).isEqualTo(SectionKind.OTHER);
+        assertThat(ManualOutline.guess(List.of("Upgrading from version 2021"), prose)).isEqualTo(SectionKind.OTHER);
+        assertThat(ManualOutline.guess(List.of("Event 4625"), prose)).isEqualTo(SectionKind.EVENT_REFERENCE);
+        assertThat(ManualOutline.guess(List.of("4625 An account failed to log on"), prose))
+                .isEqualTo(SectionKind.EVENT_REFERENCE);
+        assertThat(ManualOutline.guess(List.of("Event 2020 (licence renewed)"), prose))
+                .isEqualTo(SectionKind.EVENT_REFERENCE);
+    }
+
+    @Test
     void theChaptersAreTheShallowestHeadingsThereAreSeveralOf() {
         final List<ManualOutline.Chapter> chapters = ManualOutline.of(MANUAL).chapters();
 

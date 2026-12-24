@@ -62,6 +62,9 @@ public final class ManualOutline {
     private static final Pattern NAMED_CODE = Pattern.compile(
             "^(?i:message|event|operation|activity)\\s+[A-Z0-9][A-Za-z0-9 ._-]{0,15}$");
     private static final Pattern NUMERIC_CODE = Pattern.compile("\\b\\d{3,5}\\b");
+    // A year after a word naming a product, its version or a year (Windows Server 2025, release 2019): no event code.
+    private static final Pattern YEAR_AFTER_WORD = Pattern.compile(
+            "\\b(server|windows|version|release|year)\\s+(?:199\\d|20\\d\\d)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern GLOSSARY_TITLE = Pattern.compile(
             "\\b(glossary|abbreviations?|terms|definitions|conventions|notation)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern NOT_EVENTS_TITLE = Pattern.compile(
@@ -316,7 +319,8 @@ public final class ManualOutline {
             return SectionKind.OTHER;
         }
         final List<List<String>> headers = tableHeaders(lines);
-        if (CODE.matcher(title).find() || HEADING_CODE.matcher(title).find() || NUMERIC_CODE.matcher(title).find()
+        if (CODE.matcher(title).find() || HEADING_CODE.matcher(title).find()
+            || NUMERIC_CODE.matcher(withoutYears(title)).find()
             || NAMED_CODE.matcher(title).matches()
             || headers.stream().anyMatch(header -> header.stream().anyMatch(EVENT_COLUMNS::contains))) {
             return SectionKind.EVENT_REFERENCE;
@@ -369,13 +373,18 @@ public final class ManualOutline {
             if (code.find()) {
                 out.add(code.group());
             } else {
-                final Matcher numeric = NUMERIC_CODE.matcher(title);
+                final Matcher numeric = NUMERIC_CODE.matcher(withoutYears(title));
                 if (numeric.find()) {
                     out.add(numeric.group());
                 }
             }
         }
         return out;
+    }
+
+    // The title without the years that follow a product's name or version, which are no event codes.
+    private static String withoutYears(final String title) {
+        return YEAR_AFTER_WORD.matcher(title).replaceAll("$1");
     }
 
     // A table row's cells, as written.
