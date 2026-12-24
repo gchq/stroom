@@ -72,6 +72,17 @@ class TestCatalogueCheck {
     private int serial;
 
     @Test
+    void anEventTypeNamedUpdateWrittenAsAnotherSaysWhatUpdatesAfterHolds() {
+        // An agent may keep Authorise for an update, believing Update's After needs values before and after the change.
+        assertThat(CatalogueCheck.namedOtherwise("Update-Tenant", "named Update", "Authorise", "Update")).isEqualTo(
+                "named Update, written as Authorise (Update's After holds the object as it is after the change, so a "
+                + "record naming the changed object fills it, with no before or after values needed): accept, or type "
+                + "'Update-Tenant as Update'");
+        assertThat(CatalogueCheck.namedOtherwise("Move-MailItems", "named Move", "Update", "Move")).isEqualTo(
+                "named Move, written as Update: accept, or type 'Move-MailItems as Move'");
+    }
+
+    @Test
     void eachEventTypeAndEachWayIsCounted() {
         final Catalogue catalogue = catalogue(securityTypes(EventType.AGENT_KNOWLEDGE).toArray(EventType[]::new));
 

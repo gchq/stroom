@@ -112,6 +112,11 @@ public final class CatalogueCheck {
 
     // What a reason an event type is named otherwise says after where its records are written (namedOtherwise).
     private static final String ACCEPT_OR_TYPE = ": accept, or type '";
+    // What Update's After holds, said where an event type named Update is written as another action element.
+    private static final String UPDATE = "Update";
+    private static final String UPDATE_AFTER = " (Update's After holds the object as it is after the change, so a "
+                                               + "record naming the changed object fills it, with no before or after "
+                                               + "values needed)";
     // How such a reason starts when its TypeId names the other action element.
     private static final String NAMED = "named ";
     // The most records of an event type read for whether it may be several, and of a shape for its examples.
@@ -563,7 +568,9 @@ public final class CatalogueCheck {
                                         final String said,
                                         final String written,
                                         final String other) {
-        return said + ", written as " + written + acceptOrType(typeId, other);
+        return said + ", written as " + written + (UPDATE.equals(other)
+                ? UPDATE_AFTER
+                : "") + acceptOrType(typeId, other);
     }
 
     /// How the user answers a question of an event type's action element in the set's form, said after the question.
