@@ -139,6 +139,49 @@ class TestIndexTemplateTools {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void testTheUsersOwnTemplateAlreadyApplyingOnTheClusterIsTakenAsCommittedNotOfferedAgainUnderTheIndexsName() {
+        // The user's own template, committed by their cluster admin and read back from the cluster, given by its
+        // body alone (as GET _index_template returns it, less its name): it is the template applying to the index,
+        // so it is neither agreed again under the index's name nor offered as a request to commit (run, that request
+        // clashes with the one applying, at the same priority and patterns).
+        final Map<String, Object> onCluster = template(good());
+        onCluster.put("priority", 300);
+        onCluster.put("composed_of", List.of());
+        onCluster.put("template", Map.of("settings", Map.of("index", Map.of("number_of_shards", "1")),
+                "mappings", ((Map<String, Object>) onCluster.get("template")).get("mappings")));
+        final Map<String, Object> read = new LinkedHashMap<>(onCluster);
+        read.put("created_date_millis", 1798079189211L);
+        read.put("modified_date_millis", 1798079189211L);
+        world.elasticIndexDoc("ecs-acme-v2", "acme-own", ToolJson.dumps(read));
+        final Map<String, Object> given = new LinkedHashMap<>(onCluster);
+        // Retyped with a number where Elasticsearch returns a string: the same template.
+        given.put("template", Map.of("settings", Map.of("index", Map.of("number_of_shards", 1)),
+                "mappings", ((Map<String, Object>) onCluster.get("template")).get("mappings")));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> checked = check(args("template", ToolJson.dumps(given)), user);
+
+        assertThat(user.forms()).isEmpty();
+        assertThat(checked).containsEntry("compatible", true).containsEntry("committed_template", "acme-own")
+                .doesNotContainKey("status").doesNotContainKey("user_actions").doesNotContainKey("dev_tools")
+                .doesNotContainKey("agreed");
+        assertThat(String.valueOf(checked.get("on_cluster"))).isEqualTo("'acme-own' is committed to cluster ES_DEV "
+                                                                         + "and applies to 'ecs-acme-v2' (read "
+                                                                         + "through Elastic Index 'ecs-acme-v2'): "
+                                                                         + "it is the template given");
+        assertThat(String.valueOf(checked.get("hint"))).contains("nothing to agree or commit")
+                .contains("create_processor_filter with template_committed_by_user=true");
+        assertThat(KeptMapping.readAgreedTemplate(description())).isEmpty();
+
+        // Another template (a higher priority) is still the user's to agree, and its request to commit.
+        given.put("priority", 500);
+        final Map<String, Object> other = check(args("template", ToolJson.dumps(given)));
+        assertThat(other).containsEntry("status", "needs_review").doesNotContainKey("committed_template");
+        assertThat(String.valueOf(other.get("dev_tools"))).startsWith("PUT _index_template/ecs-acme-v2\n");
+    }
+
+    @Test
     void testProposedTemplateTargetsThePipelinesIndexAndLinksToIt() {
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),

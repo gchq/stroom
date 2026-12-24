@@ -42,6 +42,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
@@ -51,6 +53,9 @@ import java.util.function.Supplier;
 /// agreed one, which create_processor_filter asks the user to confirm is committed to the cluster. Nothing is written
 /// to Elasticsearch: the user's cluster admin commits the template.
 class TemplateReviews {
+
+    // What Elasticsearch adds to an index template it returns.
+    private static final Set<String> ADDED_BY_ELASTICSEARCH = Set.of("created_date_millis", "modified_date_millis");
 
     /// The answer to whether the template is committed that has the tool read the cluster.
     static final String COMMITTED = "Committed, check it";
@@ -402,6 +407,82 @@ class TemplateReviews {
                                   + "template: leave template_name out (the new index's name is used), or give a name "
                                   + "of its own.");
         }
+    }
+
+    /// The template applying to the pipeline's index on the cluster, where it is the one given: the user's own,
+    /// committed already (read back from the cluster, say), and not the one agreed for the pipeline. Agreed again
+    /// under the index's name, it would be offered to the cluster admin as a second template, whose request clashes
+    /// with the one applying (the same patterns, at the same priority).
+    ///
+    /// @param pipelineUuid The indexing pipeline.
+    /// @param destination  Where the pipeline writes.
+    /// @param body         The template given, read.
+    /// @return What was read of the cluster, where the template applying is the one given (the same body, but for
+    /// the times Elasticsearch adds, and a number given where it returns a string); else empty.
+    Optional<ClusterTemplates.OnCluster> appliesAsGiven(final String pipelineUuid,
+                                                        final Map<String, Object> destination,
+                                                        final Map<String, Object> body) {
+        final ClusterTemplates.OnCluster onCluster = clusterTemplates.read(destination);
+        if (onCluster.state() != ClusterTemplates.State.APPLIES || NullSafe.isBlankString(onCluster.body())) {
+            return Optional.empty();
+        }
+        final Object agreedName = KeptMapping.readAgreedTemplate(pipelineDocs.read(pipelineUuid).getDescription())
+                .map(agreed -> agreed.get("name"))
+                .orElse(null);
+        if (onCluster.applies().equals(agreedName)) {
+            // The agreed template, committed: afterAgreement says so.
+            return Optional.empty();
+        }
+        final Map<String, Object> applying;
+        try {
+            applying = IndexTemplates.parseTemplate(onCluster.body()).body();
+        } catch (final IllegalArgumentException e) {
+            return Optional.empty();
+        }
+        return comparable(applying, true).equals(comparable(body, true))
+                ? Optional.of(onCluster)
+                : Optional.empty();
+    }
+
+    /// The result of checking a template that is the one applying on the cluster ([#appliesAsGiven]): committed,
+    /// so nothing is agreed, and no request is offered to commit it.
+    ///
+    /// @param result      The check's result.
+    /// @param onCluster   What was read of the cluster.
+    /// @param destination Where the pipeline writes.
+    /// @return The result, with `committed_template`, `on_cluster` and the hint.
+    static Map<String, Object> committedAsGiven(final Map<String, Object> result,
+                                                final ClusterTemplates.OnCluster onCluster,
+                                                final Map<String, Object> destination) {
+        result.put("committed_template", onCluster.applies());
+        result.put("on_cluster", "'" + onCluster.applies() + "' is committed to cluster " + destination.get("cluster")
+                                 + " and applies to '" + destination.get("index name") + "' (read through Elastic "
+                                 + "Index '" + onCluster.readThrough() + "'): it is the template given");
+        result.put("hint", "This is the index template already on the cluster for the index, committed: nothing to "
+                           + "agree or commit, and no request for the cluster admin. To index with it as it is: "
+                           + ToolName.CREATE_PROCESSOR_FILTER.id() + " with "
+                           + CreateProcessorFilterTool.TEMPLATE_COMMITTED_BY_USER_ARG + "=true (its form asks the "
+                           + "user to confirm). Tell the user any pipeline_changes or notes first.");
+        return result;
+    }
+
+    // A template's JSON, compared as Elasticsearch keeps it: every value as text (a number given where it returns a
+    // string), and, at the top, without the times it adds.
+    private static Object comparable(final Object value, final boolean top) {
+        if (value instanceof final Map<?, ?> map) {
+            final Map<String, Object> out = new TreeMap<>();
+            map.forEach((key, child) -> {
+                final String name = String.valueOf(key);
+                if (!top || !ADDED_BY_ELASTICSEARCH.contains(name)) {
+                    out.put(name, comparable(child, false));
+                }
+            });
+            return out;
+        }
+        if (value instanceof final List<?> list) {
+            return list.stream().map(child -> comparable(child, false)).toList();
+        }
+        return String.valueOf(value);
     }
 
     /// Once the user has agreed the template: whether it is on the cluster yet (read through the index's Elastic Index

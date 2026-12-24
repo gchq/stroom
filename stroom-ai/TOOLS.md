@@ -11877,7 +11877,13 @@ with varying names) are mapped as they arrive, said in one note an object; with 
 says which isn't and what it costs (a document refused for one value or one name too many).
 Each mismatch comes back as a change to make, mostly to the indexing XSLT, to put to the user before anything is
 changed. A compatible index template (one with `index_patterns`) is agreed as `propose_index_template`'s is: shown,
-then confirmed, then kept. A compatible mapping is not agreed: the hint says to give it to `propose_index_template`
+then confirmed, then kept. One that is the template already applying to the index on the cluster (the user's own,
+committed, read back from the cluster: the same body but for the `created_date_millis`/`modified_date_millis`
+Elasticsearch adds, a number given where it returns a string) and not the one agreed for the pipeline is taken as
+committed (`TemplateReviews.appliesAsGiven`): nothing is agreed, no commit request or form (agreed under the index's
+name it would be offered as a second template clashing with it), and the reply says `committed_template` with
+`on_cluster`, the hint going on to `create_processor_filter` with `template_committed_by_user=true`, whose form has
+the user confirm it. A compatible mapping is not agreed: the hint says to give it to `propose_index_template`
 as the example.
 
 Component templates it composes that weren't given, or remembered for the session, are found in the build before
@@ -11903,7 +11909,8 @@ example) the same way.
   `*`; another agreed template, kept in another pipeline's description, whose `index_patterns` also cover the index
   on the same cluster at the same priority, named with its pipeline and patterns, to narrow or out-prioritise:
   `TemplateOverlaps`), `component_templates`,
-  `template_name`, `index`, `cluster`, `pipeline_link`, `stopped_early`/`stepped`; then `needs_review` or `agreed:
+  `template_name`, `index`, `cluster`, `pipeline_link`, `stopped_early`/`stepped`; then `committed_template` with
+  `on_cluster` (the template given is the one committed and applying), `needs_review` or `agreed:
   true` with `on_cluster` and, while it isn't on the cluster, the `commit-template` request and the form to end the
   turn with, as for `propose_index_template`.
 * **Refuses**: no `pipeline_uuid`, streams or template; a template that can't be read; `max_records` out of range;

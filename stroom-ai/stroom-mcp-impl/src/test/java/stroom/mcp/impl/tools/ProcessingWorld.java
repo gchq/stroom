@@ -249,6 +249,16 @@ final class ProcessingWorld {
     /// @param indexName The doc's index name.
     /// @param applies   The template that applies, or null for none matching.
     void elasticIndexDoc(final String indexName, final String applies) {
+        elasticIndexDoc(indexName, applies, "{}");
+    }
+
+    /// Adds the build's Elastic Index doc for an index on ES_DEV, listed with every pipeline and Elastic Index doc,
+    /// with the index template Stroom reads as applying to its index, as Elasticsearch returns it.
+    ///
+    /// @param indexName The doc's index name.
+    /// @param applies   The template that applies, or null for none matching.
+    /// @param body      The applying template's body, as `GET _index_template` returns it.
+    void elasticIndexDoc(final String indexName, final String applies, final String body) {
         final DocRef ref = world.inBuild(BUILD, ElasticIndexDoc.TYPE, indexName, "ix-" + indexName);
         world.docs.put(ref.getUuid(), ElasticIndexDoc.builder().uuid(ref.getUuid()).name(indexName).version("v0")
                 .indexName(indexName).clusterRef(CLUSTER).build());
@@ -256,7 +266,7 @@ final class ProcessingWorld {
         clusterTemplatesRead.put(ref.getUuid(), applies == null
                 ? new IndexTemplate(ElasticIndexTemplates.Status.NOT_FOUND, null, null, List.of(),
                         "No index template matches '" + indexName + "'")
-                : new IndexTemplate(ElasticIndexTemplates.Status.OK, applies, "{}", List.of(), null));
+                : new IndexTemplate(ElasticIndexTemplates.Status.OK, applies, body, List.of(), null));
     }
 
     /// Adds a pipeline outside the workspace whose own layer is the one given (what the doc itself holds).

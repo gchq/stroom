@@ -107,7 +107,7 @@ class ClusterTemplates {
             } else if (template.status() == Status.OK && NullSafe.isNonBlankString(template.name())) {
                 return new OnCluster(State.APPLIES, template.name(), template.overlapping().stream()
                         .map(OverlappingTemplate::name)
-                        .toList(), doc.getName(), null);
+                        .toList(), doc.getName(), null, template.body());
             } else if (template.status() == Status.NOT_FOUND) {
                 notFound = true;
             } else {
@@ -115,7 +115,7 @@ class ClusterTemplates {
             }
         }
         if (notFound) {
-            return new OnCluster(State.NONE, null, List.of(), docs.getFirst().getName(), null);
+            return new OnCluster(State.NONE, null, List.of(), docs.getFirst().getName(), null, null);
         }
         return OnCluster.unknown("Stroom couldn't read the cluster's index templates: " + String.join("; ",
                 unknown.stream().distinct().toList()));
@@ -210,10 +210,16 @@ class ClusterTemplates {
     /// @param overlapping The other templates that match but don't apply, highest priority first.
     /// @param readThrough The Elastic Index doc the templates were read through, or null.
     /// @param why         Why it isn't known, for [State#UNKNOWN], else null.
-    record OnCluster(State state, String applies, List<String> overlapping, String readThrough, String why) {
+    /// @param body        The applying template as Elasticsearch returns it (JSON), for [State#APPLIES], else null.
+    record OnCluster(State state,
+                     String applies,
+                     List<String> overlapping,
+                     String readThrough,
+                     String why,
+                     String body) {
 
         static OnCluster unknown(final String why) {
-            return new OnCluster(State.UNKNOWN, null, List.of(), null, why);
+            return new OnCluster(State.UNKNOWN, null, List.of(), null, why, null);
         }
 
         /// @param name A template's name.

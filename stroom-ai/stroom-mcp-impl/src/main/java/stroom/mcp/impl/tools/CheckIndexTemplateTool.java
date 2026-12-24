@@ -300,6 +300,12 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
                                + "it as example_template builds the index template to agree.");
             return result;
         }
+        final Optional<ClusterTemplates.OnCluster> applying = reviews.appliesAsGiven(pipelineUuid, destination, own);
+        if (applying.isPresent()) {
+            // The user's own template, committed already: not agreed again under the index's name and offered to
+            // commit, as a second template clashing with it.
+            return TemplateReviews.committedAsGiven(result, applying.get(), destination);
+        }
         final Optional<Map<String, Object>> gate = reviews.agree(call, context, ToolName.CHECK_INDEX_TEMPLATE.id(),
                 pipelineUuid, destination,
                 templateName, own, components, TemplateReviews.notesOf(result), reviewed);
