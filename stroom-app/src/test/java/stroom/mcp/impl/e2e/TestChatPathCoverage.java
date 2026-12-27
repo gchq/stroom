@@ -68,13 +68,13 @@ class TestChatPathCoverage {
             "document_info",
             "elastic_index_templates",
             "list_data_sources",
+            "processor_tasks",
             "propose_code_change",
             "propose_index_template",
             "read_annotation",
             "read_turn",
             "run_skill",
-            "sequence_query",
-            "set_shape_handling");
+            "sequence_query");
 
     // The modules that hold Stroom's tools, from the repository's root.
     private static final List<String> TOOL_SOURCES = List.of(
