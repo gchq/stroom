@@ -967,7 +967,9 @@ class TestConsent {
         assertThat(client.forms).as("nothing asked before the details are shown").isEmpty();
         assertThat(shown).containsEntry("status", "needs_showing").containsEntry("table", "- **Feed name:** X");
         assertThat(shown.get("hint")).asString().endsWith("call create_feed again with the same arguments: a short "
-                                                          + "form asks the user to confirm: Create feed X");
+                                                          + "form asks the user to confirm: Create feed X. There is no "
+                                                          + "form waiting in Stroom; only your next call of "
+                                                          + "create_feed, in this same turn, asks it.");
         Mockito.verify(auditLog).processed(Mockito.eq(SESSION), Mockito.isNull(), Mockito.eq("confirmation"),
                 Mockito.anyString(), Mockito.eq("not asked yet: its details shown first"), Mockito.eq(false));
 

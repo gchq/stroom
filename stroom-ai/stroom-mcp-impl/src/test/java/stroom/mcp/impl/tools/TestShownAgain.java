@@ -166,7 +166,8 @@ class TestShownAgain {
                         .hasEntrySatisfying("hint", hint -> assertThat(hint).asString()
                                 .startsWith("Show the table to the user in your reply, as it is, whole")
                                 .endsWith("call survey_feed again with the same arguments: a short form asks the "
-                                          + "user which streams."))
+                                          + "user which streams. There is no form waiting in Stroom; only your next "
+                                          + "call of survey_feed, in this same turn, asks it."))
                         .hasEntrySatisfying("next", next -> assertThat(((Map<?, ?>) next).get("tool"))
                                 .isEqualTo("survey_feed")));
         // The call made again with the same arguments (in another order), within 90 s: the short form, nothing
@@ -290,7 +291,9 @@ class TestShownAgain {
         assertThat(ShownAgain.showFirst(call, mcp, consent, null, null, null, "| detail |", late, ""))
                 .hasValueSatisfying(showing -> assertThat(showing.get("hint")).asString()
                         .startsWith("Shown again: 3 min 20 s passed since it was shown, more than 90 s;")
-                        .endsWith("call tool again with the same arguments: a short form asks the user."));
+                        .endsWith("call tool again with the same arguments: a short form asks the user. There is no "
+                                  + "form waiting in Stroom; only your next call of tool, in this same turn, asks "
+                                  + "it."));
     }
 
     @Test

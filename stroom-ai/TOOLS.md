@@ -411,7 +411,10 @@ again with an argument added that changes nothing shown, or one dropped, asks it
 than two hours dropped, no record ever made for one), so a call in another MCP session of the same build (a client
 opening a session for each message, a reconnect, an expired session) asks its form within the 90 seconds rather than
 stopping again; a call with no build is never seen from another session. Details joined to a tool's table
-(`Consent.withDetails`, the catalogue's set) are marked the same way. `next` leaves out a `user_answer` (only for a question asked in the chat, where no form can be). A
+(`Consent.withDetails`, the catalogue's set) are marked the same way. The hint ends "There is no form waiting in
+Stroom; only your next call of <tool>, in this same turn, asks it." (`ShownAgain.noFormWaiting`), as do
+catalogue_event_types' own set and roles hints and draft_translation_mapping's refusal while the catalogue is still to
+confirm. `next` leaves out a `user_answer` (only for a question asked in the chat, where no form can be). A
 confirmation or
 approval (`Consent.require`) shows its details first the same way (`- **Label:** value` lines in Sentence case), its
 form the action's one line then `Details are in the chat above.`, one bound to what was already shown too
@@ -9481,7 +9484,9 @@ records hold no object of is left out.
 * **Refuses**: no samples and no stream_ids; a pattern of the agent's that took too long on the sample
   (`PatternTimeoutException`, returned as the refusal); with `build`, a catalogue whose event types or catch-all are
   still to confirm (`The catalogue's N event type(s) and the catch-all for uncatalogued records are still to confirm:
-  call catalogue_event_types build=... confirm=true ...`); a build started from an existing pipeline, copied or
+  call catalogue_event_types build=... confirm=true (a short form asks the user), then draft. There is no form waiting
+  in Stroom; only your next call of catalogue_event_types, in this same turn, asks it.`); a build started from an
+  existing pipeline, copied or
   described in place (`... starts from '<pipeline>', as the user chose ... Nothing drafted.`), unless
   `rebuild_mapping` couldn't read the copy's XSLT back (then drafted anew) or the call gives `long_values` (below).
 * **A build started from an existing pipeline, with `long_values`** (stepping's

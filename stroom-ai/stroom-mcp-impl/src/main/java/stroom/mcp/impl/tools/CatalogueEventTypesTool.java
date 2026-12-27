@@ -2967,7 +2967,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                 + "their answer to the proposed timeline roles. ";
         // Only where nothing can be shown in the chat (Stroom AI's chat shows the table and asks the form at once).
         result.put(HINT, why + accepted + "Show the table to the user in your reply, as it is, whole, then, in the "
-                         + "same turn and without waiting for a reply (the form is what asks the user), call " + form);
+                         + "same turn and without waiting for a reply (the form is what asks the user), call " + form
+                         + " " + ShownAgain.noFormWaiting(ToolName.CATALOGUE_EVENT_TYPES.id()));
         result.put("next", next(calling.build(), Map.of(CONFIRM_ARG, true), "asks the user in a short form"));
         // Marked as shown as late as can be, as the set's table is.
         final Map<String, Object> marks = new LinkedHashMap<>(confirming);
@@ -3671,7 +3672,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // Only where nothing can be shown in the chat: Stroom AI's chat shows the table and asks the form at once.
         result.put(HINT, why + "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, "
                          + "restyle or summarise it), then, in the same turn and without waiting for a reply (the "
-                         + "form is what asks the user), call " + form);
+                         + "form is what asks the user), call " + form + " "
+                         + ShownAgain.noFormWaiting(ToolName.CATALOGUE_EVENT_TYPES.id()));
         result.put("next", next(calling.build(), Map.of(CONFIRM_ARG, true), "asks the user in a short form"));
         // Marked as shown as late as can be, right before the result goes back: the form follows if the next call
         // starts within SHOWN_FRESH_MS of it.

@@ -221,6 +221,7 @@ final class ShownAgain {
             }
         }
         final String again = call.name() + " again with the same arguments";
+        final String asks = NullSafe.nonBlankStringElse(form, "a short form asks the user.");
         final String why = same
                 ? late(((Number) mark.get(AT)).longValue(), startedMs)
                         .map(elapsed -> why(elapsed, SHOWN_FRESH_MS, again))
@@ -232,8 +233,8 @@ final class ShownAgain {
         showing.put("table", context.userQuestions().headed(shown));
         showing.put("hint", why + "Show the table to the user in your reply, as it is, whole (Markdown: don't "
                             + "shorten, restyle or summarise it), then, in the same turn and without waiting for a "
-                            + "reply (the form is what asks the user), call " + again + ": "
-                            + NullSafe.nonBlankStringElse(form, "a short form asks the user."));
+                            + "reply (the form is what asks the user), call " + again + ": " + sentence(asks) + " "
+                            + noFormWaiting(call.name()));
         showing.put("next", sameCallAgain(call.name(), call));
         final Map<String, Object> marked = new LinkedHashMap<>();
         marked.put(DIGEST, digest);
@@ -245,6 +246,21 @@ final class ShownAgain {
             consent.keepAnswers(call, context);
         }
         return Optional.of(showing);
+    }
+
+    // The text as a sentence, a full stop added where it ends without one.
+    private static String sentence(final String text) {
+        final String stripped = text.strip();
+        return stripped.endsWith(".") || stripped.endsWith("?") || stripped.endsWith("!")
+                ? stripped
+                : stripped + ".";
+    }
+
+    /// @param tool The tool whose next call asks the form, e.g. `catalogue_event_types`.
+    /// @return One sentence saying no form waits in Stroom, only the tool's next call in the same turn asks it (an
+    /// agent told a form is asked may end its turn for the user to answer it "in Stroom").
+    static String noFormWaiting(final String tool) {
+        return "There is no form waiting in Stroom; only your next call of " + tool + ", in this same turn, asks it.";
     }
 
     /// The `next` of a `needs_showing` result: the same tool called again with the same arguments, then asking the

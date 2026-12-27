@@ -1113,8 +1113,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 said = waiting + " event type(s) are";
             }
             throw new ToolRefusal("The catalogue's " + said + " still to confirm: call "
-                                  + "catalogue_event_types build=... confirm=true (a short form asks the "
-                                  + "user), then draft.");
+                                  + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=... confirm=true (a short form "
+                                  + "asks the user), then draft. "
+                                  + ShownAgain.noFormWaiting(ToolName.CATALOGUE_EVENT_TYPES.id()));
         }
     }
 
