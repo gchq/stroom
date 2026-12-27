@@ -582,12 +582,13 @@ class EventsExpectations {
         /// that could feed it holds a value no field holds, and the paths no field reads, counted by events.
         ///
         /// @param profiles The field convention profiles, by name.
+        /// @param removed  The sources the user took out of the plan: the paths they read are left out of it.
         /// @return What the plan leaves out of the events read.
-        UnreadValues.Result unreadValues(final Map<String, Map<String, Object>> profiles) {
+        UnreadValues.Result unreadValues(final Map<String, Map<String, Object>> profiles, final Set<String> removed) {
             return UnreadValues.check(plan, parts.stream()
                     .map(Part::values)
                     .filter(values -> values.unreadable() == null)
-                    .toList(), profiles);
+                    .toList(), profiles, removed);
         }
 
         /// What `drop_when` leaves out of the events read, by their TypeId: the events read and those left out of

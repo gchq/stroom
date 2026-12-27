@@ -45,6 +45,7 @@ import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -244,6 +245,25 @@ class IndexPlans {
                     e.getMessage()), e);
             return null;
         }
+    }
+
+    /// The sources a draft proposed for the plan's index that the plan no longer has: the fields the user took out
+    /// of the plan (in its form, or by changes=), so the values they read are left out on purpose.
+    ///
+    /// @param build The build, or null.
+    /// @param plan  The plan, or null.
+    /// @return The sources, empty when no proposal is kept.
+    Set<String> removedSources(final String build, final FieldPlan plan) {
+        if (plan == null || NullSafe.isBlankString(build)) {
+            return Set.of();
+        }
+        final Set<String> proposed = proposedBefore(build, plan.indexName());
+        if (proposed == null) {
+            return Set.of();
+        }
+        final Set<String> removed = new LinkedHashSet<>(proposed);
+        IndexPlanRedraft.sources(plan).forEach(removed::remove);
+        return removed;
     }
 
     /// Keeps the sources a draft proposed for the index, so a plan drafted again knows the fields the user left

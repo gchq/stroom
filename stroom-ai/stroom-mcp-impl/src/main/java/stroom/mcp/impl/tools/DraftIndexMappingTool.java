@@ -1052,7 +1052,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         PlanSources.refuseRecipientsAsActor(plan, populated.keySet());
         final PlanSampleValues.Read read = PlanSampleValues.records(streamReader, streamIds);
         final PlanSampleValues.Sampled sampled = PlanSampleValues.of(plan, read);
-        draftNotes.addAll(leftOutNotes(plan, read, profiles));
+        draftNotes.addAll(leftOutNotes(plan, read, profiles, plans.removedSources(build, plan)));
         plans.keepProposal(build, fresh);
         final String replaces = stringArg(call, REPLACES_ARG);
         final Map<String, Object> replaced = replaces == null
@@ -1189,15 +1189,17 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     }
 
     // The values the sample's Events hold that the plan leaves out (UnreadValues): one note, for the user to decide on
-    // before anything is indexed, as a change after indexing means indexing again.
+    // before anything is indexed, as a change after indexing means indexing again. The paths of fields the user took
+    // out of the plan are left out of it.
     private static List<String> leftOutNotes(final FieldPlan plan,
                                              final PlanSampleValues.Read read,
-                                             final Map<String, Map<String, Object>> profiles) {
+                                             final Map<String, Map<String, Object>> profiles,
+                                             final Set<String> removed) {
         final PlannedValues values = PlannedValues.of(plan, read.records());
         if (values.unreadable() != null || values.indexed() == 0) {
             return List.of();
         }
-        final List<String> lost = UnreadValues.check(plan, List.of(values), profiles).lostSaid();
+        final List<String> lost = UnreadValues.check(plan, List.of(values), profiles, removed).lostSaid();
         if (lost.isEmpty()) {
             return List.of();
         }
@@ -1846,7 +1848,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final List<String> amendNotes = new ArrayList<>(anyAction.notes());
         amendNotes.addAll(exampleNotes);
         amendNotes.addAll(grouped.notes());
-        amendNotes.addAll(leftOutNotes(amended, read, IndexingHelpers.conventions(knowledge)));
+        amendNotes.addAll(leftOutNotes(amended, read, IndexingHelpers.conventions(knowledge),
+                plans.removedSources(build, amended)));
         if (!amendNotes.isEmpty()) {
             result.put("draft_notes", amendNotes);
         }

@@ -762,6 +762,41 @@ class TestVerifyIndexTool {
                 "EventDetail/Authenticate/Outcome/Reason: 1 of 3 events read",
                 "EventDetail/Authenticate/Outcome/Success: 1 of 3 events read"));
         assertThat(findings.containsKey("core_fields_mostly_empty")).isFalse();
+
+        // A path whose field the user took out of the plan is left out of the findings.
+        Mockito.doReturn(Set.of("EventDetail/Authenticate/Outcome/Reason")).when(staleAs)
+                .removedSources(Mockito.any(), Mockito.any());
+        final Map<?, ?> without = (Map<?, ?>) callWith(planned, args(", \"pipeline_uuid\": \"p1\"")
+                .replace("\"expected_documents\": 3, ", ""), agreeing()).get("findings");
+        assertThat(without.containsKey("values_no_field_holds")).isFalse();
+        assertThat(without.get("paths_no_field_reads")).isEqualTo(List.of(
+                "EventDetail/Authenticate/Outcome/Success: 1 of 3 events read"));
+    }
+
+    @Test
+    void thePathsNoFieldReadsAreCutToTheMostFilled() {
+        // A wide source has hundreds of paths no field reads: the result listed every one.
+        onCluster();
+        final VerifyIndexTool planned = withPlanKept(FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp",
+                List.of(PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                        PlannedField.of("user.name", "keyword", "EventSource/User/Id")))
+                .withConvention("ecs", List.of()));
+        final StringBuilder data = new StringBuilder("<Authenticate>");
+        for (int i = 0; i < VerifyIndexTool.MOST_UNREAD_PATHS + 5; i++) {
+            data.append("<Data Name=\"k").append(i).append("\" Value=\"v\"/>");
+        }
+        data.append("</Authenticate>");
+        Mockito.when(world.processing.feeds.streamReader.readRecords(anyLong(), anyLong(), anyInt(),
+                        Mockito.nullable(String.class), anyInt()))
+                .thenReturn(new Records(List.of(event("alice", data.toString()), event("bob"), event("carol")),
+                        new Fetched("ACME", "Events", "", true, 3L, List.of(), List.of())));
+
+        final Map<?, ?> findings = (Map<?, ?>) callWith(planned, args(", \"pipeline_uuid\": \"p1\"")
+                .replace("\"expected_documents\": 3, ", ""), agreeing()).get("findings");
+
+        final List<?> paths = (List<?>) findings.get("paths_no_field_reads");
+        assertThat(paths).hasSize(VerifyIndexTool.MOST_UNREAD_PATHS + 1);
+        assertThat(paths.getLast()).isEqualTo("(5 more)");
     }
 
     @Test

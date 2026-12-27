@@ -124,6 +124,13 @@ class TestIndexPlans {
         assertThat(plans.proposedBefore("acme-v1", "ecs-acme-v1"))
                 .containsExactly("EventTime/TimeCreated", "EventSource/Device/Id");
         assertThat(plans.proposedBefore("acme-v1", "acme-v2")).isNull();
+        // A field the plan no longer has: its source was taken out.
+        final FieldPlan without = FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated")));
+        assertThat(plans.removedSources("acme-v1", without)).containsExactly("EventSource/Device/Id");
+        assertThat(plans.removedSources("acme-v1", plan("acme.door.id"))).isEmpty();
+        assertThat(plans.removedSources(null, without)).isEmpty();
+        assertThat(plans.removedSources("acme-v1", without.withIndexName("acme-v2"))).isEmpty();
     }
 
     // The build's translation XSLT x, keeping this mapping.

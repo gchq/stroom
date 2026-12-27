@@ -75,6 +75,21 @@ public final class UnreadValues {
     public static Result check(final FieldPlan plan,
                                final List<PlannedValues> parts,
                                final Map<String, Map<String, Object>> profiles) {
+        return check(plan, parts, profiles, Set.of());
+    }
+
+    /// As the other, leaving out every path a removed source reads: the user took it out of the plan, so it is
+    /// left out on purpose, not lost.
+    ///
+    /// @param plan     The index plan.
+    /// @param parts    The events read, as the plan's indexing XSLT reads them.
+    /// @param profiles The field convention profiles, by name.
+    /// @param removed  The sources a draft proposed that the plan no longer has.
+    /// @return What the plan leaves out of the events read.
+    public static Result check(final FieldPlan plan,
+                               final List<PlannedValues> parts,
+                               final Map<String, Map<String, Object>> profiles,
+                               final Set<String> removed) {
         final List<PlannedField> leaves = plan.leafFields().stream()
                 .filter(field -> NullSafe.isNonBlankString(field.source()))
                 .toList();
@@ -103,7 +118,8 @@ public final class UnreadValues {
                 final Set<String> notRead = new LinkedHashSet<>();
                 event.forEach((path, values) -> {
                     if (values.stream().anyMatch(NullSafe::isNonBlankString)
-                        && leaves.stream().noneMatch(field -> reads(field, path))) {
+                        && leaves.stream().noneMatch(field -> reads(field, path))
+                        && removed.stream().noneMatch(source -> FieldPlans.sourceMatches(source, path))) {
                         notRead.add(path);
                     }
                 });
@@ -281,9 +297,31 @@ public final class UnreadValues {
     ///               in, most first (each Network action's as `EventDetail/Network/*/...`).
     public record Result(int events, List<Lost> lost, Map<String, Integer> unread) {
 
-        /// @return Each value left out, said for the user.
+        /// @return Each path holding values left out, said once for the user with every field empty where it holds
+        /// one, e.g. `OutcomeSuccess is empty in 3 and DeleteOutcomeSuccess in 2 of 1,000 events read that have a value
+        /// at EventDetail/Network/*/Outcome/Success. No field holds it.`
         public List<String> lostSaid() {
-            return lost.stream().map(each -> each.said(events)).toList();
+            final Map<String, List<Lost>> byPath = new LinkedHashMap<>();
+            lost.forEach(each -> byPath.computeIfAbsent(each.path(), path -> new ArrayList<>()).add(each));
+            final List<String> out = new ArrayList<>();
+            byPath.forEach((path, fields) -> out.add(fields.size() == 1
+                    ? fields.getFirst().said(events)
+                    : severalSaid(path, fields)));
+            return out;
+        }
+
+        // Several fields a path could feed, in one sentence.
+        private String severalSaid(final String path, final List<Lost> fields) {
+            final List<String> each = new ArrayList<>();
+            for (int i = 0; i < fields.size(); i++) {
+                final Lost one = fields.get(i);
+                each.add(i == 0
+                        ? one.field() + " is empty in " + ToolText.thousands(one.events())
+                        : one.field() + " in " + ToolText.thousands(one.events()));
+            }
+            final String listed = String.join(", ", each.subList(0, each.size() - 1)) + " and " + each.getLast();
+            return listed + " of " + ToolText.thousands(events) + " events read that have a value at " + path
+                   + ". No field holds it.";
         }
 
         /// @return Each path no field reads, with the events it is filled in, e.g.
@@ -292,6 +330,18 @@ public final class UnreadValues {
             final List<String> out = new ArrayList<>();
             unread.forEach((path, count) -> out.add(path + ": " + ToolText.thousands(count) + " of "
                                                     + ToolText.thousands(events) + " events read"));
+            return out;
+        }
+
+        /// @param most The most paths to list.
+        /// @return As [#unreadSaid()], the `most` filled in most events only, then `(N more)` for the rest.
+        public List<String> unreadSaid(final int most) {
+            final List<String> all = unreadSaid();
+            if (all.size() <= most) {
+                return all;
+            }
+            final List<String> out = new ArrayList<>(all.subList(0, most));
+            out.add("(" + ToolText.thousands(all.size() - most) + " more)");
             return out;
         }
     }

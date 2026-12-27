@@ -11597,7 +11597,11 @@ value over the example's mapping of the name (`FromExample`).
   finds each field empty in events where another path that could feed its name holds a value no field reads, the
   convention's other entries of the name, found by the field's source so an example's names count, and the same path
   under another action where it names no party; e.g. `event.reason is empty in 1 of 4 events read that have a value
-  at EventDetail/Authenticate/Outcome/Reason. No field holds it.`, for the user to decide before indexing; never
+  at EventDetail/Authenticate/Outcome/Reason. No field holds it.`; a path that could feed several fields is said
+  once, naming each, e.g. `OutcomeSuccess is empty in 1 and DeleteOutcomeSuccess in 1 of 4 events read that have a
+  value at EventDetail/Network/*/Outcome/Success. No field holds it.`; the paths of fields the user took out of the
+  plan (the sources the build's kept proposal for the index has that the plan no longer has,
+  `IndexPlans.removedSources`) are left out; for the user to decide before indexing; never
   compared: the event's user and an action's, the reporting device and a network action's devices, source and
   destination, before and after, client and server, user and run-as user, success and permitted), `fields_not_in_sample` (no event read
   has the source, and the translation that wrote the Events doesn't write it: the user chooses to leave it out, have
@@ -12195,9 +12199,11 @@ documents that were never missing. A time field empty in more than half the even
 same events read (`UnreadValues`, as `draft_index_mapping`'s note), `values_no_field_holds`: each field empty where
 another path that could feed its name holds a value no field holds (e.g. `event.reason is empty in 412 of 1,000 events
 read that have a value at EventDetail/Authenticate/Outcome/Reason. No field holds it.`), with `values_next` asking the
-user whether the field should also read that path or leave it, a change now meaning indexing again; and
-`paths_no_field_reads`, every path holding a value no field reads, with the events read it is filled in, most first.
-Findings, never failures. With a kept plan,
+user whether the field should also read that path or leave it, a change now meaning indexing again (a path that could
+feed several fields said once, naming each); and `paths_no_field_reads`, the 20 paths holding a value no field reads
+filled in most events read, with the events read each is filled in, then `(N more)` (`VerifyIndexTool.MOST_UNREAD_PATHS`;
+draft_index_mapping's `populated_paths_not_mapped` lists every one). The paths of fields the user took out of the
+plan are left out of both (`IndexPlans.removedSources`). Findings, never failures. With a kept plan,
 the planned fields are counted by event type (`TypePresence`; the type field is the plan's field read from
 `EventDetail/TypeId`, e.g. ECS `event.code`, stroom-flat `TypeId`; none: all together), by Elasticsearch with
 ES|QL (`STATS docs = COUNT(*), c0 = COUNT(*) WHERE f IS NOT NULL ... BY type`, over the core `ElasticEsql`, filtered

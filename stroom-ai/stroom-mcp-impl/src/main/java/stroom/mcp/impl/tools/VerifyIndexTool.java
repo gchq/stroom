@@ -136,6 +136,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     // The most errors of a failed check given among the failed ones.
     private static final int FAILED_ERRORS_SHOWN = 3;
     private static final int MAX_RETRIES = 20;
+    // The paths no field reads listed in the findings, the most filled first.
+    static final int MOST_UNREAD_PATHS = 20;
 
     private final IndexChecks checks;
     private final IndexFields indexFields;
@@ -602,7 +604,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                             : counted.partial());
             expectedDocumentsSaid(found, counted, givenExpected);
             expectationsSaid(found, events);
-            valuesLeftOut(found, events);
+            valuesLeftOut(found, events, plans.removedSources(build, keptPlan.orElse(null)));
             if (events != null) {
                 // What drop_when left out of the events read, by event type, for the user to check against the plan.
                 events.dropReport().ifPresent(report -> found.put("drop_when", report));
@@ -971,13 +973,16 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     }
 
     // The values the Events read hold that the plan leaves out (UnreadValues): a field empty where another path that
-    // could feed it holds a value no field holds, and the paths no field reads. A finding for the user, never a
-    // failure: the user may have chosen one path.
-    private void valuesLeftOut(final Map<String, Object> found, final EventsExpectations.Sample events) {
+    // could feed it holds a value no field holds, and the paths no field reads (the most filled only, as a wide
+    // source has hundreds). A finding for the user, never a failure: the user may have chosen one path. The paths of
+    // fields the user took out of the plan are left out.
+    private void valuesLeftOut(final Map<String, Object> found,
+                               final EventsExpectations.Sample events,
+                               final Set<String> removed) {
         if (events == null || !events.any()) {
             return;
         }
-        final UnreadValues.Result result = events.unreadValues(plans.conventions());
+        final UnreadValues.Result result = events.unreadValues(plans.conventions(), removed);
         if (result.lost().isEmpty() && result.unread().isEmpty()) {
             return;
         }
@@ -992,7 +997,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                                         + "or leave it, saying a change now means indexing again.");
         }
         if (!result.unread().isEmpty()) {
-            findings.put("paths_no_field_reads", result.unreadSaid());
+            findings.put("paths_no_field_reads", result.unreadSaid(MOST_UNREAD_PATHS));
         }
         found.put("findings", findings);
     }

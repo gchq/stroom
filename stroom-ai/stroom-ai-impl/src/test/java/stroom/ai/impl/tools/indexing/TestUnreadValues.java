@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -131,6 +132,41 @@ class TestUnreadValues {
                 .withConvention("stroom-flat", List.of()));
 
         assertThat(after.lost()).isEmpty();
+        // A path that could feed several fields is said once, naming each.
+        assertThat(before.lostSaid()).contains("OutcomeSuccess is empty in 1 and DeleteOutcomeSuccess in 1 of 4 "
+                                               + "events read that have a value at "
+                                               + "EventDetail/Network/*/Outcome/Success. No field holds it.");
+        assertThat(before.lostSaid()).hasSize(2);
+    }
+
+    @Test
+    void thePathsOfFieldsTheUserTookOutOfThePlanAreLeftOut() {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "mixed-flat-v1", "EventTime", flatFields())
+                .withConvention("stroom-flat", List.of());
+
+        final UnreadValues.Result result = UnreadValues.check(plan, List.of(PlannedValues.of(plan, MIXED)),
+                profiles(), Set.of("EventDetail/Network/*/Outcome/Success", "EventSource/System/Name"));
+
+        assertThat(result.lost()).containsExactly(
+                new UnreadValues.Lost("OutcomeDescription", "EventDetail/Network/*/Outcome/Description", 1));
+        assertThat(result.unread()).doesNotContainKey("EventSource/System/Name")
+                .doesNotContainKey("EventDetail/Network/*/Outcome/Success")
+                .containsKey("EventDetail/Network/*/Outcome/Description");
+    }
+
+    @Test
+    void thePathsNoFieldReadsCanBeCutToTheMostFilled() {
+        final UnreadValues.Result result = check(FieldPlan.of("elasticsearch", "mixed-flat-v1", "EventTime",
+                flatFields()).withConvention("stroom-flat", List.of()));
+        final int all = result.unread().size();
+
+        final List<String> cut = result.unreadSaid(2);
+
+        assertThat(all).isGreaterThan(3);
+        assertThat(cut).hasSize(3);
+        assertThat(cut.subList(0, 2)).isEqualTo(result.unreadSaid().subList(0, 2));
+        assertThat(cut.getLast()).isEqualTo("(" + (all - 2) + " more)");
+        assertThat(result.unreadSaid(all)).isEqualTo(result.unreadSaid());
     }
 
     @Test
