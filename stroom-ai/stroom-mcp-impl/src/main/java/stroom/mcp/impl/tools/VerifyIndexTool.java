@@ -300,9 +300,9 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                              + "(a computed or analysed field, CONTAINS) is independent: false and doesn't count "
                              + "towards passing. by_type tables every document's planned fields by event type: "
                              + "show it. Passes when every check returns what it should. A stream "
-                             + "of more than 10,000 events is checked by its first and last 1,000 and none past "
-                             + "its last, not counted whole; a count Stroom hadn't finished in time is unproven, "
-                             + "not a failure: call again. The documents expected are counted from the Events too "
+                             + "of more than 10,000 events is counted whole on its own (by Elasticsearch where "
+                             + "ES|QL can be used); a count Stroom hadn't finished in time is unproven and fails: "
+                             + "call again. The documents expected are counted from the Events too "
                              + "(drop_when's left out: in a stream longer than the events read, the documents up to "
                              + "its last event read). Passing needs a check besides the documents and a time range "
                              + "that passes, else it is partial. The dashboard "
@@ -601,6 +601,10 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                             : counted.partial());
             expectedDocumentsSaid(found, counted, givenExpected);
             expectationsSaid(found, events);
+            if (events != null) {
+                // What drop_when left out of the events read, by event type, for the user to check against the plan.
+                events.dropReport().ifPresent(report -> found.put("drop_when", report));
+            }
             if (NullSafe.isNonBlankString(pipeline)) {
                 lacking(found, pipeline, source, streamIds, index);
             }

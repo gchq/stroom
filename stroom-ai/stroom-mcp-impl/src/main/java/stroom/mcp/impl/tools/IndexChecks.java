@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticEsql;
 import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -63,6 +64,7 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Sort;
 import stroom.query.api.Sort.SortDirection;
 import stroom.query.api.TimeRange;
+import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -100,11 +102,13 @@ class IndexChecks {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexChecks.class);
 
-    /// A stream's documents counted one by one; past this, its first and last [#ENDS] events are, and none past its
-    /// last: every document of a stream would be read through Stroom.
+    /// A stream's documents counted with the others; past this, each stream is counted whole on its own (by
+    /// Elasticsearch where ES|QL can be used), so a count that falls short names the stream.
     static final long FULL_COUNT = 10_000;
-    /// The events counted at each end of a large stream.
-    static final long ENDS = 1_000;
+    // What a long stream's count covers.
+    private static final String EVERY_EVENT = "every event";
+    // How long ES|QL may take to count the long streams.
+    private static final Duration ESQL_TIME_LIMIT = Duration.ofSeconds(60);
     /// The columns kept hidden on a verification dashboard, for its text pane and for tracing hits.
     static final List<String> IDS = List.of("StreamId", "EventId");
     /// Where a promoted verification dashboard's time range starts: the last 7 days, through the end of today.
@@ -149,6 +153,8 @@ class IndexChecks {
     private final Sleeper sleeper;
     // Tells each XSLT's stage; none in tests that make this themselves.
     private XsltStages xsltStages;
+    // Counts an Elastic Index's long streams; none where Stroom has no Elasticsearch module.
+    private ElasticEsql esql;
 
     /// @param indexSearches Searches the index as a dashboard does.
     /// @param stepping      Steps the indexing pipeline to trace hits.
@@ -186,6 +192,13 @@ class IndexChecks {
     @Inject
     void setXsltStages(final XsltStages xsltStages) {
         this.xsltStages = xsltStages;
+    }
+
+    /// @param esql Runs ES|QL on an Elastic Index's index, to count each long stream's documents whole; none where
+    ///             Stroom has no Elasticsearch module.
+    @com.google.inject.Inject(optional = true)
+    void setEsql(final ElasticEsql esql) {
+        this.esql = esql;
     }
 
     // --------------------------------------------------------------------------------
@@ -1050,10 +1063,10 @@ class IndexChecks {
         return check;
     }
 
-    /// Whether every document of the streams is in the index. A stream of more than [#FULL_COUNT] events is checked by
-    /// its first and last [#ENDS] (EventId is the event's number in its stream, from 1) and by none past its last: a
-    /// few thousand documents read, however large the stream (otherwise a stream of 100,000 records is counted through
-    /// Stroom, seven times over while the index catches up). The others are counted whole.
+    /// Whether every document of the streams is in the index. A stream of more than [#FULL_COUNT] events is counted
+    /// whole on its own: by Elasticsearch with ES|QL (one query for them all) where it can be used, else through
+    /// Stroom, unproven where Stroom can't finish in time (counted by its ends, an index missing all but them passed).
+    /// The others are counted together.
     ///
     /// @param context   The call.
     /// @param dashboard The verification dashboard.
@@ -1109,19 +1122,14 @@ class IndexChecks {
             parts.add(countedPart(context, dashboard, rest, List.of(), null, want, errors,
                     "Counting the documents of streams " + ToolText.repr(rest) + " in " + label));
         }
-        large.forEach((stream, n) -> {
-            parts.add(countedPart(context, dashboard, List.of(stream), List.of(
-                            term("EventId", Condition.GREATER_THAN_OR_EQUAL_TO, "1"),
-                            term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(ENDS))),
-                    "events 1 to " + ENDS, ENDS, errors, "Counting stream " + stream + "'s events 1 to " + ENDS
-                                                         + " in " + label));
-            parts.add(countedPart(context, dashboard, List.of(stream), List.of(
-                            term("EventId", Condition.GREATER_THAN_OR_EQUAL_TO, String.valueOf(n - ENDS + 1)),
-                            term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(n))),
-                    "events " + (n - ENDS + 1) + " to " + n, ENDS, errors,
-                    "Counting stream " + stream + "'s events " + (n - ENDS + 1) + " to " + n + " in " + label));
-            parts.add(pastLast(context, dashboard, stream, n, errors, label));
-        });
+        // A long stream counted whole, on its own: counted by its ends, an index missing all between them passed.
+        final Map<Long, Long> byElasticsearch = large.isEmpty()
+                ? null
+                : esqlCounts(dashboard, large.keySet());
+        large.forEach((stream, n) -> parts.add(byElasticsearch == null
+                ? countedPart(context, dashboard, List.of(stream), List.of(), EVERY_EVENT, n, errors,
+                "Counting stream " + stream + "'s documents in " + label)
+                : esqlPart(stream, n, byElasticsearch.getOrDefault(stream, 0L))));
         for (final EventsExpectations.ReadPart part : partial) {
             parts.add(countedPart(context, dashboard, List.of(part.streamId()), List.of(
                             term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(part.read()))),
@@ -1158,8 +1166,10 @@ class IndexChecks {
         putErrors(check, errors);
         final List<String> how = new ArrayList<>();
         if (!large.isEmpty()) {
-            how.add("streams of more than " + FULL_COUNT + " events by their first and last " + ENDS + " and none past "
-                    + "their last");
+            how.add("streams of more than " + ToolText.thousands(FULL_COUNT) + " events each counted whole"
+                    + (byElasticsearch == null
+                    ? ""
+                    : " by Elasticsearch (ES|QL)"));
         }
         if (!partial.isEmpty()) {
             how.add("a stream longer than the events read under drop_when by the events read (EventId up to them) "
@@ -1171,6 +1181,49 @@ class IndexChecks {
         check.put("progress", parts.stream().filter(part -> Boolean.TRUE.equals(part.get("pass"))).count() + " of "
                               + parts.size() + " counts as expected, " + held + " documents found");
         return check;
+    }
+
+    // Each long stream's documents, counted by Elasticsearch with ES|QL in one query; null where ES|QL can't be used
+    // (a Lucene index, no Elasticsearch module, or a query refused), so Stroom counts each.
+    private Map<Long, Long> esqlCounts(final Dashboard dashboard, final Collection<Long> streams) {
+        if (esql == null || dashboard.source() == null
+            || !ElasticIndexDoc.TYPE.equals(dashboard.source().getType())) {
+            return null;
+        }
+        try {
+            final ElasticEsql.Result result = esql.query(ElasticEsql.Request.builder()
+                    .index(dashboard.source())
+                    .pipeline("| STATS n = COUNT(*) BY StreamId")
+                    .filter(byStream(List.copyOf(streams)))
+                    .limit(streams.size())
+                    .timeLimit(ESQL_TIME_LIMIT)
+                    .build());
+            final List<String> names = result.columns().stream().map(ElasticEsql.Column::name).toList();
+            final int count = names.indexOf("n");
+            final int stream = names.indexOf("StreamId");
+            final Map<Long, Long> counts = new HashMap<>();
+            for (final List<Object> row : result.rows()) {
+                if (row.get(stream) instanceof final Number id && row.get(count) instanceof final Number n) {
+                    counts.put(id.longValue(), n.longValue());
+                }
+            }
+            return counts;
+        } catch (final ToolTimeoutException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Streams {} not counted by ES|QL: {}", streams, e.getMessage()), e);
+            return null;
+        }
+    }
+
+    private static Map<String, Object> esqlPart(final long stream, final long want, final long held) {
+        final Map<String, Object> part = new LinkedHashMap<>();
+        part.put("streams", List.of(stream));
+        part.put("of", EVERY_EVENT + ", counted by Elasticsearch");
+        part.put("expected", want);
+        part.put("returned", held);
+        part.put("pass", held == want);
+        return part;
     }
 
     // One count of the documents check: the streams, any EventId terms, what of them it counts (null for the

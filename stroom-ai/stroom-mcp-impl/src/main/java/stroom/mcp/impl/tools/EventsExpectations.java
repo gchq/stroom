@@ -37,6 +37,7 @@ import jakarta.inject.Inject;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,8 @@ class EventsExpectations {
     static final int PER_STREAM = 1_000;
     /// The most events read in all.
     static final int MOST = 2_000;
+    /// The most event types drop_when's report lists, besides those it leaves out some of.
+    static final int DROP_TYPES = 10;
     /// A share of events (%) above which the time field's being empty fails verification.
     static final double MOSTLY_EMPTY = 50.0;
     // Characters of the records read of one stream.
@@ -572,6 +575,51 @@ class EventsExpectations {
                     ? ""
                     : "s")
                     : "");
+        }
+
+        /// What `drop_when` leaves out of the events read, by their TypeId: the events read and those left out of
+        /// each, the types it leaves out some of first, then by events read.
+        ///
+        /// @return `read`, `left_out`, `by_type` (each `type`, `read`, `left_out`), and `types_not_listed`
+        ///         for types it keeps whole past [#DROP_TYPES]; empty without `drop_when`.
+        Optional<Map<String, Object>> dropReport() {
+            if (plan.dropWhen().isEmpty() || parts.isEmpty()) {
+                return Optional.empty();
+            }
+            final Map<String, long[]> byType = new LinkedHashMap<>();
+            for (final Part part : parts) {
+                part.values().dropsByType().forEach(type -> {
+                    final long[] counts = byType.computeIfAbsent(type.typeId(), id -> new long[2]);
+                    counts[0] += type.read();
+                    counts[1] += type.dropped();
+                });
+            }
+            final List<Map.Entry<String, long[]>> sorted = byType.entrySet().stream()
+                    .sorted(Comparator.comparing((Map.Entry<String, long[]> entry) -> entry.getValue()[1] == 0)
+                            .thenComparing(entry -> -entry.getValue()[0])
+                            .thenComparing(Map.Entry::getKey))
+                    .toList();
+            final List<Map<String, Object>> types = new ArrayList<>();
+            for (final Map.Entry<String, long[]> entry : sorted) {
+                if (types.size() >= DROP_TYPES && entry.getValue()[1] == 0) {
+                    break;
+                }
+                final Map<String, Object> type = new LinkedHashMap<>();
+                type.put("type", entry.getKey().isEmpty()
+                        ? TypePresence.NO_TYPE
+                        : entry.getKey());
+                type.put("read", entry.getValue()[0]);
+                type.put("left_out", entry.getValue()[1]);
+                types.add(type);
+            }
+            final Map<String, Object> report = new LinkedHashMap<>();
+            report.put("read", byType.values().stream().mapToLong(counts -> counts[0]).sum());
+            report.put("left_out", byType.values().stream().mapToLong(counts -> counts[1]).sum());
+            report.put("by_type", types);
+            if (types.size() < sorted.size()) {
+                report.put("types_not_listed", sorted.size() - types.size());
+            }
+            return Optional.of(report);
         }
 
         /// The time field, where most events read hold no value for it: every document needs one, so it fails.

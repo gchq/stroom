@@ -12190,9 +12190,13 @@ streams: the type list first, then a table (fields as rows, types as columns: `a
 documents first) for the 8 commonest types and every type not among the events read, never dropping a rare one
 (`types_not_shown` counts the rest); fields filled in every type are listed, not tabled. Its `flags` are only a field
 empty in every document (or not listed by the index) and a type not among the events read: findings for the user,
-not failures. The agent shows the table under a heading and asks at most one question on the flags. A stream of more than 10,000 events is checked
-by its first and last 1,000 and none past its last (otherwise a 100,000-record stream is counted
-seven times over); a count Stroom hadn't finished in time is unproven, not a failure. Given `pipeline_uuid`, each
+not failures. The agent shows the table under a heading and asks at most one question on the flags. A stream of more
+than 10,000 events is counted whole on its own, so a count that falls short names the stream: on an Elastic Index by Elasticsearch, with one ES|QL
+query (`STATS n = COUNT(*) BY StreamId`, the core `ElasticEsql`), else through Stroom (by its first and last 1,000
+and none past its last, an index missing everything between them passed). A count Stroom hadn't finished in time is
+`unproven` and fails: call again. Under drop_when, `drop_when` reports what it left out of the events read by
+TypeId (`EventsExpectations.Sample.dropReport`, `PlannedValues.dropsByType`: events read and left out of each, the
+types it left some out of first, at most 10 more), for the user to check against the plan; it never fails the run. Given `pipeline_uuid`, each
 check's lowest-EventId hit is traced back to its record by stepping the pipeline at the hit's StreamId and EventId
 (record index EventId - 1), every hit of a stream in one stepping session (each in its own captured the stream
 again: verifying a long stream took over five minutes); the trace passes when the document there holds the value

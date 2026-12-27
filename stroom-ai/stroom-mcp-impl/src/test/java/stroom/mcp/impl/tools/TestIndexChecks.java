@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticEsql;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -46,6 +47,7 @@ import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.security.api.SecurityContext;
+import stroom.util.shared.NullSafe;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -514,25 +516,14 @@ class TestIndexChecks {
     }
 
     @Test
-    void verificationChecksOnlyTheSampleUnsortedAndALargeStreamByItsEnds() {
+    void verificationChecksOnlyTheSampleUnsortedAndALargeStreamWhole() {
         // An index of millions of documents, a stream of 100,000. Otherwise checks of the whole index answer for other
-        // streams' documents, sorted searches read every match, and the count reads every document, 7 times.
+        // streams' documents, and sorted searches read every match.
         answer(probe -> {
             if (counting(probe)) {
-                final Map<String, String> terms = new LinkedHashMap<>();
-                probe.expression().getChildren().stream().skip(1).forEach(item -> terms.put(
-                        ((ExpressionTerm) item).getField() + " " + ((ExpressionTerm) item).getCondition(),
-                        ((ExpressionTerm) item).getValue()));
-                final long n;
-                if (terms.containsKey("EventId GREATER_THAN")) {
-                    n = 0;
-                } else if ("1".equals(terms.get("EventId GREATER_THAN_OR_EQUAL_TO"))
-                           || "99001".equals(terms.get("EventId GREATER_THAN_OR_EQUAL_TO"))) {
-                    n = 1000;
-                } else {
-                    // Stream 8, counted whole.
-                    n = 7;
-                }
+                final long n = streamsOf(probe.expression()).equals(List.of("6"))
+                        ? 100_000
+                        : 7;
                 return found(List.of(Map.of("All", "all", "Count", String.valueOf(n))), true);
             }
             return found(List.of(Map.of("StreamId", "6", "EventId", "1", "user.name", "alice")), true);
@@ -546,9 +537,7 @@ class TestIndexChecks {
         final List<?> parts = (List<?>) ((Map<?, ?>) ((List<?>) result.get("checks")).getFirst()).get("parts");
         assertThat(parts.stream().map(part -> List.of(((Map<?, ?>) part).get("streams"),
                 String.valueOf(((Map<?, ?>) part).get("of")), ((Map<?, ?>) part).get("expected"))).toList())
-                .containsExactly(List.of(List.of(8L), "null", 7L), List.of(List.of(6L), "events 1 to 1000", 1000L),
-                        List.of(List.of(6L), "events 99001 to 100000", 1000L),
-                        List.of(List.of(6L), "none past event 100000", 0L));
+                .containsExactly(List.of(List.of(8L), "null", 7L), List.of(List.of(6L), "every event", 100_000L));
         // Every search of the sample's streams, and none sorted.
         final ExpressionOperator streams = IndexChecks.byStream(List.of(6L, 8L));
         assertThat(asked).allSatisfy(probe -> {
@@ -559,6 +548,58 @@ class TestIndexChecks {
         });
         assertThat(asked.getLast().expression()).isEqualTo(ExpressionOperator.builder().addOperator(streams)
                 .addTerm(IndexChecks.term("user.name", ExpressionTerm.Condition.EQUALS, "alice")).build());
+    }
+
+    @Test
+    void aLargeStreamMissingMostOfItsMiddleFailsCountedWhole() {
+        // Counted by its first and last 1,000 and none past its last, an index holding 2,000 of a stream's 50,000
+        // documents passed.
+        final FakeIndex index = new FakeIndex();
+        index.answer(indexSearches);
+        LongStream.rangeClosed(1, 50_000).filter(id -> id <= 1_000 || id > 49_000).forEach(id -> index.docs.add(
+                Map.of("StreamId", List.of("9"), "EventId", List.of(String.valueOf(id)))));
+        events(Map.of(9L, 50_000L));
+
+        final Map<?, ?> lucene = largeDocumentsCheck();
+
+        assertThat(lucene.get("pass")).isEqualTo(false);
+        assertThat((List<?>) lucene.get("parts")).singleElement().satisfies(part -> assertThat(List.of(
+                ((Map<?, ?>) part).get("of"), ((Map<?, ?>) part).get("expected"), ((Map<?, ?>) part).get("returned")))
+                .isEqualTo(List.of("every event", 50_000L, 2_000L)));
+        // On Elasticsearch, counted by ES|QL in one query.
+        final ElasticEsql esql = Mockito.mock(ElasticEsql.class);
+        Mockito.when(esql.query(Mockito.any())).thenReturn(ElasticEsql.Result.builder()
+                .columns(List.of(new ElasticEsql.Column("n", "long"), new ElasticEsql.Column("StreamId", "long")))
+                .rows(List.of(List.of(2_000L, 9L)))
+                .build());
+        checks.setEsql(esql);
+        final Map<?, ?> elastic = largeDocumentsCheck();
+        assertThat(elastic.get("pass")).isEqualTo(false);
+        assertThat(String.valueOf(elastic.get("how"))).contains("each counted whole by Elasticsearch (ES|QL)");
+        assertThat((List<?>) elastic.get("parts")).singleElement().satisfies(part -> assertThat(List.of(
+                ((Map<?, ?>) part).get("of"), ((Map<?, ?>) part).get("returned")))
+                .isEqualTo(List.of("every event, counted by Elasticsearch", 2_000L)));
+        Mockito.when(esql.query(Mockito.any())).thenReturn(ElasticEsql.Result.builder()
+                .columns(List.of(new ElasticEsql.Column("n", "long"), new ElasticEsql.Column("StreamId", "long")))
+                .rows(List.of(List.of(50_000L, 9L)))
+                .build());
+        assertThat(largeDocumentsCheck().get("pass")).isEqualTo(true);
+    }
+
+    private Map<?, ?> largeDocumentsCheck() {
+        return (Map<?, ?>) ((List<?>) checks.runTestSearches(steppingWorld.context(), dashboard(), List.of(9L),
+                50_000, List.of(), null, 0, List.of(), null).get("checks")).getFirst();
+    }
+
+    // The streams a search's StreamId terms name.
+    private static List<String> streamsOf(final ExpressionItem item) {
+        if (item instanceof final ExpressionOperator operator) {
+            return NullSafe.list(operator.getChildren()).stream().flatMap(child -> streamsOf(child).stream()).toList();
+        }
+        final ExpressionTerm term = (ExpressionTerm) item;
+        return "StreamId".equals(term.getField())
+                ? List.of(term.getValue())
+                : List.of();
     }
 
     @Test

@@ -76,6 +76,11 @@ class TestPlannedValues {
         assertThat(values.indexed()).isEqualTo(1);
         assertThat(values.dropped()).isEqualTo(1);
         assertThat(values.written("user.name").perEvent()).containsExactly(List.of("alice"));
+        // Each TypeId's events read and dropped.
+        assertThat(values.dropsByType()).containsExactly(new PlannedValues.TypeDrops("Logon", 1, 0),
+                new PlannedValues.TypeDrops("Heartbeat", 1, 1));
+        assertThat(PlannedValues.of(FieldPlan.of("elasticsearch", "acme", "@timestamp", plan.fields()),
+                List.of(event("alice", "Logon", null))).dropsByType()).isEmpty();
     }
 
     @Test

@@ -51,10 +51,14 @@ import java.util.regex.Matcher;
 /// field, a date the index converts, an object made distinct by a key) has no values here: [#written] says why.
 public final class PlannedValues {
 
+    // An event's TypeId, as drop_when's report reads it.
+    private static final String TYPE_ID = "string((EventDetail/TypeId)[1])";
+
     private final FieldPlan plan;
     private final List<XdmNode> events;
     private final List<Integer> eventsPerRecord;
     private final int dropped;
+    private final Map<String, int[]> byType;
     private final String unreadable;
     private final Map<String, XPathExecutable> compiled = new HashMap<>();
     private final Map<String, XsltExpressions.Compiled> functionsByNamespace = new HashMap<>();
@@ -64,11 +68,13 @@ public final class PlannedValues {
                           final List<XdmNode> events,
                           final List<Integer> eventsPerRecord,
                           final int dropped,
+                          final Map<String, int[]> byType,
                           final String unreadable) {
         this.plan = plan;
         this.events = events;
         this.eventsPerRecord = eventsPerRecord;
         this.dropped = dropped;
+        this.byType = byType;
         this.unreadable = unreadable;
     }
 
@@ -82,6 +88,8 @@ public final class PlannedValues {
         final List<Integer> perRecord = new ArrayList<>();
         int dropped = 0;
         final Map<String, XPathExecutable> drops = new HashMap<>();
+        // Each TypeId's events read and those dropped, where drop_when is set.
+        final Map<String, int[]> byType = new LinkedHashMap<>();
         for (final String record : NullSafe.list(records)) {
             final List<XdmNode> events = record == null
                     ? List.of()
@@ -96,8 +104,15 @@ public final class PlannedValues {
                         drop = test.effectiveBooleanValue();
                     }
                 } catch (final SaxonApiException e) {
-                    return new PlannedValues(plan, List.of(), perRecord, 0, "its drop_when can't be read ("
-                                                                         + e.getMessage() + ")");
+                    return new PlannedValues(plan, List.of(), perRecord, 0, Map.of(), "its drop_when can't be read ("
+                                                                                      + e.getMessage() + ")");
+                }
+                if (!plan.dropWhen().isEmpty()) {
+                    final int[] counts = byType.computeIfAbsent(typeId(drops, event), type -> new int[2]);
+                    counts[0]++;
+                    if (drop) {
+                        counts[1]++;
+                    }
                 }
                 if (drop) {
                     dropped++;
@@ -106,7 +121,18 @@ public final class PlannedValues {
                 }
             }
         }
-        return new PlannedValues(plan, kept, perRecord, dropped, null);
+        return new PlannedValues(plan, kept, perRecord, dropped, byType, null);
+    }
+
+    // An event's TypeId, or empty for none.
+    private static String typeId(final Map<String, XPathExecutable> cache, final XdmNode event) {
+        try {
+            final XPathSelector selector = executable(cache, namespace(event), TYPE_ID).load();
+            selector.setContextItem(event);
+            return selector.evaluateSingle().getStringValue().strip();
+        } catch (final SaxonApiException | RuntimeException e) {
+            return "";
+        }
     }
 
     /// @return The events indexed (the drop_when ones left out).
@@ -117,6 +143,16 @@ public final class PlannedValues {
     /// @return The events drop_when drops.
     public int dropped() {
         return dropped;
+    }
+
+    /// Where the plan has a `drop_when`, each TypeId of the events read (empty for an event without one) with its
+    /// events read and those `drop_when` drops, in the order first met.
+    ///
+    /// @return Each TypeId's events read and dropped; none without `drop_when`.
+    public List<TypeDrops> dropsByType() {
+        final List<TypeDrops> out = new ArrayList<>();
+        byType.forEach((type, counts) -> out.add(new TypeDrops(type, counts[0], counts[1])));
+        return out;
     }
 
     /// @return Why the events can't be read as the plan's XSLT reads them (its `drop_when` doesn't compile), or null
@@ -433,6 +469,19 @@ public final class PlannedValues {
                           List<String> examples) {
 
     }
+
+    /// One TypeId's events read, and those `drop_when` drops.
+    ///
+    /// @param typeId  The TypeId, or empty for events without one.
+    /// @param read    The events read of it.
+    /// @param dropped Those `drop_when` drops.
+    public record TypeDrops(String typeId, int read, int dropped) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
 
     /// A field's values, event by event, as the XSLT writes them.
     ///

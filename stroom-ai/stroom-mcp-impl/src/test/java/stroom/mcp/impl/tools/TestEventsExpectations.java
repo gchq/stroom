@@ -247,6 +247,23 @@ class TestEventsExpectations {
     }
 
     @Test
+    void whatDropWhenLeavesOutOfTheEventsReadIsReportedByEventType() {
+        // Only a total was known: a drop_when leaving out a type it wasn't meant to, or only some of one, went unseen.
+        stream(6L, 3L, List.of(typed("4688", "Send"), typed("4104", "Send"), typed("4104", null)));
+        stream(7L, 2L, List.of(typed("4688", "Send"), typed("5156", null)));
+
+        final Map<String, Object> report = expectations.read(dropping(), List.of(6L, 7L)).dropReport()
+                .orElseThrow();
+
+        assertThat(report).containsEntry("read", 5L).containsEntry("left_out", 2L).containsEntry("by_type", List.of(
+                Map.of("type", "4104", "read", 2L, "left_out", 2L),
+                Map.of("type", "4688", "read", 2L, "left_out", 0L),
+                Map.of("type", "5156", "read", 1L, "left_out", 0L)));
+        // Without drop_when, nothing to report.
+        assertThat(expectations.read(plan(), List.of(6L)).dropReport()).isEmpty();
+    }
+
+    @Test
     void theEventsReadInATimeRangeAreCounted() {
         // A time range without an expected count passed on any index; counted from the Events it can fail.
         stream(6L, 3L, List.of(event("alice", "Send"), event("bob", "Send"), event("carol", "Send")));
