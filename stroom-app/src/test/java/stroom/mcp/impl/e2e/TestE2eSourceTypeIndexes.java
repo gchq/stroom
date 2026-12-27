@@ -599,6 +599,10 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                                                                                         + "' and its shards")
                 .containsAnyOf("update each dashboard that uses '" + securityIndex + "' to use '" + securityIndex
                                + "-V1.1' instead", "no dashboard needs updating: none uses '" + securityIndex + "'");
+        // The documents are checked in the new Index doc alone: the new version never indexes into the old one.
+        assertThat(String.valueOf(promoted.get("table"))).contains("check the documents in the [Lucene index "
+                                                                   + securityIndex + "-V1.1](")
+                .doesNotContain("and the [Lucene index " + securityIndex + "](");
 
         // Production indexing of a new stream, through the promoted pipelines (the new version indexing): no field
         // unknown to the index, and the new field searchable.

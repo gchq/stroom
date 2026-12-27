@@ -2551,7 +2551,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             if (step.doc().get("version_of") != null) {
                 final String before = String.valueOf(step.doc().get("version_of"));
                 out.putIfAbsent(before, new PromotionLinks.Artefact(new DocRef(String.valueOf(type), before),
-                        "the earlier version's index"));
+                        PromotionLinks.EARLIER_INDEX));
             }
         }
         for (final PromotionLayout.Step step : plan) {

@@ -152,6 +152,27 @@ class TestPromotionLinks {
     }
 
     @Test
+    void theDocumentsAreCheckedInTheNewVersionsIndexDocNeverInTheEarlierOneLinkedBesideIt() {
+        // A new version's own Lucene Index doc is promoted beside the earlier one (its version_of), linked as an
+        // artefact too: the new version's filters never index into the earlier one, so it isn't one to check.
+        final DocRef newDoc = new DocRef(LuceneIndexDoc.TYPE, "idx-v11-uuid", "ACME-INDEX-V1.1");
+        final Map<String, Object> indexing = new LinkedHashMap<>();
+        indexing.put("filter_id", 8);
+        indexing.put("pipeline", "ACME - Indexing-V1.1");
+        indexing.put("enabled", false);
+
+        final String shown = PromotionLinks.whatToDoNext(StroomLinks.CHAT, List.of(indexing), List.of(),
+                List.of(new PromotionLinks.Artefact(newDoc, "the promoted index"),
+                        new PromotionLinks.Artefact(INDEX, PromotionLinks.EARLIER_INDEX)),
+                Set.of("idx-v11-uuid"), Map.of("ACME - Indexing-V1.1", "indexing pipeline"), List.of(), List.of(),
+                List.of());
+
+        assertThat(shown).contains("Once the indexing filter has run, check the documents in the [Lucene index "
+                                   + "ACME-INDEX-V1.1](" + link(newDoc) + ").")
+                .doesNotContain("[Lucene index ACME-INDEX](");
+    }
+
+    @Test
     void aFilterIsSaidWithItsPipelineLinkedAndAFollowOnsSourceLinkedToo() {
         final Map<String, Object> events = new LinkedHashMap<>();
         events.put("filter_id", 191);

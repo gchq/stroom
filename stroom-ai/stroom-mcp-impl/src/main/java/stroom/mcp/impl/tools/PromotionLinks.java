@@ -53,6 +53,9 @@ final class PromotionLinks {
     /// On a filter promotion made: its pipeline's kind in words ([#kindOf]), e.g. `indexing pipeline`, where it is
     /// known from what the pipeline's stages do.
     static final String PIPELINE_KIND = "pipeline_kind";
+    /// What an artefact is, for a new version's earlier index doc linked beside its own: never one to check the
+    /// documents in, as the new version's filters don't index into it.
+    static final String EARLIER_INDEX = "the earlier version's index";
     // The kind of a translation pipeline, in words.
     private static final String TRANSLATION = "translation pipeline";
 
@@ -318,11 +321,14 @@ final class PromotionLinks {
                 : filter.get("stream_type") + " streams";
     }
 
-    // Checking the index, as a step: each verification dashboard linked, with each promoted index; null for none.
+    // Checking the index, as a step: each verification dashboard linked, with each promoted index; null for none. An
+    // earlier version's index doc, linked among the artefacts, isn't one to check: the new version's filters never
+    // index into it.
     private static String checkIndex(final StroomLinks links,
                                      final List<DocRef> dashboards,
                                      final List<Artefact> artefacts) {
         final List<String> indexes = artefacts.stream()
+                .filter(artefact -> !EARLIER_INDEX.equals(artefact.why()))
                 .map(Artefact::doc)
                 .filter(doc -> !PipelineDoc.TYPE.equals(doc.getType())
                                && !DocumentationDoc.TYPE.equals(doc.getType()))
