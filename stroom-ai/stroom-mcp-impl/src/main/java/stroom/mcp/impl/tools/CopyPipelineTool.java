@@ -36,6 +36,7 @@ import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
 import stroom.docstore.shared.AbstractDoc;
+import stroom.index.shared.LuceneIndexDoc;
 import stroom.mcp.impl.tools.PipelineWrites.Typed;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
@@ -53,6 +54,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -84,6 +86,9 @@ class CopyPipelineTool extends AbstractBuiltInTool {
     private static final String DOC_KEY = "doc:";
     private static final String INDEX_KEY = "index_name";
     private static final String INDEX_DOC_KEY = "index_doc:";
+    private static final String LUCENE_DOC_KEY = "lucene_doc:";
+    // An IndexingFilter's property naming its Lucene Index doc.
+    private static final String LUCENE_INDEX = "index";
 
     // A version token after a space or underscore, at the end of a name.
     private static final Pattern VERSION_AFTER_SPACE = Pattern.compile("[ _]+[vV]\\d+(?:\\.\\d+)*");
@@ -109,6 +114,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
     private Provider<PipelineInheritance> inheritanceProvider;
     // Where an existing pipeline's translation reads its records; none in tests that make the tool themselves.
     private Provider<InPlaceInduction> inPlaceProvider;
+    // A new version's Lucene Index docs; none in tests that make the tool themselves.
+    private Provider<LuceneIndexVersions> luceneVersionsProvider;
 
     @Inject
     CopyPipelineTool(final PipelineWrites writes,
@@ -183,6 +190,16 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         this.inPlaceProvider = inPlace;
     }
 
+    /// Where a new version's Lucene Index docs are proposed, checked free and made (set by injection; none in tests
+    /// that make the tool themselves): a new version of a pipeline writing to a production Lucene index writes to a
+    /// new Index doc of its own, beside the old one.
+    ///
+    /// @param luceneVersions The new versions' Lucene Index docs.
+    @Inject
+    void setLuceneVersions(final Provider<LuceneIndexVersions> luceneVersions) {
+        this.luceneVersionsProvider = luceneVersions;
+    }
+
     @Override
     public AiToolCategory category() {
         return AiToolCategory.CONTENT;
@@ -228,7 +245,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                              + "group's XSLT. A promoted pipeline (outside any build) is only ever copied as a "
                              + "new version, never changed in place: its names are proposed from the original's "
                              + "version (V1.0 to V1.1, an "
-                             + "Elasticsearch index -v1 to -v2, with an Elastic Index doc for it) and confirmed or "
+                             + "Elasticsearch index -v1 to -v2, with an Elastic Index doc for it; a Lucene index "
+                             + "gets a new Index doc) and confirmed or "
                              + "edited by the user, never the original's, and its index name is looked up first: "
                              + "one that matches anything on the cluster is refused. A hand-written translation "
                              + "the build is offered to start from is copied only once the user has chosen how "
@@ -341,6 +359,7 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         if (settled != null) {
             refuseUnchanged(source, version, settled);
             refuseTakenIndex(build, source.getUuid(), settled);
+            refuseTakenLuceneDocs(settled);
             names.putAll(settled.documents());
         }
         final String pipelineName = settled == null
@@ -381,6 +400,16 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             for (final String element : settled.elasticElements()) {
                 data = PipelineDocs.withProperty(data, element, INDEX_NAME, new PipelinePropertyValue(
                         settled.indexName()));
+            }
+        }
+        // The new version's own Lucene Index docs, made now beside the old ones, written to in their place.
+        final List<DocRef> luceneDocs = new ArrayList<>();
+        if (settled != null && !settled.lucene().names().isEmpty()) {
+            final Map<String, DocRef> made = makeLuceneDocs(build, settled.lucene(), copies.values());
+            luceneDocs.addAll(made.values());
+            for (final Map.Entry<String, String> element : settled.lucene().elements().entrySet()) {
+                data = PipelineDocs.withProperty(data, element.getKey(), LUCENE_INDEX, new PipelinePropertyValue(
+                        made.get(element.getValue())));
             }
         }
         final PipelineDoc changed = data;
@@ -424,6 +453,14 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             result.put("index_docs", indexDocs.stream().map(MergedPipeline::docRef).toList());
             notes.add("the new version writes to its own index '" + settled.indexName() + "', checked free on "
                       + "the cluster: agree its index template (propose_index_template) for that name");
+        }
+        if (!luceneDocs.isEmpty()) {
+            result.put("lucene_index_docs", luceneDocs.stream().map(MergedPipeline::docRef).toList());
+            notes.add("the new version writes to its own Lucene Index doc " + String.join(", ", luceneDocs.stream()
+                    .map(made -> "'" + made.getName() + "'")
+                    .toList()) + ", made beside the old with its settings and fields and the plan's: promotion "
+                      + "moves it to production, the old one unchanged, and the user moves the dashboards to it once "
+                      + "it has processed everything");
         }
         // A copy writing to a production Lucene index writes to the build's test index from the start, made now.
         // Otherwise the copy of the group's production indexing pipeline says nothing of a test index (one is made only
@@ -603,13 +640,14 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                     : given);
             originals.put(entity.getUuid(), entity.getName());
         }
+        final LuceneDocs lucene = luceneDocs(source, from, to, held);
         final Map<String, Object> destination = agreements.elasticDestination(source.getUuid()).orElse(null);
         final String oldIndex = destination == null
                 ? null
                 : NullSafe.get(destination.get("index name"), String::valueOf);
         if (oldIndex == null) {
             return new NewVersion(source.getName(), pipeline, VersionNames.nextMajor(source.getName(), held),
-                    documents, originals, null, null, null, List.of(), Map.of(), Map.of());
+                    documents, originals, null, null, null, List.of(), Map.of(), Map.of(), lucene);
         }
         final String givenIndex = changes.stream()
                 .filter(property -> INDEX_NAME.equals(property.name()) && property.value() != null)
@@ -637,7 +675,30 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             }
         }
         return new NewVersion(source.getName(), pipeline, VersionNames.nextMajor(source.getName(), held), documents,
-                originals, oldIndex, index, destination, elements, indexDocs, indexDocOriginals);
+                originals, oldIndex, index, destination, elements, indexDocs, indexDocOriginals, lucene);
+    }
+
+    // The Lucene Index docs proposed for a new version of a pipeline writing to production Lucene indexes: one beside
+    // each, named as the pipeline's version changes and free in Stroom (LuceneIndexVersions); none for any other.
+    private LuceneDocs luceneDocs(final PipelineDoc source,
+                                  final String from,
+                                  final String to,
+                                  final List<String> held) {
+        if (luceneVersionsProvider == null) {
+            return LuceneDocs.NONE;
+        }
+        final LuceneIndexVersions versions = luceneVersionsProvider.get();
+        final Map<String, String> elements = new LinkedHashMap<>();
+        final Map<String, String> proposed = new LinkedHashMap<>();
+        final Map<String, String> originals = new LinkedHashMap<>();
+        versions.productionIndexes(pipelineShapes.merged(source.getUuid())).forEach((element, old) -> {
+            elements.put(element, old.getUuid());
+            if (!proposed.containsKey(old.getUuid())) {
+                proposed.put(old.getUuid(), versions.proposed(old.getName(), from, to, held));
+                originals.put(old.getUuid(), old.getName());
+            }
+        });
+        return new LuceneDocs(elements, proposed, originals);
     }
 
     // The agent's name for a new version: the original's with its version newer, in its place, or -V<n> after a name
@@ -692,6 +753,11 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                 same.add("Elastic Index doc name '" + name + "'");
             }
         });
+        settled.lucene().names().forEach((uuid, name) -> {
+            if (name.equalsIgnoreCase(proposed.lucene().originals().get(uuid))) {
+                same.add("Lucene Index doc name '" + name + "'");
+            }
+        });
         if (!same.isEmpty()) {
             throw new ToolRefusal("A new version of " + source.getName() + " needs names of its own, and "
                                   + ToolText.list(same) + " are the original's. Give it new ones (" + NEW_NAME_ARG
@@ -736,6 +802,48 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             throw new ToolRefusal(taken + " Call again with " + SET_PROPERTIES_ARG + " setting the "
                                   + "elasticIndexingFilter's indexName to the name the user settles on.");
         });
+    }
+
+    // A new version's Lucene Index doc under a name another Index doc has already, anywhere in Stroom, is refused
+    // before anything is copied: it would be taken for that one, and promoted beside it under the same name.
+    private void refuseTakenLuceneDocs(final NewVersion settled) {
+        if (luceneVersionsProvider == null || settled.lucene().names().isEmpty()) {
+            return;
+        }
+        final LuceneIndexVersions versions = luceneVersionsProvider.get();
+        final List<String> taken = new ArrayList<>();
+        String free = null;
+        for (final Map.Entry<String, String> entry : settled.lucene().names().entrySet()) {
+            final Optional<DocRef> found = versions.taken(entry.getValue());
+            if (found.isPresent()) {
+                taken.add("'" + entry.getValue() + "' (" + found.get().getUuid() + ")");
+                free = Objects.requireNonNullElse(free, versions.proposed(entry.getValue(), null, null, List.of()));
+            }
+        }
+        if (!taken.isEmpty()) {
+            throw new ToolRefusal("A new version's Lucene Index doc needs a name no Index doc has, and Lucene Index "
+                                  + "doc(s) " + String.join(", ", taken) + " exist already. Nothing was copied. Call "
+                                  + "again and give it another name in the form ('" + free + "' is free).");
+        }
+    }
+
+    // Each new Lucene Index doc, made in the build beside the old one with its settings and fields and the fields of
+    // the plan the copy's indexing XSLT keeps; by the old doc's UUID.
+    private Map<String, DocRef> makeLuceneDocs(final String build,
+                                               final LuceneDocs lucene,
+                                               final Collection<DocRef> copies) {
+        final FieldPlan plan = copies.stream()
+                .filter(copy -> XsltDoc.TYPE.equals(copy.getType()))
+                .flatMap(copy -> documentAccess.read(copy, XsltDoc.class).stream())
+                .flatMap(xslt -> KeptMapping.readMapping(xslt.getDescription()).stream())
+                .filter(kept -> "index".equals(kept.kind()))
+                .map(kept -> FieldPlan.fromJson(kept.payload()))
+                .findFirst()
+                .orElse(null);
+        final Map<String, DocRef> made = new LinkedHashMap<>();
+        lucene.names().forEach((oldUuid, name) -> made.put(oldUuid, luceneVersionsProvider.get().make(build,
+                new DocRef(LuceneIndexDoc.TYPE, oldUuid, lucene.originals().get(oldUuid)), name, plan)));
+        return made;
     }
 
     // An Elastic Index doc in the build for the new version's index, beside each one outside it naming the old: the
@@ -877,7 +985,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                     .data(xslt.getData())
                     .description(settled == null
                             ? xslt.getDescription()
-                            : withNewIndexName(xslt.getDescription(), settled.oldIndexName(), settled.indexName()))
+                            : settled.lucene().renamed(withNewIndexName(xslt.getDescription(),
+                                    settled.oldIndexName(), settled.indexName())))
                     .build();
             case final TextConverterDoc converter -> ((TextConverterDoc) made).copy()
                     .data(converter.getData())
@@ -937,7 +1046,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                               Map<String, Object> destination,
                               List<String> elasticElements,
                               Map<String, String> indexDocs,
-                              Map<String, String> indexDocOriginals) {
+                              Map<String, String> indexDocOriginals,
+                              LuceneDocs lucene) {
 
         // The confirmation, each name editable.
         Consent.Request editable(final Consent.Request request) {
@@ -954,6 +1064,11 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                                                                       + indexDocOriginals.get(entry.getKey()) + ")",
                         entry.getValue());
             }
+            for (final Map.Entry<String, String> entry : lucene.names().entrySet()) {
+                out = out.withEditable(LUCENE_DOC_KEY + entry.getKey(), "Lucene Index doc for it (beside "
+                                                                       + lucene.originals().get(entry.getKey()) + ")",
+                        entry.getValue());
+            }
             return out;
         }
 
@@ -964,11 +1079,14 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             final Map<String, String> indexes = new LinkedHashMap<>();
             indexDocs.forEach((uuid, name) -> indexes.put(uuid, consent.edited(context, INDEX_DOC_KEY + uuid,
                     name)));
+            final Map<String, String> luceneNames = new LinkedHashMap<>();
+            lucene.names().forEach((uuid, name) -> luceneNames.put(uuid, consent.edited(context, LUCENE_DOC_KEY + uuid,
+                    name)));
             return new NewVersion(original, consent.edited(context, NEW_NAME_ARG, pipeline), major, docs,
                     originals, oldIndexName, indexName == null
                     ? null
                     : consent.edited(context, INDEX_KEY, indexName), destination, elasticElements, indexes,
-                    indexDocOriginals);
+                    indexDocOriginals, new LuceneDocs(lucene.elements(), luceneNames, lucene.originals()));
         }
 
         // What the form says of it.
@@ -978,6 +1096,14 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             if (indexName != null) {
                 details.put("index", "its own, '" + indexName + "' (was '" + oldIndexName + "'), looked up on the "
                                      + "cluster before anything is copied");
+            }
+            if (!lucene.names().isEmpty()) {
+                final List<String> beside = new ArrayList<>();
+                lucene.names().forEach((uuid, name) -> beside.add("'" + name + "' beside '"
+                                                                  + lucene.originals().get(uuid) + "'"));
+                details.put("index doc", "a new Lucene Index doc of its own, " + String.join(", ", beside)
+                                         + ", which stays as it is: the dashboards move to the new doc when you "
+                                         + "update them");
             }
         }
 
@@ -996,6 +1122,29 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                 indexDocs.forEach((uuid, name) -> indexes.add(Map.of("beside", indexDocOriginals.get(uuid),
                         "name", name)));
                 out.put("elastic_index_docs", indexes);
+            }
+            if (!lucene.names().isEmpty()) {
+                final List<Map<String, Object>> luceneDocs = new ArrayList<>();
+                lucene.names().forEach((uuid, name) -> luceneDocs.add(Map.of("beside", lucene.originals().get(uuid),
+                        "name", name)));
+                out.put("lucene_index_docs", luceneDocs);
+            }
+            return out;
+        }
+    }
+
+    // A new version's Lucene Index docs: each production Index doc its IndexingFilters write to (by element), and the
+    // name of the new doc beside each (by the old doc's UUID), with the old doc's name.
+    private record LuceneDocs(Map<String, String> elements, Map<String, String> names, Map<String, String> originals) {
+
+        // None: the pipeline writes to no production Lucene index.
+        static final LuceneDocs NONE = new LuceneDocs(Map.of(), Map.of(), Map.of());
+
+        // An indexing XSLT's description, the index plan it keeps naming the new Index doc where it named an old one.
+        String renamed(final String description) {
+            String out = description;
+            for (final Map.Entry<String, String> entry : names.entrySet()) {
+                out = withNewIndexName(out, originals.get(entry.getKey()), entry.getValue());
             }
             return out;
         }

@@ -523,8 +523,8 @@ class TestPromotionProcessing {
         assertThat(String.valueOf(production.getFirst().get("before_enabling")))
                 .contains("'ACME-INDEX' is not emptied: it is a production index",
                         "indexes the Events of 'Acme-V1.1-Events' into it beside what it holds",
-                        "none of those Events are in it yet", "you decide whether that is meant")
-                .doesNotContain("delete the shards");
+                        "none of those Events are in it yet")
+                .doesNotContain("delete the shards", "indexed again", "you decide whether that is meant");
         assertThat(production.getFirst()).doesNotContainKey("user_actions");
 
         // The build's own index, promoted with it, holding the build's sample: emptied first, as before.
@@ -535,6 +535,23 @@ class TestPromotionProcessing {
                                                                                    + "index 'ACME-INDEX'");
         assertThat(TestCreateProcessorFilterTool.actions(own.getFirst())).extracting(action -> action.get("action"))
                 .containsExactly("open_document");
+    }
+
+    @Test
+    void aNewVersionsIndexDocIsEmptyWhenPromotedSoNothingComesBeforeEnablingItsFilter() {
+        // The build indexed only into a test index standing in for the new version's own Index doc: the handover
+        // must not ask the user to delete its shards (it has none) nor call it a production index.
+        final DocRef version = new DocRef(PipelineDoc.TYPE, "ev2", "Acme-V1.1-Events");
+        w.pipeline(IP, true, null);
+        w.lucene("ip", new DocRef("Index", "idx2", "ACME-INDEX V1.1"));
+        final PromotionProcessing.Entry entry = new PromotionProcessing.Entry(IP, List.of(), "Events",
+                List.of(ProcessorFilterWrites.pipelineTerm(version)));
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(entry),
+                Set.of("ip", "idx2"), Set.of(), Set.of(), Set.of("idx2"));
+
+        assertThat(made.getFirst()).doesNotContainKeys("before_enabling", "user_actions",
+                PromotionProcessing.BEFORE);
     }
 
     @Test

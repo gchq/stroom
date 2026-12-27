@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.docref.DocRef;
+import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
@@ -83,6 +84,8 @@ final class PipelineWorld {
                 named(PipelineDoc.TYPE, inv.getArgument(1)));
         Mockito.when(feeds.docFinder.findByName(eq(ElasticIndexDoc.TYPE), anyString(), anyBoolean())).thenAnswer(
                 inv -> named(ElasticIndexDoc.TYPE, inv.getArgument(1)));
+        Mockito.when(feeds.docFinder.findByName(eq(LuceneIndexDoc.TYPE), anyString(), anyBoolean())).thenAnswer(
+                inv -> named(LuceneIndexDoc.TYPE, inv.getArgument(1)));
         Mockito.when(feeds.docFinder.findByName(eq(PipelineDoc.TYPE), anyString())).thenAnswer(inv ->
                 named(PipelineDoc.TYPE, inv.getArgument(1)));
     }

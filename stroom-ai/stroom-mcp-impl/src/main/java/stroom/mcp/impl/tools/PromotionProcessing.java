@@ -276,12 +276,14 @@ class PromotionProcessing {
     /// new events version's Events, and the production indexing pipeline gains a follow-on filter reading them too,
     /// both indexing into the same index: enabled, each event would be indexed twice. A follow-on is passed over where
     /// a pipeline the build promotes ([#promotionProcessing]) already reads the new version's Events and writes to the
-    /// same index (a build's test index taken as the production index it stands in for), or where an earlier follow-on
-    /// does.
+    /// same index (a build's test index taken as the production index it stands in for, and a new version's Index doc
+    /// as the production index it is a new version of: the new version's Events go to the new doc, not to both), or
+    /// where an earlier follow-on does.
     ///
     /// @param followOns   What [#followOns] found.
     /// @param processing  What [#promotionProcessing] planned for the build's pipelines.
-    /// @param testIndexes The build's test indexes, each with the UUID of the production index it stands in for.
+    /// @param testIndexes The build's test indexes and new versions' Index docs, each with the UUID of the production
+    ///                    index it is taken as ([BuildTestIndexes#sameIndexes]).
     /// @return The follow-ons to make, and what is said of each one passed over.
     Followed withoutDoubleIndexing(final List<FollowOn> followOns,
                                    final List<Entry> processing,
@@ -309,8 +311,8 @@ class PromotionProcessing {
             if (already != null) {
                 passedOver.add("'" + followOn.pipeline().getName() + "': no new filter, as '" + already + "' "
                                + "already indexes the Events of '" + followOn.version().getName() + "' into the "
-                               + "same index: a second filter would index each event twice (filter "
-                               + followOn.reading().getId() + " is left as it is)");
+                               + "same index, or a new version of it: a second filter would index each event twice "
+                               + "(filter " + followOn.reading().getId() + " is left as it is)");
             } else {
                 indexedBy.put(key, followOn.pipeline().getName());
                 kept.add(followOn);
@@ -735,6 +737,28 @@ class PromotionProcessing {
                                                      final Set<String> promoted,
                                                      final Set<String> samplesGone,
                                                      final Set<String> eventsGone) {
+        return createPromotionFilters(links, plan, promoted, samplesGone, eventsGone, Set.of());
+    }
+
+    /// As [#createPromotionFilters(StroomLinks, List, Set, Set, Set)], with the new versions' Index docs the promotion
+    /// moved ([LuceneIndexVersions]): each is empty (the build indexed only into its test index), so nothing comes
+    /// before enabling the filter indexing into it.
+    ///
+    /// @param links       How the caller links to Stroom.
+    /// @param plan        What [#promotionProcessing] planned.
+    /// @param promoted    The UUIDs of the documents the promotion moved out of the build.
+    /// @param samplesGone The names of the new feeds whose samples were tidied up
+    ///                    ([PromotionTidyUp#samplesTidied]).
+    /// @param eventsGone  The UUIDs of the pipelines whose build streams were tidied up
+    ///                    ([PromotionTidyUp#eventsTidied]).
+    /// @param newVersions The UUIDs of the new versions' Index docs the promotion moved.
+    /// @return What was made for each entry, in order.
+    List<Map<String, Object>> createPromotionFilters(final StroomLinks links,
+                                                     final List<Entry> plan,
+                                                     final Set<String> promoted,
+                                                     final Set<String> samplesGone,
+                                                     final Set<String> eventsGone,
+                                                     final Set<String> newVersions) {
         final List<Map<String, Object>> made = new ArrayList<>();
         for (final Entry entry : plan) {
             final String link = links.documentTarget(entry.pipeline());
@@ -753,7 +777,7 @@ class PromotionProcessing {
             final ProcessorFilter created = filterWrites.createFilter(entry.pipeline(),
                     ProcessorFilterWrites.allOf(children), ProcessorFilterWrites.DEFAULT_PRIORITY,
                     ProcessorFilterWrites.MAX_FEED_FILTER_TASKS, null, false);
-            final BeforeEnabling before = beforePromotedIndexing(links, entry, promoted,
+            final BeforeEnabling before = beforePromotedIndexing(links, entry, promoted, newVersions,
                     buildEventsGone(plan, entry, samplesGone, eventsGone));
             final Map<String, Object> result = entryFor(created.getId(), entry, feeds, false);
             if (!own.said().isEmpty()) {
@@ -950,11 +974,13 @@ class PromotionProcessing {
     // fresh, and the request for it; nothing for any other pipeline. A production index is never put up for dropping
     // (the production index of a promoted feed must not be dropped at the tools' prompt): a new version's own index is
     // dropped only while nothing but this promotion's documents writes to it or names it. A production Lucene index
-    // (one this promotion didn't move out of the build) is never put up for emptying either. Where the tidy-up deleted
-    // the build's Events the index read, emptying it removes the build's documents rather than starting it with them.
+    // (one this promotion didn't move out of the build) is never put up for emptying either, nor is a new version's
+    // Index doc, empty as the build indexed only into its test index. Where the tidy-up deleted the build's Events the
+    // index read, emptying it removes the build's documents rather than starting it with them.
     private BeforeEnabling beforePromotedIndexing(final StroomLinks links,
                                                   final Entry entry,
                                                   final Set<String> promoted,
+                                                  final Set<String> newVersions,
                                                   final boolean buildEventsGone) {
         final String fresh = buildEventsGone
                 ? "so it starts fresh, without the build's documents"
@@ -987,6 +1013,9 @@ class PromotionProcessing {
             return new BeforeEnabling(productionLucene(lucene.get(), entry), List.of(), PRODUCTION,
                     lucene.get().getName());
         }
+        if (lucene.isPresent() && newVersions.contains(lucene.get().getUuid())) {
+            return new BeforeEnabling(null, List.of(), null, null);
+        }
         if (lucene.isPresent()) {
             return new BeforeEnabling("first delete the shards of index '" + lucene.get().getName() + "' (its "
                                       + "Shards tab) " + fresh,
@@ -997,11 +1026,11 @@ class PromotionProcessing {
     }
 
     /// What a promoted indexing pipeline's filter into a production Lucene index says before it is enabled, in place of
-    /// emptying the index (never done for a promotion). Otherwise, for a source type joining its promoted group as
-    /// V1.1, the handover asks the user to delete the shards of the group's production index, its V1.0 history with
-    /// them, as it asks of a new index holding the build's sample. The build never wrote to the production index (it
-    /// indexed into its test index), and the filter reads only the new version's Events, which the index doesn't hold:
-    /// what can be indexed twice is the history the new version translates again, which is the user's to decide.
+    /// emptying the index (never done for a promotion). Otherwise the handover may ask the user to delete the shards
+    /// of a production index, its history with them, as it asks of a new index holding the build's sample. The build
+    /// never wrote to the production index (it indexed into its test index), and the filter reads only the Events it
+    /// names, which the index doesn't hold. A new version of an indexing pipeline writes to a new Index doc of its own
+    /// ([LuceneIndexVersions]), so its history is never indexed twice into one index.
     ///
     /// @param index The production Lucene index.
     /// @param entry The filter's entry: its source pipelines name the new version.
@@ -1017,10 +1046,7 @@ class PromotionProcessing {
                 : "the Events of " + String.join(", ", sources);
         return "'" + index.getName() + "' is not emptied: it is a production index, never emptied or dropped for a "
                + "promotion (the build indexed only into its test index). Enabled, this filter indexes " + reads
-               + " into it beside what it holds; none of those Events are in it yet. Where the new version's own "
-               + "filter translates streams an earlier version translated and this index holds already (existing "
-               + "streams included), their events are indexed again beside the earlier ones: you decide "
-               + "whether that is meant";
+               + " into it beside what it holds; none of those Events are in it yet";
     }
 
     // A test feed: one of the build's, or one the tools named.

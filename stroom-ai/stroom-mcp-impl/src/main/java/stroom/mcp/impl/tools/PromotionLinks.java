@@ -462,9 +462,14 @@ final class PromotionLinks {
                 : kind + " '" + name + "'");
     }
 
-    // A document linked, its kind in the link's text (e.g. `[translation pipeline ACME-V1.0-Events](...)`), so a
-    // screen reader's list of links tells documents of one name apart.
-    private static String link(final StroomLinks links, final DocRef doc, final String kind) {
+    /// A document linked, its kind in the link's text (e.g. `[translation pipeline ACME-V1.0-Events](...)`), so a
+    /// screen reader's list of links tells documents of one name apart.
+    ///
+    /// @param links How the caller links to Stroom.
+    /// @param doc   The document, its type given.
+    /// @param kind  What the user calls it, e.g. `dashboard`.
+    /// @return The link, as Markdown.
+    static String link(final StroomLinks links, final DocRef doc, final String kind) {
         return "[" + kind + " " + NullSafe.nonBlankStringElse(doc.getName(), doc.getUuid()) + "]("
                + links.documentTarget(doc) + ")";
     }

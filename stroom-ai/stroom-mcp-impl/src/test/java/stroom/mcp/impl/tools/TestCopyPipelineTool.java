@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.IndexVariable;
 import stroom.docref.DocRef;
+import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
@@ -54,12 +55,14 @@ class TestCopyPipelineTool {
 
     private static final String BUILD = PipelineWorld.BUILD;
     private static final String ELASTIC_PIPELINE = "Acme-Events-V1.0-Indexing";
+    private static final String LUCENE_PIPELINE = "Azure-Audit-V1.0-Indexing";
     private static final DocRef CLUSTER = new DocRef("ElasticCluster", "c", "ES_DEV");
     private static final DocRef TEMPLATE = new DocRef(PipelineDoc.TYPE, PipelineWorld.TEMPLATE_UUID,
             "Event Data (Text)");
 
     private final PipelineWorld pipelines = new PipelineWorld();
     private final CopyPipelineTool tool = pipelines.copyTool();
+    private final IndexFields luceneFields = Mockito.mock(IndexFields.class);
 
     @Test
     void copyingATemplateIsRefusedInFavourOfInheriting() {
@@ -190,7 +193,7 @@ class TestCopyPipelineTool {
         source();
         final BuildTestIndexes testIndexes = Mockito.mock(BuildTestIndexes.class);
         Mockito.when(testIndexes.redirect(Mockito.any())).thenReturn(List.of(new BuildTestIndexes.TestIndex(
-                "ACME-INDEX-MCP-TEST", "ti", true, "ACME-INDEX", "ix", List.of())));
+                "ACME-INDEX-MCP-TEST", "ti", true, "ACME-INDEX", "ix", List.of(), false)));
         tool.setTestIndexes(() -> testIndexes);
 
         final Map<String, Object> made = PipelineWorld.json(call("{\"build\": \"" + BUILD + "\", \"source_uuid\": "
@@ -758,6 +761,75 @@ class TestCopyPipelineTool {
         assertNothingCopied();
     }
 
+    @Test
+    void aNewVersionOfALuceneIndexingPipelineWritesToANewIndexDocBesideTheOld() {
+        luceneSource();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> made = PipelineWorld.json(call("{\"build\": \"" + BUILD + "\", \"source_uuid\": "
+                                                                 + "\"p1\", \"new_name\": \"" + LUCENE_PIPELINE
+                                                                 + "\"}", user.context()));
+
+        // Proposed with the version's other names, in the one form.
+        assertThat(user.seen().getLast()).contains("- **Index doc:** a new Lucene Index doc of its own, 'Azure "
+                                                   + "Audit V1.1' beside 'Azure Audit V1.0', which stays as it is");
+        final PipelineDoc copy = pipelines.pipelineNamed("Azure-Audit-V1.1-Indexing");
+        final LuceneIndexDoc indexDoc = (LuceneIndexDoc) docNamed("Azure Audit V1.1");
+        // The copy writes to the new doc, made in the build beside the old with its settings and the plan's fields.
+        assertThat(PipelineDocs.addedProperties(copy)).contains(new PipelineProperty("indexingFilter", "index",
+                new PipelinePropertyValue(new DocRef(LuceneIndexDoc.TYPE, indexDoc.getUuid(), "Azure Audit V1.1"))));
+        assertThat(indexDoc.getVolumeGroupName()).isEqualTo("Fast");
+        assertThat(pipelines.world.records().entry(BUILD, indexDoc.getUuid())).containsEntry("version_of", "ix1");
+        final ArgumentCaptor<FieldPlan> planned = ArgumentCaptor.forClass(FieldPlan.class);
+        Mockito.verify(luceneFields).addPromotedLuceneFields(Mockito.eq(new DocRef(LuceneIndexDoc.TYPE,
+                indexDoc.getUuid(), "Azure Audit V1.1")), planned.capture());
+        // The copied XSLT's plan names the new doc.
+        assertThat(planned.getValue().indexName()).isEqualTo("Azure Audit V1.1");
+        assertThat(KeptMapping.readMapping(((XsltDoc) docNamed("Azure-Audit-V1.1-Indexing-XSLT")).getDescription())
+                .map(kept -> FieldPlan.fromJson(kept.payload()).indexName())).contains("Azure Audit V1.1");
+        assertThat(made.get("lucene_index_docs")).asList().singleElement().asString().contains("Azure Audit V1.1");
+        assertThat(String.valueOf(made.get("note"))).contains("its own Lucene Index doc 'Azure Audit V1.1'",
+                "the old one unchanged");
+        // The old doc is left as it is.
+        assertThat(((LuceneIndexDoc) pipelines.world.docs.get("ix1")).getName()).isEqualTo("Azure Audit V1.0");
+        Mockito.verify(luceneFields, Mockito.never()).addPromotedLuceneFields(Mockito.eq(new DocRef(
+                LuceneIndexDoc.TYPE, "ix1", "Azure Audit V1.0")), Mockito.any());
+    }
+
+    @Test
+    void aNewVersionsIndexDocNameIsProposedFreeAndAnotherDocsNameIsRefused() {
+        luceneSource();
+        // An earlier build left an Index doc of the next version's name: the next free one is proposed.
+        pipelines.world.add(LuceneIndexDoc.TYPE, "Azure Audit V1.1", pipelines.world.folder("System/Feeds/Azure")
+                .uuid, "ix-taken");
+
+        final Map<String, Object> asked = PipelineWorld.json(call("{\"build\": \"" + BUILD + "\", \"source_uuid\": "
+                                                                  + "\"p1\", \"new_name\": \"" + LUCENE_PIPELINE
+                                                                  + "\"}", BuildToolCalls.context()));
+
+        assertThat(asked).containsEntry("status", "needs_names");
+        assertThat(String.valueOf(asked.get("new_version_names"))).contains("lucene_index_docs=[{",
+                "beside=Azure Audit V1.0", "name=Azure Audit V1.2");
+
+        // The user edits the name to one an Index doc has: refused, nothing copied.
+        final Map<String, Object> answer = new LinkedHashMap<>(Map.of("value", true));
+        answer.put("lucene_doc:ix1", "Azure Audit V1.1");
+        final ToolResult refused = call("{\"build\": \"" + BUILD + "\", \"source_uuid\": \"p1\", \"new_name\": \""
+                                        + LUCENE_PIPELINE + "\"}", BuildToolCalls.answering(answer));
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).contains("Lucene Index doc(s) 'Azure Audit V1.1' (ix-taken) exist already",
+                "Nothing was copied", "'Azure Audit V1.2' is free");
+        assertNothingCopied();
+        assertThat(pipelines.world.created).noneMatch(made -> made.startsWith(LuceneIndexDoc.TYPE + ":"));
+
+        // The old doc's own name: refused as any of the original's names are.
+        answer.put("lucene_doc:ix1", "Azure Audit V1.0");
+        final ToolResult same = call("{\"build\": \"" + BUILD + "\", \"source_uuid\": \"p1\", \"new_name\": \""
+                                     + LUCENE_PIPELINE + "\"}", BuildToolCalls.answering(answer));
+        assertThat(same.text()).contains("Lucene Index doc name 'Azure Audit V1.0'");
+    }
+
     static Stream<Arguments> originalNames() {
         return Stream.of(
                 Arguments.of(CopyPipelineTool.NEW_NAME_ARG, ELASTIC_PIPELINE, "pipeline name '" + ELASTIC_PIPELINE
@@ -789,6 +861,32 @@ class TestCopyPipelineTool {
                 // Not known is never free.
                 Arguments.of("acme-events-v1", "acme-events-v2", Presence.unknown("unauthorized"), false,
                         "couldn't be looked up on cluster ES_DEV (unauthorized)", "acme-events-v3"));
+    }
+
+    // p1, a promoted Lucene indexing pipeline writing to the Index doc 'Azure Audit V1.0' with its own XSLT keeping
+    // its index plan, the tool given the new versions' Lucene Index docs.
+    private void luceneSource() {
+        pipelines.template(TEMPLATE.getUuid(), TEMPLATE.getName(), PipelineLayers.layer(TEMPLATE.getUuid())
+                .chain("xsltFilter", "XSLTFilter", "indexingFilter", "IndexingFilter"));
+        final String folder = pipelines.world.folder("System/Feeds/Azure").uuid;
+        final String xsltName = "Azure-Audit-V1.0-Indexing-XSLT";
+        final FieldPlan plan = FieldPlan.fromJson(Map.of("backend", "lucene", "index_name", "Azure Audit V1.0",
+                "time_field", "EventTime", "fields", List.of(
+                        Map.of("name", "EventTime", "type", "date", "source", "EventTime/TimeCreated"),
+                        Map.of("name", "FileName", "type", "keyword", "source", "EventDetail/View/File/Name"))));
+        pipelines.world.add(XsltDoc.TYPE, xsltName, folder, "x1");
+        pipelines.world.docs.put("x1", XsltDoc.builder().uuid("x1").name(xsltName).version("v0")
+                .description(KeptMapping.withMapping("Indexes Azure audit.", "index", plan.toJson()))
+                .data("<xsl:stylesheet/>").build());
+        pipelines.world.add(LuceneIndexDoc.TYPE, "Azure Audit V1.0", folder, "ix1");
+        pipelines.world.docs.put("ix1", LuceneIndexDoc.builder().uuid("ix1").name("Azure Audit V1.0").version("v0")
+                .volumeGroupName("Fast").timeField("EventTime").build());
+        pipelines.productionPipeline("p1", LUCENE_PIPELINE, TEMPLATE, PipelineLayers.layer("p1")
+                .property("xsltFilter", "xslt", new DocRef(XsltDoc.TYPE, "x1", xsltName))
+                .property("indexingFilter", "index", new DocRef(LuceneIndexDoc.TYPE, "ix1", "Azure Audit V1.0")));
+        tool.setLuceneVersions(() -> new LuceneIndexVersions(pipelines.world.guard(), pipelines.world.records(),
+                pipelines.world.documentAccess, luceneFields, new PipelineIndex(() -> pipelines.feeds.docFinder,
+                pipelines.world.documentAccess)));
     }
 
     // p1, a promoted Elasticsearch indexing pipeline writing to the index on ES_DEV with its own XSLT, and the

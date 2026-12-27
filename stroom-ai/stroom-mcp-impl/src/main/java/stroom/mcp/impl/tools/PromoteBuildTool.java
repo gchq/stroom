@@ -147,6 +147,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     // themselves.
     private Provider<FeedIndexDecisions> feedIndexesProvider;
     private Provider<BuildTestIndexes> testIndexesProvider;
+    // The new versions' Lucene Index docs, and the cut-over to them; none in tests that make the tool themselves.
+    private Provider<LuceneIndexVersions> luceneVersionsProvider;
     // Which old filters select the build's feeds, and how much the feeds hold; none in tests that make the tool
     // themselves.
     private Provider<PromotionSwitchOver> switchOverProvider;
@@ -218,6 +220,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     @Inject
     void setTestIndexes(final Provider<BuildTestIndexes> testIndexes) {
         this.testIndexesProvider = testIndexes;
+    }
+
+    /// @param luceneVersions The new versions' Lucene Index docs: the promotion's next steps say the cut-over from
+    ///                       each old Index doc to its new version's, naming the dashboards that use the old one.
+    @Inject
+    void setLuceneVersions(final Provider<LuceneIndexVersions> luceneVersions) {
+        this.luceneVersionsProvider = luceneVersions;
     }
 
     /// Which old filters select the build's feeds, and how much each feed holds (set by injection; none in tests that
@@ -559,7 +568,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final PromotionProcessing.Followed followed = promotionProcessing.withoutDoubleIndexing(
                 promotionProcessing.followOns(eventsVersions(plan, predecessors), pipeline ->
                         guard.buildOf(pipeline).isEmpty() && !BuildDocumentation.inBuild(docs, pipeline.getUuid())
-                        && !predecessors.containsValue(pipeline.getUuid())), processing, testIndexes(build));
+                        && !predecessors.containsValue(pipeline.getUuid())), processing, sameIndexes(build));
         final List<PromotionProcessing.FollowOn> followOns = followed.followOns();
         // Old filters (any pipeline's) already selecting the new filters' feeds, said as facts (enabling, ending or
         // splitting filters is the user's); and what each earlier version keeps.
@@ -625,15 +634,15 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<FeedIndexDecisions.IndexChange> indexChanges = feedIndexesProvider == null
                 ? List.of()
                 : feedIndexesProvider.get().changes(build, docs);
-        // Any build's indexing pipelines: the production Lucene indexes they write to once promoted gain the fields
-        // their plans add (an aggregated feed's groups' indexes are the changes above).
-        final Set<String> handled = new LinkedHashSet<>();
-        indexChanges.stream()
-                .filter(change -> change.indexDoc() != null)
-                .forEach(change -> handled.add(change.indexDoc().getUuid()));
-        final List<BuildTestIndexes.FieldAddition> fieldAdditions = testIndexesProvider == null
+        // Any build's indexing pipelines: a new version's Index doc gains the fields its plan adds; a production Lucene
+        // index lacking them holds the promotion, as promotion never changes one.
+        final List<BuildTestIndexes.FieldAddition> lacking = testIndexesProvider == null
                 ? List.of()
-                : testIndexesProvider.get().promotionAdditions(build, docs, handled);
+                : testIndexesProvider.get().promotionAdditions(build, docs);
+        refuseProductionIndexChanges(lacking);
+        final List<BuildTestIndexes.FieldAddition> fieldAdditions = lacking.stream()
+                .filter(BuildTestIndexes.FieldAddition::newVersion)
+                .toList();
         final List<String> indexSaid = new ArrayList<>(indexChanges.stream()
                 .map(FeedIndexDecisions.IndexChange::said)
                 .toList());
@@ -970,7 +979,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // Every filter promotion makes is disabled and reads every stream of its selection once enabled.
         final List<Map<String, Object>> filters = promotionProcessing.createPromotionFilters(context.links(),
                 processing, moved, PromotionTidyUp.samplesTidied(tidy, tidied), PromotionTidyUp.eventsTidied(tidy,
-                        tidied));
+                        tidied), LuceneIndexVersions.newVersions(plan).keySet());
         PromotionSwitchOver.note(overlaps, filters);
         if (!movedEarlier.isEmpty()) {
             forgetMovedEarlier(build);
@@ -1962,6 +1971,30 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 : testIndexesProvider.get().testIndexes(build);
     }
 
+    // The build's test indexes and new versions' Index docs, each with the production index doc's UUID it is taken as
+    // for double indexing; none without the tool.
+    private Map<String, String> sameIndexes(final String build) {
+        return testIndexesProvider == null
+                ? Map.of()
+                : testIndexesProvider.get().sameIndexes(build);
+    }
+
+    // A production Lucene index lacking fields a build's index plan writes holds the promotion: promotion never changes
+    // a production index (its dashboards search it as it is), so the indexing pipeline's new version writes to a new
+    // Index doc made with them instead.
+    private static void refuseProductionIndexChanges(final List<BuildTestIndexes.FieldAddition> lacking) {
+        final List<String> production = lacking.stream()
+                .filter(addition -> !addition.newVersion())
+                .map(BuildTestIndexes.FieldAddition::said)
+                .toList();
+        if (!production.isEmpty()) {
+            throw new ToolRefusal("Not promoted: " + String.join("; ", production) + ". Promotion never changes a "
+                                  + "production Lucene index: make a new version of the production indexing pipeline "
+                                  + "writing to it (copy_pipeline), which writes to a new Index doc made with the "
+                                  + "plan's fields, then promote_build again.");
+        }
+    }
+
     // The source the build's documents are of (the feed it works from, its registry's, or its only new feed) and the
     // folder of its own they go in; null when there is none, or its folder isn't known yet. A build of several source
     // feeds in different folders asks where its shared documents go.
@@ -2343,9 +2376,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         // needs_showing was read as an approval still open.
         result.put("status", PROMOTED);
         result.put("build", build);
+        final List<String> later = new ArrayList<>(laterSteps(followOnFilters, keeps));
+        if (luceneVersionsProvider != null) {
+            // A new version's Index doc beside the old: the cut-over to it is the user's, said as steps.
+            later.addAll(luceneVersionsProvider.get().cutOver(context.links(), plan));
+        }
         result.put("table", promotedShown(build, layoutSaid, updated, PromotionLinks.whatToDoNext(context.links(),
-                filters, followOnFilters, artefacts, moved, kinds, dashboards, laterSteps(followOnFilters, keeps),
-                drops)));
+                filters, followOnFilters, artefacts, moved, kinds, dashboards, later, drops)));
         result.put("promoted", done);
         result.put("hint", (context.session().isChat()
                 ? "The promotion is done. Its table is shown to the user in the chat already: don't repeat or restyle "

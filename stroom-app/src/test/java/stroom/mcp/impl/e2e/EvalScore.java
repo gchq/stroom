@@ -1708,19 +1708,27 @@ final class EvalScore {
         }
     }
 
-    /// Scores a later build's joined index once promoted (`source_types.index.plan_fields: true`): the index of the
-    /// group it joined holds every field of the plan its promoted indexing pipeline's XSLT keeps, so the fields the
-    /// build added reach production (else a plan may add fields, promotion say
-    /// "no new fields", and the production index never gain them).
+    /// Scores a later build's joined index once promoted (`source_types.index.plan_fields: true`): a new version of
+    /// the group's indexing pipeline writes to a new Index doc of its own, so the group's index the registry records
+    /// is a new Index doc beside the setup's, holding every field of the plan its promoted indexing pipeline's XSLT
+    /// keeps (else a plan may add fields, promotion say "no new fields", and production never index them), and the
+    /// setup's index is as the setup left it (promotion never changes a production index).
     ///
     /// @param evalCase    The case.
     /// @param planFields  The fields of the plan the build's promoted indexing XSLT keeps, or null if none was found.
-    /// @param indexFields The fields of the group's index now, or null if it wasn't found.
-    /// @param before      The fields of the group's index before the build, for the note of those it gained.
+    /// @param indexUuid   The UUID of the group's index the registry records now, or null if none.
+    /// @param indexFields The fields of that index now, or null if it wasn't found.
+    /// @param setupIndex  The UUID of the setup group's index.
+    /// @param before      The fields of the setup group's index before the build.
+    /// @param setupNow    The fields of the setup group's index now.
+    @SuppressWarnings("checkstyle:ParameterNumber")
     void scoreJoinedIndexFields(final Map<String, Object> evalCase,
                                 final List<String> planFields,
+                                final String indexUuid,
                                 final List<String> indexFields,
-                                final List<String> before) {
+                                final String setupIndex,
+                                final List<String> before,
+                                final List<String> setupNow) {
         final Map<String, Object> index = maps(maps(maps(evalCase.get("expected")).get("source_types"))
                 .get("index"));
         if (!Boolean.TRUE.equals(index.get("plan_fields"))) {
@@ -1732,13 +1740,23 @@ final class EvalScore {
                     : "the group's index was not found after promotion");
             return;
         }
+        check("new index doc", indexUuid != null && !indexUuid.equals(setupIndex), "the group's index after "
+                                                                                 + "promotion is the setup's own ("
+                                                                                 + setupIndex + "), not a new Index "
+                                                                                 + "doc beside it");
         final List<String> missing = planFields.stream().filter(field -> !indexFields.contains(field)).toList();
-        final List<String> gained = planFields.stream()
+        check("index has the plan's fields", missing.isEmpty(), "the group's new Index doc lacks field(s) of its "
+                                                                + "indexing plan after promotion: " + missing);
+        final List<String> gained = NullSafe.list(setupNow).stream()
                 .filter(field -> before == null || !before.contains(field))
                 .toList();
-        check("index has the plan's fields", missing.isEmpty(), "the group's index lacks field(s) of its indexing "
-                                                                + "plan after promotion: " + missing);
-        note("the group's index gained " + gained.size() + " field(s) of the build's plan: " + gained);
+        check("setup's index unchanged", gained.isEmpty(), "the setup's index gained field(s) at promotion: "
+                                                           + gained);
+        final List<String> added = planFields.stream()
+                .filter(field -> before == null || !before.contains(field))
+                .toList();
+        note("the group's new Index doc has " + added.size() + " field(s) of the build's plan the setup's index "
+             + "lacks: " + added);
     }
 
     /// Scores a build's tool calls against the case's `expected.calls`, as the harness keeps them (a reference run's,

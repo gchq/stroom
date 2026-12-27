@@ -247,8 +247,20 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 ? "Documents already indexed keep the old type"
                 : "Elasticsearch can't change a field's type");
 
-        // Saved again from the resolved plan: promotion adds its new fields to the shared index.
+        // Saved again from the resolved plan. A production Lucene index is never given fields: promotion is held, the
+        // way on a new version of the indexing pipeline, writing to a new Index doc of its own.
         json("save_xslt", args("build", later, "uuid", laterXslt, "index_plan", laterPlan));
+        if (lucene) {
+            final String unchanged = refusal("promote_build", args("build", later, "destinations", destinations));
+            dump("promote_build production lucene", unchanged);
+            assertThat(unchanged).contains("Not promoted: production index " + index + " lacks " + renamed,
+                    "Promotion never changes a production Lucene index", "copy_pipeline");
+            final Map<String, Object> doc = map(firstIndex, "index_doc");
+            assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, (String) doc.get("uuid")))).contains(typeField)
+                    .doesNotContain(renamed);
+            return;
+        }
+        // On Elasticsearch, promotion records its new fields for the shared index (its template the admin's).
         promote(later, Map.of("XSLT", folder, "Pipeline", folder));
         // The index's change shown right above the approval.
         assertThat(lastShown()).contains("#### Index changes", "adds", renamed, "forward only")
@@ -263,11 +275,6 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
             assertThat(field.type()).isEqualTo("long");
         });
         assertThat(map(laterIndex, "added_by")).containsEntry(renamed, later).containsEntry(typeField, first);
-        if (lucene) {
-            final Map<String, Object> doc = map(laterIndex, "index_doc");
-            assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, (String) doc.get("uuid")))).contains(renamed,
-                    typeField);
-        }
     }
 
     @Test
@@ -460,8 +467,8 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
     void aNewVersionOfAProductionIndexingPipelineIndexesIntoTheBuildsTestIndexNotTheProductionOne() {
         // What this guards against: a later build's working copy of the group's indexing pipeline, processed in the
         // build, indexed the sample's Events into the live production index, each document without the build's new
-        // fields, and the documents could not be taken out again. A copy is always a new version, writing to the
-        // same Lucene index: still the build's test index while in the build.
+        // fields, and the documents could not be taken out again. A copy is always a new version, writing to a new
+        // Index doc of its own beside the production one: the build's test index stands in for it in the build.
         final String feed = "E2E-PEGA-IDX-WC";
         final String folder = "E2E Feeds/PegaIdxWc";
         final String securityIndex = "e2e-pega-wc-pega-security";
@@ -516,6 +523,13 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 .findFirst()
                 .orElseThrow();
         assertThat(copyXslt).isNotEqualTo(securityXslt);
+        // The new version's own Index doc, named as the pipeline's version changes, made in the build.
+        final Map<String, Object> newDoc = list(copied, "lucene_index_docs").getFirst();
+        final String newIndex = (String) newDoc.get("uuid");
+        assertThat(newDoc).containsEntry("name", securityIndex + "-V1.1");
+        assertThat(folderOf(newIndex)).contains(later);
+        assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, newIndex)))
+                .containsAll(luceneFields(new DocRef(LuceneIndexDoc.TYPE, indexDoc)));
         final Map<String, Object> widened = new LinkedHashMap<>(securityPlan);
         final List<Map<String, Object>> fields = new ArrayList<>(list(securityPlan, "fields"));
         fields.add(Map.of("name", "NewVersionOnly", "type", "keyword", "source", "EventSource/Generator"));
@@ -528,12 +542,13 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         dump("create_processor_filter new version", filter);
         // The test index is made with the copy, and reported again as the build's when processing starts.
         final Map<String, Object> made = list(copied, "test_index").getFirst();
-        assertThat(made).containsEntry("name", securityIndex + "-MCP-TEST").containsEntry("made", true);
+        assertThat(made).containsEntry("name", securityIndex + "-V1.1-MCP-TEST").containsEntry("made", true);
         final Map<String, Object> test = list(filter, "test_index").getFirst();
-        assertThat(test).containsEntry("name", securityIndex + "-MCP-TEST").containsEntry("made", false)
+        assertThat(test).containsEntry("name", securityIndex + "-V1.1-MCP-TEST").containsEntry("made", false)
                 .containsEntry("uuid", made.get("uuid"));
         final String testIndex = (String) test.get("uuid");
-        assertThat(String.valueOf(filter.get("test_index_note"))).contains("never written to by the build");
+        assertThat(String.valueOf(filter.get("test_index_note"))).contains("the new version's own Index doc, which "
+                                                                           + "stays empty until promoted");
         processAll();
         flushIndexShards();
         final Map<String, Object> gate = json("wait_for_processing", args("pipeline_uuid", copy, "stream_ids",
@@ -541,38 +556,52 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         assertThat(gate).as("no unknown fields: %s", gate).containsEntry("gate", "pass");
 
         // The production index is unchanged: the sample's documents are in the build's test index, which mirrors
-        // the production index with the build's new field.
+        // the new Index doc with the build's new field; the new Index doc stays empty.
         assertThat(documents(indexDoc)).as("the production index's documents").isEqualTo(count);
         assertThat(documents(testIndex)).as("the build's test index's documents").isEqualTo(count);
+        assertThat(documents(newIndex)).as("the new Index doc's documents").isZero();
         assertThat(folderOf(testIndex)).contains(later);
         assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, testIndex))).contains("NewVersionOnly")
                 .containsAll(luceneFields(new DocRef(LuceneIndexDoc.TYPE, indexDoc)));
-        // verify_index given the production index searches the test index.
-        final Map<String, Object> verified = agreed("verify_index", args("build", later, "index_uuid", indexDoc,
+        // verify_index given the new Index doc searches the test index.
+        final Map<String, Object> verified = agreed("verify_index", args("build", later, "index_uuid", newIndex,
                 "backend", "lucene", "stream_ids", securityEvents, "expected_documents", count,
                 "fields", List.of("StreamId", "EventId", securityPlan.get("time_field")), "pipeline_uuid", copy));
         dump("verify_index new version", verified);
         assertThat(verified).containsEntry("passed", true).containsKey("test_index");
         assertThat(map(verified, "dashboard")).containsEntry("saved", false);
 
-        // Promoted: the review says the production index gains the plan's new field (no registry in this build:
-        // any build's indexing, not only an aggregated feed's group), the new version and its XSLT go beside the
-        // original, which is left as it was, the test index is tidied up (its shards, then it, deleted), and the
-        // production index's documents are still the first build's alone.
+        // Promoted: the new version, its XSLT and its new Index doc go beside the originals, which are left as they
+        // were (the production index never gains the plan's new field), the test index is tidied up (its shards,
+        // then it, deleted), and the production index's documents are still the first build's alone. The cut-over
+        // is the user's, said in the next steps.
         final Map<String, Object> laterDestinations = Map.of("Pipeline", folder, "XSLT", folder, "Index", folder);
-        promote(later, laterDestinations);
-        // The index's change and the tidy-up shown right above the approval.
-        assertThat(lastShown()).contains("adds NewVersionOnly", "forward only")
-                .containsIgnoringCase("index " + securityIndex)
-                .containsIgnoringCase("test index '");
+        final Map<String, Object> promoted = json("promote_build", args("build", later, "destinations",
+                laterDestinations));
+        dump("promote_build " + later, promoted);
+        assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
+        // The tidy-up shown right above the approval.
+        assertThat(lastShown()).containsIgnoringCase("test index '").doesNotContain("lacks NewVersionOnly");
         assertThat(documents(indexDoc)).isEqualTo(count);
         assertThat(documents(testIndex)).as("the test index's shards are deleted").isZero();
         assertThat(exists(testIndex)).as("the test index doc is deleted").isFalse();
         assertThat(exists(indexDoc)).isTrue();
+        assertThat(exists(newIndex)).isTrue();
+        // In the group's layout, each version's documents in a folder of their own: V1.1's beside V1.0's.
+        final String oldFolder = folderOf(indexDoc);
+        assertThat(folderOf(newIndex)).isEqualTo(oldFolder.substring(0, oldFolder.lastIndexOf('/')) + "/V1.1");
         assertThat(readXslt(copyXslt).getDescription()).contains("NewVersionOnly");
         assertThat(readXslt(securityXslt).getDescription()).doesNotContain("NewVersionOnly");
         assertThat(folderOf(copy)).isNotEqualTo(folderOf(securityIndexing));
-        assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, indexDoc))).contains("NewVersionOnly");
+        assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, indexDoc))).doesNotContain("NewVersionOnly");
+        assertThat(luceneFields(new DocRef(LuceneIndexDoc.TYPE, newIndex))).contains("NewVersionOnly");
+        // The cut-over steps, the user's: the dashboards on the old Index doc (a promoted verification dashboard,
+        // say) named for updating, or none.
+        assertThat(String.valueOf(promoted.get("table"))).contains("Once the indexing filter has processed every "
+                                                                   + "stream into the", "delete '" + securityIndex
+                                                                                        + "' and its shards")
+                .containsAnyOf("update each dashboard that uses '" + securityIndex + "' to use '" + securityIndex
+                               + "-V1.1' instead", "no dashboard needs updating: none uses '" + securityIndex + "'");
 
         // Production indexing of a new stream, through the promoted pipelines (the new version indexing): no field
         // unknown to the index, and the new field searchable.
@@ -589,7 +618,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 .toList();
         assertThat(logged).as("production indexing after stream %s", next)
                 .noneMatch(errors -> errors.contains("unknown field"));
-        final Map<String, Object> found = json("search_events", args("index", indexDoc, "where",
+        final Map<String, Object> found = json("search_events", args("index", newIndex, "where",
                 List.of(Map.of("field", "NewVersionOnly", "value", "Pega")), "limit", 3, "all_streams", true,
                 "time_from", "2000-01-01T00:00:00.000Z"));
         dump("search_events NewVersionOnly", found);
@@ -681,8 +710,9 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         final String copy = uuidOf(copied);
         // Each defect said apart: checked softly until the review.
         final SoftAssertions softly = new SoftAssertions();
+        final String newIndex = (String) list(copied, "lucene_index_docs").getFirst().get("uuid");
         softly.assertThat(jsonOf(copied.get("test_index"))).as("the copy's test index: %s", copied)
-                .contains("\"name\":\"" + group.index() + "-MCP-TEST\"", group.indexDoc());
+                .contains("\"name\":\"" + group.index() + "-V1.1-MCP-TEST\"", newIndex);
         softly.assertThat(String.valueOf(copied.get("test_index_note"))).contains("Make no test index of your own");
 
         // The agent makes a test index of its own all the same, verifies the copy's indexing into it, and points the
@@ -701,7 +731,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         dump("verify_index own test index", verified);
         final String ownDashboard = String.valueOf(map(verified, "dashboard").get("uuid"));
         assertThat(map(verified, "dashboard")).containsEntry("saved", true);
-        setIndex(copy, group.indexDoc());
+        setIndex(copy, newIndex);
 
         final Map<String, Object> destinations = Map.of("Pipeline", group.folder(), "XSLT", group.folder(),
                 "Index", group.folder());
@@ -726,14 +756,18 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         assertThat(exists(group.indexDoc())).isTrue();
         assertThat(jsonOf(promoted.get("tidied_up"))).contains(group.feed() + "-MCP-TEST");
         // The group's production index is never put up for emptying (otherwise the handover may ask the
-        // user to delete its shards, its V1.0 history with them): its new filter reads only the V1.1 Events.
+        // user to delete its shards, its V1.0 history with them): the copy's filter indexes the V1.1 Events into the
+        // new Index doc, promoted empty beside it, so nothing comes before enabling it.
+        // In the group's layout, each version's documents in a folder of their own: the new Index doc in V1.1's,
+        // beside V1.0's.
+        assertThat(exists(newIndex)).isTrue();
+        final String oldFolder = folderOf(group.indexDoc());
+        assertThat(folderOf(newIndex)).isEqualTo(oldFolder.substring(0, oldFolder.lastIndexOf('/')) + "/V1.1");
         final Map<String, Object> handedOver = list(promoted, "processing_filters").stream()
                 .filter(filter -> String.valueOf(filter.get("pipeline")).equals(copied.get("name")))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("No filter for the copy: " + promoted));
-        assertThat(String.valueOf(handedOver.get("before_enabling")))
-                .contains("'" + group.index() + "' is not emptied: it is a production index")
-                .doesNotContain("delete the shards");
+        assertThat(String.valueOf(handedOver.get("before_enabling"))).doesNotContain("delete the shards", "emptied");
         // Nothing asks the user to empty the production index: no button, and how to start processing links the
         // promoted pipelines and the earlier versions beside them.
         assertThat(String.valueOf(promoted.get("table"))).doesNotContain("delete its shards");

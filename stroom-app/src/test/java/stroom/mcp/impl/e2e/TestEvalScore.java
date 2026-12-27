@@ -1116,40 +1116,50 @@ class TestEvalScore {
     }
 
     @Test
-    void aJoinedIndexHasThePlansFieldsOncePromoted() {
-        // The plan adds four fields: promotion must not say "no new fields" and leave the production index without
-        // them.
+    void aJoinedIndexIsANewIndexDocWithThePlansFieldsOncePromotedTheSetupsUnchanged() {
+        // The plan adds a field: the group's index after promotion is a new Index doc holding it, never the setup's
+        // index changed under its dashboards.
         final Map<String, Object> evalCase = expecting(Map.of("source_types", Map.of(
                 "index", Map.of("fields_added", "when_needed", "plan_fields", true))));
         final List<String> plan = List.of("StreamId", "EventTime", "FileName");
+        final List<String> setup = List.of("StreamId", "EventTime", "UserId");
 
-        final EvalScore gained = new EvalScore("c");
-        gained.scoreJoinedIndexFields(evalCase, plan, List.of("StreamId", "EventTime", "UserId", "FileName"),
-                List.of("StreamId", "EventTime", "UserId"));
-        assertThat(gained.sourceTypes()).as("%s", gained.toMap()).isTrue();
-        assertThat(String.valueOf(gained.toMap().get("notes"))).contains("gained 1 field(s)", "FileName");
+        final EvalScore newDoc = new EvalScore("c");
+        newDoc.scoreJoinedIndexFields(evalCase, plan, "i-new", List.of("StreamId", "EventTime", "UserId",
+                "FileName"), "i-web", setup, setup);
+        assertThat(newDoc.sourceTypes()).as("%s", newDoc.toMap()).isTrue();
+        assertThat(String.valueOf(newDoc.toMap().get("notes"))).contains("has 1 field(s) of the build's plan",
+                "FileName");
+
+        // The setup's own index, given the plan's field at promotion: two problems.
+        final EvalScore changed = new EvalScore("c");
+        changed.scoreJoinedIndexFields(evalCase, plan, "i-web", List.of("StreamId", "EventTime", "UserId",
+                "FileName"), "i-web", setup, List.of("StreamId", "EventTime", "UserId", "FileName"));
+        assertThat(changed.sourceTypes()).isFalse();
+        assertThat((List<String>) changed.toMap().get("problems")).containsExactly(
+                "the group's index after promotion is the setup's own (i-web), not a new Index doc beside it",
+                "the setup's index gained field(s) at promotion: [FileName]");
 
         final EvalScore lacking = new EvalScore("c");
-        lacking.scoreJoinedIndexFields(evalCase, plan, List.of("StreamId", "EventTime", "UserId"),
-                List.of("StreamId", "EventTime", "UserId"));
+        lacking.scoreJoinedIndexFields(evalCase, plan, "i-new", setup, "i-web", setup, setup);
         assertThat(lacking.sourceTypes()).isFalse();
         assertThat((List<String>) lacking.toMap().get("problems")).containsExactly(
-                "the group's index lacks field(s) of its indexing plan after promotion: [FileName]");
+                "the group's new Index doc lacks field(s) of its indexing plan after promotion: [FileName]");
 
         // Nothing found to score: a plain problem, never a pass.
         final EvalScore noPlan = new EvalScore("c");
-        noPlan.scoreJoinedIndexFields(evalCase, null, List.of("StreamId"), List.of());
+        noPlan.scoreJoinedIndexFields(evalCase, null, "i-new", List.of("StreamId"), "i-web", List.of(), setup);
         assertThat((List<String>) noPlan.toMap().get("problems")).containsExactly(
                 "no index plan found on the build's promoted indexing pipeline");
         final EvalScore noIndex = new EvalScore("c");
-        noIndex.scoreJoinedIndexFields(evalCase, plan, null, List.of());
+        noIndex.scoreJoinedIndexFields(evalCase, plan, null, null, "i-web", List.of(), setup);
         assertThat((List<String>) noIndex.toMap().get("problems")).containsExactly(
                 "the group's index was not found after promotion");
 
         // Not asked for: not scored.
         final EvalScore unasked = new EvalScore("c");
         unasked.scoreJoinedIndexFields(expecting(Map.of("source_types", Map.of("index", Map.of("fields_added",
-                "when_needed")))), plan, List.of(), List.of());
+                "when_needed")))), plan, "i-new", List.of(), "i-web", List.of(), List.of());
         assertThat(unasked.toMap().get("problems")).asList().isEmpty();
     }
 

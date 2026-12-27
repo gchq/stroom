@@ -2261,7 +2261,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     /// Scores a later build's joined index once promoted ([EvalScore#scoreJoinedIndexFields]): the fields of the plan
-    /// its indexing pipeline's XSLT keeps, against the group's index as the registry records it now.
+    /// its indexing pipeline's XSLT keeps, against the group's index as the registry records it now (a new Index doc,
+    /// beside the setup's), and the setup's index as it is now against what the setup left.
     ///
     /// @param evalCase The case.
     /// @param score    Its score.
@@ -2288,9 +2289,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 ? null
                 : luceneFields(new DocRef(LuceneIndexDoc.TYPE, String.valueOf(doc)));
         final String before = setup.before().snapshot().getOrDefault("index", "");
-        score.scoreJoinedIndexFields(evalCase, planFields, indexFields, before.isBlank()
+        final String setupIndex = setup.built().indexed().index();
+        final List<String> setupNow = luceneFields(new DocRef(LuceneIndexDoc.TYPE, setupIndex));
+        score.scoreJoinedIndexFields(evalCase, planFields, doc == null
+                ? null
+                : String.valueOf(doc), indexFields, setupIndex, before.isBlank()
                 ? List.of()
-                : List.of(before.split(",")));
+                : List.of(before.split(",")), setupNow);
     }
 
     // The fields of the index plan the XSLT a pipeline's own layer names keeps; null where it names none keeping a
@@ -3929,8 +3934,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     // The events in a Lucene index, through its pipeline, found by the verification searches. A later build's new
-    // group gets an index of its own, named like the setup group's; the setup's group, joined, indexes into its own
-    // index through a working copy of its indexing pipeline, the build's plan written to the copy's XSLT.
+    // group gets an index of its own, named like the setup group's; the setup's group, joined, indexes into the new
+    // Index doc of its indexing pipeline's new version, the build's plan written to the copy's XSLT.
     private Indexed index(final String build,
                           final String feed,
                           final String group,
@@ -3947,6 +3952,19 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         // version's of a feed of no groups.
         final boolean joins = before != null && (newVersion
                                                  || group != null && group.equalsIgnoreCase(setup.built().group()));
+        // The setup's indexing pipeline's new version, made first: it writes to a new Index doc of its own, beside the
+        // setup's. The plan is drafted under the group's index name, as the registry has it: promotion records the new
+        // Index doc as the group's index.
+        final Map<String, Object> copied = joins
+                ? agreed("copy_pipeline", args("build", build, "source_uuid", before.pipeline(), "new_name",
+                        newerVersion(nameOf(before.pipeline()))))
+                : null;
+        final Map<String, Object> newIndexDoc = copied == null
+                ? null
+                : list(copied, "lucene_index_docs").stream()
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("The indexing pipeline's new version has no Index doc "
+                                                              + "of its own: " + copied));
         final String indexName;
         if (before == null) {
             indexName = feed + "-INDEX";
@@ -3976,11 +3994,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final String index;
         final String pipeline;
         if (joins) {
-            index = before.index();
             // The group's indexing pipeline as its new version, named as a new version of its predecessor (its
-            // version token made newer, or -V1.1 after it where it has none), writing to the group's index.
-            final Map<String, Object> copied = agreed("copy_pipeline", args("build", build, "source_uuid",
-                    before.pipeline(), "new_name", newerVersion(nameOf(before.pipeline()))));
+            // version token made newer, or -V1.1 after it where it has none), writing to its own new Index doc.
+            index = String.valueOf(newIndexDoc.get("uuid"));
             pipeline = uuidOf(copied);
             final String xslt = list(copied, "copied_documents").stream()
                     .filter(doc -> "XSLT".equals(doc.get("type")))
@@ -4018,8 +4034,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final Map<String, Object> verified = agreed("verify_index", args("build", build, "index_uuid", index,
                 "backend", "lucene", "stream_ids", events, "expected_documents", score.events(),
                 "fields", List.of("StreamId", "EventId", plan.get("time_field"))));
-        // A joined group's working copy indexes into the build's test index, which has the plan's new fields: the
-        // production index is left as it is until promotion.
+        // A joined group's new version indexes into the build's test index standing in for its new Index doc, both
+        // with the plan's new fields: the production index is never changed.
         final boolean indexed = "pass".equals(gate.get("gate")) && Boolean.TRUE.equals(verified.get("passed"));
         score.indexed(indexed);
         final Map<String, Object> documented = agreed("write_documentation", args("build", build,

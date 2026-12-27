@@ -4764,9 +4764,13 @@ the approval form list `index_changes` (`index <name> (group <g>, feed <f>): ...
 forward only, or an index recorded or replaced by a new version); once approved, the registry records each group's
 index (`indexes`, by index name: `index`, `backend`, `index_doc`, `fields`, `added_by`, `groups`, `output_feeds`,
 `replaces`; a group leaving an index for a new version or a shared one is taken off it, and an index left with no
-group dropped) and the feed's shared backend and naming where none were recorded, and a Lucene index doc beside the
-feed gains the fields it lacks (`IndexFields.addPromotedLuceneFields`). An Elasticsearch index's fields come from its
-template, the cluster admin's to commit. Nothing is reindexed. A registry recorded the older way (indexes by
+group dropped) and the feed's shared backend and naming where none were recorded. A production Lucene index doc is
+never given fields: a new version of the group's indexing pipeline writes to a new Index doc of its own, made with the
+plan's fields (`copy_pipeline`), and the registry records it as the group's index (a plan drafted under the group's
+index name is taken for it too). A plan that would add fields to a production Lucene index otherwise (another group's
+shared index, say) holds the promotion: `Not promoted: production index <name> lacks <fields>, which group '<g>''s
+index plan writes. Promotion never changes a production Lucene index: ...`. An Elasticsearch index's fields
+come from its template, the cluster admin's to commit. Nothing is reindexed. A registry recorded the older way (indexes by
 output feed) is read by each entry's `index` and `groups`, and rewritten by index name.
 
 The promoted indexing pipelines' filters keep their sample filters' `Pipeline` condition (the Events of the source
@@ -5125,8 +5129,8 @@ streams.
   version, and the followed filter's own minimum creation time, created **disabled** (`copied_from`, `reads`,
   `in_place_of`). One already made (promoted again) isn't made twice. The filter it follows is never
   changed, disabled or removed. A follow-on pipeline with a new version of its own in the build (`version_of`) is
-  passed over, and so is one writing to the index (a test index taken as the production index it stands in for; an
-  Elasticsearch index by name) that a pipeline the build promotes indexes the new version's Events into already, or
+  passed over, and so is one writing to the index (a test index taken as the production index it stands in for, and a
+  new version's own Lucene Index doc as the index it is a new version of; an Elasticsearch index by name) that a pipeline the build promotes indexes the new version's Events into already, or
   an earlier follow-on does (`withoutDoubleIndexing`): never two filters handed over indexing the same Events into
   the same index (e.g. the build's indexing pipeline, made afresh, and a follow-on on the
   production one both indexing the V1.1 Events into the group's index). Those are said in
@@ -5177,10 +5181,19 @@ everything twice); the build's own filters never count as covering (`build_filte
   up for emptying (otherwise the handover may ask the user to delete the shards of the group's
   production index, its V1.0 history with them, before the V1.1 indexing filter). Its `before_enabling` says instead
   (`PromotionProcessing.productionLucene`) that it is a production index, never emptied or dropped for a promotion
-  (the build indexed only into its test index); that the filter indexes only the new version's Events, none of which
-  it holds yet, beside what it holds; and that where the new version's own filter translates streams an earlier
-  version translated and the index holds already, their events are indexed again: the user decides with the admin
-  whether that is meant, or limits that filter in Stroom to the streams arriving from now on. No button.
+  (the build indexed only into its test index), and that the filter indexes only the Events it names, none of which
+  it holds yet, beside what it holds. No button. A new version's own Lucene Index doc (`copy_pipeline`) is empty
+  when moved (the build indexed into a test index standing in for it): nothing comes before enabling its filter.
+
+**A new version's Lucene Index doc.** It is moved beside the old Index doc, which promotion never changes: a production
+Lucene index lacking fields a build's plan writes holds the promotion (`Not promoted: production index <name> lacks
+<fields>, which the build's index plan writes. Promotion never changes a production Lucene index: make a new version
+of the production indexing pipeline writing to it (copy_pipeline) ...`), and the new doc gains the plan's fields it
+lacks (`BuildTestIndexes.promotionAdditions`). The table's What to do next gives the cut-over as the user's steps,
+changing nothing (`LuceneIndexVersions.cutOver`): once the indexing filter has processed every stream into the new
+doc, update each dashboard that uses the old doc to use the new one (each found through Stroom's dependencies and
+linked; or that none does); when satisfied, disable the processor filters indexing into the old doc (its pipelines
+linked), then delete it and its shards.
 
 Versions and unchanged reviews:
 
@@ -8565,8 +8578,15 @@ pipeline's change where they hold the same token, else bump their own. For an El
 index name's last token goes up (`acme-events-v1` to `acme-events-v2`; none: `-v2`, before the first variable,
 `acme-events{_suffix}` to `acme-events-v2{_suffix}`), the copy's ElasticIndexingFilter gets it, and each Elastic Index
 doc outside the build naming exactly the old index gets a new doc in the build for the new one (its settings and
-fields, `version_of` the old), beside it. A new version under any of the original's names (pipeline, document, index,
-Elastic Index doc) is refused. A `new_name` with its version elsewhere is refused with the name expected; one with the
+fields, `version_of` the old), beside it. For a pipeline whose IndexingFilter writes to a Lucene Index doc outside any
+build, a new Index doc is proposed beside it (`LuceneIndexVersions`): the old doc's name as the pipeline's version
+changes (`Azure Audit V1.0` to `Azure Audit V1.1`; the next free version where a Lucene Index doc has that name),
+editable in the form (`Lucene Index doc for it (beside <old>)`); once confirmed it is made in the build with the old
+doc's settings and fields and the fields of the plan the copied indexing XSLT keeps (whose `index_name` is renamed to
+it), `version_of` the old, and the copy writes to it. The old doc and its dashboards are left as they are: the user
+moves the dashboards to the new doc once it has processed everything (promote_build's next steps name them). A new
+version under any of the original's names (pipeline, document, index, Elastic Index doc, Lucene Index doc) is refused,
+and so is a Lucene Index doc name any Lucene Index doc in Stroom has (any case). A `new_name` with its version elsewhere is refused with the name expected; one with the
 version after a space on a name with none (`ACME - Events V1.1` for `ACME - Events`) says so plainly, the hyphened
 name to send (the rule stands, as
 the documents' names follow it; a group's own names carry their version after a space from V1.0 on).
@@ -8587,16 +8607,19 @@ nothing it matches is offered for deletion.
 * **Returns**: `type`, `uuid`, `name`, `copy_of`, `copied_documents`, `source_types` (a new version of a group's
   pipeline: the registry rows moved to it), `index_name` and `index_docs` (a new version's own index and its Elastic
   Index docs; the index plan a copied indexing XSLT keeps names the new index too, `CopyPipelineTool.withNewIndexName`,
-  where it named the original's), `test_index` and `test_index_note` (a copy whose indexing filter names a production Lucene index:
-  pointed at the build's test index `<INDEX>-MCP-TEST` at once, made now, `BuildTestIndexes.redirect`; otherwise
-  the copy says nothing of one and an agent may make test indexes of its own), `note`, and `next`; or
+  where it named the original's), `lucene_index_docs` (a new version's own Lucene Index docs), `test_index` and
+  `test_index_note` (a copy whose indexing filter names a production Lucene index, or its new version's Index doc:
+  pointed at the build's test index `<INDEX>-MCP-TEST` at once, made now, standing in for it,
+  `BuildTestIndexes.redirect`; otherwise the copy says nothing of one and an agent may make test indexes of its own),
+  `note`, and `next`; or
   `needs_names` (see above).
 * **Refuses**: a missing required argument; a template (`PipelineTemplates.templateReason`: `... is a template
   (...): templates are inherited, not copied ...`, pointing at `create_pipeline`); an owned document the user can't
   read; a new version under the original's names (`A new version of X needs names of its own, and ... are the
   original's ... Nothing was copied.`); a new index name that is taken (`Index name '...' (looked up as '...') is not
-  free for the new version: ... Nothing was copied. ... '<next>' is free ...`); `working_copy=true`; the user
-  declining the form.
+  free for the new version: ... Nothing was copied. ... '<next>' is free ...`); a new Lucene Index doc name another
+  Lucene Index doc has (`A new version's Lucene Index doc needs a name no Index doc has, and Lucene Index doc(s) ...
+  exist already. Nothing was copied. ... ('<next>' is free).`); `working_copy=true`; the user declining the form.
 * **Notes**:
   * A document that `set_properties` replaces is not copied: the copy would be unused, and its renamed name could
     clash with the replacement's (v2's XSLT made first, then V1's copied and renamed to the same name, which the
@@ -11839,7 +11862,8 @@ asked about. Stroom drops a value for a field the index lacks with only a warnin
 field"), so the pipeline would run and index nothing searchable; an XSLT written by hand (no kept plan) that writes
 such fields (its `<data name="...">`) is refused instead. Fields are added only to the build's own index: one
 outside the build (a production index) lacking the plan's fields is refused before the pipeline is made
-(`WriteGuard.checkInBuild`: make a new version of its pipeline with `copy_pipeline`). Otherwise the
+(`WriteGuard.checkInBuild`: make a new version of its pipeline with `copy_pipeline`, which writes to a new Index doc
+of its own made with the plan's fields, beside the production one). Otherwise the
 pipeline is made, then the fields refused, and the agent's `copy_pipeline` of the production indexing pipeline under
 that name is refused as already in the build, so the build promotes a pipeline that is no new version of it.
 

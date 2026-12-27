@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
 import stroom.docref.DocRef;
+import stroom.docstore.api.DocumentActionHandler;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.data.PipelineData;
@@ -51,6 +52,7 @@ class TestBuildTestIndexes {
     private static final String BUILD = "acme-v2";
     private static final String PRODUCTION = "prod-index";
     private static final String TEST = "test-index";
+    private static final String NEW_VERSION = "new-version-index";
 
     private final PipelineShapes shapes = Mockito.mock(PipelineShapes.class);
     private final PipelineDocs pipelineDocs = Mockito.mock(PipelineDocs.class);
@@ -155,9 +157,9 @@ class TestBuildTestIndexes {
     }
 
     @Test
-    void promotionGivesTheProductionIndexThePlansFieldsItLacks() {
-        // A working copy of an ordinary indexing pipeline, its plan adding a field, must not be written back with the
-        // production index lacking it, or production indexing drops the field's values.
+    void promotionNeverGivesAProductionIndexThePlansFieldsItLacks() {
+        // A pipeline whose plan adds a field the production index lacks holds the promotion (said, never applied):
+        // promotion never changes a production index; the indexing pipeline's new version writes to a new Index doc.
         Mockito.when(merged.elements()).thenReturn(Map.of("indexingFilter", "IndexingFilter"));
         Mockito.when(merged.properties()).thenReturn(Map.of(new ElementProperty("indexingFilter", "index"),
                 doc(TEST)));
@@ -173,21 +175,110 @@ class TestBuildTestIndexes {
         final List<Map<String, Object>> docs = List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p"),
                 Map.of("type", "XSLT", "uuid", "x"));
 
-        final List<BuildTestIndexes.FieldAddition> additions = testIndexes.promotionAdditions(BUILD, docs,
-                Set.of());
+        final List<BuildTestIndexes.FieldAddition> additions = testIndexes.promotionAdditions(BUILD, docs);
 
         assertThat(additions).singleElement().satisfies(addition -> {
             assertThat(addition.indexUuid()).isEqualTo(PRODUCTION);
             assertThat(addition.fields()).containsExactly("NewField");
-            assertThat(addition.said()).isEqualTo("index ACME: adds NewField (forward only: documents indexed "
-                                                  + "before don't have them)");
+            assertThat(addition.newVersion()).isFalse();
+            assertThat(addition.said()).isEqualTo("production index ACME lacks NewField, which the build's index "
+                                                  + "plan writes");
         });
-        // An aggregated feed's group index is given its fields otherwise.
-        assertThat(testIndexes.promotionAdditions(BUILD, docs, Set.of(PRODUCTION))).isEmpty();
+        assertThat(testIndexes.apply(additions)).isEmpty();
+        Mockito.verify(indexFields, Mockito.never()).addPromotedLuceneFields(any(), any());
         // Every field there already: nothing.
         Mockito.when(indexFields.indexFields(any())).thenReturn(List.of(Map.of("name", "EventTime"),
                 Map.of("name", "NewField")));
-        assertThat(testIndexes.promotionAdditions(BUILD, docs, Set.of())).isEmpty();
+        assertThat(testIndexes.promotionAdditions(BUILD, docs)).isEmpty();
+    }
+
+    @Test
+    void promotionGivesANewVersionsIndexDocThePlansFieldsItLacks() {
+        // The test index stands in for the build's new version of the production Index doc: that doc, not the
+        // production one, is given the plan's fields.
+        Mockito.when(merged.elements()).thenReturn(Map.of("indexingFilter", "IndexingFilter"));
+        Mockito.when(merged.properties()).thenReturn(Map.of(new ElementProperty("indexingFilter", "index"),
+                doc(TEST)));
+        state.put(BuildRecords.DOCS, Map.of(TEST, Map.of(BuildTestIndexes.TEST_INDEX_FOR, NEW_VERSION),
+                NEW_VERSION, Map.of(LuceneIndexVersions.VERSION_OF, PRODUCTION)));
+        Mockito.when(guard.buildOf(new DocRef(LuceneIndexDoc.TYPE, TEST))).thenReturn(Optional.of(BUILD));
+        Mockito.when(guard.buildOf(new DocRef(LuceneIndexDoc.TYPE, NEW_VERSION))).thenReturn(Optional.of(BUILD));
+        Mockito.when(keptMappings.keptMapping("p")).thenReturn(Optional.of(new KeptMapping.Kept("index", Map.of(
+                "backend", "lucene", "index_name", "ACME V1.1", "time_field", "EventTime", "fields", List.of(
+                        Map.of("name", "EventTime", "type", "date", "source", "EventTime/TimeCreated"),
+                        Map.of("name", "NewField", "type", "keyword", "source", "EventSource/Generator"))))));
+        Mockito.when(documentAccess.read(new DocRef(LuceneIndexDoc.TYPE, NEW_VERSION), LuceneIndexDoc.class))
+                .thenReturn(Optional.of(LuceneIndexDoc.builder().uuid(NEW_VERSION).name("ACME V1.1").build()));
+        Mockito.when(indexFields.indexFields(any())).thenReturn(List.of(Map.of("name", "EventTime")));
+        Mockito.when(indexFields.addPromotedLuceneFields(any(), any())).thenReturn(Map.of("added",
+                List.of("NewField")));
+
+        final List<BuildTestIndexes.FieldAddition> additions = testIndexes.promotionAdditions(BUILD,
+                List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p")));
+
+        assertThat(additions).singleElement().satisfies(addition -> {
+            assertThat(addition.indexUuid()).isEqualTo(NEW_VERSION);
+            assertThat(addition.newVersion()).isTrue();
+            assertThat(addition.said()).isEqualTo("index ACME V1.1 (the new version's own Index doc): adds "
+                                                  + "NewField");
+        });
+        assertThat(testIndexes.apply(additions)).containsExactly("index doc ACME V1.1 gained fields NewField");
+        final ArgumentCaptor<DocRef> given = ArgumentCaptor.forClass(DocRef.class);
+        Mockito.verify(indexFields).addPromotedLuceneFields(given.capture(), any());
+        assertThat(given.getAllValues()).extracting(DocRef::getUuid).containsExactly(NEW_VERSION);
+        // The double-indexing check takes both the test index and the new doc as the production index.
+        Mockito.when(guard.folderContents(BUILD)).thenReturn(List.of(
+                new WriteGuard.BuildDoc(LuceneIndexDoc.TYPE, TEST, "ACME V1.1-MCP-TEST", List.of(), null, null),
+                new WriteGuard.BuildDoc(LuceneIndexDoc.TYPE, NEW_VERSION, "ACME V1.1", List.of(), null, null)));
+        assertThat(testIndexes.sameIndexes(BUILD)).containsExactlyInAnyOrderEntriesOf(Map.of(TEST, PRODUCTION,
+                NEW_VERSION, PRODUCTION));
+    }
+
+    @Test
+    void aPipelineWritingToTheBuildsNewVersionOfAnIndexDocWritesToATestIndexStandingInForIt() {
+        // copy_pipeline points the new version at its own new Index doc: the build indexes its sample into a test
+        // index standing in for it, so the doc promoted is empty, and the doc is given the plan's fields too.
+        Mockito.when(guard.buildOf(new DocRef(PipelineDoc.TYPE, "p"))).thenReturn(Optional.of(BUILD));
+        Mockito.when(guard.buildOf(new DocRef(LuceneIndexDoc.TYPE, NEW_VERSION))).thenReturn(Optional.of(BUILD));
+        Mockito.when(merged.elements()).thenReturn(Map.of("indexingFilter", "IndexingFilter"));
+        Mockito.when(merged.properties()).thenReturn(Map.of(new ElementProperty("indexingFilter", "index"),
+                doc(NEW_VERSION)));
+        state.put(BuildRecords.DOCS, new LinkedHashMap<>(Map.of(NEW_VERSION, Map.of(LuceneIndexVersions.VERSION_OF,
+                PRODUCTION))));
+        Mockito.when(guard.folderContents(BUILD)).thenReturn(List.of(new WriteGuard.BuildDoc(LuceneIndexDoc.TYPE,
+                NEW_VERSION, "ACME V1.1", List.of(), null, null)));
+        Mockito.when(documentAccess.read(new DocRef(LuceneIndexDoc.TYPE, NEW_VERSION), LuceneIndexDoc.class))
+                .thenReturn(Optional.of(LuceneIndexDoc.builder().uuid(NEW_VERSION).name("ACME V1.1").build()));
+        final DocRef made = new DocRef(LuceneIndexDoc.TYPE, TEST, "ACME V1.1-MCP-TEST");
+        Mockito.when(guard.create(any(), any(), any(), any(), Mockito.anyBoolean(), any())).thenReturn(made);
+        Mockito.when(documentAccess.read(made, LuceneIndexDoc.class)).thenReturn(Optional.of(LuceneIndexDoc.builder()
+                .uuid(TEST).name("ACME V1.1-MCP-TEST").build()));
+        Mockito.when(documentAccess.handler(LuceneIndexDoc.TYPE)).thenReturn(Optional.of(Mockito.mock(
+                DocumentActionHandler.class)));
+        Mockito.when(keptMappings.keptMapping("p")).thenReturn(Optional.of(new KeptMapping.Kept("index", Map.of(
+                "backend", "lucene", "index_name", "ACME V1.1", "time_field", "EventTime", "fields", List.of(
+                        Map.of("name", "NewField", "type", "keyword", "source", "EventSource/Generator"))))));
+        Mockito.when(indexFields.addPromotedLuceneFields(any(), any())).thenReturn(Map.of("added",
+                List.of("NewField")));
+        Mockito.when(pipelineDocs.read("p")).thenReturn(PipelineDoc.builder().uuid("p").name("P").build());
+
+        final List<BuildTestIndexes.TestIndex> tests = testIndexes.redirect(new DocRef(PipelineDoc.TYPE, "p",
+                "ACME - Indexing V1.1"));
+
+        assertThat(tests).singleElement().satisfies(test -> {
+            assertThat(test.name()).isEqualTo("ACME V1.1-MCP-TEST");
+            assertThat(test.made()).isTrue();
+            assertThat(test.productionUuid()).isEqualTo(NEW_VERSION);
+            assertThat(test.newVersion()).isTrue();
+            assertThat(test.said()).contains("a mirror of ACME V1.1, the new version's own Index doc, which stays "
+                                             + "empty until promoted", "Promotion moves ACME V1.1 to production "
+                                                                       + "beside the old Index doc")
+                    .doesNotContain("adds the new fields");
+        });
+        Mockito.verify(pipelineDocs).write(any());
+        final ArgumentCaptor<DocRef> given = ArgumentCaptor.forClass(DocRef.class);
+        Mockito.verify(indexFields, Mockito.times(2)).addPromotedLuceneFields(given.capture(), any());
+        assertThat(given.getAllValues()).extracting(DocRef::getUuid).containsExactly(TEST, NEW_VERSION);
     }
 
     @Test
@@ -233,8 +324,8 @@ class TestBuildTestIndexes {
                 "backend", "lucene", "index_name", "ACME", "time_field", "EventTime", "fields", List.of(
                         Map.of("name", "EventTime", "type", "date", "source", "EventTime/TimeCreated"))))));
 
-        assertThat(testIndexes.promotionAdditions(BUILD, List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p")),
-                Set.of())).isEmpty();
+        assertThat(testIndexes.promotionAdditions(BUILD, List.of(Map.of("type", PipelineDoc.TYPE, "uuid", "p"))))
+                .isEmpty();
         Mockito.verifyNoInteractions(indexFields);
     }
 

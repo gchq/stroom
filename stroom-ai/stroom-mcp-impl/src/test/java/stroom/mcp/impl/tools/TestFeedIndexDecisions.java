@@ -81,7 +81,7 @@ class TestFeedIndexDecisions {
         streamReader = mock(StreamReader.class);
         decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader,
                 mock(BuildRecords.class), mock(WriteGuard.class), mock(DocumentAccess.class), mock(Consent.class),
-                mock(IndexFields.class), () -> mock(BuildPlan.class));
+                () -> mock(BuildPlan.class));
         // Two groups whose Events go into the feed's own, the security group's index promoted by an earlier build.
         final List<Map<String, Object>> rows = new ArrayList<>();
         rows.add(row("PegaSecurityEvent", SECURITY, "p-security"));
@@ -290,22 +290,57 @@ class TestFeedIndexDecisions {
                 .thenReturn(Optional.of(indexing));
         decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader,
                 mock(BuildRecords.class), mock(WriteGuard.class), documentAccess, mock(Consent.class),
-                mock(IndexFields.class), () -> mock(BuildPlan.class));
+                () -> mock(BuildPlan.class));
         final List<Map<String, Object>> docs = List.of(
                 doc(PipelineDoc.TYPE, "p-ix", "PEGA mail Indexing V1.1"),
                 doc(XsltDoc.TYPE, "x-plan", "PEGA mail Indexing V1.1"),
                 doc(XsltDoc.TYPE, "x-copied", "PEGA mail Indexing V1.1 (copied code, unused)"));
 
-        final List<FeedIndexDecisions.IndexChange> changes = decisions.changes(BUILD, docs);
-
-        assertThat(changes).singleElement().satisfies(change -> {
-            assertThat(change.added()).containsExactly("FileName");
-            assertThat(change.said()).contains("adds FileName");
-        });
+        // The running XSLT's plan taken: it adds FileName, which promotion never gives a production Lucene index.
+        assertThatThrownBy(() -> decisions.changes(BUILD, docs))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("Not promoted: production index pega-mail-events lacks FileName, which group "
+                                      + "'PEGA mail''s index plan writes")
+                .hasMessageContaining("Promotion never changes a production Lucene index")
+                .hasMessageContaining("copy_pipeline");
 
         // With no pipeline running either, the last listed is taken, as before.
         final List<FeedIndexDecisions.IndexChange> unrun = decisions.changes(BUILD, docs.subList(1, 3));
         assertThat(unrun).singleElement().satisfies(change -> assertThat(change.added()).isEmpty());
+    }
+
+    @Test
+    void aNewVersionsOwnIndexDocIsTheGroupsIndexFromNowOnWithThePlansFields() {
+        // The new version of the group's indexing pipeline writes to a new Index doc of its own (version_of the
+        // group's): promotion records it as the group's index, a new index, and never touches the old one.
+        final PlannedField streamId = PlannedField.of("StreamId", "id", "@StreamId");
+        final PlannedField direction = PlannedField.of("Direction", "keyword", "EventDetail/TypeId");
+        FeedIndexes.record(state, MAIL, FEED, plan("pega-mail-events", streamId, direction),
+                Map.of("type", "Index", "uuid", "ix-mail", "name", "pega-mail-events"),
+                new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
+        final DocumentAccess documentAccess = mock(DocumentAccess.class);
+        keepsPlan(documentAccess, "x-plan", plan("pega-mail-events V1.1", streamId, direction,
+                PlannedField.of("FileName", "keyword", "EventDetail/View/File/Name")));
+        final WriteGuard guard = mock(WriteGuard.class);
+        final DocRef fresh = new DocRef("Index", "ix-mail-2", "pega-mail-events V1.1");
+        when(guard.folderContents(BUILD)).thenReturn(List.of(new WriteGuard.BuildDoc(fresh.getType(), fresh.getUuid(),
+                fresh.getName(), List.of(), "/" + BUILD, null)));
+        when(guard.buildOf(fresh)).thenReturn(Optional.of(BUILD));
+        final BuildRecords records = mock(BuildRecords.class);
+        final Map<String, Object> kept = new LinkedHashMap<>();
+        kept.put("docs", new LinkedHashMap<>(Map.of("ix-mail-2", Map.of(LuceneIndexVersions.VERSION_OF, "ix-mail"))));
+        when(records.load(BUILD)).thenReturn(kept);
+        decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader, records, guard,
+                documentAccess, mock(Consent.class), () -> mock(BuildPlan.class));
+
+        final List<FeedIndexDecisions.IndexChange> changes = decisions.changes(BUILD, List.of(
+                doc(XsltDoc.TYPE, "x-plan", "PEGA mail Indexing V1.1")));
+
+        assertThat(changes).singleElement().satisfies(change -> {
+            assertThat(change.indexDoc()).isEqualTo(fresh);
+            assertThat(change.newIndex()).isTrue();
+            assertThat(change.added()).containsExactly("StreamId", "Direction", "FileName");
+        });
     }
 
     @Test
@@ -348,7 +383,7 @@ class TestFeedIndexDecisions {
                 new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
         decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader,
                 mock(BuildRecords.class), mock(WriteGuard.class), mock(DocumentAccess.class),
-                new Consent(() -> mock(AiAuditLog.class)), mock(IndexFields.class), () -> mock(BuildPlan.class));
+                new Consent(() -> mock(AiAuditLog.class)), () -> mock(BuildPlan.class));
         final Renaming user = new Renaming();
 
         final FeedIndexDecisions.ForPlan forPlan = ShownFirst.again(() -> decisions.forPlan(call(
@@ -379,7 +414,7 @@ class TestFeedIndexDecisions {
                 new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
         decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader,
                 mock(BuildRecords.class), mock(WriteGuard.class), mock(DocumentAccess.class),
-                new Consent(() -> mock(AiAuditLog.class)), mock(IndexFields.class), () -> mock(BuildPlan.class));
+                new Consent(() -> mock(AiAuditLog.class)), () -> mock(BuildPlan.class));
         final Renaming user = new Renaming();
         user.showsTables = true;
 
@@ -447,7 +482,7 @@ class TestFeedIndexDecisions {
                 "pega-1"));
         decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader,
                 mock(BuildRecords.class), mock(WriteGuard.class), mock(DocumentAccess.class),
-                new Consent(() -> mock(AiAuditLog.class)), mock(IndexFields.class), () -> mock(BuildPlan.class));
+                new Consent(() -> mock(AiAuditLog.class)), () -> mock(BuildPlan.class));
         final Renaming user = new Renaming();
 
         final FeedIndexDecisions.ForPlan forPlan = ShownFirst.again(() -> decisions.forPlan(call("{}"),
@@ -477,7 +512,7 @@ class TestFeedIndexDecisions {
         });
         decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader, records,
                 mock(WriteGuard.class), mock(DocumentAccess.class), new Consent(() -> mock(AiAuditLog.class)),
-                mock(IndexFields.class), () -> mock(BuildPlan.class));
+                () -> mock(BuildPlan.class));
         final Renaming user = new Renaming();
         user.showsTables = true;
         final FieldPlan clashing = plan(SECURITY_INDEX, PlannedField.of("StreamId", "id", "@StreamId"),

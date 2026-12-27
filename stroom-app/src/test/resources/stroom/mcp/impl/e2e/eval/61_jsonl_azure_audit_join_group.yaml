@@ -57,8 +57,9 @@ expected:
       - {match: value, value: SharePoint, status: parked}
       - {match: value, value: AzureActiveDirectory, status: parked}
     passed_over: 208
-    # The plan's fields in the group's index once promoted (promotion may take the plan an unused copied XSLT kept, say
-    # "no new fields", and the index never gain OneDrive's four).
+    # The group's index once promoted is a new Index doc beside the setup's (the indexing pipeline's new version writes
+    # to one of its own), holding the plan's fields (promotion may take the plan an unused copied XSLT kept, say "no
+    # new fields", and production never index OneDrive's four), and the setup's index is unchanged.
     index: {fields_added: when_needed, plan_fields: true}
     # Role first, then version: the group's new version promoted beside the setup's V1.0, in a version folder of
     # its own.
@@ -127,8 +128,8 @@ expected:
 reference:
   # The user chose to cut values longer than the JSON parser keeps (user_knows): recorded with the draft.
   long_values: cut
-  # OneDrive's file fields an analyst searches on, added to the Messaging index's plan: the index gains them at
-  # promotion (source_types.index.plan_fields).
+  # OneDrive's file fields an analyst searches on, added to the Messaging index's plan: the new version's Index doc is
+  # made with them (source_types.index.plan_fields).
   index_fields:
     - {name: FileId, type: keyword, source: "EventDetail/View/File/Id | EventDetail/Update/After/File/Id"}
     - {name: FileName, type: keyword, source: "EventDetail/View/File/Name | EventDetail/Update/After/File/Name"}

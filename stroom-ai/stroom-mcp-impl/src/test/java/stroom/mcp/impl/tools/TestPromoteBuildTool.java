@@ -207,7 +207,7 @@ class TestPromoteBuildTool {
         final ArgumentCaptor<Set<String>> samplesGone = ArgumentCaptor.forClass(Set.class);
         final ArgumentCaptor<Set<String>> eventsGone = ArgumentCaptor.forClass(Set.class);
         Mockito.verify(processing).createPromotionFilters(any(), any(), moved.capture(), samplesGone.capture(),
-                eventsGone.capture());
+                eventsGone.capture(), any());
         assertThat(moved.getValue()).contains("p", "x");
         // No new feed's samples tidied up: what the build processed is still there to process again.
         assertThat(samplesGone.getValue()).isEmpty();
@@ -2465,7 +2465,7 @@ class TestPromoteBuildTool {
         Mockito.when(processing.followOns(any(), any())).thenReturn(List.of(followOn));
         Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
                 new PromotionProcessing.Entry(version, List.of("ACME"), "Raw Events", List.of())));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any())).thenAnswer(inv ->
+        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any(), any())).thenAnswer(inv ->
                 new ArrayList<>(List.of(new LinkedHashMap<>(Map.of("filter_id", 40, "pipeline", "ACME-V1.1-Events",
                         "feed", "ACME", "enabled", false, "pipeline_link",
                         StroomLinks.CHAT.documentTarget(version))))));
@@ -2524,8 +2524,66 @@ class TestPromoteBuildTool {
 
         assertThat(user.forms()).hasSize(1);
         assertThat(user.shown()).noneSatisfy(form -> assertThat(form).contains("Which streams"));
-        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), any(), any());
+        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), any(), any(), any());
         assertThat(promoted).doesNotContainKey("new_version_reads");
+    }
+
+    @Test
+    void aNewVersionsLuceneIndexDocIsMovedBesideTheOldAndTheCutOverIsTheUsersSteps() {
+        // The new version's own Index doc goes to production beside the old one, empty (nothing before enabling its
+        // filter), and the result's next steps say the cut-over, naming the dashboards that use the old doc.
+        world.add(LuceneIndexDoc.TYPE, "ACME-INDEX V1.0", world.folder("System/Feeds/Acme/Index").uuid, "prod-ix");
+        final DocRef pipeline = world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Indexing V1.1", "ip");
+        final DocRef fresh = world.inBuild(BUILD, LuceneIndexDoc.TYPE, "ACME-INDEX V1.1", "nix");
+        world.records().update(BUILD, fresh, entry -> entry.put(LuceneIndexVersions.VERSION_OF, "prod-ix"));
+        listed(doc(PipelineDoc.TYPE, "ip", "ACME-Indexing V1.1", null),
+                FakeBuildFacts.doc(LuceneIndexDoc.TYPE, "nix", "ACME-INDEX V1.1", LuceneIndexVersions.VERSION_OF,
+                        "prod-ix"));
+        Mockito.when(processing.promotionProcessing(any(), any(), any(), any())).thenReturn(List.of(
+                new PromotionProcessing.Entry(pipeline, List.of(), "Events", List.of())));
+        final LuceneIndexVersions versions = Mockito.mock(LuceneIndexVersions.class);
+        Mockito.when(versions.cutOver(any(), any())).thenReturn(List.of("Once the indexing filter has processed "
+                                                                        + "every stream into 'ACME-INDEX V1.1', "
+                                                                        + "update each dashboard that uses it."));
+        tool.setLuceneVersions(() -> versions);
+        final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme", "Index", "/Feeds/Acme/Index");
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> promoted = docs.call(tool, user.context(), DocumentationWorld.args(args(
+                destinations, call(destinations, null).get("review_id"))));
+
+        assertThat(promoted).containsKey("promoted");
+        assertThat(world.documentAccess.path(fresh)).startsWith("/Feeds/Acme/Index");
+        assertThat(world.documentAccess.path(new DocRef(LuceneIndexDoc.TYPE, "prod-ix")))
+                .isEqualTo("/Feeds/Acme/Index");
+        final ArgumentCaptor<Set<String>> newVersions = ArgumentCaptor.forClass(Set.class);
+        Mockito.verify(processing).createPromotionFilters(any(), any(), any(), any(), any(), newVersions.capture());
+        assertThat(newVersions.getValue()).containsExactly("nix");
+        final ArgumentCaptor<List<PromotionLayout.Step>> plan = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(versions).cutOver(any(), plan.capture());
+        assertThat(plan.getValue()).anySatisfy(step -> assertThat(step.doc()).containsEntry("uuid", "nix"));
+        assertThat(String.valueOf(promoted.get("table"))).contains("Once the indexing filter has processed every "
+                                                                   + "stream into 'ACME-INDEX V1.1'");
+    }
+
+    @Test
+    void aProductionLuceneIndexLackingThePlansFieldsHoldsThePromotion() {
+        // Promotion never changes a production index: the plan's fields it lacks are said, and the way on is a new
+        // version of the indexing pipeline, writing to a new Index doc.
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Indexing", "ip");
+        listed(doc(PipelineDoc.TYPE, "ip", "ACME-Indexing", null));
+        final BuildTestIndexes testIndexes = Mockito.mock(BuildTestIndexes.class);
+        Mockito.when(testIndexes.promotionAdditions(any(), any())).thenReturn(List.of(
+                new BuildTestIndexes.FieldAddition("prod-ix", "ACME-INDEX", List.of("FileName"), List.of(), false)));
+        tool.setTestIndexes(() -> testIndexes);
+
+        final String refused = docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(args(Map.of(
+                "Pipeline", "/Feeds/Acme"), null)));
+
+        assertThat(refused).contains("Not promoted: production index ACME-INDEX lacks FileName, which the "
+                                            + "build's index plan writes", "Promotion never changes a production "
+                                                                            + "Lucene index", "copy_pipeline");
+        Mockito.verify(testIndexes, Mockito.never()).apply(any());
     }
 
     @Test
@@ -2548,7 +2606,7 @@ class TestPromoteBuildTool {
                             + "of 'ACME-V1.1-Events' into the same index";
         Mockito.when(processing.withoutDoubleIndexing(any(), any(), any())).thenReturn(
                 new PromotionProcessing.Followed(List.of(), List.of(said)));
-        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any())).thenReturn(List.of());
+        Mockito.when(processing.createPromotionFilters(any(), any(), any(), any(), any(), any())).thenReturn(List.of());
         final Map<String, Object> destinations = Map.of();
 
         final Map<String, Object> shown = call(destinations, null);

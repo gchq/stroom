@@ -54,15 +54,16 @@ import java.util.Set;
 ///
 /// A Lucene index doc outside the build, named by a build pipeline's IndexingFilter, gets a test index in the build
 /// that mirrors it (its settings and fields) with the fields of the pipeline's kept index plan added, named
-/// `<INDEX>-MCP-TEST` and recorded against the production index ([#TEST_INDEX_FOR]). The pipeline's index property
-/// is set to it before any processing; verify_index searches it in the production index's place. Promotion never
+/// `<INDEX>-MCP-TEST` and recorded against the production index ([#TEST_INDEX_FOR]); so does the build's new
+/// version of one ([LuceneIndexVersions]), which stays empty until it is promoted. The pipeline's index property
+/// is set to it before any processing; verify_index searches it in the stood-in index's place. Promotion never
 /// promotes the test index (it holds only the sample's documents; [PromotionTidyUp] deletes its shards, then it,
-/// unless the user keeps it), writes the working copy's XSLT back (the
-/// working-copy pipeline itself is deleted) and adds the new fields to the production index, and points a promoted
-/// pipeline back at the production index ([#restoreIndex]). An Elasticsearch index is written to by its index name on
-/// the cluster, which the build can't mirror without the cluster's templates: a build pipeline writing to a
-/// production index name is stepped in the build, not processed ([ProductionIndexes], refused by the processing
-/// tools).
+/// unless the user keeps it), never changes a production index (a plan's field it lacks holds the promotion: a new
+/// version of the indexing pipeline writes to a new Index doc instead), gives a new version's Index doc the plan's
+/// fields it lacks, and points a promoted pipeline back at the index its test index stood in for ([#restoreIndex]).
+/// An Elasticsearch index is written to by its index name on the cluster, which the build can't mirror without the
+/// cluster's templates: a build pipeline writing to a production index name is stepped in the build, not processed
+/// ([ProductionIndexes], refused by the processing tools).
 class BuildTestIndexes {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(BuildTestIndexes.class);
@@ -123,7 +124,7 @@ class BuildTestIndexes {
             return List.of();
         }
         final MergedPipeline merged = pipelineShapes.merged(pipeline.getUuid());
-        final Map<String, String> production = productionIndexes(build, merged);
+        final Map<String, String> production = stoodInFor(build, merged);
         final List<String> standingIn = testIndexesNamed(build, merged);
         if (production.isEmpty() && standingIn.isEmpty()) {
             return List.of();
@@ -221,21 +222,17 @@ class BuildTestIndexes {
         return changed;
     }
 
-    /// What promoting a build adds to the production Lucene indexes its indexing pipelines write to once promoted:
-    /// the fields of each pipeline's kept index plan the index lacks. For any build, an aggregated feed's or not:
-    /// before, a working copy (or new version) of an indexing pipeline whose plan added a field was written back
-    /// with the production index lacking it, and production indexing dropped the field's values ("Attempt to index
-    /// unknown field"). A pipeline writing to an index of the build's own is left out: that index was made with its
-    /// plan's fields (create_indexing_pipeline adds them).
+    /// The fields of each indexing pipeline's kept index plan that the Lucene index its test index stands in for
+    /// lacks, once promoted: a new version's Index doc ([LuceneIndexVersions]) is given them at promotion
+    /// ([FieldAddition#newVersion]); a production index never is (otherwise production indexing drops the field's
+    /// values, "Attempt to index unknown field", or the shared index is changed under its dashboards), so promotion
+    /// is held, saying to make a new version of the indexing pipeline. A pipeline writing straight to an index of the
+    /// build's own is left out: that index was made with its plan's fields (create_indexing_pipeline adds them).
     ///
-    /// @param build   The build.
-    /// @param docs    Its documents, as the plan lists them.
-    /// @param handled The UUIDs of index docs whose fields promotion adds otherwise (an aggregated feed's groups'
-    ///                indexes, [FeedIndexDecisions]).
-    /// @return Each production index and the fields it gains; none when every index has its plan's fields.
-    List<FieldAddition> promotionAdditions(final String build,
-                                           final List<Map<String, Object>> docs,
-                                           final Set<String> handled) {
+    /// @param build The build.
+    /// @param docs  Its documents, as the plan lists them.
+    /// @return Each index and the fields it lacks; none when every index has its plan's fields.
+    List<FieldAddition> promotionAdditions(final String build, final List<Map<String, Object>> docs) {
         final Map<String, String> tests = testIndexes(build);
         final Map<String, FieldAddition> byIndex = new LinkedHashMap<>();
         for (final Map<String, Object> listed : docs) {
@@ -267,23 +264,28 @@ class BuildTestIndexes {
                                 : inBuild(build, new DocRef(LuceneIndexDoc.TYPE, named))
                                         ? null
                                         : named;
-                if (production == null || handled.contains(production)) {
+                if (production == null) {
                     continue;
                 }
-                addition(production, plan.get()).ifPresent(addition -> byIndex.merge(production, addition,
+                addition(production, plan.get(), inBuild(build, new DocRef(LuceneIndexDoc.TYPE, production)))
+                        .ifPresent(addition -> byIndex.merge(production, addition,
                         FieldAddition::with));
             }
         }
         return List.copyOf(byIndex.values());
     }
 
-    /// Adds the fields promotion found missing ([#promotionAdditions]), once the user approved the promotion.
+    /// Gives each new version's Index doc the fields promotion found it lacks ([#promotionAdditions]), once the user
+    /// approved the promotion. A production index is never given any.
     ///
     /// @param additions The additions.
     /// @return What was done, said.
     List<String> apply(final List<FieldAddition> additions) {
         final List<String> done = new ArrayList<>();
         for (final FieldAddition addition : additions) {
+            if (!addition.newVersion()) {
+                continue;
+            }
             final DocRef index = new DocRef(LuceneIndexDoc.TYPE, addition.indexUuid(), addition.indexName());
             final List<String> added = new ArrayList<>();
             addition.plans().forEach(plan -> added.addAll(JsonValues.strings(
@@ -293,8 +295,8 @@ class BuildTestIndexes {
         return done;
     }
 
-    // The plan's fields the production index lacks, if any.
-    private Optional<FieldAddition> addition(final String indexUuid, final FieldPlan plan) {
+    // The plan's fields the index lacks, if any.
+    private Optional<FieldAddition> addition(final String indexUuid, final FieldPlan plan, final boolean newVersion) {
         final Optional<LuceneIndexDoc> doc = documentAccess.read(new DocRef(LuceneIndexDoc.TYPE, indexUuid),
                 LuceneIndexDoc.class);
         if (doc.isEmpty()) {
@@ -309,7 +311,7 @@ class BuildTestIndexes {
                 .toList();
         return missing.isEmpty()
                 ? Optional.empty()
-                : Optional.of(new FieldAddition(indexUuid, doc.get().getName(), missing, List.of(plan)));
+                : Optional.of(new FieldAddition(indexUuid, doc.get().getName(), missing, List.of(plan), newVersion));
     }
 
     // The production indexes whose test indexes of the build the pipeline's IndexingFilters name already.
@@ -325,6 +327,56 @@ class BuildTestIndexes {
                 out.add(tests.get(uuid));
             }
         }
+        return out;
+    }
+
+    // The Lucene indexes a pipeline's IndexingFilters name that the build's test index stands in for, by element: a
+    // production index, or the build's new version of one.
+    private Map<String, String> stoodInFor(final String build, final MergedPipeline merged) {
+        final Map<String, String> out = new LinkedHashMap<>(productionIndexes(build, merged));
+        for (final Map.Entry<String, String> element : merged.elements().entrySet()) {
+            if (!LUCENE_FILTER.equals(element.getValue()) || out.containsKey(element.getKey())) {
+                continue;
+            }
+            final String uuid = docUuid(merged.properties().get(new ElementProperty(element.getKey(), INDEX)));
+            if (uuid != null && newVersionOf(build, uuid).isPresent()) {
+                out.put(element.getKey(), uuid);
+            }
+        }
+        return out;
+    }
+
+    /// @param build     A build.
+    /// @param indexUuid A Lucene Index doc's UUID.
+    /// @return The UUID of the production Index doc it is the build's new version of ([LuceneIndexVersions]); empty
+    /// for any other doc.
+    Optional<String> newVersionOf(final String build, final String indexUuid) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(indexUuid)
+            || !inBuild(build, new DocRef(LuceneIndexDoc.TYPE, indexUuid))) {
+            return Optional.empty();
+        }
+        if (BuildRecords.docs(records.load(build)).get(indexUuid) instanceof final Map<?, ?> entry
+            && entry.get(LuceneIndexVersions.VERSION_OF) != null) {
+            final String original = String.valueOf(entry.get(LuceneIndexVersions.VERSION_OF));
+            return guard.buildOf(new DocRef(LuceneIndexDoc.TYPE, original)).isEmpty()
+                    ? Optional.of(original)
+                    : Optional.empty();
+        }
+        return Optional.empty();
+    }
+
+    /// The index each of the build's test indexes and new Index docs is, for telling two pipelines index into the
+    /// same index: a test index as the production index it stands in for, and a new version's Index doc, and its
+    /// test index, as the production index it is a new version of (the new version's Events go to it, not to both).
+    ///
+    /// @param build A build.
+    /// @return Each such doc's UUID with the production Index doc's UUID it is taken as.
+    Map<String, String> sameIndexes(final String build) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        testIndexes(build).forEach((test, stoodIn) -> out.put(test, newVersionOf(build, stoodIn).orElse(stoodIn)));
+        guard.folderContents(build).stream()
+                .filter(doc -> LuceneIndexDoc.TYPE.equals(doc.type()))
+                .forEach(doc -> newVersionOf(build, doc.uuid()).ifPresent(original -> out.put(doc.uuid(), original)));
         return out;
     }
 
@@ -376,8 +428,9 @@ class BuildTestIndexes {
         }
     }
 
-    // The build's test index of a production Lucene index: the one recorded, else made now as its mirror. Either way
-    // it gains the plan's fields it lacks.
+    // The build's test index of a production Lucene index (or of the build's new version of one): the one recorded,
+    // else made now as its mirror. Either way it gains the plan's fields it lacks, and so does a new version's Index
+    // doc it stands in for, so the doc promoted has them.
     private TestIndex testIndex(final String build, final String productionUuid, final FieldPlan plan) {
         final LuceneIndexDoc production = documentAccess.read(new DocRef(LuceneIndexDoc.TYPE, productionUuid),
                         LuceneIndexDoc.class)
@@ -413,8 +466,12 @@ class BuildTestIndexes {
         final List<String> added = plan == null
                 ? List.of()
                 : JsonValues.strings(indexFields.addPromotedLuceneFields(test, plan).get("added"));
+        final boolean newVersion = newVersionOf(build, productionUuid).isPresent();
+        if (newVersion && plan != null) {
+            indexFields.addPromotedLuceneFields(productionRef, plan);
+        }
         return new TestIndex(test.getName(), test.getUuid(), made, production.getName(), production.getUuid(),
-                added);
+                added, newVersion);
     }
 
     // The name, or the first of `name-2`, `name-3`, ... the build has no index doc of.
@@ -445,14 +502,19 @@ class BuildTestIndexes {
     // --------------------------------------------------------------------------------
 
 
-    /// Fields a production Lucene index gains at promotion, from the plans of the build's pipelines that write to
-    /// it.
+    /// Fields a Lucene index lacks at promotion, from the plans of the build's pipelines that write to it: given to a
+    /// new version's Index doc; a production index's hold the promotion.
     ///
-    /// @param indexUuid The index doc's UUID.
-    /// @param indexName Its name.
-    /// @param fields    The fields it lacks.
-    /// @param plans     The plans they come from.
-    record FieldAddition(String indexUuid, String indexName, List<String> fields, List<FieldPlan> plans) {
+    /// @param indexUuid  The index doc's UUID.
+    /// @param indexName  Its name.
+    /// @param fields     The fields it lacks.
+    /// @param plans      The plans they come from.
+    /// @param newVersion True for the build's new version of a production Index doc, false for a production one.
+    record FieldAddition(String indexUuid,
+                         String indexName,
+                         List<String> fields,
+                         List<FieldPlan> plans,
+                         boolean newVersion) {
 
         /// @param other Another addition to the same index.
         /// @return Both together.
@@ -461,13 +523,15 @@ class BuildTestIndexes {
             other.fields().stream().filter(field -> !joined.contains(field)).forEach(joined::add);
             final List<FieldPlan> both = new ArrayList<>(plans);
             both.addAll(other.plans());
-            return new FieldAddition(indexUuid, indexName, joined, both);
+            return new FieldAddition(indexUuid, indexName, joined, both, newVersion);
         }
 
-        /// @return The change, said for the approval.
+        /// @return The change, said for the approval; or, for a production index, what holds the promotion.
         String said() {
-            return "index " + indexName + ": adds " + String.join(", ", fields) + " (forward only: documents "
-                   + "indexed before don't have them)";
+            return newVersion
+                    ? "index " + indexName + " (the new version's own Index doc): adds " + String.join(", ", fields)
+                    : "production index " + indexName + " lacks " + String.join(", ", fields) + ", which the "
+                      + "build's index plan writes";
         }
     }
 
@@ -479,12 +543,14 @@ class BuildTestIndexes {
     /// @param productionName The production index doc's name.
     /// @param productionUuid The production index doc's UUID.
     /// @param fieldsAdded    The plan's fields it gained now.
+    /// @param newVersion     True where it stands in for the build's new version of a production Index doc.
     record TestIndex(String name,
                      String uuid,
                      boolean made,
                      String productionName,
                      String productionUuid,
-                     List<String> fieldsAdded) {
+                     List<String> fieldsAdded,
+                     boolean newVersion) {
 
         /// @return It as a result gives it.
         Map<String, Object> toMap() {
@@ -501,12 +567,20 @@ class BuildTestIndexes {
 
         /// @return What a result says of it.
         String said() {
-            return "The pipeline indexes into the build's test index " + name + " (" + (made
+            final String which = made
                     ? "made now"
-                    : "the build's") + "), a mirror of production index " + productionName + " with the build's "
-                   + "new fields: the production index is never written to by the build. verify_index with "
-                   + "index_uuid=" + productionUuid + " searches the test index. Promotion adds the new fields to "
-                   + productionName + " and tidies the test index up; indexing production Events into "
+                    : "the build's";
+            if (newVersion) {
+                return "The pipeline indexes into the build's test index " + name + " (" + which + "), a mirror of "
+                       + productionName + ", the new version's own Index doc, which stays empty until promoted. "
+                       + "verify_index with index_uuid=" + productionUuid + " searches the test index. Promotion "
+                       + "moves " + productionName + " to production beside the old Index doc and tidies the test "
+                       + "index up.";
+            }
+            return "The pipeline indexes into the build's test index " + name + " (" + which + "), a mirror of "
+                   + "production index " + productionName + " with the build's new fields: the production index is "
+                   + "never written to or changed by the build. verify_index with index_uuid=" + productionUuid
+                   + " searches the test index. Promotion tidies the test index up; indexing production Events into "
                    + productionName + " is then the user's.";
         }
     }
