@@ -251,8 +251,9 @@ Verify through Stroom, not by querying the backend: `verify_index` makes the das
 searches: the sample stream ids, an exact match on each key field, and a time range. It counts what each exact match
 and search must find from the Events themselves, by the path the plan reads the field from (`expected_from`): never
 give counts of your own, nor ones read from the index, which only verifies the index against itself. A check the
-Events can't count is `independent: false` and doesn't count towards passing; `findings` names core fields empty in
-most events, to tell the user with their Events paths. With `pipeline_uuid` it also
+Events can't count is `independent: false` and doesn't count towards passing. Each event type's planned fields in the
+events read must be filled in as the Events give them, and `by_type` tables them for every document of the streams,
+flagging a field empty in every document and an event type not among the events read. With `pipeline_uuid` it also
 checks that every field the pipeline writes for those Events is in the index (Stroom lists it for the index doc);
 one that isn't fails verification: tell the user, who reindexes or has you check again in a minute.
 Each check's hit with the lowest EventId is traced too: the pipeline is stepped at record index EventId - 1 of the

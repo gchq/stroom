@@ -708,7 +708,8 @@ class TestVerifyIndexTool {
     }
 
     @Test
-    void aCoreFieldMostEventsLeaveEmptyIsAskedAboutSayingAChangeMeansIndexingAgain() {
+    void thePlannedFieldsAreCheckedByPresenceAndTabledForEveryDocumentOfTheStreams() {
+        // A field missing from most documents was found only for an ECS core field, from the Events alone.
         onCluster();
         final VerifyIndexTool planned = withPlanKept();
         Mockito.when(world.processing.feeds.streamReader.readRecords(anyLong(), anyLong(), anyInt(),
@@ -719,14 +720,16 @@ class TestVerifyIndexTool {
         final Map<String, Object> verified = callWith(planned, args(", \"pipeline_uuid\": \"p1\"")
                 .replace("\"expected_documents\": 3, ", ""), agreeing());
 
-        final Map<?, ?> findings = (Map<?, ?>) verified.get("findings");
-        assertThat(String.valueOf(findings.get("core_fields_mostly_empty"))).contains("user.name");
-        // Asked after indexing: a different path then costs another run, which the user is told when asked.
-        assertThat(String.valueOf(findings.get("next"))).contains("Ask whether to map it from another path, or "
-                                                                  + "leave it as it is, saying a change now means "
-                                                                  + "indexing again (into a new name with "
-                                                                  + "rename_index, or the index dropped where it "
-                                                                  + "holds documents).");
+        assertThat(verified).doesNotContainKey("findings");
+        final Map<?, ?> presence = ((List<?>) verified.get("checks")).stream()
+                .map(check -> (Map<?, ?>) check)
+                .filter(check -> TypePresence.CHECK.equals(check.get("check")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(presence.get("counted")).isEqualTo("by Stroom");
+        final Map<?, ?> table = (Map<?, ?>) verified.get(TypePresence.KEY);
+        assertThat(String.valueOf(table.get("counted"))).isEqualTo("by Stroom, every document of streams [6]");
+        assertThat(String.valueOf(table.get("table"))).startsWith("| field | all |");
     }
 
     @Test

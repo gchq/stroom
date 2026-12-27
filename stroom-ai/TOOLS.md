@@ -12176,13 +12176,21 @@ saved from its plan, and different from what the plan generates (`IndexPlans.han
 the counts (`plan_left_out`), so `expected_documents` is then needed. `expected_documents` is needed only
 without a kept plan; one given that differs from Stroom's count is ignored, and `expected_documents` in the result
 says so. Otherwise the agent may pass the events check_events read (500) for streams of 2,457 records, and chase
-documents that were never missing. `findings` names the
-core fields of the convention (ECS `level: core`, and the time field) empty in more than half the events read, with
-their Events paths, for the user (e.g. event.action empty in 2,233 of 2,457 documents), asking whether to map one from
-another path or leave it, and saying that a change now means indexing again (into a new name with `rename_index`,
-or the index dropped where it holds documents), and those of
-an Elasticsearch index Stroom doesn't list however many events hold them (`not_in_index`: no document gave it a
-value, so it was never mapped); a mostly empty time field fails. A stream of more than 10,000 events is checked
+documents that were never missing. A time field empty in more than half the events read fails. With a kept plan,
+the planned fields are counted by event type (`TypePresence`; the type field is the plan's field read from
+`EventDetail/TypeId`, e.g. ECS `event.code`, stroom-flat `TypeId`; none: all together), by Elasticsearch with
+ES|QL (`STATS docs = COUNT(*), c0 = COUNT(*) WHERE f IS NOT NULL ... BY type`, over the core `ElasticEsql`, filtered
+by the streams' Stroom expression; its counts don't look streams up, so they are said as counted by Elasticsearch)
+where it can be used, else by one grouped Stroom search (`count()` and `sum(if(isNull(${f}), 0, 1))` per field).
+Constants, StreamId and EventId are left out, as are a Lucene field that isn't stored and a field the index doesn't
+list. A check compares, over the events read, each event type's documents and each field's documents with a value
+with the events that hold one as the Events give them through the plan (dates and text too), exactly: a mismatch
+fails, one on a field in `dropped_fields` is noted. `by_type` is the same count over every document of the
+streams: the type list first, then a table (fields as rows, types as columns: `all`, a count, or `-`; the
+documents first) for the 8 commonest types and every type not among the events read, never dropping a rare one
+(`types_not_shown` counts the rest); fields filled in every type are listed, not tabled. Its `flags` are only a field
+empty in every document (or not listed by the index) and a type not among the events read: findings for the user,
+not failures. The agent shows the table under a heading and asks at most one question on the flags. A stream of more than 10,000 events is checked
 by its first and last 1,000 and none past its last (otherwise a 100,000-record stream is counted
 seven times over); a count Stroom hadn't finished in time is unproven, not a failure. Given `pipeline_uuid`, each
 check's lowest-EventId hit is traced back to its record by stepping the pipeline at the hit's StreamId and EventId

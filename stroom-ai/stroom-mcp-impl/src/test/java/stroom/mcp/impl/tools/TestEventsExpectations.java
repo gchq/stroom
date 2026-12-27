@@ -16,7 +16,6 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.tools.indexing.EcsSchema;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.IndexVariable;
@@ -24,7 +23,6 @@ import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamReader.Fetched;
 import stroom.ai.impl.tools.streams.StreamReader.Records;
-import stroom.mcp.impl.BundledKnowledge;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -32,7 +30,6 @@ import org.mockito.Mockito;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -170,18 +167,6 @@ class TestEventsExpectations {
     }
 
     @Test
-    void coreFieldsMostEventsLeaveEmptyAreFound() {
-        // event.action empty in most documents (2,233 of 2,457) must be reported, not passed over in silence.
-        stream(6L, 4L, List.of(event("a", "Send"), event("b", null), event("c", null), event("d", null)));
-        final EcsSchema ecs = EcsSchema.from(new BundledKnowledge()).orElseThrow();
-
-        final List<Map<String, Object>> empty = expectations.read(plan(), List.of(6L)).mostlyEmpty(ecs);
-
-        assertThat(empty).containsExactly(Map.of("field", "event.action", "source", "EventDetail/*/Action",
-                "empty_in", "3 of 4 events read"));
-    }
-
-    @Test
     void anActionWithoutAnActionElementIsCountedByItsTypeId() {
         // event.action from an action's Action, else from the event's TypeId (most actions, View, Send, Create...,
         // have no Action, and event.action would otherwise be empty for every event).
@@ -191,7 +176,6 @@ class TestEventsExpectations {
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("event.action", "keyword", FieldPlans.orElse("EventDetail/*/Action",
                         "EventDetail/TypeId")))).withConvention("ecs", List.of());
-        final EcsSchema ecs = EcsSchema.from(new BundledKnowledge()).orElseThrow();
 
         final EventsExpectations.Sample sample = expectations.read(plan, List.of(6L));
 
@@ -199,27 +183,6 @@ class TestEventsExpectations {
         assertThat(sample.expect("event.action", "EQUALS", "MailItemsAccessed").count()).isEqualTo(2L);
         // The TypeId of an event with an Action isn't its action.
         assertThat(sample.expect("event.action", "EQUALS", "MailSent").count()).isEqualTo(0L);
-        assertThat(sample.mostlyEmpty(ecs)).isEmpty();
-    }
-
-    @Test
-    void aCoreFieldTheIndexDoesNotListIsFoundHoweverManyEventsHoldIt() {
-        // event.action written by no event is never mapped by Elasticsearch, and a search on it must not be refused
-        // before anything says so.
-        stream(6L, 2L, List.of(event("a", "Send"), event("b", "Send")));
-        final EcsSchema ecs = EcsSchema.from(new BundledKnowledge()).orElseThrow();
-        final EventsExpectations.Sample sample = expectations.read(plan(), List.of(6L));
-
-        final List<Map<String, Object>> empty = sample.mostlyEmpty(ecs, Set.of("@timestamp", "user.name", "bytes"));
-
-        assertThat(empty).singleElement().satisfies(finding -> {
-            assertThat(finding).containsEntry("field", "event.action").containsEntry("source", "EventDetail/*/Action")
-                    .containsEntry("empty_in", "0 of 2 events read");
-            assertThat(String.valueOf(finding.get("not_in_index"))).contains("the index doesn't list it");
-        });
-        // Listed (or not known): only the mostly empty.
-        assertThat(sample.mostlyEmpty(ecs, Set.of("@timestamp", "user.name", "event.action"))).isEmpty();
-        assertThat(sample.mostlyEmpty(ecs, null)).isEmpty();
     }
 
     @Test
@@ -231,12 +194,12 @@ class TestEventsExpectations {
                                                                                  + "</TimeCreated></EventTime>",
                 "")));
 
-        final List<Map<String, Object>> empty = expectations.read(plan(), List.of(6L)).mostlyEmpty(null);
+        final Map<String, Object> empty = expectations.read(plan(), List.of(6L)).emptyTimeField().orElseThrow();
 
-        assertThat(empty).singleElement().satisfies(finding -> {
-            assertThat(finding.get("field")).isEqualTo("@timestamp");
-            assertThat(finding.get("required")).isEqualTo(true);
-        });
+        assertThat(empty).containsEntry("field", "@timestamp").containsEntry("empty_in", "2 of 2 events read");
+        // Held by most events: nothing said.
+        stream(6L, 2L, List.of(event("a", "Send"), event("b", "Send")));
+        assertThat(expectations.read(plan(), List.of(6L)).emptyTimeField()).isEmpty();
     }
 
     @Test

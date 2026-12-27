@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticEsql;
 import stroom.ai.api.ElasticIgnoredFields;
 import stroom.ai.api.ElasticIndexPresence;
 import stroom.ai.api.ElasticIndexPresence.Presence;
@@ -58,6 +59,7 @@ import stroom.dashboard.shared.TableComponentSettings;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.index.shared.LuceneIndexField;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.query.api.Column;
 import stroom.query.api.ExpressionTerm.Condition;
@@ -74,6 +76,7 @@ import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -151,6 +154,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     private Provider<EventsFreshness> freshnessProvider;
     // Reads the fields Elasticsearch dropped from an index's documents; none in tests that make the tool themselves.
     private ElasticIgnoredFields ignoredFields;
+    private ElasticEsql esql;
     // Reads the index template that applies to an index; none in tests that make the tool themselves.
     private ElasticIndexTemplates indexTemplates;
     // Says whether an index name stands for anything on its cluster; none where Stroom has no Elasticsearch module.
@@ -206,6 +210,13 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     @com.google.inject.Inject(optional = true)
     void setIndexTemplates(final ElasticIndexTemplates indexTemplates) {
         this.indexTemplates = indexTemplates;
+    }
+
+    /// @param esql Runs ES|QL on an Elastic Index's index, to count its fields by event type; none where Stroom has no
+    ///             Elasticsearch module.
+    @com.google.inject.Inject(optional = true)
+    void setEsql(final ElasticEsql esql) {
+        this.esql = esql;
     }
 
     /// @param indexPresence Says whether an index name stands for anything on its cluster; none where Stroom has no
@@ -287,8 +298,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                              + "events each), and passes only when the index finds as many: never give expected "
                              + "counts of your own, nor ones read from the index. A check the Events can't count "
                              + "(a computed or analysed field, CONTAINS) is independent: false and doesn't count "
-                             + "towards passing. findings names core fields of the convention empty in most "
-                             + "events: tell the user. Passes when every check returns what it should. A stream "
+                             + "towards passing. by_type tables every document's planned fields by event type: "
+                             + "show it. Passes when every check returns what it should. A stream "
                              + "of more than 10,000 events is checked by its first and last 1,000 and none past "
                              + "its last, not counted whole; a count Stroom hadn't finished in time is unproven, "
                              + "not a failure: call again. The documents expected are counted from the Events too "
@@ -589,9 +600,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                             ? List.of()
                             : counted.partial());
             expectedDocumentsSaid(found, counted, givenExpected);
-            expectationsSaid(found, events, typed.isEmpty()
-                    ? null
-                    : typed.keySet());
+            expectationsSaid(found, events);
             if (NullSafe.isNonBlankString(pipeline)) {
                 lacking(found, pipeline, source, streamIds, index);
             }
@@ -604,6 +613,11 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                 if (!eachIndex && NullSafe.isNonBlankString(pipeline)) {
                     mistyped(found, pipeline, index.elastic());
                 }
+            }
+            if (keptPlan.isPresent()) {
+                byType(found, context, searchedWith, source, index, keptPlan.get(), events, streamIds, typed.isEmpty()
+                        ? listed
+                        : typed.keySet());
             }
             partial(found);
             return found;
@@ -891,14 +905,10 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                 : ""));
     }
 
-    // Where the checks' counts came from, and the core fields most events hold no value for (e.g. event.action empty in
-    // 2,233 of 2,457 documents, which would otherwise go unsaid), or that the index doesn't list (an Elasticsearch
-    // index's fields as Stroom lists them; null when not known): a finding for the user, a failure only for the time
-    // field, which every document needs.
+    // Where the checks' counts came from; a time field most events hold no value for fails, as every document needs
+    // one.
     @SuppressWarnings("unchecked")
-    private void expectationsSaid(final Map<String, Object> found,
-                                  final EventsExpectations.Sample events,
-                                  final Set<String> listed) {
+    private void expectationsSaid(final Map<String, Object> found, final EventsExpectations.Sample events) {
         if (events == null || !events.any()) {
             found.put("expected_counts", "given, not counted from the Events: no plan is kept with the indexing "
                                          + "XSLT (pipeline_uuid names the indexing pipeline), or no events were read"
@@ -911,18 +921,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                                      + (events.unread().isEmpty()
                 ? ""
                 : "; not read: " + String.join("; ", events.unread())));
-        final List<Map<String, Object>> empty = events.mostlyEmpty(plans.ecs(), listed);
-        if (empty.isEmpty()) {
-            return;
-        }
-        found.put("findings", Map.of("core_fields_mostly_empty", empty, "next", "Tell the user which core fields "
-                                     + "most events (or all: not_in_index, never searchable) leave empty, and the "
-                                     + "Events path each is read from: the translation may not write it for most "
-                                     + "kinds of event, or the plan reads it from the wrong path. Ask whether to "
-                                     + "map it from another path, or leave it as it is, saying a change now means "
-                                     + "indexing again (into a new name with " + ToolName.RENAME_INDEX.id()
-                                     + ", or the index dropped where it holds documents)."));
-        empty.stream().filter(finding -> Boolean.TRUE.equals(finding.get("required"))).forEach(finding -> {
+        events.emptyTimeField().ifPresent(finding -> {
             final Map<String, Object> check = new LinkedHashMap<>();
             check.put("check", "the time field " + finding.get("field") + " has a value");
             check.put("pass", false);
@@ -931,6 +930,51 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             ((List<Map<String, Object>>) found.get("checks")).add(check);
             found.put("passed", false);
         });
+    }
+
+    // The planned fields filled in by event type: the presence check over the events read (a check that can fail),
+    // and the table of every document of the streams, with its flags (findings for the user, never failures).
+    @SuppressWarnings("unchecked")
+    private void byType(final Map<String, Object> found,
+                        final ToolCallContext context,
+                        final IndexChecks.Dashboard dashboard,
+                        final DocRef source,
+                        final Index index,
+                        final FieldPlan plan,
+                        final EventsExpectations.Sample events,
+                        final List<Long> streamIds,
+                        final Collection<String> listed) {
+        final TypePresence presence = new TypePresence(indexSearches, esql);
+        final String typeField = TypePresence.typeField(plan);
+        final TypePresence.Fields fields = TypePresence.fields(plan, listed, unstored(source));
+        final DocRef elastic = index.elastic() == null
+                ? null
+                : source;
+        final Map<String, Object> check = presence.check(context, dashboard, elastic, events, typeField, fields,
+                DroppedFields.named(found.get(DroppedFields.KEY)));
+        if (check != null) {
+            ((List<Map<String, Object>>) found.get("checks")).add(check);
+            if (!Boolean.TRUE.equals(check.get("pass"))) {
+                found.put("passed", false);
+            }
+        }
+        found.put(TypePresence.KEY, presence.table(context, dashboard, elastic, streamIds, typeField, fields,
+                events == null || !events.any() || typeField == null
+                        ? null
+                        : events.eventTypes(typeField)));
+    }
+
+    // A Lucene index's fields that aren't stored: a search reads them back empty.
+    private List<String> unstored(final DocRef source) {
+        if (!LuceneIndexDoc.TYPE.equals(source.getType())) {
+            return List.of();
+        }
+        return documentAccess.read(source, LuceneIndexDoc.class)
+                .map(doc -> NullSafe.list(doc.getFields()).stream()
+                        .filter(field -> !field.isStored())
+                        .map(LuceneIndexField::getFldName)
+                        .toList())
+                .orElse(List.of());
     }
 
     // The indexing pipeline and the plan kept with its indexing XSLT: the pipeline given; else the build's own

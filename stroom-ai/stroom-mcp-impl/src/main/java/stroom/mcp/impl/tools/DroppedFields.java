@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.api.ElasticIgnoredFields;
 import stroom.ai.api.ElasticIgnoredFields.Field;
 import stroom.ai.api.ElasticIgnoredFields.Result;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.PlannedField;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /// The fields Elasticsearch left unindexed in an index's documents (its `_ignored` metadata field, read by
@@ -151,6 +153,20 @@ final class DroppedFields {
     ///
     /// @param section The section ([#said(Result, FieldPlan)]).
     /// @return The failed check, or empty where nothing blocks.
+    /// @param section The fields Elasticsearch dropped, as [#read] gives them, or null.
+    /// @return The names of those fields; none where they weren't read.
+    static Set<String> named(final Object section) {
+        final Set<String> named = new TreeSet<>();
+        if (section instanceof final Map<?, ?> map) {
+            JsonValues.maps(map.get("fields")).forEach(field -> {
+                if (field.get("field") instanceof final String name) {
+                    named.add(name);
+                }
+            });
+        }
+        return named;
+    }
+
     static Optional<Map<String, Object>> failedCheck(final Map<String, Object> section) {
         if (section == null || !(section.get("blocking") instanceof final List<?> blocking) || blocking.isEmpty()) {
             return Optional.empty();

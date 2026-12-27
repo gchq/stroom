@@ -18,7 +18,6 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.fielddoc.FieldDocs;
-import stroom.ai.impl.tools.indexing.EcsSchema;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.indexing.PlannedValues;
@@ -40,9 +39,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -62,7 +61,7 @@ class EventsExpectations {
     static final int PER_STREAM = 1_000;
     /// The most events read in all.
     static final int MOST = 2_000;
-    /// A share of events (%) above which a core field's being empty is reported.
+    /// A share of events (%) above which the time field's being empty fails verification.
     static final double MOSTLY_EMPTY = 50.0;
     // Characters of the records read of one stream.
     private static final int BUDGET = 20_000_000;
@@ -575,78 +574,45 @@ class EventsExpectations {
                     : "");
         }
 
-        /// The core fields of the plan's convention (ECS's `level: core`, and the time field) that most events read
-        /// hold no value for: a finding for the user (event.action empty in most documents must be reported, not passed
-        /// over in silence).
+        /// The time field, where most events read hold no value for it: every document needs one, so it fails.
         ///
-        /// @param ecs The ECS schema, or null.
-        /// @return Each such field: `field`, `source`, `empty_in`, and `required` for the time field.
-        List<Map<String, Object>> mostlyEmpty(final EcsSchema ecs) {
-            return mostlyEmpty(ecs, null);
-        }
-
-        /// As [#mostlyEmpty(EcsSchema)], with the fields the index lists: a core field of the plan it doesn't list (no
-        /// document gave it a value, so Elasticsearch never mapped it) is a finding too, however many events hold it.
-        /// Otherwise event.action, written by no event and unmapped, has a search on it refused before anything says
-        /// so.
-        ///
-        /// @param ecs    The ECS schema, or null.
-        /// @param listed The fields the index lists, or null when they aren't known.
-        /// @return Each such field: `field`, `source`, `empty_in`, `not_in_index` for one the index doesn't list,
-        /// and `required` for the time field.
-        List<Map<String, Object>> mostlyEmpty(final EcsSchema ecs, final Set<String> listed) {
+        /// @return The finding: `field`, `source`, `empty_in`; empty when most events hold a time, or that can't be
+        ///         read from the Events.
+        Optional<Map<String, Object>> emptyTimeField() {
             final int indexed = indexed();
-            final List<Map<String, Object>> out = new ArrayList<>();
-            if (indexed == 0) {
-                return out;
+            final String time = plan.timeField();
+            if (indexed == 0 || NullSafe.isBlankString(time)) {
+                return Optional.empty();
             }
-            for (final PlannedField field : plan.leafFields()) {
-                final boolean required = field.name().equals(plan.timeField());
-                if (!required && !core(field.name(), plan, ecs)) {
-                    continue;
+            long empty = 0;
+            String source = null;
+            for (final Part part : parts) {
+                final PlannedValues.Written present = part.values().present(time);
+                if (!present.known()) {
+                    return Optional.empty();
                 }
-                final boolean unlisted = listed != null && !listed.isEmpty() && !listed.contains(field.name());
-                long empty = 0;
-                String source = null;
-                boolean known = true;
-                for (final Part part : parts) {
-                    final PlannedValues.Written present = part.values().present(field.name());
-                    if (!present.known()) {
-                        known = false;
-                        break;
-                    }
-                    source = present.source();
-                    empty += present.perEvent().stream()
-                            .filter(values -> values.stream().allMatch(String::isBlank))
-                            .count();
-                }
-                if (!unlisted && (!known || 100.0 * empty / indexed <= MOSTLY_EMPTY)) {
-                    continue;
-                }
-                final Map<String, Object> finding = new LinkedHashMap<>();
-                finding.put("field", field.name());
-                finding.put("source", NullSafe.nonBlankStringElse(source, field.source()));
-                if (known) {
-                    finding.put("empty_in", ToolText.thousands(empty) + " of " + ToolText.thousands(indexed)
-                                            + " events read");
-                }
-                if (unlisted) {
-                    finding.put("not_in_index", "the index doesn't list it: no document has a value for it");
-                }
-                if (required) {
-                    finding.put("required", true);
-                }
-                out.add(finding);
+                source = present.source();
+                empty += present.perEvent().stream()
+                        .filter(values -> values.stream().allMatch(String::isBlank))
+                        .count();
             }
-            return out;
+            if (100.0 * empty / indexed <= MOSTLY_EMPTY) {
+                return Optional.empty();
+            }
+            final Map<String, Object> finding = new LinkedHashMap<>();
+            finding.put("field", time);
+            finding.put("source", source);
+            finding.put("empty_in", ToolText.thousands(empty) + " of " + ToolText.thousands(indexed) + " events read");
+            return Optional.of(finding);
         }
 
-        private static boolean core(final String name, final FieldPlan plan, final EcsSchema ecs) {
-            if (ecs == null || !"ecs".equals(NullSafe.string(plan.convention()).toLowerCase(Locale.ROOT))) {
-                return false;
-            }
-            final Map<String, Object> spec = ecs.field(name);
-            return spec != null && "core".equals(spec.get("level"));
+        /// @param typeField The field holding each event's type.
+        /// @return The event types among the events read, as the index holds them; null when they can't be read.
+        Set<String> eventTypes(final String typeField) {
+            final TypePresence.Expected expected = TypePresence.expected(this, typeField, List.of());
+            return expected == null
+                    ? null
+                    : expected.rows().keySet();
         }
     }
 }
