@@ -77,8 +77,8 @@ class TestE2eElasticHandover extends AbstractE2eTest {
 
     // The run stamp put in every name; the test database is fresh for each run.
     private static final String STAMP = "101";
-    // How an index template's confirmation form starts.
-    private static final String TEMPLATE_FORM = "Use Elasticsearch index template";
+    // How the form approving an index template starts: it asks whether the template is committed.
+    private static final String TEMPLATE_FORM = "Has the cluster admin committed index template";
     private static final String FIXTURE_TEMPLATE = "E2E Events to Elasticsearch";
     private static final String FIXTURE_CLUSTER = "E2E_LOCAL_ES";
     private static final String DECLARED =
@@ -193,7 +193,7 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         // here (not confirmed yet). A template is only put to the user once it fits the documents the pipeline
         // writes.
         assertThat(declined("propose_index_template", Map.of("pipeline_uuid", pipelineUuid, "plan", plan,
-                "events_stream_ids", events, "without_example", true), TEMPLATE_FORM)).contains("did not agree");
+                "events_stream_ids", events, "without_example", true), TEMPLATE_FORM)).contains("The user declined");
         final String proposalRequest = lastShownCode().strip();
         final Map<String, Object> proposed = body(proposalRequest);
         assertThat((List<Object>) proposed.get("index_patterns")).as("template covers the pipeline's index")
@@ -227,7 +227,7 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         final int beforeSame = client.forms().size();
         assertThat(declined("check_index_template", Map.of("pipeline_uuid", pipelineUuid,
                 "template", JsonUtil.writeValueAsString(proposed, false), "events_stream_ids", events), TEMPLATE_FORM))
-                .contains("did not agree");
+                .contains("The user declined");
         assertThat(formsSince(beforeSame)).as("the unchanged proposal's confirmation asked").isNotEmpty();
 
         // Part 4: no template agreed yet, indexing is refused.
@@ -266,7 +266,7 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         final int beforeAlone = client.forms().size();
         assertThat(declined("propose_index_template", Map.of("pipeline_uuid", pipelineUuid, "plan", plan,
                 "events_stream_ids", events, "example_template", standalone), TEMPLATE_FORM))
-                .contains("did not agree");
+                .contains("The user declined");
         final Map<String, Object> built = body(lastShownCode().strip());
         final Map<String, Object> props = map(map(map(built, "template"), "mappings"), "properties");
         assertThat(built).containsEntry("priority", 120);
@@ -479,6 +479,20 @@ class TestE2eElasticHandover extends AbstractE2eTest {
                 .contains("event.created_at");
     }
 
+    // A template tool's notes on what the template's parts came from, each a string.
+    private static List<String> templateNotes(final Map<String, Object> result) {
+        final List<String> notes = new ArrayList<>();
+        for (final String key : List.of("from_example", "notes", "data_stream")) {
+            final Object value = result.get(key);
+            if (value instanceof final List<?> list) {
+                list.forEach(note -> notes.add(String.valueOf(note)));
+            } else if (value != null) {
+                notes.add(String.valueOf(value));
+            }
+        }
+        return notes;
+    }
+
     // A changed template: what a user might send back.
     private static Map<String, Object> changeTemplate(final Map<String, Object> body) {
         final Map<String, Object> changed = JsonUtil.readValue(JsonUtil.writeValueAsString(body, false), Map.class);
@@ -533,12 +547,12 @@ class TestE2eElasticHandover extends AbstractE2eTest {
                                  + "not: %s", asked.get("request"))
                     .containsEntry("status", "needs_components")
                     .containsEntry("missing", List.of("ecs-unused", "org-users", "org-ilm"));
-            // Shown right above its confirmation (declined here): the template is its Dev Tools request.
-            assertThat(declined("propose_index_template", Map.of(
+            // Shown right above the form that approves it, approved here: the notes are in the reply, not above the
+            // form.
+            final Map<String, Object> approved = agreed("propose_index_template", Map.of(
                     "pipeline_uuid", pipelineUuid, "plan", plan, "events_stream_ids", events,
                     "example_template", example, "component_templates", List.of(base, unused, users, ilm),
-                    "include_components", List.of("org-users")), TEMPLATE_FORM)).contains("did not agree");
-            final String shown = lastShown();
+                    "include_components", List.of("org-users")));
             final Map<String, Object> body = body(lastShownCode().strip());
             assertThat((List<Object>) body.get("composed_of")).as("composes ecs-base (used), org-users (nominated) "
                                                                   + "and org-ilm (instructed); not ecs-unused "
@@ -548,9 +562,9 @@ class TestE2eElasticHandover extends AbstractE2eTest {
                     body.getOrDefault("template", Map.of())).getOrDefault("mappings", Map.of()))
                     .getOrDefault("properties", Map.of());
             assertThat(props).as("fields the components map left to them").doesNotContainKeys("user", "@timestamp");
-            // The notes, shown above the request, say which standing instructions applied.
-            final List<String> notes = shown.substring(0, shown.indexOf("```")).lines().toList();
-            assertThat(notes).as("the notes say which standing instructions applied")
+            // The notes, in the reply, say which standing instructions applied.
+            final List<String> notes = templateNotes(approved);
+            assertThat(notes).as("the notes say which standing instructions applied: %s", notes)
                     .anyMatch(note -> note.contains("AGENTS doc") && note.contains("org-ilm"))
                     .anyMatch(note -> note.contains("excluded by standing"));
         } finally {
