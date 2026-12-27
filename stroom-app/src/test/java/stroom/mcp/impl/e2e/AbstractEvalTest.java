@@ -2781,6 +2781,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 processAll();
                 flushIndexShards();
                 scoreNewVersion(evalCase, score, setup, client.called().subList(firstCall, client.called().size()));
+                if (indexed != null && EvalCases.elasticIndex(evalCase).isEmpty()) {
+                    searchPromotedIndexes(evalCase, score, build, setup, client.called().subList(firstCall,
+                            client.called().size()));
+                }
             }
         }
         if (setup != null && sourceTypes == null) {
@@ -3625,6 +3629,61 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     : readEvents(stream, 0, Integer.MAX_VALUE).records().size();
         }
         return documents;
+    }
+
+    /// A build's calls as [EvalScore#buildIndexes] reads them: each with its arguments and its result as JSON, a
+    /// refused call's empty.
+    ///
+    /// @param calls The build's calls, in the order made.
+    /// @return The calls.
+    List<EvalScore.IndexCall> indexCalls(final List<McpTestClient.Called> calls) {
+        return calls.stream()
+                .map(call -> new EvalScore.IndexCall(call.tool(), NullSafe.map(call.arguments()),
+                        call.result() == null || Boolean.TRUE.equals(call.result().isError())
+                                ? Map.of()
+                                : callJson(call)))
+                .toList();
+    }
+
+    /// Searches index docs for a build's Events with verify_index, newest first, as an agent's run is scored once its
+    /// build is promoted: each given its indexing pipeline where known ([EvalScore#buildIndexes]), so the plan kept
+    /// with its XSLT is read and the checks by event type run (the documents alone are no pass), and one that is gone
+    /// (a test index tidied away) passed over.
+    ///
+    /// @param build     The build.
+    /// @param indexes   The index docs, in the order named.
+    /// @param backend   `lucene` or `elasticsearch`.
+    /// @param streams   The Events streams indexed.
+    /// @param documents The documents they give.
+    /// @return The first index doc whose verification passed, or null, with each search that didn't pass.
+    IndexSearch searchIndexes(final String build,
+                              final List<EvalScore.BuildIndex> indexes,
+                              final String backend,
+                              final List<Long> streams,
+                              final int documents) {
+        final List<String> failed = new ArrayList<>();
+        for (final EvalScore.BuildIndex index : indexes.reversed()) {
+            final Map<String, Object> arguments = new LinkedHashMap<>(args("build", build, "index_uuid",
+                    index.uuid(), "backend", backend, "stream_ids", streams, "expected_documents", documents,
+                    "fields", List.of("StreamId", "EventId")));
+            if (index.pipeline() != null) {
+                arguments.put("pipeline_uuid", index.pipeline());
+            }
+            final Map<String, Object> verified;
+            try {
+                verified = agreed("verify_index", arguments);
+            } catch (final AssertionError | RuntimeException e) {
+                failed.add(index.name() + ": " + firstLines(e.getMessage()));
+                continue;
+            }
+            if (Boolean.TRUE.equals(verified.get("passed"))) {
+                return new IndexSearch(index.uuid(), failed);
+            }
+            failed.add(index.name() + ": " + verified.get("checks") + (verified.get("partial") == null
+                    ? ""
+                    : " (partial: " + verified.get("partial") + ")"));
+        }
+        return new IndexSearch(null, failed);
     }
 
     // The streams the processor filters in Stroom (not deleted) select, within each filter's create time bounds as
@@ -4476,6 +4535,60 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return promoted;
     }
 
+    /// Searches a promoted new version's Lucene index docs for production's Events of the case's later data, as an
+    /// agent's run is scored once its build is promoted and its workspace tidied away: [#searchIndexes] over the
+    /// setup's index and those the build's calls named ([EvalScore#buildIndexes]). A problem where none finds them.
+    ///
+    /// @param evalCase The case.
+    /// @param score    Its score.
+    /// @param build    The build, promoted.
+    /// @param setup    What the case's setup left.
+    /// @param calls    The build's calls, in the order made.
+    void searchPromotedIndexes(final Map<String, Object> evalCase,
+                               final EvalScore score,
+                               final String build,
+                               final Setup setup,
+                               final List<McpTestClient.Called> calls) {
+        if (setup == null || setup.later().isEmpty()) {
+            return;
+        }
+        // The indexing filters take the Events the translation filters made in the run before.
+        processAll();
+        flushIndexShards();
+        final List<Long> events = new ArrayList<>();
+        for (final long raw : setup.later().stream().sorted().toList()) {
+            childrenOf(raw).stream()
+                    .filter(meta -> "Events".equals(meta.getTypeName()))
+                    .map(Meta::getId)
+                    .max(Comparator.naturalOrder())
+                    .ifPresent(events::add);
+        }
+        if (events.isEmpty()) {
+            score.problem("after promotion: production made no Events of the later data to search the index for");
+            return;
+        }
+        final List<EvalScore.BuildIndex> given = new ArrayList<>();
+        final Indexed before = setup.built().indexed();
+        if (before != null) {
+            given.add(new EvalScore.BuildIndex(before.index(), before.name(), before.pipeline()));
+        }
+        final List<EvalScore.BuildIndex> indexes = EvalScore.buildIndexes(LuceneIndexDoc.TYPE, given,
+                indexCalls(calls));
+        final List<Long> streams = indexedStreams(evalCase, events);
+        final IndexSearch searched = searchIndexes(build, indexes, "lucene", streams,
+                indexedDocuments(evalCase, streams));
+        if (searched.found() == null) {
+            score.problem("after promotion, index searches: " + searched.failed());
+        } else {
+            score.note("after promotion, production's Events of the later data found in index "
+                       + indexes.stream()
+                               .filter(index -> index.uuid().equals(searched.found()))
+                               .map(EvalScore.BuildIndex::name)
+                               .findFirst()
+                               .orElse(searched.found()));
+        }
+    }
+
     /// Enables each processor filter a promotion made, disabled (its `processing_filters` and
     /// `follow_on_filters`), as the user would in Stroom.
     ///
@@ -5012,6 +5125,14 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @param pipeline The copy's UUID.
     /// @param name     Its name.
     /// @param xslt     Its own translation XSLT's UUID.
+    /// Where [AbstractEvalTest#searchIndexes] found a build's Events.
+    ///
+    /// @param found  The UUID of the first index doc whose verification passed, or null for none.
+    /// @param failed Each search that didn't pass, said.
+    record IndexSearch(String found, List<String> failed) {
+
+    }
+
     record Copied(String pipeline, String name, String xslt) {
 
     }

@@ -818,8 +818,9 @@ class TestE2eChatReplay extends AbstractEvalTest {
         }
     }
 
-    // The verification search on the build's Lucene indexes (a setup's group's index first, and any test index the
-    // build was given): the UUID of the first, newest first, that finds the events, or null.
+    // The verification search on the build's Lucene indexes (a setup's group's index first, then any the build's calls
+    // named: the index docs it made, a new version's own Index doc and the test indexes standing in for them), each
+    // with the indexing pipeline writing to it: the UUID of the first, newest first, that finds the events, or null.
     private String scoreIndexes(final Map<String, Object> evalCase,
                                 final EvalScore score,
                                 final String build,
@@ -828,29 +829,17 @@ class TestE2eChatReplay extends AbstractEvalTest {
                                 final Setup setup,
                                 final List<McpTestClient.Called> made) {
         try {
-            final List<Map<String, Object>> indexes = new ArrayList<>(docs.stream()
-                    .filter(doc -> LuceneIndexDoc.TYPE.equals(doc.get("type")))
-                    .toList());
+            final List<EvalScore.BuildIndex> given = new ArrayList<>();
             if (setup != null && setup.built().indexed() != null) {
-                indexes.addFirst(Map.of("uuid", setup.built().indexed().index(), "name",
-                        setup.built().indexed().name()));
+                given.add(new EvalScore.BuildIndex(setup.built().indexed().index(), setup.built().indexed().name(),
+                        setup.built().indexed().pipeline()));
             }
-            for (final McpTestClient.Called call : made) {
-                final Map<String, Object> result = call.result().structuredContent() instanceof final Map<?, ?> json
-                        ? cast(json)
-                        : Map.of();
-                if (result.get("test_index") instanceof final List<?> tests) {
-                    for (final Object test : tests) {
-                        if (test instanceof final Map<?, ?> index && index.get("uuid") != null) {
-                            indexes.add(Map.of("uuid", index.get("uuid"), "name", String.valueOf(index.get("name"))));
-                        }
-                    }
-                }
-                if ("create_index_doc".equals(call.tool()) && LuceneIndexDoc.TYPE.equals(result.get("type"))
-                    && result.get("uuid") != null) {
-                    indexes.add(Map.of("uuid", result.get("uuid"), "name", String.valueOf(result.get("name"))));
-                }
-            }
+            docs.stream()
+                    .filter(doc -> LuceneIndexDoc.TYPE.equals(doc.get("type")))
+                    .forEach(doc -> given.add(new EvalScore.BuildIndex(String.valueOf(doc.get("uuid")),
+                            String.valueOf(doc.get("name")), null)));
+            final List<EvalScore.BuildIndex> indexes = EvalScore.buildIndexes(LuceneIndexDoc.TYPE, given,
+                    indexCalls(made));
             if (indexes.isEmpty()) {
                 score.problem("no Lucene index in the build");
                 return null;
@@ -859,25 +848,13 @@ class TestE2eChatReplay extends AbstractEvalTest {
                 return null;
             }
             final List<Long> indexed = indexedStreams(evalCase, events);
-            final int documents = indexedDocuments(evalCase, indexed);
-            final List<String> failed = new ArrayList<>();
-            for (final Map<String, Object> index : indexes.reversed()) {
-                final Map<String, Object> verified;
-                try {
-                    verified = agreed("verify_index", args("build", build, "index_uuid", index.get("uuid"),
-                            "backend", "lucene", "stream_ids", indexed, "expected_documents", documents, "fields",
-                            List.of("StreamId", "EventId")));
-                } catch (final AssertionError | RuntimeException e) {
-                    failed.add(index.get("name") + ": " + firstLines(e.getMessage()));
-                    continue;
-                }
-                if (Boolean.TRUE.equals(verified.get("passed"))) {
-                    score.indexed(true);
-                    return String.valueOf(index.get("uuid"));
-                }
-                failed.add(index.get("name") + ": " + verified.get("checks"));
+            final IndexSearch searched = searchIndexes(build, indexes, "lucene", indexed,
+                    indexedDocuments(evalCase, indexed));
+            if (searched.found() != null) {
+                score.indexed(true);
+                return searched.found();
             }
-            score.problem("index searches: " + failed);
+            score.problem("index searches: " + searched.failed());
             return null;
         } catch (final AssertionError | RuntimeException e) {
             score.problem("index searches: " + e.getClass().getSimpleName() + ": " + firstLines(e.getMessage()));

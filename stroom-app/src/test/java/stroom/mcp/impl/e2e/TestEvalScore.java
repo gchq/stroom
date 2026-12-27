@@ -1164,6 +1164,79 @@ class TestEvalScore {
     }
 
     @Test
+    void aNewVersionsOwnIndexDocIsSearchedWithItsCopyNotOnlyItsTestIndexTidiedAwayAtPromotion() {
+        // The calls of an agent's new version of a Lucene indexing pipeline: the copy's own Index doc,
+        // promoted beside the old, holds its Events once production indexes them; the test index standing in for it
+        // is tidied away at promotion. Both are searched with the copy, its plan read, the new doc first.
+        final Map<String, Object> copied = new LinkedHashMap<>();
+        copied.put("type", "Pipeline");
+        copied.put("uuid", "p-copy");
+        copied.put("lucene_index_docs", List.of(Map.of("type", "Index", "uuid", "i-v11", "name", "ACME-INDEX-V1.1")));
+        copied.put("test_index", List.of(Map.of("name", "ACME-INDEX-V1.1-MCP-TEST", "uuid", "i-test", "made", true,
+                "stands_in_for", Map.of("uuid", "i-v11", "name", "ACME-INDEX-V1.1"))));
+        final Map<String, Object> filter = Map.of("filter_id", 6, "test_index", List.of(Map.of("name",
+                "ACME-INDEX-V1.1-MCP-TEST", "uuid", "i-test", "made", false)));
+        final List<EvalScore.IndexCall> calls = List.of(
+                new EvalScore.IndexCall("copy_pipeline", Map.of("source_uuid", "p-old"), copied),
+                new EvalScore.IndexCall("create_processor_filter", Map.of("pipeline_uuid", "p-copy"), filter),
+                new EvalScore.IndexCall("verify_index", Map.of("index_uuid", "i-v11", "pipeline_uuid", "p-copy"),
+                        Map.of("passed", true, "test_index", "Searched the build's test index")));
+
+        final List<EvalScore.BuildIndex> indexes = EvalScore.buildIndexes("Index",
+                List.of(new EvalScore.BuildIndex("i-old", "ACME-INDEX", "p-old-indexing")), calls);
+
+        assertThat(indexes).containsExactly(
+                new EvalScore.BuildIndex("i-old", "ACME-INDEX", "p-old-indexing"),
+                new EvalScore.BuildIndex("i-test", "ACME-INDEX-V1.1-MCP-TEST", "p-copy"),
+                new EvalScore.BuildIndex("i-v11", "ACME-INDEX-V1.1", "p-copy"));
+    }
+
+    @Test
+    void anIndexDocTheBuildMadeIsSearchedWithThePipelineMadeOnIt() {
+        // The calls of an agent's new group, or a new version's new index: create_index_doc, then
+        // create_indexing_pipeline on it. Once promoted, the build's workspace is gone, and verify_index finds no
+        // plan of its own: the pipeline is given, else the documents alone are counted, which never passes.
+        final List<EvalScore.IndexCall> calls = List.of(
+                new EvalScore.IndexCall("create_index_doc", Map.of("name", "ACME-IDENTITY-INDEX"),
+                        Map.of("status", "needs_showing")),
+                new EvalScore.IndexCall("create_index_doc", Map.of("name", "ACME-IDENTITY-INDEX"),
+                        Map.of("type", "Index", "uuid", "i-identity", "name", "ACME-IDENTITY-INDEX")),
+                new EvalScore.IndexCall("create_indexing_pipeline", Map.of("index_uuid", "i-identity"),
+                        Map.of("type", "Pipeline", "uuid", "p-identity-indexing")),
+                // An afresh pipeline into the setup's index: the setup's own pipeline is kept for it.
+                new EvalScore.IndexCall("create_indexing_pipeline", Map.of("index_uuid", "i-old"),
+                        Map.of("type", "Pipeline", "uuid", "p-afresh")),
+                // Refused: names nothing.
+                new EvalScore.IndexCall("create_index_doc", Map.of("name", "ACME-OTHER"), Map.of()));
+
+        final List<EvalScore.BuildIndex> indexes = EvalScore.buildIndexes("Index",
+                List.of(new EvalScore.BuildIndex("i-old", "ACME-INDEX", "p-old-indexing")), calls);
+
+        assertThat(indexes).containsExactly(
+                new EvalScore.BuildIndex("i-old", "ACME-INDEX", "p-old-indexing"),
+                new EvalScore.BuildIndex("i-identity", "ACME-IDENTITY-INDEX", "p-identity-indexing"));
+        // A given index with no pipeline gets one from the calls.
+        assertThat(EvalScore.buildIndexes("Index", List.of(new EvalScore.BuildIndex("i-old", "ACME-INDEX", null)),
+                calls)).first().isEqualTo(new EvalScore.BuildIndex("i-old", "ACME-INDEX", "p-afresh"));
+    }
+
+    @Test
+    void anElasticsearchBuildIsNotGivenALuceneIndexDocOfACopyAndNoCallsNameNoIndex() {
+        final Map<String, Object> copied = Map.of("uuid", "p-copy", "lucene_index_docs", List.of(Map.of("uuid",
+                "i-v11", "name", "ACME-INDEX-V1.1")));
+        final List<EvalScore.IndexCall> calls = List.of(
+                new EvalScore.IndexCall("copy_pipeline", Map.of(), copied),
+                new EvalScore.IndexCall("create_index_doc", Map.of(), Map.of("type", "Index", "uuid", "i-lucene",
+                        "name", "ACME-LUCENE")),
+                new EvalScore.IndexCall("create_index_doc", Map.of(), Map.of("type", "ElasticIndex", "uuid",
+                        "e-acme", "name", "ACME-ES")));
+
+        assertThat(EvalScore.buildIndexes("ElasticIndex", List.of(), calls))
+                .containsExactly(new EvalScore.BuildIndex("e-acme", "ACME-ES", null));
+        assertThat(EvalScore.buildIndexes("Index", null, null)).isEmpty();
+    }
+
+    @Test
     void aLaterBuildThatNeverFinishedFailsWithAPlainProblem() {
         // A build that never saved its group leaves the joining source type's row parked, with no pipeline: scoring
         // must not throw a NullPointerException.

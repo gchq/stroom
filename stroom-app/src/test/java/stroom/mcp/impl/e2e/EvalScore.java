@@ -1759,6 +1759,76 @@ final class EvalScore {
              + "lacks: " + added);
     }
 
+    /// The index docs a build's calls name, for the searches that find where its Events were indexed once the build is
+    /// promoted (its workspace tidied away, so none is among its documents): those given first (a setup group's index,
+    /// the build's own documents), then each index doc create_index_doc made, each test index a result gave
+    /// (`test_index`, tidied away at promotion) and each new version's own Lucene Index doc copy_pipeline made
+    /// (`lucene_index_docs`). Each is given the indexing pipeline writing to it where the calls say so: the copy, the
+    /// pipeline create_indexing_pipeline made on it, or the one a processor filter ran. verify_index reads the plan
+    /// kept with that pipeline's XSLT; without it, once the build is gone, only the documents are counted, which is a
+    /// partial verification and never a pass. Each index once, in the order first named.
+    ///
+    /// @param type  The index doc type searched (Lucene's or Elasticsearch's).
+    /// @param given The index docs known already, each with its pipeline or null.
+    /// @param calls The build's calls, in the order made.
+    /// @return The index docs, given first.
+    static List<BuildIndex> buildIndexes(final String type,
+                                         final List<BuildIndex> given,
+                                         final List<IndexCall> calls) {
+        final Map<String, String> names = new LinkedHashMap<>();
+        final Map<String, String> pipelines = new HashMap<>();
+        NullSafe.list(given).forEach(index -> {
+            names.putIfAbsent(index.uuid(), index.name());
+            if (index.pipeline() != null) {
+                pipelines.putIfAbsent(index.uuid(), index.pipeline());
+            }
+        });
+        for (final IndexCall call : NullSafe.list(calls)) {
+            final Map<String, Object> result = NullSafe.map(call.result());
+            final Map<String, Object> arguments = NullSafe.map(call.arguments());
+            final boolean makesPipeline = "copy_pipeline".equals(call.tool())
+                                          || "create_indexing_pipeline".equals(call.tool());
+            final String writer = makesPipeline
+                    ? stringOrNull(result.get("uuid"))
+                    : stringOrNull(arguments.get("pipeline_uuid"));
+            if ("create_index_doc".equals(call.tool()) && type.equals(result.get("type"))
+                && result.get("uuid") != null) {
+                names.putIfAbsent(String.valueOf(result.get("uuid")), String.valueOf(result.get("name")));
+            }
+            final List<Map<String, Object>> named = new ArrayList<>();
+            if (result.get("test_index") instanceof final List<?> tests) {
+                tests.forEach(test -> named.add(maps(test)));
+            }
+            if (LuceneIndexDoc.TYPE.equals(type) && "copy_pipeline".equals(call.tool())
+                && result.get("lucene_index_docs") instanceof final List<?> docs) {
+                docs.forEach(doc -> named.add(maps(doc)));
+            }
+            for (final Map<String, Object> index : named) {
+                if (index.get("uuid") == null) {
+                    continue;
+                }
+                final String uuid = String.valueOf(index.get("uuid"));
+                names.putIfAbsent(uuid, String.valueOf(index.get("name")));
+                if (writer != null) {
+                    pipelines.putIfAbsent(uuid, writer);
+                }
+            }
+            if ("create_indexing_pipeline".equals(call.tool()) && writer != null
+                && arguments.get("index_uuid") != null) {
+                pipelines.putIfAbsent(String.valueOf(arguments.get("index_uuid")), writer);
+            }
+        }
+        return names.entrySet().stream()
+                .map(entry -> new BuildIndex(entry.getKey(), entry.getValue(), pipelines.get(entry.getKey())))
+                .toList();
+    }
+
+    private static String stringOrNull(final Object value) {
+        return value == null
+                ? null
+                : String.valueOf(value);
+    }
+
     /// Scores a build's tool calls against the case's `expected.calls`, as the harness keeps them (a reference run's,
     /// or an agent's through Claude Code's PostToolUse hook, which posts the calls that succeeded):
     ///
@@ -5209,6 +5279,28 @@ final class EvalScore {
     ///                `columns` and `rows` it gave and the `path` it read); empty if none.
     /// @param text    Its text, for saying why it was refused.
     record ToolUse(String name, boolean refused, Map<String, Object> result, String text) {
+
+    }
+
+    // --------------------------------------------------------------------------------
+
+    /// A tool call as [#buildIndexes] reads it.
+    ///
+    /// @param tool      The tool.
+    /// @param arguments Its arguments.
+    /// @param result    Its result as JSON; empty where it was refused or isn't JSON.
+    record IndexCall(String tool, Map<String, Object> arguments, Map<String, Object> result) {
+
+    }
+
+    // --------------------------------------------------------------------------------
+
+    /// An index doc a build's Events may have been indexed into ([#buildIndexes]).
+    ///
+    /// @param uuid     The index doc's UUID.
+    /// @param name     Its name.
+    /// @param pipeline The indexing pipeline writing to it, as the build's calls say, or null where they don't.
+    record BuildIndex(String uuid, String name, String pipeline) {
 
     }
 
