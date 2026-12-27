@@ -2393,17 +2393,18 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         return result;
     }
 
-    /// What the agent closes the promotion with, word for word: the table's "What to do next" is the one list of what
-    /// to do, so the agent lists no steps, filters, requests or open items of its own (retold, they were reordered).
+    /// What the agent closes the promotion with, word for word: the build is finished, and the table's "What to do
+    /// next" is the one list of what to do, so the agent lists no steps, filters, requests or open items of its own
+    /// (retold, they were reordered).
     ///
     /// @param build      The build.
     /// @param newFilters Whether the promotion made processing filters, all created turned off.
     /// @return The closing instruction, with the sentence to say.
     static String closing(final String build, final boolean newFilters) {
         final String said = newFilters
-                ? "Build '" + build + "' is promoted. Its processing filters are turned off until you enable them, "
-                  + "in the order the steps above give."
-                : "Build '" + build + "' is promoted. The steps above say what to do next.";
+                ? "The build is finished: build '" + build + "' is promoted. Its processing filters are turned off "
+                  + "until you enable them, in the order the steps above give."
+                : "The build is finished: build '" + build + "' is promoted. The steps above say what to do next.";
         return "Then close with exactly this, and nothing more about the promotion: \"" + said + "\" The steps, the "
                + "filters (processing_filters), the cluster admin's requests (user_actions) and whatever is still to "
                + "do are in the table's What to do next: don't list them again, in any order, nor add open items of "

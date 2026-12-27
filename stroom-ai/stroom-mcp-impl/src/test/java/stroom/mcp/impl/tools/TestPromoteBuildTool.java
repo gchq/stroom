@@ -2246,18 +2246,20 @@ class TestPromoteBuildTool {
                 // Every pipeline is linked in the numbered list already: no section listing them again.
                 .doesNotContain("#### Earlier and related pipelines");
         // Closed with the tool's own sentence: the agent lists no steps of its own, so none are reordered.
-        assertThat(String.valueOf(promoted.get("hint"))).contains("\"Build '" + BUILD + "' is promoted. Its processing "
-                                                                  + "filters are turned off until you enable them, in "
-                                                                  + "the order the steps above give.\"",
+        assertThat(String.valueOf(promoted.get("hint"))).contains("\"The build is finished: build '" + BUILD
+                                                                  + "' is promoted. Its processing filters are turned "
+                                                                  + "off until you enable them, in the order the "
+                                                                  + "steps above give.\"",
                 "don't list them again, in any order, nor add open items of your own");
     }
 
     @Test
-    void thePromotionsClosingSaysItsFiltersAreOffOnlyWhereItMadeSome() {
-        assertThat(PromoteBuildTool.closing("bb", true)).contains("\"Build 'bb' is promoted. Its processing "
-                                                                 + "filters are turned off until you enable them");
-        assertThat(PromoteBuildTool.closing("bb", false)).contains("\"Build 'bb' is promoted. The steps above say what "
-                                                                  + "to do next.\"")
+    void thePromotionsClosingSaysTheBuildIsFinishedAndItsFiltersAreOffOnlyWhereItMadeSome() {
+        assertThat(PromoteBuildTool.closing("bb", true)).contains("\"The build is finished: build 'bb' is promoted. "
+                                                                 + "Its processing filters are turned off until you "
+                                                                 + "enable them");
+        assertThat(PromoteBuildTool.closing("bb", false)).contains("\"The build is finished: build 'bb' is promoted. "
+                                                                  + "The steps above say what to do next.\"")
                 .doesNotContain("filters are turned off");
     }
 
