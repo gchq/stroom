@@ -104,6 +104,21 @@ class TestPlanSampleValues {
     }
 
     @Test
+    void recordsReadOnceShowTheExpressionsAndNothingForAPlanWithoutAny() {
+        final PlanSampleValues.Read read = new PlanSampleValues.Read(List.of(event("4624@Security@1")),
+                List.of("9 (no records)"));
+        final FieldPlan plan = plan(List.of(PlannedField.builder().name("event.code").type("long")
+                .source("EventDetail/TypeId").expression(CODE).build()), "windows", List.of());
+
+        assertThat(PlanSampleValues.of(plan, read).markdown()).contains("| `event.code` | `" + CODE + "` | 1 of 1 |");
+        assertThat(PlanSampleValues.of(plan, read).notes()).singleElement().asString()
+                .isEqualTo("Streams not read to show what the plan's expressions give: 9 (no records)");
+        // Nothing to evaluate: nothing shown, whatever was read.
+        assertThat(PlanSampleValues.of(plan(List.of(PlannedField.of("user.name", "keyword", "EventSource/User/Id")),
+                "windows", List.of()), read)).isSameAs(PlanSampleValues.Sampled.NONE);
+    }
+
+    @Test
     void anExpressionFailingOnTheSampleIsRefused() {
         final FieldPlan plan = plan(List.of(PlannedField.builder().name("event.code").type("long")
                 .source("EventDetail/TypeId").expression("xs:integer(.)").build()), "windows", List.of());

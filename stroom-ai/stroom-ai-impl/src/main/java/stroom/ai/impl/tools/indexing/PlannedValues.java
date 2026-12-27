@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.indexing;
 import stroom.ai.impl.tools.validation.XsltExpressions;
 import stroom.util.shared.NullSafe;
 
+import net.sf.saxon.s9api.QName;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XPathExecutable;
 import net.sf.saxon.s9api.XPathSelector;
@@ -53,6 +54,8 @@ public final class PlannedValues {
 
     // An event's TypeId, as drop_when's report reads it.
     private static final String TYPE_ID = "string((EventDetail/TypeId)[1])";
+    private static final QName DATA_NAME = new QName("Name");
+    private static final QName DATA_VALUE = new QName("Value");
 
     private final FieldPlan plan;
     private final List<XdmNode> events;
@@ -164,6 +167,21 @@ public final class PlannedValues {
     /// @return How many events each record held, in order.
     public List<Integer> eventsPerRecord() {
         return List.copyOf(eventsPerRecord);
+    }
+
+    /// Each indexed event's leaf values by path, as plan sources name them: an element's text by its steps
+    /// (`EventDetail/Authenticate/Outcome/Reason`), a Data element's value by its Name
+    /// (`EventDetail/Delete/Data[@Name='SessionId']/@Value`), nested Data below it the same way.
+    ///
+    /// @return One map per indexed event, in order, of each path to its values in document order.
+    public List<Map<String, List<String>>> leaves() {
+        final List<Map<String, List<String>>> out = new ArrayList<>();
+        for (final XdmNode event : events) {
+            final Map<String, List<String>> found = new LinkedHashMap<>();
+            leaves(event, "", found);
+            out.add(found);
+        }
+        return out;
     }
 
     /// @param fieldName A field of the index, as the plan names it (a field of objects' items as `users.login`).
@@ -434,6 +452,36 @@ public final class PlannedValues {
                 collect(child, events);
             }
         }
+    }
+
+    private static void leaves(final XdmNode element, final String prefix, final Map<String, List<String>> found) {
+        for (final XdmNode child : element.children()) {
+            if (child.getNodeKind() != XdmNodeKind.ELEMENT) {
+                continue;
+            }
+            final String name = child.getNodeName().getLocalName();
+            if ("Data".equals(name)) {
+                final String at = prefix + "Data[@Name='" + NullSafe.string(child.getAttributeValue(DATA_NAME)) + "']";
+                final String value = child.getAttributeValue(DATA_VALUE);
+                if (value != null) {
+                    found.computeIfAbsent(at + "/@Value", k -> new ArrayList<>()).add(value);
+                }
+                leaves(child, at + "/", found);
+            } else if (hasElements(child)) {
+                leaves(child, prefix + name + "/", found);
+            } else {
+                found.computeIfAbsent(prefix + name, k -> new ArrayList<>()).add(child.getStringValue());
+            }
+        }
+    }
+
+    private static boolean hasElements(final XdmNode element) {
+        for (final XdmNode child : element.children()) {
+            if (child.getNodeKind() == XdmNodeKind.ELEMENT) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The namespace the event's paths are read in: its own (event-logging:3, or an environment's fork), as the

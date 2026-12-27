@@ -133,6 +133,45 @@ class TestDraftIndexMappingTool {
     private static final String LOGON = actionEvent("<Authenticate><Action>Logon</Action><Outcome><Success>true"
                                                     + "</Success></Outcome></Authenticate>");
 
+    // A mixed sample: a failed logon with a client and a reason, a successful logon, a network deny with a
+    // description and a delete with a description.
+    private static final String MIXED_HEAD = "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>"
+                                             + "2026-12-01T08:00:00.000Z</TimeCreated></EventTime><EventSource>"
+                                             + "<System><Name>Mixed</Name></System>"
+                                             + "<Device><HostName>gw1</HostName></Device>";
+    private static final String MIXED_TAIL = "</Event></Events>";
+    private static final List<String> MIXED = List.of(
+            MIXED_HEAD + "<Client><IPAddress>10.0.0.5</IPAddress></Client></EventSource>"
+            + "<EventDetail><TypeId>Logon-Failed</TypeId><Authenticate><Action>Logon</Action>"
+            + "<User><Id>bob</Id></User><Data Name=\"SessionId\" Value=\"s1\"/><Outcome><Success>false</Success>"
+            + "<Reason>Incorrect Password</Reason></Outcome></Authenticate></EventDetail>" + MIXED_TAIL,
+            MIXED_HEAD + "<Client><IPAddress>10.0.0.6</IPAddress></Client><User><Id>alice</Id></User></EventSource>"
+            + "<EventDetail><TypeId>Logon</TypeId><Authenticate><Action>Logon</Action>"
+            + "<User><Id>alice</Id></User></Authenticate></EventDetail>" + MIXED_TAIL,
+            MIXED_HEAD + "</EventSource><EventDetail><TypeId>Deny-TCP</TypeId><Network><Deny>"
+            + "<Source><Device><IPAddress>192.168.1.10</IPAddress></Device><Port>5555</Port>"
+            + "<TransportProtocol>TCP</TransportProtocol></Source>"
+            + "<Destination><Device><IPAddress>8.8.8.8</IPAddress></Device><Port>53</Port></Destination>"
+            + "<Outcome><Success>false</Success><Description>blocked by policy</Description></Outcome>"
+            + "</Deny></Network></EventDetail>" + MIXED_TAIL,
+            MIXED_HEAD + "<User><Id>carol</Id></User></EventSource>"
+            + "<EventDetail><TypeId>Delete-File</TypeId><Delete><File><Path>/tmp/x</Path></File>"
+            + "<Data Name=\"SessionId\" Value=\"s4\"/>"
+            + "<Outcome><Success>false</Success><Description>access denied</Description></Outcome>"
+            + "</Delete></EventDetail>" + MIXED_TAIL);
+    // An example template in PascalCase, nesting some names, its Outcome.Success a boolean.
+    private static final String PASCAL_EXAMPLE = "PUT _index_template/mixed-pascal\n" + ToolJson.dumps(ordered(
+            "index_patterns", List.of("mixed-pascal*"), "priority", 150L, "template", ordered(
+                    "mappings", Map.of("properties", ordered(
+                            "StreamId", Map.of("type", "long"), "EventId", Map.of("type", "long"),
+                            "EventTime", Map.of("type", "date"),
+                            "HostName", Map.of("type", "keyword"),
+                            "SourceIp", Map.of("type", "ip"),
+                            "User", ordered("type", "object", "properties", ordered(
+                                    "Id", Map.of("type", "keyword"))),
+                            "Outcome", ordered("type", "object", "properties", ordered(
+                                    "Success", Map.of("type", "boolean"))))))));
+
     private final IndexingWorld world = new IndexingWorld();
 
     @BeforeEach
@@ -374,6 +413,75 @@ class TestDraftIndexMappingTool {
                 .contains("EventDetail/Alert/Network/Payload/Resource/URL");
         // An Alert's Change has a Rule of its own (the rule changed): not ECS's rule.name.
         assertThat(names).doesNotContainValue("rule.name");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aDraftSaysWhichValuesOfTheSampleNoFieldHolds() {
+        mixedSample();
+
+        final Map<String, Object> result = draft("mixed-ecs-v1", Map.of("convention", "ecs", "without_example", true),
+                agreeing());
+
+        // The failed logon's reason and the delete's description (event.reason takes a network action's), and the
+        // deny's source address (source.ip takes the client's), are in no field: said before anything is indexed.
+        // The logon's user is an action's user, not the event's: not said.
+        assertThat(notes(result)).filteredOn(note -> note.startsWith("Values no field holds: ")).singleElement()
+                .satisfies(note -> assertThat(note)
+                        .contains("event.reason is empty in 1 of 4 events read that have a value at "
+                                  + "EventDetail/Authenticate/Outcome/Reason. No field holds it.")
+                        .contains("event.reason is empty in 1 of 4 events read that have a value at "
+                                  + "EventDetail/Delete/Outcome/Description. No field holds it.")
+                        .contains("source.ip is empty in 1 of 4 events read that have a value at "
+                                  + "EventDetail/Network/*/Source/Device/IPAddress. No field holds it.")
+                        .doesNotContain("user.name")
+                        .endsWith("Tell the user before indexing: each path can also feed its field where an event "
+                                  + "has nothing at the field's own path, be a field of its own, or stay out "
+                                  + "(changes=)."));
+        assertThat((List<String>) result.get("populated_paths_not_mapped"))
+                .contains("EventDetail/Authenticate/Outcome/Reason", "EventDetail/Delete/Outcome/Description");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void followingStroomFlatANetworkActionsOutcomeIsPlannedAsFieldsOfItsOwn() {
+        // Otherwise a deny's Success and Description are in no field: stroom-flat named none for a network action's
+        // outcome, and an action's own fields are planned for the other actions only.
+        mixedSample();
+
+        final Map<String, Object> result = draft("mixed-flat-v1", Map.of("convention", "stroom-flat",
+                "without_example", true), agreeing());
+
+        assertThat(field(result, "NetworkOutcomeSuccess")).containsEntry("type", "boolean")
+                .containsEntry("source", "EventDetail/Network/*/Outcome/Success");
+        assertThat(field(result, "NetworkOutcomeDescription")).containsEntry("type", "keyword")
+                .containsEntry("source", "EventDetail/Network/*/Outcome/Description");
+        final PlannedValues values = PlannedValues.of(plan(result), MIXED);
+        assertThat(values.written("NetworkOutcomeSuccess").perEvent()).containsExactly(List.of(), List.of(),
+                List.of("false"), List.of());
+        assertThat(notes(result)).noneMatch(note -> note.startsWith("Values no field holds"));
+    }
+
+    @Test
+    void aFieldNamedAfterAnExampleIsWrittenInTheTypeTheExampleGivesIt() {
+        // ECS's event.outcome writes success or failure; the example's Outcome.Success, which takes its path, is a
+        // boolean, which the example's index would refuse those values for.
+        mixedSample();
+
+        final Map<String, Object> result = draft("mixed-pascal-v1", Map.of("example_template", PASCAL_EXAMPLE),
+                IndexingWorld.noForms());
+
+        final PlannedField success = plan(result).leafFields().stream()
+                .filter(field -> "Outcome.Success".equals(field.name()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(success.type()).isEqualTo("boolean");
+        assertThat(success.hasExpression()).isFalse();
+        assertThat(PlannedValues.of(plan(result), MIXED).written("Outcome.Success").perEvent())
+                .containsExactly(List.of(), List.of(), List.of("false"), List.of());
+        assertThat(String.valueOf(result.get("from_example"))).contains("written in the example's type, the "
+                                                                        + "source's own values")
+                .contains("Outcome.Success (boolean)");
     }
 
     @Test
@@ -1868,6 +1976,25 @@ class TestDraftIndexMappingTool {
                 .thenReturn(new Records(List.of(records), new Fetched("FW", "Events", "", true,
                         (long) records.length, List.of(), List.of())));
         return draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example", true), agreeing());
+    }
+
+    // The mixed sample's Events, summarised and read as the records of its stream.
+    private void mixedSample() {
+        world.summarised(StreamSummaries.summariseEventRecords(MIXED, 200));
+        Mockito.when(world.processing.feeds.streamReader.readRecords(anyLong(), anyLong(), anyInt(),
+                        Mockito.nullable(String.class), anyInt()))
+                .thenReturn(new Records(MIXED, new Fetched("FW", "Events", "", true, (long) MIXED.size(),
+                        List.of(), List.of())));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static FieldPlan plan(final Map<String, Object> result) {
+        return FieldPlan.fromJson((Map<String, Object>) result.get("plan"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> notes(final Map<String, Object> result) {
+        return (List<String>) result.getOrDefault("draft_notes", List.of());
     }
 
     // The values the drafted plan's event.outcome writes for each record, as its indexing XSLT writes them.

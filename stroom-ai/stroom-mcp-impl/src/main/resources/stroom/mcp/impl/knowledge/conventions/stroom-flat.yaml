@@ -21,5 +21,10 @@ field_map:
   EventDetail/Network/*/Source/TransportProtocol: {name: TransportProtocol, type: keyword}
   EventDetail/Network/*/Destination/Device/IPAddress: {name: DestinationIPAddress, type: ip}
   EventDetail/Network/*/Destination/Port: {name: DestinationPort, type: long}
+  # Their outcome, whichever action: the action's own fields (an Authenticate's OutcomeSuccess) are not a
+  # network action's.
+  EventDetail/Network/*/Outcome/Success: {name: NetworkOutcomeSuccess, type: boolean}
+  EventDetail/Network/*/Outcome/Permitted: {name: NetworkOutcomePermitted, type: boolean}
+  EventDetail/Network/*/Outcome/Description: {name: NetworkOutcomeDescription, type: keyword}
   EventDetail/TypeId: {name: TypeId, type: keyword}
   EventDetail/Description: {name: Description, type: text}

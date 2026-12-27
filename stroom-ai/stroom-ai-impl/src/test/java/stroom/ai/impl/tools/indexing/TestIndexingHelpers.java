@@ -277,6 +277,26 @@ class TestIndexingHelpers {
     }
 
     @Test
+    void everyPopulatedPathNoFieldReadsIsListedThoseMostEventsHaveFirst() {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "fw", "@timestamp", List.of(
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated")));
+        final Map<String, Double> populated = new LinkedHashMap<>();
+        for (int i = 0; i < 45; i++) {
+            populated.put("EventDetail/View/Document/Data" + i, 1.0);
+        }
+        populated.put("EventDetail/Network/Permit/Source/Port", 10.0);
+        populated.put("EventDetail/Network/Deny/Source/Port", 30.0);
+        populated.put("EventSource/System/Name", 100.0);
+
+        final List<String> unmapped = IndexingHelpers.populatedNotMapped(plan, populated);
+
+        // Not cut at 40; a Network path once, with the most events any action's has.
+        assertThat(unmapped).hasSize(47);
+        assertThat(unmapped.subList(0, 3)).containsExactly("EventSource/System/Name",
+                "EventDetail/Network/*/Source/Port", "EventDetail/View/Document/Data0");
+    }
+
+    @Test
     void theConventionProfilesAreReadByName() {
         final AgentKnowledge knowledge = Mockito.mock(AgentKnowledge.class);
         Mockito.when(knowledge.conventionNames()).thenReturn(List.of("stroom-flat", "ecs", "gone"));

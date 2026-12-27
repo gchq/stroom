@@ -47,7 +47,9 @@ import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.NestedData;
 import stroom.ai.impl.tools.indexing.PlanSources;
 import stroom.ai.impl.tools.indexing.PlannedField;
+import stroom.ai.impl.tools.indexing.PlannedValues;
 import stroom.ai.impl.tools.indexing.TemplateMappings;
+import stroom.ai.impl.tools.indexing.UnreadValues;
 import stroom.ai.impl.tools.instructions.AgentKnowledge;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
@@ -1048,7 +1050,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             plan = IndexPlanArgs.withGiven(plans.withCardinality(redrafted.get().plan()), call);
         }
         PlanSources.refuseRecipientsAsActor(plan, populated.keySet());
-        final PlanSampleValues.Sampled sampled = PlanSampleValues.read(streamReader, plan, streamIds);
+        final PlanSampleValues.Read read = PlanSampleValues.records(streamReader, streamIds);
+        final PlanSampleValues.Sampled sampled = PlanSampleValues.of(plan, read);
+        draftNotes.addAll(leftOutNotes(plan, read, profiles));
         plans.keepProposal(build, fresh);
         final String replaces = stringArg(call, REPLACES_ARG);
         final Map<String, Object> replaced = replaces == null
@@ -1182,6 +1186,24 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final Map<String, List<String>> allFields = new LinkedHashMap<>(rememberedFields);
         allFields.putAll(scopes);
         return plan.withStandIns(all, allFields);
+    }
+
+    // The values the sample's Events hold that the plan leaves out (UnreadValues): one note, for the user to decide on
+    // before anything is indexed, as a change after indexing means indexing again.
+    private static List<String> leftOutNotes(final FieldPlan plan,
+                                             final PlanSampleValues.Read read,
+                                             final Map<String, Map<String, Object>> profiles) {
+        final PlannedValues values = PlannedValues.of(plan, read.records());
+        if (values.unreadable() != null || values.indexed() == 0) {
+            return List.of();
+        }
+        final List<String> lost = UnreadValues.check(plan, List.of(values), profiles).lostSaid();
+        if (lost.isEmpty()) {
+            return List.of();
+        }
+        return List.of("Values no field holds: " + String.join(" ", lost) + " Tell the user before indexing: each "
+                       + "path can also feed its field where an event has nothing at the field's own path, be a field "
+                       + "of its own, or stay out (changes=).");
     }
 
     // The build the Events are from: the one whose pipeline wrote them, else the session's.
@@ -1801,7 +1823,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             memory.keepPlanStreams(indexName, streamIds);
         }
         final FieldPlan amended = plans.withCardinality(plan);
-        final PlanSampleValues.Sampled sampled = PlanSampleValues.read(streamReader, amended, planStreams);
+        final PlanSampleValues.Read read = PlanSampleValues.records(streamReader, planStreams);
+        final PlanSampleValues.Sampled sampled = PlanSampleValues.of(amended, read);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("changed", applied.done());
         result.putAll(plans.reply(amended, populated,
@@ -1823,6 +1846,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final List<String> amendNotes = new ArrayList<>(anyAction.notes());
         amendNotes.addAll(exampleNotes);
         amendNotes.addAll(grouped.notes());
+        amendNotes.addAll(leftOutNotes(amended, read, IndexingHelpers.conventions(knowledge)));
         if (!amendNotes.isEmpty()) {
             result.put("draft_notes", amendNotes);
         }

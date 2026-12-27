@@ -430,6 +430,7 @@ public final class ExampleNames {
         final List<String> derived = new ArrayList<>();
         final List<String> added = new ArrayList<>();
         final List<String> unlike = new ArrayList<>();
+        final List<String> retyped = new ArrayList<>();
         final Set<String> used = new HashSet<>();
         final Set<String> taken = new HashSet<>();
         fields.forEach(field -> taken.add(name(field)));
@@ -510,6 +511,9 @@ public final class ExampleNames {
             used.add(newName);
             final Map<String, Object> named = new LinkedHashMap<>(field);
             named.put("name", newName);
+            if (JsonValues.truthy(hit) && exampleTyped(named, example.get(hit))) {
+                retyped.add(newName + " (" + named.get("type") + ")");
+            }
             out.add(named);
             if (JsonValues.truthy(hit)) {
                 pairs.put(hit, source);
@@ -568,6 +572,10 @@ public final class ExampleNames {
         }
         if (!added.isEmpty()) {
             notes.add("in the sample and mapped by the example, so added: " + ToolText.list(added));
+        }
+        if (!retyped.isEmpty()) {
+            notes.add("written in the example's type, the source's own values (the convention's value expression "
+                      + "gives another type, so is left out): " + ToolText.list(retyped));
         }
         if (!unlike.isEmpty()) {
             notes.add("named unlike the example (" + STYLE_NAMES.getOrDefault(style, style) + "), with no name "
@@ -982,6 +990,22 @@ public final class ExampleNames {
         List.of("send", "email", "mail", "message").forEach(w -> out.put(w, "email"));
         List.of("host", "hostname").forEach(w -> out.put(w, "host"));
         return Collections.unmodifiableMap(out);
+    }
+
+    // A field taking an example's name with a value expression (ECS's event.outcome writes success or failure)
+    // where the example types the name otherwise (a boolean): written in the example's type, from its source's own
+    // values, as the index the example's template makes would refuse the expression's. True if it was changed.
+    private static boolean exampleTyped(final Map<String, Object> named, final Map<String, Object> exampleField) {
+        if (!JsonValues.truthy(named.get("value")) || exampleField == null) {
+            return false;
+        }
+        final String type = PLAN_TYPE.get(ToolText.str(exampleField.get("type")));
+        if (type == null || type.equals(named.get("type"))) {
+            return false;
+        }
+        named.put("type", type);
+        named.remove("value");
+        return true;
     }
 
     private static Map<String, String> planType() {

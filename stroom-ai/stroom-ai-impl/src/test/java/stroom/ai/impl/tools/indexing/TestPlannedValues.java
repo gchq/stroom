@@ -65,6 +65,30 @@ class TestPlannedValues {
     }
 
     @Test
+    void eachIndexedEventsLeafValuesAreGivenByPathAsPlanSourcesNameThem() {
+        final String record = "<Events xmlns=\"" + NS + "\"><Event><EventSource><User><Id>alice</Id></User>"
+                              + "</EventSource><EventDetail><TypeId>Logon</TypeId><Authenticate><Action>Logon</Action>"
+                              + "<Data Name=\"Roles\"><Data Name=\"Role\" Value=\"admin\"/>"
+                              + "<Data Name=\"Role\" Value=\"user\"/></Data>"
+                              + "<Data Name=\"SessionId\" Value=\"s1\"/></Authenticate></EventDetail></Event>"
+                              + "</Events>";
+        final FieldPlan plan = new FieldPlan("elasticsearch", "acme", "@timestamp", List.of(PlannedField.of(
+                "user.name", "keyword", "EventSource/User/Id")), List.of("EventDetail/TypeId = 'Heartbeat'"),
+                null, List.of(), List.of(), true, null, List.of(), null, Map.of());
+
+        final PlannedValues values = PlannedValues.of(plan, List.of(record, event("sys", "Heartbeat", null)));
+
+        // The dropped event has none; a Data element by its Name, nested Data below it, its values in order.
+        assertThat(values.leaves()).singleElement().satisfies(leaves -> assertThat(leaves).containsExactly(
+                Map.entry("EventSource/User/Id", List.of("alice")),
+                Map.entry("EventDetail/TypeId", List.of("Logon")),
+                Map.entry("EventDetail/Authenticate/Action", List.of("Logon")),
+                Map.entry("EventDetail/Authenticate/Data[@Name='Roles']/Data[@Name='Role']/@Value",
+                        List.of("admin", "user")),
+                Map.entry("EventDetail/Authenticate/Data[@Name='SessionId']/@Value", List.of("s1"))));
+    }
+
+    @Test
     void dropWhenEventsAreNotIndexed() {
         final FieldPlan plan = new FieldPlan("elasticsearch", "acme", "@timestamp", List.of(PlannedField.of(
                 "user.name", "keyword", "EventSource/User/Id")), List.of("EventDetail/TypeId = 'Heartbeat'"),

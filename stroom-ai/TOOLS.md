@@ -11339,7 +11339,10 @@ two levels below EventDetail), per event, the value expression (`false` as `fail
 either (planned instead from the first populated of the two paths, a feed of both indexed only the Network
 action's, and a failed logon got no event.outcome). The Network action's entry alone is read where an example names
 each action's Outcome itself (the profile's `EventDetail/*/` entries aren't then read). The Python server's ECS
-profile still plans event.outcome from the first populated path. The
+profile still plans event.outcome from the first populated path. The stroom-flat profile plans a Network action's
+outcome, whichever action, as `NetworkOutcomeSuccess`, `NetworkOutcomePermitted` and `NetworkOutcomeDescription`
+(the tool's own fields of an action leave Network paths to the profile, so without them a deny's outcome was in no
+field); an Authenticate's `OutcomeSuccess` is still that action's own. The
 ECS profile also maps
 `EventSource/EventId` as `event.id`, a Send's or Receive's Payload Email as ECS's `email.*` (`Id` as
 `email.message_id`, `Subject` as `email.subject`, left to ecs@mappings, which gives it a text sub-field, `MimeType`,
@@ -11389,7 +11392,11 @@ the tool's own fields: one reading a path alone takes it (no field of the tool's
 none), and one named as a field already planned replaces it (`draft_notes` says so); with an example they are added
 after it, also replacing by name, and each takes over the path it reads from any field the tool named for it, so no
 path is indexed twice. A `changes=` to a plan drafted from an example does the same, and types a field the example
-maps as the example types it (`draft_notes` says both). A plan from an example has the convention its paths came from
+maps as the example types it (`draft_notes` says both). A field that takes an example's name with a convention's value
+expression (ECS's event.outcome, `success` or `failure`) where the example types the name otherwise
+(`Outcome.Success` a boolean) is written in the example's type from its source's own values (`true`/`false`), the
+expression left out, and `from_example` says so (otherwise the index the example's template makes would refuse
+the expression's values). A plan from an example has the convention its paths came from
 only where the example composes `ecs@mappings` (or the agent named one): otherwise it has none (`ExamplePlans.planConvention`),
 as the example names the fields, so `create_index_doc` offers no convention's index name (`stroom-ecs-<source>-v<n>`) and no
 `ecs_check` flags the example's own names. Its `problems` say `@timestamp` is needed only where the example is a data stream
@@ -11584,7 +11591,15 @@ value over the example's mapping of the name (`FromExample`).
   rows it added or changed (numbered as in the whole table) and the fields it removed ("Changes to the index fields
   planned for ..."); no table, and a hint saying so, when the plan is as the user was shown it (`IndexingMemory`
   keeps the rows shown, per user and index, four hours). Then `plan`, `problems` (`FieldPlan.required()`), `rendered`
-  (Lucene field list, or Elasticsearch index template), `convention_paths_not_in_sample`, `populated_paths_not_mapped`, `fields_not_in_sample` (no event read
+  (Lucene field list, or Elasticsearch index template), `convention_paths_not_in_sample`, `populated_paths_not_mapped`
+  (every populated path no field reads, those most events have first), `draft_notes` (among them, in one note, the
+  values no field holds: `UnreadValues` over the records the draft reads, at most 100 a stream and 300 in all,
+  finds each field empty in events where another path that could feed its name holds a value no field reads, the
+  convention's other entries of the name, found by the field's source so an example's names count, and the same path
+  under another action where it names no party; e.g. `event.reason is empty in 1 of 4 events read that have a value
+  at EventDetail/Authenticate/Outcome/Reason. No field holds it.`, for the user to decide before indexing; never
+  compared: the event's user and an action's, the reporting device and a network action's devices, source and
+  destination, before and after, client and server, user and run-as user, success and permitted), `fields_not_in_sample` (no event read
   has the source, and the translation that wrote the Events doesn't write it: the user chooses to leave it out, have
   the translation write it, or keep it), `fields_rare` (no event read has the source, but the translation writes it:
   kept, as a sample can't show a path is never populated; otherwise a byte count early in its stream is said to be one the

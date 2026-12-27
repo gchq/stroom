@@ -77,14 +77,31 @@ final class PlanSampleValues {
     /// @throws ToolRefusal if an expression fails on an event, a number field is given a value that isn't a number,
     /// or an index name is one Elasticsearch refuses.
     static Sampled read(final StreamReader streamReader, final FieldPlan plan, final List<Long> streamIds) {
-        final boolean expressions = plan.leafFields().stream().anyMatch(PlannedField::hasExpression);
-        if (!expressions && plan.indexVariables().isEmpty()) {
-            // Functions no expression calls are noted all the same.
-            final List<String> unused = PlanFunctions.unusedNotes(plan);
-            return unused.isEmpty()
-                    ? Sampled.NONE
-                    : new Sampled(null, unused, Map.of());
+        if (!evaluates(plan)) {
+            return unevaluated(plan);
         }
+        return of(plan, records(streamReader, streamIds));
+    }
+
+    /// As [#read], from the records already read.
+    ///
+    /// @param plan The plan.
+    /// @param read The streams' first records ([#records]).
+    /// @return What the expressions give; nothing for a plan without any.
+    /// @throws ToolRefusal as [#read] does.
+    static Sampled of(final FieldPlan plan, final Read read) {
+        if (!evaluates(plan)) {
+            return unevaluated(plan);
+        }
+        return of(plan, read.records(), read.unread());
+    }
+
+    /// Reads the streams' first records, as [#read] reads them, for what else is shown over the same sample.
+    ///
+    /// @param streamReader Reads the Events streams' records.
+    /// @param streamIds    The Events streams the plan is drafted from.
+    /// @return The records, and the streams that couldn't be read.
+    static Read records(final StreamReader streamReader, final List<Long> streamIds) {
         final List<String> records = new ArrayList<>();
         final List<String> unread = new ArrayList<>();
         for (final long streamId : NullSafe.list(streamIds)) {
@@ -102,7 +119,20 @@ final class PlanSampleValues {
                 unread.add(streamId + " (" + StreamSummaries.reason(e) + ")");
             }
         }
-        return of(plan, records, unread);
+        return new Read(records, unread);
+    }
+
+    // Whether the plan has anything to evaluate over the sample: a value expression or an index variable.
+    private static boolean evaluates(final FieldPlan plan) {
+        return plan.leafFields().stream().anyMatch(PlannedField::hasExpression) || !plan.indexVariables().isEmpty();
+    }
+
+    // A plan with nothing to evaluate: the functions no expression calls are noted all the same.
+    private static Sampled unevaluated(final FieldPlan plan) {
+        final List<String> unused = PlanFunctions.unusedNotes(plan);
+        return unused.isEmpty()
+                ? Sampled.NONE
+                : new Sampled(null, unused, Map.of());
     }
 
     /// As [#read], from records already read.
@@ -231,6 +261,14 @@ final class PlanSampleValues {
 
     // --------------------------------------------------------------------------------
 
+
+    /// The records read of the streams a plan is drafted from.
+    ///
+    /// @param records The records, in stream order.
+    /// @param unread  The streams that couldn't be read, each with why.
+    record Read(List<String> records, List<String> unread) {
+
+    }
 
     /// What the expressions give over the sample.
     ///

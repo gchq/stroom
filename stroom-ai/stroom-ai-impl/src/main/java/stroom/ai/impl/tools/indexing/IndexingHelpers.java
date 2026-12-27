@@ -189,17 +189,18 @@ public final class IndexingHelpers {
     /// @param plan      A plan.
     /// @param populated The % of events each path is populated in.
     /// @return The populated paths no planned field names, each Network path once whichever action (one field for
-    /// a source address, not one per Permit and Deny), sorted, at most 40. A nested Data ([NestedData]) is listed
-    /// once, by its own path, when no field reads it or anything below it.
+    /// a source address, not one per Permit and Deny), every one, those most events have first (then by path). A
+    /// nested Data ([NestedData]) is listed once, by its own path, when no field reads it or anything below it.
     public static List<String> populatedNotMapped(final FieldPlan plan, final Map<String, ? extends Number> populated) {
-        final Set<String> unmapped = new TreeSet<>();
+        // Each path listed with the most events any action's has (Permit's and Deny's are listed once).
+        final Map<String, Double> unmapped = new TreeMap<>();
         populated.forEach((path, share) -> {
             if (share == null || share.doubleValue() == 0) {
                 return;
             }
             if (NestedData.isNestedDataPath(path)) {
                 if (plan.fields().stream().noneMatch(field -> FieldPlans.readsWithin(field.source(), path))) {
-                    unmapped.add(FieldPlans.anyAction(path));
+                    unmapped.merge(FieldPlans.anyAction(path), share.doubleValue(), Math::max);
                 }
                 return;
             }
@@ -207,10 +208,14 @@ public final class IndexingHelpers {
             // of nested Data are its own path's.
             if (!path.contains("[@Name=")
                 && plan.leafFields().stream().noneMatch(field -> FieldPlans.sourceMatches(field.source(), path))) {
-                unmapped.add(FieldPlans.anyAction(path));
+                unmapped.merge(FieldPlans.anyAction(path), share.doubleValue(), Math::max);
             }
         });
-        return unmapped.stream().limit(40).toList();
+        return unmapped.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     /// The planned fields no event of the sample fills: their source is a path the Events never have (e.g. an agent's
