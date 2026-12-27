@@ -12147,8 +12147,10 @@ doesn't ask the columns with an `ask_user` of its own. build_status's `next` sti
 Then the test searches (`IndexChecks.runTestSearches`), each of the sample's streams only and unsorted, as the
 index may hold millions of other documents (a check of the whole index answered for them, and sorting made Stroom
 read every match): every document of the streams (the count must match the documents expected, retried every 5 s
-while the index catches up, stopping early when two counts agree or Stroom couldn't finish counting); an exact
-match per `exact` item; the time range; and any further `searches`. Each exact match and search (EQUALS with
+while the index catches up, stopping early when two counts agree or Stroom couldn't finish counting; never kept as
+passed from an earlier call); an exact match per `exact` item; the time range (counted from the Events read,
+`Sample.inTime`: one holding none of them, or that can't be counted, is `independent: false`); and any further
+`searches`. Each exact match and search (EQUALS with
 wildcards, NOT_EQUALS, IN, and number ranges) is counted from the Events themselves (`EventsExpectations`,
 `PlannedValues`): each field read by the source path the plan kept with the indexing XSLT gives it (the given
 pipeline's, else the build's own pipeline writing to the index), as the XSLT writes it (drop_when, stand-ins, the
@@ -12162,8 +12164,16 @@ asserted counts may be wrong several times, until it takes every expected count 
 all pass. `expected_counts` says where the counts came from (given, without a kept plan). The documents expected
 are counted by Stroom too where a plan is kept (`EventsExpectations.Sample.expectedDocuments`): a stream read whole
 gives the events its plan indexes (drop_when's left out), a longer one its records as Stroom's data viewer counts them
-(`IndexChecks.streamEvents`). A longer one under drop_when can't be counted without reading every event, so the
-documents check is then `unproven` and `independent: false`, not a failure. `expected_documents` is needed only
+(`IndexChecks.streamEvents`). A longer one under drop_when can't be counted without reading every event, so its
+documents with an EventId up to the last event read must be the events read that drop_when keeps
+(`EventsExpectations.ReadPart`), with none past its last event: an empty index fails. A run passes only with at least
+one passing check besides the documents and a time range that the Events count (`IndexChecks.independentPass`);
+otherwise it is `partial`, `passed: false`, and nothing is recorded (`VerifyIndexTool.partial`). Checks passed
+earlier are kept for the session (an MCP session or a chat) and only with an indexing pipeline, keyed by its indexing
+XSLT. Without `pipeline_uuid`, the build's own pipeline writing to the index that keeps a plan is used, else the only
+one writing to it; with none, `not_checked` lists what was skipped. An indexing XSLT edited by hand since it was
+saved from its plan, and different from what the plan generates (`IndexPlans.handEdited`), leaves the plan out of
+the counts (`plan_left_out`), so `expected_documents` is then needed. `expected_documents` is needed only
 without a kept plan; one given that differs from Stroom's count is ignored, and `expected_documents` in the result
 says so. Otherwise the agent may pass the events check_events read (500) for streams of 2,457 records, and chase
 documents that were never missing. `findings` names the

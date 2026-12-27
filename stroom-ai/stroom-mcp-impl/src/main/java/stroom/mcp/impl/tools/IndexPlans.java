@@ -30,8 +30,10 @@ import stroom.ai.impl.tools.instructions.AgentKnowledge;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
+import stroom.ai.impl.tools.validation.XsltVersionHistory;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.XsltDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -446,6 +448,46 @@ class IndexPlans {
             LOGGER.debug(() -> LogUtil.message("Build of pipeline {} not found: {}", pipelineUuid, e.getMessage()));
             return null;
         }
+    }
+
+    /// Where the pipeline's indexing XSLT was edited by hand since it was saved from the plan kept with it (in Stroom,
+    /// or saved as written by hand with save_xslt), and differs from what that plan generates: the plan no longer
+    /// says what the XSLT writes, so it is stale for counting what the index must hold.
+    ///
+    /// @param pipelineUuid An indexing pipeline, or null.
+    /// @return Why the kept plan is stale; empty when the XSLT is what its plan generates, or that isn't known.
+    Optional<String> handEdited(final String pipelineUuid) {
+        if (NullSafe.isBlankString(pipelineUuid)) {
+            return Optional.empty();
+        }
+        try {
+            return keptMappings.keptXslt(pipelineUuid)
+                    .filter(found -> "index".equals(found.kept().kind()))
+                    .flatMap(IndexPlans::handEdited);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Hand edits of pipeline {} not checked: {}", pipelineUuid,
+                    e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    /// As [#handEdited(String)], for an index plan kept with its XSLT.
+    ///
+    /// @param kept The index plan, with the XSLT it is kept with.
+    /// @return Why the plan is stale; empty when the XSLT is what its plan generates, or that isn't known (no
+    ///         record of how the XSLT was saved).
+    static Optional<String> handEdited(final KeptMappings.KeptXslt kept) {
+        final XsltDoc xslt = kept.xslt();
+        final String code = NullSafe.string(xslt.getData());
+        if (!Optional.of(false).equals(XsltVersionHistory.asGenerated(xslt.getDescription(), code))) {
+            return Optional.empty();
+        }
+        final String generated = FieldPlan.fromJson(kept.kept().payload()).xslt();
+        if (XsltCode.normalise(generated).equals(XsltCode.normalise(code))) {
+            return Optional.empty();
+        }
+        return Optional.of("its indexing XSLT '" + xslt.getName() + "' was edited by hand since it was saved from "
+                           + "the plan kept with it, and differs from what that plan generates");
     }
 
     /// @param pipelineUuid An indexing pipeline, or null.

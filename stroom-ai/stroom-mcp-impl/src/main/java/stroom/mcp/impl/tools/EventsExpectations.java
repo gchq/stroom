@@ -36,6 +36,7 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -243,9 +244,35 @@ class EventsExpectations {
 
     /// The documents the index must hold for the streams verified, counted from the Events.
     ///
-    /// @param total The documents, or null when they can't be counted.
-    /// @param said  Where the count came from, or why there is none, for the user.
-    record ExpectedDocuments(Long total, String said) {
+    /// @param total   The documents of the streams counted whole (the streams in `partial` left out), or null when
+    ///                they can't be counted.
+    /// @param said    Where the count came from, or why there is none, for the user.
+    /// @param partial The streams counted over their first events only: a stream longer than the events read under
+    ///                drop_when, whose events past those read can't be counted without reading them.
+    record ExpectedDocuments(Long total, String said, List<ReadPart> partial) {
+
+        /// @param total The documents, or null when they can't be counted.
+        /// @param said  Where the count came from, or why there is none, for the user.
+        ExpectedDocuments(final Long total, final String said) {
+            this(total, said, List.of());
+        }
+
+        /// Copies the list, so the record can't be changed.
+        ExpectedDocuments {
+            partial = partial == null
+                    ? List.of()
+                    : List.copyOf(partial);
+        }
+    }
+
+    /// A stream counted over its first events only: the documents with an EventId of at most `read` must be the
+    /// events drop_when keeps of them.
+    ///
+    /// @param streamId The stream.
+    /// @param read     The events read, from its first (each record one event, so EventId numbers them).
+    /// @param kept     Those of them drop_when keeps.
+    /// @param size     The stream's events, as Stroom's data viewer counts them, or null when not known.
+    record ReadPart(long streamId, int read, long kept, Long size) {
 
     }
 
@@ -287,7 +314,8 @@ class EventsExpectations {
         /// The documents the streams' events make in the index, counted from the Events rather than asserted: a
         /// stream read whole gives the events its plan's XSLT indexes (drop_when's left out); a longer one, without
         /// drop_when, its events as Stroom's data viewer counts them. A longer one with drop_when can't be counted
-        /// without reading every event, so the count is then unproven, never a failure.
+        /// whole without reading every event, so it is counted over the events read: its documents with an EventId of
+        /// at most the events read must be those drop_when keeps of them ([ExpectedDocuments#partial()]).
         ///
         /// @param streamIds The Events streams verified.
         /// @param sizes     Each stream's events ([IndexChecks#streamEvents]), null for one not known.
@@ -298,6 +326,7 @@ class EventsExpectations {
             final boolean drops = !plan.dropWhen().isEmpty();
             final List<String> each = new ArrayList<>();
             final List<String> unknown = new ArrayList<>();
+            final List<ReadPart> partial = new ArrayList<>();
             long total = 0;
             for (final long streamId : streamIds) {
                 final Part part = byStream.get(streamId);
@@ -307,9 +336,15 @@ class EventsExpectations {
                 } else if (part != null && part.whole()) {
                     total += part.values().indexed();
                     each.add("stream " + streamId + " " + ToolText.thousands(part.values().indexed()));
+                } else if (drops && part != null) {
+                    // Each record one event (a longer part of several events a record isn't read): its documents of
+                    // the events read are counted by their EventIds.
+                    partial.add(new ReadPart(streamId, part.read(), part.values().indexed(), size));
+                    each.add("stream " + streamId + " " + ToolText.thousands(part.values().indexed()) + " of its first "
+                             + ToolText.thousands(part.read()) + " events (the rest unread, so not counted whole)");
                 } else if (drops) {
-                    unknown.add("stream " + streamId + " (longer than the events read, and drop_when can't be "
-                                + "applied to the rest unread)");
+                    unknown.add("stream " + streamId + " (not read, and drop_when can't be applied to events "
+                                + "unread)");
                 } else if (part == null && unreadWhy(streamId) != null) {
                     // Not read for a reason that leaves its records' events unknown (several events a record, or a
                     // read that failed), unlike one past the events read in all.
@@ -327,10 +362,12 @@ class EventsExpectations {
                                                    + "towards passing.");
             }
             return new ExpectedDocuments(total, "counted from the Events: " + String.join(", ", each) + " ("
-                                                + ToolText.thousands(total) + " in all"
+                                                + ToolText.thousands(total) + (partial.isEmpty()
+                    ? " in all"
+                    : " in the streams counted whole")
                                                 + (drops
                     ? ", the events drop_when leaves out not counted"
-                    : "") + ")");
+                    : "") + ")", partial);
         }
 
         /// The documents each index gets, for an index name with variables (each document's index completed from
@@ -446,6 +483,46 @@ class EventsExpectations {
                                                              + " field isn't counted from the Events");
                     }
                     if (found) {
+                        count++;
+                    }
+                }
+            }
+            return new Expectation(count, source, null);
+        }
+
+        /// The events read whose time falls in a range, as a time range search of [#scope] must find them: each
+        /// event's time read from the Events by the field's source, both ends of the range taken in.
+        ///
+        /// @param field The index's time field.
+        /// @param from  The range's start.
+        /// @param to    The range's end.
+        /// @return The documents the search must find, or why they can't be counted from the Events.
+        Expectation inTime(final String field, final String from, final String to) {
+            final Instant start = IndexChecks.instantOf(from);
+            final Instant end = IndexChecks.instantOf(to);
+            if (start == null || end == null) {
+                return new Expectation(null, null, "the range's ends aren't ISO 8601 times");
+            }
+            long count = 0;
+            String source = null;
+            for (final Part part : parts) {
+                final PlannedValues.Written present = part.values().present(field);
+                if (!present.known()) {
+                    return new Expectation(null, null, present.unknown());
+                }
+                source = present.source();
+                for (final List<String> values : present.perEvent()) {
+                    final String held = values.stream().filter(value -> !value.isBlank()).findFirst().orElse(null);
+                    if (held == null) {
+                        continue;
+                    }
+                    final Instant at = IndexChecks.instantOf(held);
+                    if (at == null) {
+                        return new Expectation(null, source, "a time the Events hold ("
+                                                             + FieldDocs.sampleValue(held, HELD_LENGTH)
+                                                             + ") isn't an ISO 8601 time, so the index's may differ");
+                    }
+                    if (!at.isBefore(start) && !at.isAfter(end)) {
                         count++;
                     }
                 }

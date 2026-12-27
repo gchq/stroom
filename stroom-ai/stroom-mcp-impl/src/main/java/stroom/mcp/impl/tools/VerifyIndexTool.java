@@ -292,8 +292,9 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                              + "of more than 10,000 events is checked by its first and last 1,000 and none past "
                              + "its last, not counted whole; a count Stroom hadn't finished in time is unproven, "
                              + "not a failure: call again. The documents expected are counted from the Events too "
-                             + "(drop_when's left out); where drop_when can't be applied to every event, the "
-                             + "documents check is unproven, not a failure. The dashboard "
+                             + "(drop_when's left out: in a stream longer than the events read, the documents up to "
+                             + "its last event read). Passing needs a check besides the documents and a time range "
+                             + "that passes, else it is partial. The dashboard "
                              + "(created once per build, for an index the build made, after the user confirms its "
                              + "columns) has a query on the time field from the sample's earliest event (rounded "
                              + "back to a 30-day boundary) through the end of today, a table of the user's fields "
@@ -325,7 +326,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                                              + "from stepped documents; each must return at least one row.")
                                 .build())
                         .addProperty(TIME_RANGE_ARG, ObjectSchema.builder()
-                                .description("{'field': ..., 'from': ISO, 'to': ISO, 'expected': n}")
+                                .description("{'field': ..., 'from': ISO, 'to': ISO}: counted from the Events.")
                                 .build())
                         .addIntegerProperty(RETRIES_ARG, "Retries while the index catches up (0 to " + MAX_RETRIES
                                                          + "; default " + DEFAULT_RETRIES + ").")
@@ -336,7 +337,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                                              + "text, and a value in another case that must find nothing (expected "
                                              + "0). Use values from stepped documents.")
                                 .build())
-                        .addStringProperty(PIPELINE_UUID_ARG, "The indexing pipeline: each check's first hit is "
+                        .addStringProperty(PIPELINE_UUID_ARG, "The indexing pipeline (default: the build's own "
+                                                              + "writing to the index): each check's first hit is "
                                                               + "traced back to its record by stepping it at the "
                                                               + "hit's StreamId and EventId (record index EventId - "
                                                               + "1); a trace that fails says what it compared "
@@ -408,7 +410,12 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         final String docType = IndexingHelpers.INDEX_TYPE.get(backend);
         final DocRef asked = new DocRef(docType, indexUuid);
         final Index index = read(asked);
-        refuseIfAbsent(index, pipelineUuid);
+        final List<WriteGuard.BuildDoc> contents = guard.folderContents(build);
+        // The indexing pipeline: the one given, else the build's own writing to the index (its kept plan's), so the
+        // checks that need it (the fields written, their types, tracing hits, what passed earlier) aren't skipped.
+        final Resolved resolved = resolve(contents, pipelineUuid, docType, indexUuid, index.indexName());
+        final String pipeline = resolved.pipelineUuid();
+        refuseIfAbsent(index, pipeline);
         final DocRef source = new DocRef(docType, indexUuid, index.name());
         // The fields' types, as IS_NOT_NULL is searched for a non-empty value on an Elasticsearch string field.
         final Map<String, String> typed = index.elastic() == null
@@ -428,7 +435,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             searched.add(String.valueOf(timeRange.get("field")));
         }
         final Map<String, String> unindexed = indexFields.unsearchable(source,
-                new ArrayList<>(new LinkedHashSet<>(searched)), pipelineUuid);
+                new ArrayList<>(new LinkedHashSet<>(searched)), pipeline);
         if (!unindexed.isEmpty()) {
             IndexChecks.searchable(backend, List.of(), Set.of(), List.of(), Map.of(), null, unindexed, null);
         }
@@ -440,19 +447,27 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         // The agent's columns checked against the index's real fields (corrected or dropped, and said), else a
         // default: put to the user in the dashboard's own form, never the agent's ask_user.
         final List<String> listed = indexFields.fieldNames(source);
-        final FieldPlan indexPlan = keptPlan(pipelineUuid);
+        final FieldPlan indexPlan = keptPlan(pipeline);
         final DashboardColumns.Checked checked = DashboardColumns.check(suggested, listed, indexPlan == null
                 ? List.of()
                 : indexPlan.leafFields());
-        final List<WriteGuard.BuildDoc> contents = guard.folderContents(build);
         // With a plan kept with the indexing XSLT, Stroom counts the documents expected from the Events itself: a
         // count given by the agent (e.g. the events check_events read, not the streams' records) is otherwise taken
-        // as the truth, and the build goes off chasing documents that were never missing.
-        final Optional<FieldPlan> keptPlan = keptPlan(contents, pipelineUuid, docType, indexUuid, index.indexName());
+        // as the truth, and the build goes off chasing documents that were never missing. A plan whose XSLT was
+        // edited by hand since no longer says what the XSLT writes, so it is left out.
+        final Optional<String> stale = resolved.plan().isEmpty()
+                ? Optional.empty()
+                : plans.handEdited(pipeline);
+        final Optional<FieldPlan> keptPlan = stale.isPresent()
+                ? Optional.empty()
+                : resolved.plan();
         if (keptPlan.isEmpty() && givenExpected == null) {
-            throw new ToolRefusal("Give " + EXPECTED_ARG + ": the Events records in those streams. No plan is kept "
-                                  + "with the indexing XSLT (pipeline_uuid names the build's indexing pipeline), so "
-                                  + "Stroom can't count them itself.");
+            throw new ToolRefusal("Give " + EXPECTED_ARG + ": the Events records in those streams. " + stale
+                    .map(why -> "The plan kept with the indexing XSLT is left out: " + why + ". Carry the edit "
+                                + "into the plan (draft_index_mapping changes=) and save the XSLT from it, or give "
+                                + EXPECTED_ARG + " to verify the XSLT as it is.")
+                    .orElse("No plan is kept with the indexing XSLT (pipeline_uuid names the build's indexing "
+                            + "pipeline), so Stroom can't count them itself."));
         }
         // The build's index, or one from elsewhere that the build's own indexing pipeline writes to (a new version
         // writing through the existing index doc): the dashboard is the build's, and promoted with it (otherwise a new
@@ -478,7 +493,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         } else {
             fields = DashboardColumns.defaults(indexPlan, timeField, listed);
         }
-        indexFields.refuseColumnsNotInIndex(source, fields, pipelineUuid);
+        indexFields.refuseColumnsNotInIndex(source, fields, pipeline);
         // The window starts at the sample's earliest event: found by searching its streams first, oldest first, saving
         // nothing. Otherwise the dashboard's own table, newest first, reads the 100 newest, and the window hides a
         // third of the sample's events.
@@ -570,24 +585,27 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                     ? null
                     : counted.said();
             final Map<String, Object> found = checks.runTestSearches(context, searchedWith, streamIds, expected,
-                    exact, timeRange, retries, searches, pipelineUuid, events, unproven);
+                    exact, timeRange, retries, searches, pipeline, events, unproven, counted == null
+                            ? List.of()
+                            : counted.partial());
             expectedDocumentsSaid(found, counted, givenExpected);
             expectationsSaid(found, events, typed.isEmpty()
                     ? null
                     : typed.keySet());
-            if (NullSafe.isNonBlankString(pipelineUuid)) {
-                lacking(found, pipelineUuid, source, streamIds, index);
+            if (NullSafe.isNonBlankString(pipeline)) {
+                lacking(found, pipeline, source, streamIds, index);
             }
             if (index.elastic() != null) {
                 dropped(found, source, streamIds, keptPlan.orElse(null));
                 // An index name with variables: each index the documents went to counted and checked on its own.
                 final boolean eachIndex = keptPlan.isPresent() && IndexDestinations.of(keptPlan.get()).variable()
                                           && byIndex(found, index.elastic(), keptPlan.get(), events, streamIds,
-                        pipelineUuid);
-                if (!eachIndex && NullSafe.isNonBlankString(pipelineUuid)) {
-                    mistyped(found, pipelineUuid, index.elastic());
+                        pipeline);
+                if (!eachIndex && NullSafe.isNonBlankString(pipeline)) {
+                    mistyped(found, pipeline, index.elastic());
                 }
             }
+            partial(found);
             return found;
         });
         // The link to give the user (so they needn't ask for it); an unsaved dashboard has none.
@@ -604,6 +622,14 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         }
         ignoredName(call, name).ifPresent(note -> result.put("dashboard_name_ignored", note));
         result.putAll(searchedResult);
+        stale.ifPresent(why -> result.put("plan_left_out", "The plan kept with the indexing XSLT isn't used to count "
+                                                           + "what the index must hold: " + why + "."));
+        if (NullSafe.isBlankString(pipeline)) {
+            result.put("not_checked", "No indexing pipeline was given (pipeline_uuid) or found in the build writing "
+                                      + "to this index, so these weren't checked: every field the pipeline writes "
+                                      + "is in the index, the fields' types against the agreed index template, and "
+                                      + "each hit traced back to its record.");
+        }
         rowsShown(searchedResult, searchedWith.maxResults()).ifPresent(note -> shown.put("rows_shown", note));
         if (coverageProvider != null) {
             // A build of several feeds: the streams verified of each, so a feed missing from them is seen.
@@ -907,36 +933,56 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         });
     }
 
-    // The plan kept with the indexing XSLT: the pipeline's given, else the build's own pipeline writing to the
-    // index. None for a discovery plan, which reads raw data, not Events.
-    private Optional<FieldPlan> keptPlan(final List<WriteGuard.BuildDoc> contents,
-                                         final String pipelineUuid,
-                                         final String docType,
-                                         final String indexUuid,
-                                         final String indexName) {
-        final List<String> candidates = new ArrayList<>();
+    // The indexing pipeline and the plan kept with its indexing XSLT: the pipeline given; else the build's own
+    // pipeline writing to the index that keeps a plan, else the only one writing to it (with no plan). No plan for
+    // a discovery plan, which reads raw data, not Events.
+    private Resolved resolve(final List<WriteGuard.BuildDoc> contents,
+                             final String pipelineUuid,
+                             final String docType,
+                             final String indexUuid,
+                             final String indexName) {
         if (NullSafe.isNonBlankString(pipelineUuid)) {
-            candidates.add(pipelineUuid);
-        } else {
-            for (final WriteGuard.BuildDoc doc : contents) {
-                if (!PipelineDoc.TYPE.equals(doc.type())) {
-                    continue;
+            return new Resolved(pipelineUuid, plans.kept(pipelineUuid).filter(kept -> kept.discovery() == null));
+        }
+        final List<String> writers = new ArrayList<>();
+        for (final WriteGuard.BuildDoc doc : contents) {
+            if (!PipelineDoc.TYPE.equals(doc.type())) {
+                continue;
+            }
+            try {
+                if (IndexDocs.writesTo(pipelineShapes.merged(doc.uuid()).properties(), docType, indexUuid,
+                        indexName)) {
+                    writers.add(doc.uuid());
                 }
-                try {
-                    if (IndexDocs.writesTo(pipelineShapes.merged(doc.uuid()).properties(), docType, indexUuid,
-                            indexName)) {
-                        candidates.add(doc.uuid());
-                    }
-                } catch (final RuntimeException e) {
-                    // One Stroom can't load writes nowhere.
-                }
+            } catch (final RuntimeException e) {
+                // One Stroom can't load writes nowhere.
             }
         }
-        return candidates.stream()
-                .map(plans::kept)
-                .flatMap(Optional::stream)
-                .filter(kept -> kept.discovery() == null)
-                .findFirst();
+        for (final String writer : writers) {
+            final Optional<FieldPlan> kept = plans.kept(writer).filter(found -> found.discovery() == null);
+            if (kept.isPresent()) {
+                return new Resolved(writer, kept);
+            }
+        }
+        return new Resolved(writers.size() == 1
+                ? writers.getFirst()
+                : null, Optional.empty());
+    }
+
+    /// Where every check passed but none could fail on its own (only the documents and a time range, or checks the
+    /// Events can't count): the verification is partial, not a pass, and nothing is recorded as verified.
+    ///
+    /// @param found The checks' result, as [IndexChecks#runTestSearches] gives it, with any checks added since.
+    static void partial(final Map<String, Object> found) {
+        if (!Boolean.TRUE.equals(found.get("passed"))
+            || JsonValues.maps(found.get("checks")).stream().anyMatch(IndexChecks::independentPass)) {
+            return;
+        }
+        found.put("passed", false);
+        found.put("partial", "Every check passed, but none could fail on its own: the documents and a time range "
+                             + "pass on any index holding the documents, and a check the Events can't count proves "
+                             + "nothing. Not verified: call again with an exact check of a value the stepped "
+                             + "documents hold (exact=[{field, value}]) of a field the plan reads from the Events.");
     }
 
     // Every field the pipeline writes for these Events must be in the index (an index that lacks one is an error to put
@@ -1669,6 +1715,15 @@ class VerifyIndexTool extends AbstractBuiltInTool {
 
 
     private record Index(String name, String indexName, String timeField, ElasticIndexDoc elastic) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The indexing pipeline verified (null for none known) and the plan kept with its indexing XSLT.
+    private record Resolved(String pipelineUuid, Optional<FieldPlan> plan) {
 
     }
 

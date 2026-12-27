@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.indexing.EcsSchema;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
+import stroom.ai.impl.tools.validation.XsltVersionHistory;
 import stroom.docref.DocRef;
 import stroom.mcp.impl.BundledKnowledge;
 import stroom.pipeline.shared.PipelineDoc;
@@ -31,6 +32,7 @@ import stroom.security.api.SecurityContext;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -293,5 +295,30 @@ class TestIndexPlans {
         drafted.put("problems", List.of());
         drafted.put("hint", "Review unmapped paths.");
         return drafted;
+    }
+
+    @Test
+    void anIndexingXsltEditedByHandSinceSavedFromItsPlanMakesThePlanStale() {
+        // A hand edit saved in Stroom left the plan counting what the index must hold, though it no longer said what
+        // the XSLT writes.
+        final String code = PLAN.xslt();
+        final String saved = XsltVersionHistory.withPending(KeptMapping.withMapping("", "index", PLAN.toJson()),
+                null, "pk", "Created", "stroom-mcp", Instant.parse("2026-10-10T09:00:00Z"), code);
+        assertThat(IndexPlans.handEdited(kept(code, saved))).isEmpty();
+
+        final String edited = code.replace("</xsl:stylesheet>", "<!-- by hand --><xsl:template match=\"x\"/>"
+                                                                + "</xsl:stylesheet>");
+        assertThat(IndexPlans.handEdited(kept(edited, saved))).hasValue("its indexing XSLT 'ACME-Indexing' was "
+                                                                        + "edited by hand since it was saved from "
+                                                                        + "the plan kept with it, and differs from "
+                                                                        + "what that plan generates");
+        // With no record of how it was saved, it isn't known to be edited.
+        assertThat(IndexPlans.handEdited(kept(edited, KeptMapping.withMapping("", "index", PLAN.toJson()))))
+                .isEmpty();
+    }
+
+    private static KeptMappings.KeptXslt kept(final String code, final String description) {
+        return new KeptMappings.KeptXslt(new KeptMapping.Kept("index", PLAN.toJson()), "xsltFilter",
+                XsltDoc.builder().uuid("ixx").name("ACME-Indexing").data(code).description(description).build());
     }
 }

@@ -17,7 +17,10 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.indexing.EcsSchema;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.PlannedField;
@@ -585,29 +588,135 @@ class TestIndexChecks {
                 // The call's time runs out during this search.
                 pauseMs(400);
             }
-            return found(List.of(Map.of("StreamId", "6", "EventId", "1", "user.name", "alice")), true);
+            return found(List.of(Map.of("user.name", "alice")), true);
         });
         events(Map.of(6L, 3L));
         final List<Map<String, String>> exact = List.of(Map.of("field", "user.name", "value", "alice"),
                 Map.of("field", "host.name", "value", "ws01"));
 
         final Map<String, Object> first = ToolDeadline.run(Duration.ofMillis(300), () -> checks.runTestSearches(
-                steppingWorld.context(), dashboard(), List.of(6L), 3, exact, null, 0, List.of(), null));
+                steppingWorld.context(), dashboard(), List.of(6L), 3, exact, null, 0, List.of(), "p"));
         assertThat(first.get("passed")).isEqualTo(false);
         assertThat(first.get("unfinished")).isEqualTo(List.of("exact host.name=ws01"));
         assertThat((String) first.get("next")).contains("call verify_index again with the same arguments");
         doing.clear();
         final Map<String, Object> second = checks.runTestSearches(steppingWorld.context(), dashboard(), List.of(6L),
-                3, exact, null, 0, List.of(), null);
+                3, exact, null, 0, List.of(), "p");
 
         assertThat(second.get("passed")).isEqualTo(true);
         assertThat(second).doesNotContainKey("unfinished");
-        // Only host.name searched again: the documents and user.name checks passed in the first call.
+        // Only host.name searched again: user.name passed in the first call. The documents are always counted again.
         assertThat(doing.stream().filter(said -> said != null && said.contains("Searching")).toList())
                 .containsExactly("Searching web-v1: host.name = ws01");
+        assertThat(checked(second)).containsExactly(null, "earlier in this session", null);
+    }
+
+    @Test
+    void passedChecksAreKeptForTheSessionAndTheIndexingPipelineButNeverTheDocuments() {
+        // Kept per user on the node, passes crossed chats for an hour; the documents check kept passed after the index
+        // was emptied; and with no pipeline the key had no code, so an XSLT changed since kept its passes.
+        answer(probe -> counting(probe)
+                ? found(List.of(Map.of("All", "all", "Count", "3")), true)
+                : found(List.of(Map.of("user.name", "alice")), true));
+        events(Map.of(6L, 3L));
+        final List<Map<String, String>> exact = List.of(Map.of("field", "user.name", "value", "alice"));
+        checks.runTestSearches(session("s1"), dashboard(), List.of(6L), 3, exact, null, 0, List.of(), "p");
+        doing.clear();
+
+        final Map<String, Object> again = checks.runTestSearches(session("s1"), dashboard(), List.of(6L), 3, exact,
+                null, 0, List.of(), "p");
+
+        assertThat(checked(again)).containsExactly(null, "earlier in this session");
+        assertThat(doing).anySatisfy(said -> assertThat(said).startsWith("Counting the documents of streams [6]"));
+        // Another session, or no pipeline to key the code by, runs every check again.
+        assertThat(checked(checks.runTestSearches(session("s2"), dashboard(), List.of(6L), 3, exact, null, 0,
+                List.of(), "p"))).containsExactly(null, null);
+        checks.runTestSearches(session("s1"), dashboard(), List.of(6L), 3, exact, null, 0, List.of(), null);
+        assertThat(checked(checks.runTestSearches(session("s1"), dashboard(), List.of(6L), 3, exact, null, 0,
+                List.of(), null))).containsExactly(null, null);
+    }
+
+    @Test
+    void aDropWhenStreamLongerThanReadIsCountedUpToTheEventsReadSoAnEmptyIndexFails() {
+        // Left unproven, a drop_when stream longer than the events read passed on an empty index.
+        final FakeIndex index = new FakeIndex();
+        index.answer(indexSearches);
+        events(Map.of(7L, 50_000L));
+        final List<EventsExpectations.ReadPart> partial = List.of(new EventsExpectations.ReadPart(7L, 1_000, 600L,
+                50_000L));
+
+        final Map<?, ?> empty = documentsCheck(partial);
+
+        assertThat(empty.get("pass")).isEqualTo(false);
+        assertThat(empty.containsKey("unproven")).isFalse();
+        // The 600 events read that drop_when keeps, and none past the stream's last event: passed.
+        for (int id = 1; id <= 600; id++) {
+            index.docs.add(Map.of("StreamId", List.of("7"), "EventId", List.of(String.valueOf(id))));
+        }
+        assertThat(documentsCheck(partial).get("pass")).isEqualTo(true);
+        index.docs.add(Map.of("StreamId", List.of("7"), "EventId", List.of("50001")));
+        assertThat(documentsCheck(partial).get("pass")).isEqualTo(false);
+    }
+
+    private Map<?, ?> documentsCheck(final List<EventsExpectations.ReadPart> partial) {
+        return (Map<?, ?>) ((List<?>) checks.runTestSearches(steppingWorld.context(), dashboard(), List.of(7L), 0,
+                List.of(), null, 0, List.of(), "p", null, null, partial).get("checks")).getFirst();
+    }
+
+    @Test
+    void aTimeRangeIsCountedFromTheEventsAndOneHoldingNoneProvesNothing() {
+        // A time range given no expected count passed on 0 documents and counted towards passing.
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "web", "@timestamp", List.of(
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated")));
+        final List<String> records = List.of(timed("2026-10-11T08:00:00.000Z"), timed("2026-10-12T08:00:00.000Z"));
+        final EventsExpectations.Sample sample = new EventsExpectations.Sample(plan, List.of(
+                new EventsExpectations.Part(6L, 2, true, PlannedValues.of(plan, records))), List.of());
+        final AtomicInteger held = new AtomicInteger(1);
+        answer(probe -> found(List.of(Map.of("All", "all", "Count", counting(probe) && probe.expression()
+                .getChildren().size() > 1
+                ? String.valueOf(held.get())
+                : "2")), true));
+        events(Map.of(6L, 2L));
+
+        final Map<?, ?> short1 = timeCheck(sample, "2026-10-01T00:00:00.000Z", "2026-10-31T00:00:00.000Z");
+        assertThat(short1.get("expected")).isEqualTo(2L);
+        assertThat(short1.get("returned")).isEqualTo(1L);
+        assertThat(short1.get("pass")).isEqualTo(false);
+        assertThat(String.valueOf(short1.get("why"))).contains("the Events hold 2");
+        held.set(0);
+        final Map<?, ?> none = timeCheck(sample, "2030-01-01T00:00:00.000Z", "2030-02-01T00:00:00.000Z");
+        assertThat(none.get("expected")).isEqualTo(0L);
+        assertThat(none.get("pass")).isEqualTo(true);
+        assertThat(none.get("independent")).isEqualTo(false);
+        assertThat(IndexChecks.independentPass(none)).isFalse();
+    }
+
+    private Map<?, ?> timeCheck(final EventsExpectations.Sample sample, final String from, final String to) {
+        final Map<String, Object> range = new LinkedHashMap<>();
+        range.put("field", "@timestamp");
+        range.put("from", from);
+        range.put("to", to);
+        final Map<String, Object> result = checks.runTestSearches(steppingWorld.context(), dashboard(),
+                List.of(6L), 2, List.of(), range, 0, List.of(), null, sample);
+        return (Map<?, ?>) ((List<?>) result.get("checks")).get(1);
+    }
+
+    private static String timed(final String time) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>" + time + "</TimeCreated></EventTime>"
+               + "</Event></Events>";
+    }
+
+    private static ToolCallContext session(final String id) {
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, id,
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .userQuestions(UserQuestions.NONE)
+                .build();
+    }
+
+    private static List<Object> checked(final Map<String, Object> result) {
         final List<Object> checked = new ArrayList<>();
-        ((List<?>) second.get("checks")).forEach(check -> checked.add(((Map<?, ?>) check).get("checked")));
-        assertThat(checked).containsExactly("earlier in this session", "earlier in this session", null);
+        ((List<?>) result.get("checks")).forEach(check -> checked.add(((Map<?, ?>) check).get("checked")));
+        return checked;
     }
 
     @Test

@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.streams.StreamReader.Records;
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.TableComponentSettings;
 import stroom.docref.DocRef;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.query.api.Column;
 import stroom.query.api.Sort.SortDirection;
 import stroom.query.api.datasource.FieldType;
@@ -68,6 +69,8 @@ class TestVerifyIndexTool {
 
     private final IndexingWorld world = new IndexingWorld();
     private final IndexSearches indexSearches = Mockito.mock(IndexSearches.class);
+    // The plans of the verify_index made by withPlanKept.
+    private IndexPlans staleAs;
     private final VerifyIndexTool tool = new VerifyIndexTool(
             new IndexChecks(indexSearches, Mockito.mock(PipelineStepping.class), world.processing.feeds.streamReader,
                     world.memory, world.processing.agreements, wait -> {
@@ -742,6 +745,84 @@ class TestVerifyIndexTool {
     }
 
     @Test
+    void withNoPipelineGivenTheBuildsPipelineWritingToTheIndexWithAPlanIsTaken() {
+        // Without pipeline_uuid the kept plan wasn't found: the documents went uncounted from the Events, and the
+        // fields written, their types, the hits' tracing and the cache's code key were all skipped in silence.
+        onCluster();
+        world.processing.pipeline(new DocRef(PipelineDoc.TYPE, "p1", "ACME-Indexing"), true, "");
+        world.processing.layers("p1", world.processing.layer("p1", "xsltFilter", "XSLTFilter",
+                        "elasticIndexingFilter", "ElasticIndexingFilter")
+                .property("elasticIndexingFilter", "indexName", "ecs-acme-v1")
+                .property("elasticIndexingFilter", "cluster", ProcessingWorld.CLUSTER));
+        final VerifyIndexTool planned = withPlanKept();
+        Mockito.when(world.processing.feeds.streamReader.readRecords(anyLong(), anyLong(), anyInt(),
+                        Mockito.nullable(String.class), anyInt()))
+                .thenReturn(new Records(List.of(event("alice"), event("alice"), event("bob")), new Fetched("ACME",
+                        "Events", "", true, 3L, List.of(), List.of())));
+
+        final Map<String, Object> verified = callWith(planned, args("").replace("\"expected_documents\": 3, ", ""),
+                agreeing());
+
+        assertThat(String.valueOf(verified.get("expected_documents"))).isEqualTo("counted from the Events: stream 6 "
+                                                                                 + "3 (3 in all)");
+        assertThat(verified).doesNotContainKey("not_checked");
+    }
+
+    @Test
+    void withNoPipelineGivenOrFoundTheChecksSkippedAreSaid() {
+        onCluster();
+
+        final Map<String, Object> verified = call(args(""), agreeing());
+
+        assertThat(String.valueOf(verified.get("not_checked"))).startsWith("No indexing pipeline was given")
+                .contains("each hit traced back to its record");
+    }
+
+    @Test
+    void aPlanWhoseXsltWasEditedByHandIsLeftOutOfTheCounts() {
+        // The plan, no longer what the XSLT writes, gave the documents and values expected: a hand edit's documents
+        // failed as missing, or its missing ones passed as planned.
+        onCluster();
+        final VerifyIndexTool planned = withPlanKept();
+        Mockito.doReturn(Optional.of("its indexing XSLT 'ACME-INDEX' was edited by hand")).when(staleAs)
+                .handEdited("p1");
+
+        final ToolResult refused = ShownFirst.execute(planned, BuildToolCalls.call(ToolName.VERIFY_INDEX.id(),
+                args(", \"pipeline_uuid\": \"p1\"").replace("\"expected_documents\": 3, ", "")), agreeing());
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).contains("The plan kept with the indexing XSLT is left out: its indexing XSLT "
+                                            + "'ACME-INDEX' was edited by hand")
+                .contains("draft_index_mapping changes=");
+
+        final Map<String, Object> verified = callWith(planned, args(", \"pipeline_uuid\": \"p1\""), agreeing());
+        assertThat(verified.get("expected_documents")).isEqualTo("given: 3");
+        assertThat(String.valueOf(verified.get("plan_left_out"))).contains("was edited by hand");
+    }
+
+    @Test
+    void checksThatAllPassButNoneCouldFailOnItsOwnArePartialNotPassed() {
+        // A drop_when stream counted only up to the events read, and a time range, passed alone: the index could be
+        // missing almost everything and still be recorded as verified.
+        final Map<String, Object> found = new LinkedHashMap<>();
+        found.put("passed", true);
+        found.put("checks", List.of(Map.of("check", IndexChecks.DOCUMENTS_CHECK + " [6]", "pass", true),
+                Map.of("check", "@timestamp between a and b", "pass", true),
+                Map.of("check", "user.name = alice", "pass", true, "independent", false)));
+
+        VerifyIndexTool.partial(found);
+
+        assertThat(found).containsEntry("passed", false);
+        assertThat(String.valueOf(found.get("partial"))).startsWith("Every check passed, but none could fail on its "
+                                                                    + "own");
+        // One independent pass is enough.
+        final Map<String, Object> passed = new LinkedHashMap<>(Map.of("passed", true, "checks", List.of(
+                Map.of("check", IndexChecks.DOCUMENTS_CHECK + " [6]", "pass", true),
+                Map.of("check", "user.name = alice", "pass", true))));
+        VerifyIndexTool.partial(passed);
+        assertThat(passed).containsEntry("passed", true).doesNotContainKey("partial");
+    }
+
+    @Test
     void theCountIsNoLongerARequiredArgument() {
         assertThat(tool.definition().parameters().required()).doesNotContain(VerifyIndexTool.EXPECTED_ARG)
                 .contains("stream_ids");
@@ -754,6 +835,7 @@ class TestVerifyIndexTool {
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id"))).withConvention("ecs", List.of());
         final IndexPlans plans = Mockito.spy(world.plans);
         Mockito.doReturn(Optional.of(plan)).when(plans).kept("p1");
+        staleAs = plans;
         final PipelineStepping stepping = Mockito.mock(PipelineStepping.class);
         Mockito.doThrow(new ToolRefusal("stepping is off here")).when(stepping).checkCanStep();
         return new VerifyIndexTool(

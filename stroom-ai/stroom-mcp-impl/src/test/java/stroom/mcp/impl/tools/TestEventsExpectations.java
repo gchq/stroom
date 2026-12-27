@@ -266,19 +266,36 @@ class TestEventsExpectations {
     }
 
     @Test
-    void dropWhenOverAStreamLongerThanReadLeavesTheDocumentsExpectedUnknown() {
-        // drop_when can't be applied to events never read: the count is unproven, not a failure.
+    void dropWhenOverAStreamLongerThanReadCountsTheEventsReadByTheirEventIds() {
+        // drop_when can't be applied to events never read, but the events read are counted: the documents with an
+        // EventId up to them must be those drop_when keeps (an empty index fails, rather than passing unproven).
         stream(6L, 3L, List.of(typed("4688", "Send"), typed("4104", "Send"), typed("4104", null)));
-        stream(7L, 5_000L, List.of(typed("4688", "Send")));
+        stream(7L, 5_000L, List.of(typed("4688", "Send"), typed("4104", "Send")));
 
         final EventsExpectations.Sample sample = expectations.read(dropping(), List.of(6L, 7L));
         final EventsExpectations.ExpectedDocuments expected = sample.expectedDocuments(List.of(6L, 7L),
                 Map.of(6L, 3L, 7L, 5_000L));
 
-        assertThat(expected.total()).isNull();
-        assertThat(expected.said()).startsWith("not counted from the Events: stream 7 (longer than the events read, "
-                                               + "and drop_when can't be applied to the rest unread)")
-                .contains("doesn't count towards passing");
+        assertThat(expected.total()).isEqualTo(1L);
+        assertThat(expected.partial()).containsExactly(new EventsExpectations.ReadPart(7L, 2, 1L, 5_000L));
+        assertThat(expected.said()).isEqualTo("counted from the Events: stream 6 1, stream 7 1 of its first 2 events "
+                                              + "(the rest unread, so not counted whole) (1 in the streams counted "
+                                              + "whole, the events drop_when leaves out not counted)");
+    }
+
+    @Test
+    void theEventsReadInATimeRangeAreCounted() {
+        // A time range without an expected count passed on any index; counted from the Events it can fail.
+        stream(6L, 3L, List.of(event("alice", "Send"), event("bob", "Send"), event("carol", "Send")));
+        final EventsExpectations.Sample sample = expectations.read(plan(), List.of(6L));
+
+        assertThat(sample.inTime("@timestamp", "2026-11-01T00:00:00.000Z", "2026-11-30T00:00:00.000Z").count())
+                .isEqualTo(3L);
+        assertThat(sample.inTime("@timestamp", "2030-01-01T00:00:00.000Z", "2030-02-01T00:00:00.000Z").count())
+                .isZero();
+        assertThat(sample.inTime("@timestamp", "now-1d", "now").why()).isEqualTo("the range's ends aren't ISO 8601 "
+                                                                                 + "times");
+        assertThat(sample.inTime("nope", "2026-11-01T00:00:00.000Z", "2026-11-30T00:00:00.000Z").count()).isNull();
     }
 
     @Test

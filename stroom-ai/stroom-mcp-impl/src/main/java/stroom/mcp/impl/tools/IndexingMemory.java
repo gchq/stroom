@@ -391,19 +391,19 @@ class IndexingMemory {
         return drafted;
     }
 
-    /// The checks that passed earlier, for these streams in this index as the indexing pipeline's current code
-    /// wrote them: a store the run adds its own passes to.
+    /// The checks that passed earlier in a session, for these streams in this index as the indexing pipeline's
+    /// current code wrote them: a store the run adds its own passes to. Kept by session, not by user: a pass in one
+    /// chat is never taken for another's.
     ///
-    /// @param key The index, the streams, the documents expected and the code's digest.
+    /// @param key The session, the index, the streams, the documents expected, the pipeline and its code's digest.
     /// @return The checks that passed, by check key; changes to it are kept for [#PASSED_TTL].
     Map<String, Map<String, Object>> passedChecks(final String key) {
-        final String full = user() + "\n" + key;
-        final Timed<Map<String, Map<String, Object>>> found = passed.get(full);
+        final Timed<Map<String, Map<String, Object>>> found = passed.get(key);
         if (found != null && fresh(found, PASSED_TTL)) {
             return found.value();
         }
         final Map<String, Map<String, Object>> checks = new ConcurrentHashMap<>();
-        passed.put(full, new Timed<>(checks, now()));
+        passed.put(key, new Timed<>(checks, now()));
         return checks;
     }
 

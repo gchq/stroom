@@ -111,6 +111,12 @@ class IndexChecks {
     static final String PROMOTED_WINDOW = "day()-7d";
     /// The key of a check that is false when the Events give no count for it.
     static final String INDEPENDENT = "independent";
+    /// How the documents check of the streams starts.
+    static final String DOCUMENTS_CHECK = "documents for streams";
+    // The documents check's key among the checks run, never kept as passed.
+    private static final String DOCUMENTS = "documents";
+    // What a time range check says between its field and its range.
+    private static final String BETWEEN = " between ";
     /// The conditions a search takes, as a dashboard's.
     static final List<String> CONDITIONS = List.of("EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH",
             "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO",
@@ -576,6 +582,41 @@ class IndexChecks {
                                         final String pipelineUuid,
                                         final EventsExpectations.Sample events,
                                         final String unproven) {
+        return runTestSearches(context, dashboard, streamIds, expected, exact, timeRange, retries, searches,
+                pipelineUuid, events, unproven, List.of());
+    }
+
+    /// As the other, with the streams counted over their first events only: a stream longer than the events read
+    /// under drop_when, whose documents with an EventId of at most the events read must be those drop_when keeps
+    /// ([EventsExpectations.ExpectedDocuments#partial()]), and none past its last event. `expected` is then the
+    /// documents of the other streams.
+    ///
+    /// @param context      The call.
+    /// @param dashboard    The verification dashboard (saved or not).
+    /// @param streamIds    The Events streams indexed.
+    /// @param expected     The documents expected of the streams counted whole.
+    /// @param exact        Exact-match checks, each `{field, value, expected?}`.
+    /// @param timeRange    `{field, from, to, expected}`, or null.
+    /// @param retries      Retries while the index catches up.
+    /// @param searches     Any other searches.
+    /// @param pipelineUuid The indexing pipeline, or null.
+    /// @param events       The Events read for the counts, or null when there is no plan to read them by.
+    /// @param unproven     Why the documents expected can't be counted, or null when they can.
+    /// @param partial      The streams counted over their first events only.
+    /// @return As the other gives.
+    /// @throws ToolTimeoutException if the call is cancelled.
+    Map<String, Object> runTestSearches(final ToolCallContext context,
+                                        final Dashboard dashboard,
+                                        final List<Long> streamIds,
+                                        final long expected,
+                                        final List<Map<String, String>> exact,
+                                        final Map<String, Object> timeRange,
+                                        final int retries,
+                                        final List<SearchCheck> searches,
+                                        final String pipelineUuid,
+                                        final EventsExpectations.Sample events,
+                                        final String unproven,
+                                        final List<EventsExpectations.ReadPart> partial) {
         final EventsExpectations.Sample counted = events != null && events.any()
                 ? events
                 : null;
@@ -585,13 +626,15 @@ class IndexChecks {
         final ExpressionOperator byStream = byStream(streamIds);
         // Checks that passed earlier in the session, of these streams in this index as the same code wrote them,
         // aren't run again: otherwise, on a long stream, a call that outlasts the user's token leaves the next one
-        // to start from the start.
-        final Map<String, Map<String, Object>> passed = passedChecks(dashboard.source().getUuid(), streamIds,
-                expected, pipelineUuid);
+        // to start from the start. The documents are always counted again: a few counts, and the index may have been
+        // dropped or emptied since.
+        final Map<String, Map<String, Object>> passed = passedChecks(context, dashboard.source().getUuid(),
+                streamIds, expected, pipelineUuid);
         final List<String> unfinished = new ArrayList<>();
         final List<Map.Entry<String, Supplier<Map<String, Object>>>> planned = new ArrayList<>();
-        planned.add(Map.entry("documents", () -> unproven == null
-                ? documents(context, unsorted, streamIds, expected, retries, label, progress)
+        planned.add(Map.entry(DOCUMENTS, () -> unproven == null
+                ? documents(context, unsorted, streamIds, expected, retries, label, progress,
+                NullSafe.list(partial))
                 : documentsUnproven(context, unsorted, streamIds, unproven, label)));
         for (final Map<String, String> item : exact) {
             planned.add(Map.entry("exact " + item.get("field") + "=" + item.get("value"),
@@ -599,7 +642,7 @@ class IndexChecks {
         }
         if (timeRange != null) {
             planned.add(Map.entry("time " + ToolJson.dumpsSortedKeys(timeRange),
-                    () -> inTimeRange(context, unsorted, byStream, timeRange, label)));
+                    () -> inTimeRange(context, unsorted, byStream, timeRange, label, counted)));
         }
         for (final SearchCheck search : searches) {
             planned.add(Map.entry("search " + search.field() + " " + search.condition() + " " + search.value() + " "
@@ -631,7 +674,7 @@ class IndexChecks {
             check.remove("_rows");
             check.remove("_spec");
             final Object key = check.remove("_key");
-            if (key != null && Boolean.TRUE.equals(check.get("pass"))) {
+            if (key != null && !DOCUMENTS.equals(key) && Boolean.TRUE.equals(check.get("pass"))) {
                 passed.put(String.valueOf(key), new LinkedHashMap<>(check));
             }
         }
@@ -655,22 +698,43 @@ class IndexChecks {
         return result;
     }
 
-    // The checks that passed earlier in the session, a store this run adds its own passes to; one kept nowhere
-    // when there is no code to go by.
-    private Map<String, Map<String, Object>> passedChecks(final String indexUuid,
-                                                          final List<Long> streamIds,
-                                                          final long expected,
-                                                          final String pipelineUuid) {
+    /// The checks that passed earlier in this session (never another session's, nor another user's), of these
+    /// streams in this index as the indexing pipeline's current XSLT wrote them: a store the run adds its own passes
+    /// to; one kept nowhere when there is no pipeline, and so no code, to go by.
+    ///
+    /// @param context      The call, whose session the store is kept for.
+    /// @param indexUuid    The index doc.
+    /// @param streamIds    The streams verified.
+    /// @param expected     The documents expected.
+    /// @param pipelineUuid The indexing pipeline, or null.
+    /// @return The checks that passed, by check key.
+    Map<String, Map<String, Object>> passedChecks(final ToolCallContext context,
+                                                  final String indexUuid,
+                                                  final List<Long> streamIds,
+                                                  final long expected,
+                                                  final String pipelineUuid) {
+        if (NullSafe.isBlankString(pipelineUuid)) {
+            return new HashMap<>();
+        }
         try {
-            final String code = NullSafe.isNonBlankString(pipelineUuid)
-                    ? agreements.indexingXsltDigest(pipelineUuid)
-                    : "";
-            return memory.passedChecks(indexUuid + "\n" + new TreeSet<>(streamIds) + "\n" + expected + "\n" + code);
+            final String code = agreements.indexingXsltDigest(pipelineUuid);
+            final String session = context.session().kind() + " " + context.session().id();
+            return memory.passedChecks(session + "\n" + indexUuid + "\n" + new TreeSet<>(streamIds) + "\n" + expected
+                                       + "\n" + pipelineUuid + "\n" + code);
         } catch (final RuntimeException e) {
             // Kept for convenience: without it, every check runs.
             LOGGER.debug(() -> LogUtil.message("Passed checks not kept: {}", e.getMessage()));
             return new HashMap<>();
         }
+    }
+
+    /// @param check A check, as a verification gives it.
+    /// @return True if it passed and counts as one that could fail on its own: its count from the Events, and
+    ///         neither the documents of the streams nor a time range (which pass on any index holding the documents).
+    static boolean independentPass(final Map<?, ?> check) {
+        final String name = String.valueOf(check.get("check"));
+        return Boolean.TRUE.equals(check.get("pass")) && !Boolean.FALSE.equals(check.get(INDEPENDENT))
+               && !name.startsWith("documents ") && !name.contains(BETWEEN);
     }
 
     private Map<String, Object> documents(final ToolCallContext context,
@@ -679,12 +743,13 @@ class IndexChecks {
                                           final long expected,
                                           final int retries,
                                           final String label,
-                                          final CallProgress progress) {
+                                          final CallProgress progress,
+                                          final List<EventsExpectations.ReadPart> partial) {
         final Map<Long, Long> sizes = streamEvents(streamIds);
         Map<String, Object> complete = Map.of();
         Object last = null;
         for (int attempt = 0; attempt <= retries; attempt++) {
-            complete = completeness(context, dashboard, streamIds, sizes, expected, label);
+            complete = completeness(context, dashboard, streamIds, sizes, expected, label, partial);
             // Waited for only while the index catches up: not when Stroom couldn't finish counting (waiting doesn't
             // make it count faster), nor once two counts in a row found the same.
             final boolean unproven = complete.containsKey("unproven")
@@ -724,7 +789,7 @@ class IndexChecks {
         final Found found = search(context, dashboard, byStream(streamIds), PAGE,
                 "Reading the documents of streams " + ToolText.repr(streamIds) + " in " + label);
         final Map<String, Object> out = new LinkedHashMap<>();
-        out.put("check", "documents for streams " + ToolText.repr(streamIds));
+        out.put("check", DOCUMENTS_CHECK + " " + ToolText.repr(streamIds));
         out.put("returned", counted.count());
         out.put("pass", false);
         out.put(INDEPENDENT, false);
@@ -869,27 +934,62 @@ class IndexChecks {
         }
     }
 
+    // A time range: the documents the Events read hold in it, over the same events, the count given otherwise only
+    // compared, as one the Events can't give (or a range holding none of them) proves nothing.
     private Map<String, Object> inTimeRange(final ToolCallContext context,
                                             final Dashboard dashboard,
                                             final ExpressionOperator byStream,
                                             final Map<String, Object> timeRange,
-                                            final String label) {
+                                            final String label,
+                                            final EventsExpectations.Sample events) {
         final String field = String.valueOf(timeRange.get("field"));
         final String from = String.valueOf(timeRange.get("from"));
         final String to = String.valueOf(timeRange.get("to"));
-        final ExpressionOperator between = scoped(byStream, term(field, Condition.BETWEEN, from + "," + to));
-        final String doing = "Searching " + label + ": " + field + " between " + from + " and " + to;
+        final EventsExpectations.Expectation expectation = events == null
+                ? null
+                : events.inTime(field, from, to);
+        final boolean fromEvents = expectation != null && expectation.count() != null;
+        final ExpressionOperator between = scoped(fromEvents
+                ? events.scope()
+                : byStream, term(field, Condition.BETWEEN, from + "," + to));
+        final String doing = "Searching " + label + ": " + field + BETWEEN + from + " and " + to;
         final Counted counted = count(context, dashboard, between, doing);
         final long n = counted.count() != null
                 ? counted.count()
                 : search(context, dashboard, between, PAGE, doing).rows().size();
-        final Object wanted = timeRange.get("expected");
+        final Long asserted = asserted(timeRange.get("expected"));
         final Map<String, Object> check = new LinkedHashMap<>();
-        check.put("check", field + " between " + from + " and " + to);
-        check.put("expected", wanted);
-        check.put("returned", n);
-        check.put("pass", counted.complete() && (wanted == null || (wanted instanceof final Number number
-                                                                    && number.longValue() == n)));
+        check.put("check", field + BETWEEN + from + " and " + to);
+        if (fromEvents) {
+            final long wanted = expectation.count();
+            check.put("expected", wanted);
+            check.put("expected_from", "the Events: " + expectation.source() + ", in " + events.said());
+            check.put("returned", n);
+            check.put("pass", counted.complete() && n == wanted && failing(counted.errors()).isEmpty());
+            if (asserted != null && asserted != wanted) {
+                check.put("assertion", "the expected " + asserted + " given was wrong: the Events hold " + wanted
+                                       + ". Leave expected out: the tool counts it");
+            }
+            if (counted.complete() && n != wanted) {
+                check.put("why", "the index finds " + n + " of the events read in this range, but the Events hold "
+                                 + wanted + ": the index's times aren't the Events' (a time zone, or the time "
+                                 + "field read from another path)");
+            }
+            if (wanted == 0) {
+                check.put(INDEPENDENT, false);
+                check.put("not_independent", "the range holds none of the events read, so it proves nothing: "
+                                             + "give one that holds some of them");
+            }
+        } else {
+            check.put("expected", asserted);
+            check.put("returned", n);
+            check.put("pass", counted.complete() && (asserted == null || asserted == n));
+            check.put(INDEPENDENT, false);
+            check.put("not_independent", (expectation == null
+                    ? "no events were read to count it from"
+                    : expectation.why()) + ": its count can't be checked against the Events, so it doesn't count "
+                                         + "towards passing");
+        }
         putErrors(check, counted.errors());
         if (!counted.complete()) {
             check.put("unproven", cutOff(n));
@@ -968,62 +1068,75 @@ class IndexChecks {
                                      final Map<Long, Long> sizes,
                                      final long expected,
                                      final String label) {
+        return completeness(context, dashboard, streamIds, sizes, expected, label, List.of());
+    }
+
+    /// As the other, with the streams counted over their first events only (drop_when over a stream longer than
+    /// the events read): each one's documents with an EventId of at most the events read must be those drop_when
+    /// keeps of them, and none past its last event where its size is known. `expected` is the documents of the
+    /// other streams.
+    ///
+    /// @param context   The call.
+    /// @param dashboard The verification dashboard.
+    /// @param streamIds The streams.
+    /// @param sizes     Each stream's events, or null for one whose count isn't known.
+    /// @param expected  The documents expected of the streams not in `partial`.
+    /// @param label     The index, as the user knows it.
+    /// @param partial   The streams counted over their first events only.
+    /// @return As the other gives.
+    Map<String, Object> completeness(final ToolCallContext context,
+                                     final Dashboard dashboard,
+                                     final List<Long> streamIds,
+                                     final Map<Long, Long> sizes,
+                                     final long expected,
+                                     final String label,
+                                     final List<EventsExpectations.ReadPart> partial) {
+        final Set<Long> readOnly = new LinkedHashSet<>();
+        partial.forEach(part -> readOnly.add(part.streamId()));
         final Map<Long, Long> large = new LinkedHashMap<>();
         sizes.forEach((stream, n) -> {
-            if (n != null && n > FULL_COUNT) {
+            if (n != null && n > FULL_COUNT && !readOnly.contains(stream)) {
                 large.put(stream, n);
             }
         });
-        final List<Long> rest = streamIds.stream().filter(stream -> !large.containsKey(stream)).toList();
+        final List<Long> rest = streamIds.stream()
+                .filter(stream -> !large.containsKey(stream) && !readOnly.contains(stream))
+                .toList();
         final List<Map<String, Object>> parts = new ArrayList<>();
         final List<Object> errors = new ArrayList<>();
         if (!rest.isEmpty()) {
             final long want = expected - large.values().stream().mapToLong(Long::longValue).sum();
-            final Counted counted = count(context, dashboard, of(rest),
-                    "Counting the documents of streams " + ToolText.repr(rest) + " in " + label);
-            errors.addAll(counted.errors());
-            final Map<String, Object> part = new LinkedHashMap<>();
-            part.put("streams", rest);
-            part.put("expected", want);
-            part.put("returned", counted.count());
-            part.put("pass", counted.complete() && Objects.equals(counted.count(), want));
-            if (!counted.complete()) {
-                part.put("unproven", cutOff(counted.count()));
-            }
-            parts.add(part);
+            parts.add(countedPart(context, dashboard, rest, List.of(), null, want, errors,
+                    "Counting the documents of streams " + ToolText.repr(rest) + " in " + label));
         }
         large.forEach((stream, n) -> {
-            final List<Object[]> ranges = List.of(
-                    new Object[]{"events 1 to " + ENDS, List.of(
+            parts.add(countedPart(context, dashboard, List.of(stream), List.of(
                             term("EventId", Condition.GREATER_THAN_OR_EQUAL_TO, "1"),
-                            term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(ENDS))), ENDS},
-                    new Object[]{"events " + (n - ENDS + 1) + " to " + n, List.of(
+                            term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(ENDS))),
+                    "events 1 to " + ENDS, ENDS, errors, "Counting stream " + stream + "'s events 1 to " + ENDS
+                                                         + " in " + label));
+            parts.add(countedPart(context, dashboard, List.of(stream), List.of(
                             term("EventId", Condition.GREATER_THAN_OR_EQUAL_TO, String.valueOf(n - ENDS + 1)),
-                            term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(n))), ENDS},
-                    new Object[]{"none past event " + n, List.of(
-                            term("EventId", Condition.GREATER_THAN, String.valueOf(n))), 0L});
-            for (final Object[] range : ranges) {
-                @SuppressWarnings("unchecked") final List<ExpressionTerm> terms = (List<ExpressionTerm>) range[1];
-                final Counted counted = count(context, dashboard, of(List.of(stream), terms),
-                        "Counting stream " + stream + "'s " + range[0] + " in " + label);
-                errors.addAll(counted.errors());
-                final Map<String, Object> part = new LinkedHashMap<>();
-                part.put("streams", List.of(stream));
-                part.put("of", range[0]);
-                part.put("expected", range[2]);
-                part.put("returned", counted.count());
-                part.put("pass", counted.complete() && Objects.equals(counted.count(), range[2]));
-                if (!counted.complete()) {
-                    part.put("unproven", cutOff(counted.count()));
-                }
-                parts.add(part);
-            }
+                            term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(n))),
+                    "events " + (n - ENDS + 1) + " to " + n, ENDS, errors,
+                    "Counting stream " + stream + "'s events " + (n - ENDS + 1) + " to " + n + " in " + label));
+            parts.add(pastLast(context, dashboard, stream, n, errors, label));
         });
+        for (final EventsExpectations.ReadPart part : partial) {
+            parts.add(countedPart(context, dashboard, List.of(part.streamId()), List.of(
+                            term("EventId", Condition.LESS_THAN_OR_EQUAL_TO, String.valueOf(part.read()))),
+                    "events 1 to " + part.read() + " (those read; drop_when keeps " + part.kept() + ")",
+                    part.kept(), errors, "Counting stream " + part.streamId() + "'s events 1 to " + part.read()
+                                         + " in " + label));
+            if (part.size() != null) {
+                parts.add(pastLast(context, dashboard, part.streamId(), part.size(), errors, label));
+            }
+        }
         final boolean passed = parts.stream().allMatch(part -> Boolean.TRUE.equals(part.get("pass")));
         final Map<String, Object> check = new LinkedHashMap<>();
-        check.put("check", "documents for streams " + ToolText.repr(streamIds));
+        check.put("check", DOCUMENTS_CHECK + " " + ToolText.repr(streamIds));
         check.put("expected", expected);
-        if (large.isEmpty()) {
+        if (large.isEmpty() && partial.isEmpty()) {
             final Map<String, Object> only = parts.getFirst();
             check.put("returned", only.get("returned"));
             check.put("pass", passed);
@@ -1043,12 +1156,59 @@ class IndexChecks {
                 .sum();
         check.put("pass", passed);
         putErrors(check, errors);
-        check.put("how", "streams of more than " + FULL_COUNT + " events by their first and last " + ENDS + " and "
-                         + "none past their last; the others counted whole");
+        final List<String> how = new ArrayList<>();
+        if (!large.isEmpty()) {
+            how.add("streams of more than " + FULL_COUNT + " events by their first and last " + ENDS + " and none past "
+                    + "their last");
+        }
+        if (!partial.isEmpty()) {
+            how.add("a stream longer than the events read under drop_when by the events read (EventId up to them) "
+                    + "and none past its last");
+        }
+        how.add("the others counted whole");
+        check.put("how", String.join("; ", how));
         check.put("parts", parts);
         check.put("progress", parts.stream().filter(part -> Boolean.TRUE.equals(part.get("pass"))).count() + " of "
                               + parts.size() + " counts as expected, " + held + " documents found");
         return check;
+    }
+
+    // One count of the documents check: the streams, any EventId terms, what of them it counts (null for the
+    // streams whole), and the documents expected.
+    private Map<String, Object> countedPart(final ToolCallContext context,
+                                            final Dashboard dashboard,
+                                            final List<Long> streams,
+                                            final List<ExpressionTerm> terms,
+                                            final String of,
+                                            final long want,
+                                            final List<Object> errors,
+                                            final String doing) {
+        final Counted counted = count(context, dashboard, of(streams, terms), doing);
+        errors.addAll(counted.errors());
+        final Map<String, Object> part = new LinkedHashMap<>();
+        part.put("streams", streams);
+        if (of != null) {
+            part.put("of", of);
+        }
+        part.put("expected", want);
+        part.put("returned", counted.count());
+        part.put("pass", counted.complete() && Objects.equals(counted.count(), want));
+        if (!counted.complete()) {
+            part.put("unproven", cutOff(counted.count()));
+        }
+        return part;
+    }
+
+    // The count of a stream's documents past its last event: none.
+    private Map<String, Object> pastLast(final ToolCallContext context,
+                                         final Dashboard dashboard,
+                                         final long stream,
+                                         final long size,
+                                         final List<Object> errors,
+                                         final String label) {
+        return countedPart(context, dashboard, List.of(stream), List.of(term("EventId",
+                        Condition.GREATER_THAN, String.valueOf(size))), "none past event " + size, 0L, errors,
+                "Counting stream " + stream + "'s documents past event " + size + " in " + label);
     }
 
     /// Events in each stream, for a segmented one (an Events stream: a record each), as Stroom's data viewer says;
@@ -1539,6 +1699,12 @@ class IndexChecks {
                 .tabs(List.of(new TabConfig(componentId, true)))
                 .selected(0)
                 .build();
+    }
+
+    /// @param text A time, as a range's end or the Events hold it.
+    /// @return It, as ISO 8601 with an offset, or without one read as UTC; null when it isn't such a time.
+    static Instant instantOf(final String text) {
+        return instant(text, true);
     }
 
     // An ISO 8601 time with an offset ('Z' for UTC); one without an offset (a date and time, or a date) only when
