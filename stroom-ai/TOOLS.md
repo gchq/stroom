@@ -9224,8 +9224,11 @@ records hold no object of is left out.
   redraft's with the keys added, as `changes.pairs` replaces an entry whole); `extract` names no redraft entry
   extracts; rules by name only when drafted from the catalogue (which keeps the names); and a `field` (or `data`
   list name) written by a rule of the same name or in `common` that the redraft writes nowhere (a rule's `data` put
-  back with the redraft's own). Nothing missing, no key. Kept when the result is outlined. `hint`. Or the version
-  question (`needs_guidance`).
+  back with the redraft's own). Nothing missing, no key. Kept when the result is outlined. `must_fix`
+  (`MatchTextHeld`) when the build's catalogue recognises a confirmed event type's records by a code within a text
+  that no event of them holds (the problems build_translation_xslt refuses the mapping for, below), each ending
+  "(build_translation_xslt refuses the mapping until then)"; kept when the result is outlined. `hint`. Or the
+  version question (`needs_guidance`).
 * **A large draft, outside Stroom** (`DraftOutline`): for a client outside Stroom (not Stroom AI's chat)
   a result over 40,000 characters is saved to `/outputs/drafts/<build>.json` and gives `mapping_outline` in place of
   `mapping`: each rule's TypeId, recognised by (in words), Description, vendor-code Data and what else it writes, and
@@ -10151,6 +10154,18 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     vendor-code Data, nor the code field at EventSource/Generator (which keeps it, searchable there), is
     warned of in `sample_check` (`sample: …`), naming the event type, rule, field and Data; the
     XSLT is still built. Not for the catch-all, drop rules or event types not confirmed.
+  * **The codes records are recognised by, held** (`MatchTextHeld`): a confirmed event type's way testing a text
+    for a code (`contains`, `starts_with` or `matches`, not `not`, never the source type field) whose records'
+    events hold none of it is a problem, so nothing is saved: `sample: [logon] the catalogue recognises its records
+    by 'SSLVPN', 'LOGIN' in 'body', which no event of them holds: read that part of 'body' into a field of its own
+    (e.g. an extract splitting its header) and write it as Data`. A code is a word of the tested text of three or
+    more letters, digits and underscores with no lower-case letter and an upper-case letter or digit (`SSLVPN`,
+    `LOGIN_FAILED`, `4625`; a regex's escapes left out); prose (`Accepted password`) is never asked for, as the
+    event's type and outcome say it. Counted only in the records holding it as a word in the tested text and
+    taken by a rule other than the catch-all or a drop rule; held when a value the rule writes for the record (a
+    field its or the common entries read, a fixed value, its `data` list) holds it as a word. An `equals` or
+    `one_of` test of a field of its own is `VendorCodeKept`'s; event types read back from an existing pipeline
+    are left out.
   * **A large result, outside Stroom** (`BuiltRulesTrim`): over 40,000 characters for a client outside Stroom,
     `events` counts each rule's Data rather than listing it, naming the first 12 (`data_names`, then `… N more`;
     `events_note`), and `sample_check` leaves out its

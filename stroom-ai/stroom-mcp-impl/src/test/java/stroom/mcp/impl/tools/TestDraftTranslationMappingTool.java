@@ -1144,6 +1144,39 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
+    void aCodeTheCatalogueRecognisesRecordsByThatNoEventHoldsIsToFixBeforeTheBuild() {
+        // A vendor header left in the text whose pairs are read, every way testing it: no event says the code.
+        final StringBuilder lines = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            lines.append("{\"time\": \"2026-10-01T10:00:0").append(i).append("Z\", \"msg\": \"default SSLVPN ")
+                    .append(i % 2 == 0
+                            ? "LOGIN"
+                            : "LOGOUT").append(" 5873").append(i).append(" 0 : Context u").append(i)
+                    .append("@corp - SessionId: ").append(i).append(" - User u").append(i)
+                    .append(" - Client_ip 10.0.0.").append(i).append("\"}\n");
+        }
+        final String types = "{\"type_id\": \"Logon-VPN\", \"title\": \"Logon\", \"event_detail\": "
+                             + "\"Authenticate\", \"action\": \"Logon\", \"recognised_by\": [{\"when\": [{\"field\": "
+                             + "\"msg\", \"contains\": \"SSLVPN LOGIN\"}]}], \"status\": \"confirmed\"}, "
+                             + "{\"type_id\": \"Logoff-VPN\", \"title\": \"Logoff\", \"event_detail\": "
+                             + "\"Authenticate\", \"action\": \"Logoff\", \"recognised_by\": [{\"when\": [{\"field\": "
+                             + "\"msg\", \"contains\": \"SSLVPN LOGOUT\"}]}], \"status\": \"confirmed\"}";
+        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
+                .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", "
+                      + "\"fields\": [], \"catalogues\": [{\"event_types\": [" + types + "], \"catch_all\": "
+                      + "{\"status\": \"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
+                      + "\"json_layout\": \"lines\"}}}]}\n-->\n")
+                .build());
+
+        final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("vpn.json", lines.toString()),
+                "build", "acme-v1"));
+
+        assertThat(JsonValues.strings(draft.get(MatchTextHeld.KEY))).anySatisfy(problem -> assertThat(problem)
+                .contains("'SSLVPN', 'LOGIN' in 'msg'", "build_translation_xslt refuses the mapping until then"));
+    }
+
+    @Test
     void theDraftFollowsTheBuildsSourceNotes() {
         // The user's documentation, kept in the build by record_source_notes: the draft follows its catalogue.
         final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();

@@ -162,7 +162,7 @@ final class DraftOutline {
                             EventSourceStep.WANTED_KEY, EventSourceStep.NAMES_EACH_KEY,
                             EventSourceStep.SEVERAL_VALUES_KEY, META_HEADERS,
                             EventSourceStep.OPTIONAL_TABLE_KEY, EventSourceForm.KEPT_KEY,
-                            SavedNotInRedraft.KEY)
+                            SavedNotInRedraft.KEY, MatchTextHeld.KEY)
                     .outline("source_notes", (value, room) -> sourceNotes(value))
                     .outline("notes", (value, room) -> notes(value))
                     .outline("schema_check", (value, room) -> schemaCheck(value))

@@ -112,8 +112,9 @@ final class MappingSampleCheck {
     /// As [#check(TranslationMapping, List, SplitterSpec, EventSchema, boolean, Clock)], with the build's catalogue
     /// checked too: the confirmed event types the mapping translates otherwise go under [#CONFIRMED_LOST], dropped
     /// ones a rule still translates are warned of, as are confirmed ones whose rules no longer write the vendor's
-    /// code as Data ([VendorCodeKept]), the event types not yet confirmed that a rule contradicts go under
-    /// [#CATALOGUE_CONTRADICTIONS], and what couldn't be checked is said under `not_checked`.
+    /// code as Data ([VendorCodeKept]), codes a confirmed event type's records are recognised by within a text that no
+    /// event of them holds are problems ([MatchTextHeld]), the event types not yet confirmed that a rule contradicts go
+    /// under [#CATALOGUE_CONTRADICTIONS], and what couldn't be checked is said under `not_checked`.
     ///
     /// @param mapping   The mapping.
     /// @param samples   The sample's texts.
@@ -256,6 +257,8 @@ final class MappingSampleCheck {
         warnings.addAll(ConfirmedEventTypes.undropped(checked, catalogue));
         // Confirmed event types whose rules no longer write the vendor's code as Data.
         warnings.addAll(VendorCodeKept.missing(checked, catalogue, scope));
+        // Codes a confirmed event type's records are recognised by within a text that no event of them holds.
+        problems.addAll(MatchTextHeld.problems(checked, catalogue, scope));
         check.put("problems", problems);
         check.put("warnings", warnings);
         check.put(DOMAIN_QUALIFIED, qualified);

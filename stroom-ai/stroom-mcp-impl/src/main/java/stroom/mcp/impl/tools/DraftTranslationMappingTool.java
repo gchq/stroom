@@ -684,6 +684,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
         result.put("notes", systemNotes);
         ruleFill(samples, splitter, result, mapping);
+        matchTextHeld(samples, splitter, result, mapping, SourceNotes.catalogue(notesInBuild), groupScope);
         result.put("schema_check", schemaCheck(context, build, mapping, version));
         dataPlacement(context, build, mapping, version, result);
         result.put("schema_version", version);
@@ -1465,6 +1466,32 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         } catch (final RuntimeException e) {
             // Only the fill goes unsaid: never fail the draft over it.
             LOGGER.debug(() -> LogUtil.message("Rule fill not counted: {}", e.getMessage()));
+        }
+    }
+
+    // The codes the catalogue recognises records by within a text that no event of them holds (a vendor header left
+    // unread), said at the draft as build_translation_xslt will refuse the mapping for them.
+    private static void matchTextHeld(final Map<String, String> samples,
+                                      final SplitterSpec splitter,
+                                      final Map<String, Object> result,
+                                      final Map<String, Object> mapping,
+                                      final Catalogue catalogue,
+                                      final SourceTypeScope scope) {
+        if (catalogue == null) {
+            return;
+        }
+        try {
+            final List<String> problems = MatchTextHeld.problems(SampleFills.records(TranslationMapping.parse(
+                    withoutChoices(mapping)), List.copyOf(samples.values()), readWith(splitter, result)), catalogue,
+                    scope);
+            if (!problems.isEmpty()) {
+                result.put(MatchTextHeld.KEY, problems.stream()
+                        .map(problem -> problem + " (build_translation_xslt refuses the mapping until then)")
+                        .toList());
+            }
+        } catch (final RuntimeException e) {
+            // Said at the build instead: never fail the draft over it.
+            LOGGER.debug(() -> LogUtil.message("Match text not checked: {}", e.getMessage()));
         }
     }
 

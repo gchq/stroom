@@ -80,6 +80,14 @@ public final class VendorCode {
                 : last;
     }
 
+    /// @param fieldName A field's name, as conditions name it.
+    /// @param catalogue The catalogue (its scope names the build's source type field), or null.
+    /// @return True if it is the build's source type field.
+    public static boolean isSourceTypeField(final String fieldName, final Catalogue catalogue) {
+        return catalogue != null && catalogue.scope() != null
+               && isSourceTypeField(fieldName, catalogue.scope().sourceTypeField());
+    }
+
     // The build's source type field, as its reading names it (`event>log_type`) or as a field (`event.log_type`).
     private static boolean isSourceTypeField(final String fieldName, final String reading) {
         if (reading == null || reading.isBlank()) {
