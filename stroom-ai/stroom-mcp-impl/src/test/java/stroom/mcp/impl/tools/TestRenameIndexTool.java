@@ -69,7 +69,12 @@ class TestRenameIndexTool {
         assertThat(removals.get(1)).startsWith("DELETE ");
         assertThat((List<Map<String, Object>>) result.get("user_actions"))
                 .anyMatch(action -> "DELETE _index_template/acme-v1".equals(action.get("request")));
-        assertThat(String.valueOf(result.get("hint"))).contains("propose_index_template again");
+        assertThat(String.valueOf(result.get("hint"))).contains("propose_index_template again")
+                .contains("This build hasn't indexed into 'acme-prod-v1', so no drop is asked for unless the cluster "
+                          + "shows it holds documents")
+                .contains("create_processor_filter")
+                .contains("reprocess_streams")
+                .doesNotContain("index as before");
     }
 
     // What the old name left is shown to every client, as the template's commit is. Checked as another server's

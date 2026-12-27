@@ -297,6 +297,9 @@ class TestReprocessStreamsTool {
         w.translation("ev");
         w.stream(5, "ACME-EVENTS", "Events", "ev", 4L);
         w.idFilter("p1", 3, 5);
+        // What it indexed before is on the cluster.
+        w.presences.put("ecs-acme-v2", new Presence(State.PRESENT, List.of(), List.of("ecs-acme-v2"), List.of(),
+                40L, null));
 
         w.steppedClean(P1);
 
@@ -311,7 +314,8 @@ class TestReprocessStreamsTool {
         // Said in full in the drop_first reply, shown in the chat: the form is kept short.
         assertThat(String.valueOf(gated.gates().getFirst().get("already_indexed")))
                 .contains("drops it first, so it starts fresh: DELETE ecs-acme-v2.");
-        assertThat(String.valueOf(gated.gates().getLast().get("summary"))).contains("once the index is dropped");
+        // Dropped, as the cluster now shows: the approval no longer waits on it.
+        assertThat(String.valueOf(gated.gates().getLast().get("summary"))).doesNotContain("once the index is dropped");
         assertThat(w.created.getLast().isEnabled()).isTrue();
         assertThat(gated.result().get("filter_id")).isEqualTo(9);
         assertThat(w.lastExpression().getChildren().get(1)).isEqualTo(ProcessorFilterWrites.pipelineTerm(EV));
@@ -376,7 +380,60 @@ class TestReprocessStreamsTool {
         assertThat(w.created.getLast().isEnabled()).isTrue();
     }
 
-    // An Elasticsearch indexing pipeline of the build, its agreed template, that indexed Events stream 5 before.
+    @Test
+    void reprocessingIntoARenamedIndexTheClusterDoesntHaveNeedsNoDrop() {
+        // After rename_index the new name holds nothing: asking for it to be dropped would leave the user nothing to
+        // do, and index_dropped would never be given.
+        elasticReprocess();
+        w.elasticRenamed("p1", "ecs-acme-v3");
+
+        final Gated gated = reprocessed(Map.of("stream_ids", List.of(5), "source_pipeline_uuid", "ev"));
+
+        assertThat(gated.statuses()).containsExactly("needs_approval");
+        final Map<String, Object> details = TestCreateProcessorFilterTool.details(gated.gates().getFirst());
+        assertThat(details).doesNotContainKey(IndexingRuns.ALREADY_INDEXED);
+        assertThat(String.valueOf(details.get(ExistingIndexes.EXISTING_INDEX)))
+                .contains("'ecs-acme-v3' isn't on cluster ES_DEV yet")
+                .contains("nothing to drop");
+        assertThat(String.valueOf(gated.gates().getFirst().get("summary"))).doesNotContain("once the index is dropped");
+        assertThat(w.lookedUp).isNotEmpty().containsOnly("c:ecs-acme-v3");
+        assertThat(w.created.getLast().isEnabled()).isTrue();
+    }
+
+    @ParameterizedTest
+    @MethodSource("clusterStates")
+    void reprocessingAsksForADropOnlyWhenTheClusterMayHoldDocuments(final Presence presence,
+                                                                     final boolean dropAsked) {
+        elasticReprocess();
+        w.presences.put("ecs-acme-v2", presence);
+
+        final Map<String, Object> result = ProcessingWorld.json(call(Map.of("stream_ids", List.of(5),
+                "source_pipeline_uuid", "ev"), BuildToolCalls.user(Map.of("value", true)).context()));
+
+        if (dropAsked) {
+            assertThat(result).containsEntry("status", "drop_first");
+            assertThat(String.valueOf(result.get("hint"))).contains("rename_index");
+        } else {
+            assertThat(result).containsEntry("enabled", true);
+        }
+    }
+
+    static Stream<Arguments> clusterStates() {
+        return Stream.of(
+                // Holding documents: dropped first.
+                Arguments.of(new Presence(State.PRESENT, List.of(), List.of("ecs-acme-v2"), List.of(), 7L, null),
+                        true),
+                // The cluster couldn't be read: asked as before.
+                Arguments.of(Presence.unknown("connection refused"), true),
+                // There and empty: nothing to drop.
+                Arguments.of(new Presence(State.PRESENT, List.of(), List.of("ecs-acme-v2"), List.of(), 0L, null),
+                        false),
+                // Not there: nothing to drop.
+                Arguments.of(Presence.absent(), false));
+    }
+
+    // An Elasticsearch indexing pipeline of the build, its agreed template, that indexed Events stream 5 before, its
+    // documents on the cluster.
     private void elasticReprocess() {
         w.pipeline(P1, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed(
                 "PUT _index_template/ecs-acme-v2\n{}")));
@@ -386,6 +443,8 @@ class TestReprocessStreamsTool {
         w.stream(5, "ACME-EVENTS", "Events", "ev", 4L);
         w.idFilter("p1", 3, 5);
         w.steppedClean(P1);
+        w.presences.put("ecs-acme-v2", new Presence(State.PRESENT, List.of(), List.of("ecs-acme-v2"), List.of(),
+                40L, null));
     }
 
     @Test
@@ -413,7 +472,8 @@ class TestReprocessStreamsTool {
                 .containsExactly("DELETE ecs-acme-v2");
         assertThat(String.valueOf(result.get("hint"))).contains(ToolName.REPROCESS_STREAMS.id() + " again");
         assertThat(w.created).isEmpty();
-        assertThat(w.lookedUp).containsExactly("c:ecs-acme-v2");
+        // Looked up before the drop would be asked for, and again as said dropped.
+        assertThat(w.lookedUp).containsExactly("c:ecs-acme-v2", "c:ecs-acme-v2");
     }
 
     @ParameterizedTest
@@ -534,6 +594,8 @@ class TestReprocessStreamsTool {
             final String status = String.valueOf(result.get("status"));
             if ("drop_first".equals(status)) {
                 gates.add(result);
+                // The cluster admin drops it.
+                w.presences.clear();
                 given.put("index_dropped", true);
                 continue;
             }

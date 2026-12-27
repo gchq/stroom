@@ -36,6 +36,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestProcessingApprovals {
 
     @Test
+    void theDropRequestOffersAnotherIndexNameAsTheOtherWay() {
+        // A user who can't have the index dropped needs another way on, or the build stops there.
+        final ProcessingWorld w = new ProcessingWorld();
+        final PipelineDoc doc = w.pipeline(ProcessingWorld.P1, true, "Indexes Acme.");
+        final Map<String, Object> destination = new LinkedHashMap<>();
+        destination.put("index name", "ecs-acme-v1");
+        destination.put("cluster", "ES_DEV");
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put(IndexingRuns.ALREADY_INDEXED, "'ecs-acme-v1' holds what this pipeline indexed before");
+
+        final Map<String, Object> dropFirst = ProcessingApprovals.dropFirst(ProcessingWorld.context().links(), doc,
+                destination, null, details, ToolName.REPROCESS_STREAMS.id());
+
+        assertThat(dropFirst).containsEntry("status", "drop_first");
+        assertThat(String.valueOf(dropFirst.get("hint")))
+                .contains("index_dropped=true")
+                .contains("If they can't have it dropped, the other way is another index name: rename_index, then "
+                          + "propose_index_template for the new name, then reprocess_streams again");
+    }
+
+    @Test
     void theUserCanGoOnWithAnIndexTemplateOfTheirOwn() {
         // A user who has committed their template must not have the agreement still stop indexing, however they say
         // so. They confirm it in a form (the agent's word for it isn't theirs), and it is kept with the

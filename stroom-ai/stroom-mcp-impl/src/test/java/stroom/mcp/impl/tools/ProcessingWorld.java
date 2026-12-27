@@ -362,6 +362,24 @@ final class ProcessingWorld {
         world.docs.put(uuid, pipelineDoc(uuid).copy().pipelineData(changed.data()).build());
     }
 
+    /// As [#elastic], writing to another index name with a template agreed for it: the pipeline after rename_index
+    /// and propose_index_template for the new name (its document's data and description changed with them).
+    ///
+    /// @param uuid      The pipeline.
+    /// @param indexName The new index name.
+    void elasticRenamed(final String uuid, final String indexName) {
+        final PipelineLayers renamed = layer(uuid, "xsltFilter", "XSLTFilter", "elasticIndexingFilter",
+                "ElasticIndexingFilter")
+                .property("elasticIndexingFilter", "indexName", indexName)
+                .property("elasticIndexingFilter", "cluster", CLUSTER);
+        layers(uuid, renamed);
+        final Map<String, Object> agreed = agreed("PUT _index_template/" + indexName + "\n{}");
+        agreed.put("name", indexName);
+        agreed.put("index", indexName);
+        world.docs.put(uuid, pipelineDoc(uuid).copy().pipelineData(renamed.data())
+                .description(withAgreed(agreed)).build());
+    }
+
     /// p1 as a Lucene indexing pipeline writing to the index.
     void lucene(final String uuid, final DocRef index) {
         layers(uuid, layer(uuid, "xsltFilter", "XSLTFilter", "indexingFilter", "IndexingFilter")

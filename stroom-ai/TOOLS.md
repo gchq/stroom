@@ -7390,10 +7390,15 @@ Events streams new to an index this pipeline already wrote to (`IndexingRuns.fur
 (`adds to the index` in the approval, `index_run` in the reply), while its indexing code is the code it last indexed
 with (`IndexingCode`, recorded as `indexed_with` in its build record entry: the pipeline, its XSLTs and their imports,
 the index plan kept with the XSLT, the agreed template) and none of the Events it indexed was superseded since or
-shares a raw stream with the new ones. Otherwise the index needs to start fresh, saying why (`why_not_added`): a `drop_first` reply
+shares a raw stream with the new ones. Otherwise the index needs to start fresh, saying why (`why_not_added`): when
+the cluster shows the index holds documents, or can't say (it can't be read, or the documents can't be counted;
+`ExistingIndexes`, every index a name with variables could make), a `drop_first` reply
 comes before the approval, with the `DELETE _data_stream/<index>` or `DELETE <index>` request shown for the cluster
 admin to copy (both, each saying which it is for, when no agreed template's body says which the index is), and the
-agent calls again with `index_dropped=true` once the user says it is done. A build's own Lucene
+agent calls again with `index_dropped=true` once the user says it is done; its hint gives another index name
+(`rename_index`, then `propose_index_template`) as the other way when the user can't have it dropped. A name with
+nothing on the cluster (after `rename_index`, say), or holding no documents, needs no drop: the approval says so
+(`existing index`). A build's own Lucene
 index is emptied by the tool once approved (`IndexingRuns.deleteIndexShards`, node by node through `IndexResource`).
 An index Elasticsearch refused every earlier write to holds nothing of the pipeline's (read from its Error streams'
 text), so it isn't dropped. The sample's first run into an Elasticsearch index name that already holds documents (a
@@ -7472,7 +7477,9 @@ indexing or discovery pipeline runs on the user's approval (created enabled); an
 user. An index this pipeline wrote to starts fresh, because Stroom's purge on reprocess doesn't apply to a second filter on the same
 streams nor remove a Lucene index's documents (otherwise an index holds each event twice after its XSLT is fixed and the
 stream reprocessed): a `drop_first` reply comes before the approval, then `index_dropped=true` (an Elasticsearch
-index still holding documents then gets `index_exists`); a build's own Lucene index is emptied once approved. A
+index still holding documents then gets `index_exists`); a build's own Lucene index is emptied once approved. As in
+`create_processor_filter`, an Elasticsearch index is dropped only when the cluster shows it holds documents or can't
+say: one with nothing on the cluster (after `rename_index`, say), or holding none, is reprocessed into without a drop. A
 production Elasticsearch index is refused first, as in `create_processor_filter`, so `drop_first` never names one.
 Once approved, it records the pipeline's indexing code (`IndexingCode`, `indexed_with`) as what the index was written
 with, so `create_processor_filter`'s further runs of new Events add to it while that code is unchanged.
@@ -11865,7 +11872,9 @@ against Stroom shows them too.
 
 * **Arguments**: `index_uuid` (the build's Elastic Index doc), `index_name` (the new name); both required.
 * **Returns**: `type`, `uuid`, `name`, `index name`, `was`, `pipelines`, `for_the_cluster_admin`, user actions
-  (`remove-old-N` buttons), `hint`, and the build's `next`. The same name again changes nothing and says so.
+  (`remove-old-N` buttons), `hint` (`propose_index_template` for the new name, then index into it with
+  `create_processor_filter` or, for streams the pipeline processed before, `reprocess_streams`: the build hasn't
+  written to the new name, so no drop is asked for unless the cluster shows it holds documents), and the build's `next`. The same name again changes nothing and says so.
   `plan` says the build's index plan for the old name was carried to the new one (`IndexPlans.carryOver`: its
   changes, its confirmation where only the name changed, and its example), so save_xslt finds it.
 * **Refuses**: a uuid that isn't an Elastic Index doc (a Lucene index is named by its doc: nothing to rename); a doc

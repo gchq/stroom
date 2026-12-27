@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
@@ -68,6 +70,37 @@ class TestIndexingRuns {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("clusterStates")
+    void anElasticsearchIndexIsDroppedFirstOnlyWhenTheClusterMayHoldDocuments(final String indexName,
+                                                                              final Presence presence,
+                                                                              final boolean dropped,
+                                                                              final String said) {
+        // An index name nothing was written to yet (after rename_index, say) has nothing to drop: asked for a drop,
+        // the user could never say it was done.
+        final ProcessorFilter filter = w.idFilter("ix", 3, 6);
+        final PipelineDoc pipeline = PipelineDoc.builder().uuid("ix").name("IX").build();
+        final Map<String, Object> destination = new LinkedHashMap<>();
+        destination.put("index name", indexName);
+        destination.put("cluster", "ES_DEV");
+        destination.put(IndexTemplateAgreements.CLUSTER_UUID, "c");
+        w.presences.put(ExistingIndexes.lookedUp(indexName), presence);
+
+        final IndexingRuns.FreshIndex fresh = w.indexingRuns.freshIndex(pipeline, destination, null, List.of(filter));
+
+        assertThat(w.lookedUp).containsExactly("c:" + ExistingIndexes.lookedUp(indexName));
+        assertThat(fresh.empty()).isFalse();
+        if (dropped) {
+            assertThat(fresh.details()).doesNotContainKey(ExistingIndexes.EXISTING_INDEX);
+            assertThat(fresh.details().get(IndexingRuns.ALREADY_INDEXED)).contains(said)
+                    .contains("the cluster admin drops it first");
+        } else {
+            assertThat(fresh.details()).doesNotContainKey(IndexingRuns.ALREADY_INDEXED);
+            assertThat(fresh.details().get(ExistingIndexes.EXISTING_INDEX)).contains(said)
+                    .contains("nothing to drop");
+        }
+    }
+
     @Test
     void anIndexIsDroppedAsItsAgreedTemplateMakesIt() {
         assertThat(IndexingRuns.dropRequest(doc(ProcessingWorld.agreed("PUT _index_template/x\n{\"data_stream\": {}}")),
@@ -86,6 +119,26 @@ class TestIndexingRuns {
                              + "no such index", false),
                 Arguments.of("Elasticsearch rejected document 2 of 3 in a bulk request (document_parsing_exception): "
                              + "failed to parse", true));
+    }
+
+    static Stream<Arguments> clusterStates() {
+        return Stream.of(
+                Arguments.of("ecs-acme-v3", Presence.absent(), false, "'ecs-acme-v3' isn't on cluster ES_DEV yet"),
+                Arguments.of("ecs-acme-v3", present(0L), false, "holding no documents"),
+                Arguments.of("ecs-acme-v3", present(5L), true, "'ecs-acme-v3' holds 5 document(s)"),
+                Arguments.of("ecs-acme-v3", present(null), true, "'ecs-acme-v3' holds what this pipeline indexed"),
+                Arguments.of("ecs-acme-v3", Presence.unknown("connection refused"), true,
+                        "'ecs-acme-v3' holds what this pipeline indexed"),
+                // A name with a variable stands for every index it could make: any of them holding documents asks.
+                Arguments.of("ecs-acme-{year}", present(3L), true, "'ecs-acme-{year}' holds 3 document(s)"),
+                Arguments.of("ecs-acme-{year}", Presence.absent(), false, "'ecs-acme-{year}' isn't on cluster"));
+    }
+
+    private static Presence present(final Long documents) {
+        return new Presence(State.PRESENT, List.of("ecs-acme-v3"), List.of(), List.of(), documents,
+                documents == null
+                        ? "count refused"
+                        : null);
     }
 
     private static PipelineDoc doc(final Map<String, Object> agreed) {

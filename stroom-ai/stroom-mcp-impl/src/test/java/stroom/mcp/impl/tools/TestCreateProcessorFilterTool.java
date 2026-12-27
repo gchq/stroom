@@ -643,6 +643,8 @@ class TestCreateProcessorFilterTool {
         // Events stream 4 before.
         elasticInBuild(ProcessingWorld.agreed(devTools));
         w.idFilter("p1", 3, 4);
+        // What it indexed before is on the cluster.
+        w.presences.put("ecs-acme-v2", dataStream(40L));
 
         final Gated gated = gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
 
@@ -652,12 +654,15 @@ class TestCreateProcessorFilterTool {
         assertThat(buttons).hasSize(1);
         assertThat(buttons.getFirst().get("action")).isEqualTo("elasticsearch_request");
         assertThat(buttons.getFirst().get("request")).isEqualTo(drop.substring(0, drop.length() - 1));
-        assertThat(String.valueOf(gated.gates().getFirst().get("hint"))).contains("index_dropped=true");
+        assertThat(String.valueOf(gated.gates().getFirst().get("hint"))).contains("index_dropped=true")
+                .contains("another index name: rename_index, then propose_index_template for the new name, then "
+                          + "create_processor_filter again");
         // Said in full in the drop_first reply, shown in the chat: the approval form is kept short.
         final String said = String.valueOf(gated.gates().getFirst().get("already_indexed"));
         assertThat(said).contains("the cluster admin drops it first, so it starts fresh: " + drop)
                 .doesNotContain("_delete_by_query");
-        assertThat(String.valueOf(gated.gates().getLast().get("summary"))).contains("once the index is dropped");
+        // Dropped, as the cluster now shows: the approval no longer waits on it.
+        assertThat(String.valueOf(gated.gates().getLast().get("summary"))).doesNotContain("once the index is dropped");
         assertThat(gated.result().get("enabled")).isEqualTo(true);
         assertThat(w.created).hasSize(1);
     }
@@ -716,6 +721,8 @@ class TestCreateProcessorFilterTool {
                             "PUT _index_template/ecs-acme-v2\n{\"priority\":500}")))
                     .build());
         }
+        // What it indexed before is on the cluster.
+        w.presences.put("ecs-acme-v2", dataStream(40L));
 
         final Gated second = gatedThrough(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"));
 
@@ -748,6 +755,8 @@ class TestCreateProcessorFilterTool {
         gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
         w.stream(w.streams.get(6L).copy().status(Status.DELETED).build());
         w.stream(8, "ACME-EVENTS", "Events", "ev", 4L);
+        // What it indexed before is on the cluster.
+        w.presences.put("ecs-acme-v2", dataStream(40L));
 
         final Gated second = gatedThrough(Map.of("stream_ids", List.of(8), "source_pipeline_uuid", "ev"));
 
@@ -763,6 +772,8 @@ class TestCreateProcessorFilterTool {
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
         w.stream(8, "ACME-EVENTS", "Events", "ev", 4L);
+        // What it indexed before is on the cluster.
+        w.presences.put("ecs-acme-v2", dataStream(40L));
 
         final Gated second = gatedThrough(Map.of("stream_ids", List.of(8), "source_pipeline_uuid", "ev"));
 
@@ -792,6 +803,8 @@ class TestCreateProcessorFilterTool {
         // Indexed before the code was recorded (or by a run this server didn't record): taken as other code.
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         w.idFilter("p1", 3, 5);
+        // What it indexed before is on the cluster.
+        w.presences.put("ecs-acme-v2", dataStream(40L));
 
         final Gated gated = gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
 
@@ -933,9 +946,9 @@ class TestCreateProcessorFilterTool {
     }
 
     @Test
-    void anIndexThePipelineWroteToIsNotLookedUpUntilSaidDropped() {
-        // The pipeline indexed before: the drop_first path as it was; the index is looked up only once the user
-        // says it is dropped.
+    void anIndexThePipelineWroteToIsLookedUpBeforeTheDropIsAskedAndAgainOnceSaidDropped() {
+        // The pipeline indexed before: the drop is asked for only once the cluster shows the index holds documents,
+        // and index_dropped is checked, not taken on trust.
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         w.idFilter("p1", 3, 4);
         w.presences.put("ecs-acme-v2", dataStream(10L));
@@ -943,7 +956,7 @@ class TestCreateProcessorFilterTool {
         final ToolResult first = call(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"),
                 BuildToolCalls.user(Map.of("value", true)).context());
         assertThat(ProcessingWorld.json(first)).containsEntry("status", "drop_first");
-        assertThat(w.lookedUp).isEmpty();
+        assertThat(w.lookedUp).containsExactly("c:ecs-acme-v2");
 
         final ToolResult said = call(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev",
                 "index_dropped", true), BuildToolCalls.user(Map.of("value", true)).context());
@@ -951,6 +964,67 @@ class TestCreateProcessorFilterTool {
         assertThat(still).containsEntry("status", ExistingIndexes.STATUS);
         assertThat(String.valueOf(still.get("problem"))).contains("still exists");
         assertThat(w.created).isEmpty();
+    }
+
+    @Test
+    void aFurtherRunIntoARenamedIndexTheClusterDoesntHaveNeedsNoDrop() {
+        // After rename_index the new name holds nothing: asking for it to be dropped would leave the user nothing to
+        // do, and index_dropped would never be given.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+        w.elasticRenamed("p1", "ecs-acme-v3");
+        w.lookedUp.clear();
+
+        final Gated second = gatedThrough(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"));
+
+        assertThat(second.statuses()).containsExactly("needs_approval");
+        final Map<String, Object> details = details(second.gates().getFirst());
+        assertThat(details).doesNotContainKey(IndexingRuns.ALREADY_INDEXED);
+        assertThat(String.valueOf(details.get(ExistingIndexes.EXISTING_INDEX)))
+                .contains("'ecs-acme-v3' isn't on cluster ES_DEV yet")
+                .contains("nothing to drop");
+        assertThat(String.valueOf(second.gates().getFirst().get("summary")))
+                .doesNotContain("once the index is dropped");
+        assertThat(w.lookedUp).isNotEmpty().containsOnly("c:ecs-acme-v3");
+        assertThat(String.valueOf(second.result().get("index_run"))).startsWith("started fresh: ");
+        assertThat(w.created).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @MethodSource("clusterStates")
+    void aFurtherRunAsksForADropOnlyWhenTheClusterMayHoldDocuments(final Presence presence,
+                                                                    final boolean dropAsked) {
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+        w.elasticSettingChanged("p1");
+        w.presences.put("ecs-acme-v2", presence);
+
+        final ToolResult called = call(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"),
+                BuildToolCalls.user(Map.of("value", true)).context());
+
+        final Map<String, Object> result = ProcessingWorld.json(called);
+        if (dropAsked) {
+            assertThat(result).containsEntry("status", "drop_first");
+        } else {
+            assertThat(result).containsEntry("enabled", true);
+        }
+    }
+
+    static Stream<Arguments> clusterStates() {
+        return Stream.of(
+                // Holding documents: dropped first.
+                Arguments.of(dataStream(12L), true),
+                // There, but its documents couldn't be counted: may hold some, so asked as before.
+                Arguments.of(new Presence(State.PRESENT, List.of("ecs-acme-v2"), List.of(), List.of(), null,
+                        "count refused"), true),
+                // The cluster couldn't be read: asked as before.
+                Arguments.of(Presence.unknown("connection refused"), true),
+                // There and empty: nothing to drop.
+                Arguments.of(dataStream(0L), false),
+                // Not there: nothing to drop.
+                Arguments.of(Presence.absent(), false));
     }
 
     @Test
@@ -1544,6 +1618,8 @@ class TestCreateProcessorFilterTool {
             final String status = String.valueOf(result.get("status"));
             if ("drop_first".equals(status)) {
                 gates.add(result);
+                // The cluster admin drops it.
+                w.presences.clear();
                 given.put("index_dropped", true);
                 continue;
             }

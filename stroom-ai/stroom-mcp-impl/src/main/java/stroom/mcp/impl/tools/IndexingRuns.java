@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -321,7 +322,10 @@ class IndexingRuns {
     /// What an index this pipeline already wrote to needs before it indexes again, and whether the tools empty it once
     /// the user approves. Otherwise, with the Events translation amended and its sample processed again, indexing the
     /// new Events leaves the superseded Events' documents beside them. The whole index is dropped and starts fresh
-    /// (simpler than deleting by stream, and no tracking of superseded streams, which may have aged off anyway).
+    /// (simpler than deleting by stream, and no tracking of superseded streams, which may have aged off anyway). An
+    /// Elasticsearch index is dropped only when its cluster shows it may hold documents ([ExistingIndexes], every
+    /// index a name with variables could make), or can't say: a name with nothing on the cluster (after rename_index,
+    /// say), or holding no documents, needs no drop.
     ///
     /// @param pipeline    The indexing pipeline.
     /// @param destination Its Elasticsearch destination, or null.
@@ -394,7 +398,19 @@ class IndexingRuns {
         }
         if (destination != null) {
             final String index = String.valueOf(destination.get("index name"));
-            details.put(ALREADY_INDEXED, "'" + index + "' holds what this pipeline indexed before: the cluster admin "
+            // Read from the cluster rather than taken from this pipeline's runs: a name it never wrote to (after
+            // rename_index, say) holds nothing to drop. Asked as before when the cluster can't be read, or the
+            // documents can't be counted.
+            final Presence presence = existingIndexes.check(destination);
+            final Optional<String> nothingToDrop = nothingToDrop(presence, destination);
+            if (nothingToDrop.isPresent()) {
+                details.put(ExistingIndexes.EXISTING_INDEX, nothingToDrop.get());
+                return new FreshIndex(details, false);
+            }
+            final String held = presence.holdsDocuments()
+                    ? " holds " + presence.documents() + " document(s), what this pipeline indexed before"
+                    : " holds what this pipeline indexed before";
+            details.put(ALREADY_INDEXED, "'" + index + "'" + held + ": the cluster admin "
                                          + "drops it first, so it starts fresh: " + dropRequest(pipeline, index)
                                          + ". The agreed template stays on the cluster and makes the index again as "
                                          + "documents arrive, if the cluster connection's account may create it (the "
@@ -414,6 +430,21 @@ class IndexingRuns {
                                          + "those events twice");
         }
         return new FreshIndex(details, false);
+    }
+
+    // What the approval says when the cluster shows the index holds nothing, so it isn't dropped first: nothing of the
+    // name on the cluster yet, or something of it holding no documents; empty when it may hold documents or the
+    // cluster couldn't say.
+    private static Optional<String> nothingToDrop(final Presence presence, final Map<String, Object> destination) {
+        final String index = String.valueOf(destination.get("index name"));
+        if (presence.state() == State.ABSENT) {
+            return Optional.of("'" + index + "' isn't on cluster " + destination.get("cluster") + " yet, so "
+                               + "nothing to drop: the agreed template makes it as documents arrive");
+        }
+        if (presence.state() == State.PRESENT && presence.documents() != null && presence.documents() == 0) {
+            return ExistingIndexes.note(presence, destination).map(note -> note + "; nothing to drop");
+        }
+        return Optional.empty();
     }
 
     /// Deletes a Lucene index's shards, and with them every document in it, through Stroom's own index service, node by

@@ -226,9 +226,13 @@ class RenameIndexTool extends AbstractBuiltInTool {
         }
         planCarried.ifPresent(said -> result.put("plan", said));
         UserActionEntries.withEntries(result, buttons);
-        result.put("hint", "The build now uses '" + newName + "'. propose_index_template again for it (its name and "
-                           + "index pattern follow the new name), with the user's example, and have them confirm it; "
-                           + "then index as before." + (removals.isEmpty()
+        result.put("hint", "The build now uses '" + newName + "'. " + ToolName.PROPOSE_INDEX_TEMPLATE.id()
+                           + " again for it (its name and index pattern follow the new name), with the user's "
+                           + "example, and have them confirm it; then index into it: "
+                           + ToolName.CREATE_PROCESSOR_FILTER.id() + " for streams the pipeline hasn't processed, "
+                           + ToolName.REPROCESS_STREAMS.id() + " for those it has. This build hasn't indexed into '"
+                           + newName + "', so no drop is asked for unless the cluster shows it holds documents."
+                           + (removals.isEmpty()
                 ? ""
                 : " Give the user for_the_cluster_admin: what the old name left on the cluster."));
         return plan.withNext(context, build, result);

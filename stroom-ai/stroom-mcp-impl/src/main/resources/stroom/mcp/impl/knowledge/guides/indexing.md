@@ -213,9 +213,10 @@ returns them: a search looks up each hit's stream, and reprocessing deletes the 
 Events reprocess, a search of the index shows none of those events until the new Events are indexed: that is
 expected, not a broken index or query. So in a build, an indexing pipeline
 that has already indexed something starts its index fresh when it gets a new sample filter or reprocesses: before
-the approval, a `drop_first` reply asks the user to have the cluster admin drop the index, with the request shown for the
+the approval, when the cluster shows the index holds documents (or can't be read), a `drop_first` reply asks the user to have the cluster admin drop the index, with the request shown for the
 cluster admin to copy (`DELETE _data_stream/<index>` when the agreed template makes a data stream, else `DELETE <index>`), and the
-call is made again with `index_dropped=true` once they say it is done. An existing index or data stream keeps the
+call is made again with `index_dropped=true` once they say it is done; a name with nothing on the cluster (after
+`rename_index`, say), or holding no documents, needs no drop. An existing index or data stream keeps the
 mapping it was made with, so a changed template only applies once it is dropped; the template stays on the cluster
 and makes it again as documents arrive, if the cluster connection's account may create it (the index privilege
 `auto_configure` or `create_index`): if it can't, the admin creates it again after the drop. An index Elasticsearch

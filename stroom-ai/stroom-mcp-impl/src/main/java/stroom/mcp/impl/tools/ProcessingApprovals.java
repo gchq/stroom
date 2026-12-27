@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.docref.DocRef;
@@ -289,7 +290,9 @@ class ProcessingApprovals {
                         + "request shown for the cluster admin to copy, ask them to have it dropped and to tell you "
                         + "when it is; then " + tool + " again "
                         + "with the same arguments and index_dropped=true, whose approval follows. Don't pass "
-                        + "index_dropped before they say so.");
+                        + "index_dropped before they say so. If they can't have it dropped, the other way is another "
+                        + "index name: " + ToolName.RENAME_INDEX.id() + ", then "
+                        + ToolName.PROPOSE_INDEX_TEMPLATE.id() + " for the new name, then " + tool + " again.");
         return out;
     }
 
